@@ -239,7 +239,7 @@ def main(argv: list[str] | None = None) -> int:
     # first chat message, a configuration it cannot start with (an unopenable
     # CHAT_DB_NAME, say) would fail inside a request thread: this process would
     # say it was serving while every message hung.
-    import mister_fritz  # noqa: F401
+    import mister_fritz
 
     # The owner's Google (read-only), loaded on a thread of its own: nothing
     # unless GOOGLE_MCP_ENABLED.
@@ -268,7 +268,7 @@ def main(argv: list[str] | None = None) -> int:
     # a brain that could not start has pinned none, and those it found pinned
     # are another's.
     let_go_at_the_end()
-    prewarm_models(**configured_models())
+    prewarm_models(**configured_models(), read_prompt=lambda: mister_fritz.read_his_prompt(schedules, ("desk", "web")))
 
     _install_stop_handlers(flag)
     _start_relay_retention(flag)

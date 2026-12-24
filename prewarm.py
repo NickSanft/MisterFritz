@@ -2,8 +2,10 @@
 and let go of the ones he pinned as he stops (let_go).
 
 Asks each configured model for one token in a background thread: the model
-left loaded over a long prompt, and the embedder over a few sentences, so
-that its runner has done its first large batch too (WARM_CHAT).
+left loaded over his own prompt, which the first message then finds read
+(mister_fritz.read_his_prompt), or else over a long one that says nothing
+(WARM_CHAT), and the embedder over a few sentences, so that its runner has
+done its first large batch too.
 Silent on failure — if Ollama is unreachable we'll find out at first real
 request, no need to alarm anyone at startup — but for a model Ollama hasn't
 got, which is said, with how to make it.
@@ -15,7 +17,7 @@ import logging
 import threading
 import time
 from datetime import datetime, timedelta, timezone
-from typing import Iterable, Optional, Union
+from typing import Callable, Iterable, Optional, Union
 
 logger = logging.getLogger(__name__)
 
@@ -43,10 +45,10 @@ LET_GO_ALL_S = 5.0
 _PINNED = timedelta(days=365)
 
 
-def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = ".") -> None:
+def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = ".") -> bool:
     """Ask for one token over `prompt`, which loads the model into
     Ollama's resident set, once more if Ollama's runner crashes loading
-    it (ollama_recovery)."""
+    it (ollama_recovery). Whether that went well."""
     try:
         from ollama_recovery import call_with_recovery
         call_with_recovery(
@@ -58,15 +60,17 @@ def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = 
             keep_alive=keep_alive,
         )
         logger.info("Pre-warmed Ollama model: %s", model)
+        return True
     except Exception as e:
         if getattr(e, "status_code", None) == 404:
             # Named but never made: since Gemma 4 became his default (plan 18,
             # M9), settings that name no models ask for gemma4-fritz.
             logger.warning("Ollama has no model %r: make it, as README > Prerequisites says, or name one it "
                            "has (THINKING_OLLAMA_MODEL, FAST_OLLAMA_MODEL, VISION_MODEL)", model)
-            return
+            return False
         # Don't alarm on startup — the first real request will surface the issue.
         logger.debug("Pre-warm of %s failed (non-fatal): %s", model, e)
+        return False
 
 
 def _prewarm_embedding(model: str, keep_alive: Union[str, int]) -> None:
@@ -118,9 +122,15 @@ def prewarm_models(
     chat_models: Iterable[str],
     embedding_models: Iterable[str] = (),
     keep_alive: Union[str, int, None] = None,
+    read_prompt: Optional[Callable[[], object]] = None,
 ) -> threading.Thread:
     """Pre-warm a set of Ollama models in a background daemon thread, in the
     order given.
+
+    `read_prompt` has the last chat model, the one left loaded, read his own
+    prompt (mister_fritz.read_his_prompt). It comes after the embedder, as it
+    may wait for a tool of his to load. Without it, or should it fail, that
+    model is asked over WARM_CHAT.
 
     Returns the thread so callers can join() in tests; production paths
     should just fire-and-forget.
@@ -136,10 +146,18 @@ def prewarm_models(
             client = ollama
             # The last is the one left loaded (configured_models), and the
             # one asked over a long prompt: the others give way to it.
-            for i, m in enumerate(chat_models, 1):
-                _prewarm_one(client, m, ka, WARM_CHAT if i == len(chat_models) else ".")
+            left = chat_models[-1] if chat_models else None
+            ready = False
+            for m in chat_models:
+                ready = _prewarm_one(client, m, ka, WARM_CHAT if m == left and read_prompt is None else ".")
             for m in embedding_models:
                 _prewarm_embedding(m, ka)
+            if ready and read_prompt is not None:
+                try:
+                    read_prompt()
+                except Exception as e:
+                    logger.info("His prompt could not be read ahead (%s): the first message has it read.", type(e).__name__)
+                    _prewarm_one(client, left, ka, WARM_CHAT)
         except Exception as e:
             logger.debug("Pre-warm thread aborted (non-fatal): %s", e)
 

@@ -698,7 +698,7 @@ When an act says `place` with a card:
       It fails the plan's speed rule, though: turns take about 3 s longer, and a long conversation starts about 2.5 times slower. So, by the gate above, nothing changes yet. The next step, on the owner's say, is a live trial of `gemma4:12b` in both roles, to judge whether the extra seconds matter in use. If they do, gpt-oss stays, and the guards keep covering its faults.
     - **The live trial, and a second round (18 December).**
       - The owner tried Gemma 4 live (`gemma4-fritz`: `gemma4:12b` at num_ctx 32768, set in the brain tab's command, the `.env` untouched) and found it "a little too slow".
-      - Where its time goes: replies twice as long, writing 20% slower, and its thinking. The system prompt's fixed part comes first, so Ollama's prefix cache already spares it the long prompt.
+      - Where its time goes: replies twice as long, writing 20% slower, and its thinking. The system prompt's fixed part comes first, so Ollama's prefix cache already spares it the long prompt. (It didn't: his memories, new for each message, stood before the tools, and Gemma read the whole prompt again each time. Plan 26 found it on 22 December, and its E2 put them last.)
       - Gemma 4's thinking is only on or off. No modelfile setting turns it off; the request must (`think: false`, ChatOllama's `reasoning=False`).
       - The plan allows a model that doesn't reason ("If it reasons…"). So round 2, on the owner's say ("Pull and run"), benched three configurations:
         - Gemma 4 with its thinking off;

@@ -45,7 +45,7 @@ from fritz_utils import (
     validate_config,
 )
 import identity_store
-from mister_fritz import INTERRUPTED_MARK, ask_stuff
+from mister_fritz import INTERRUPTED_MARK, ask_stuff, read_his_prompt
 from observability import METRICS, init_logging, start_metrics_server
 from prewarm import configured_models, let_go_at_the_end, prewarm_models
 import relay_agent
@@ -465,7 +465,8 @@ def start_what_needs_no_discord() -> None:
         # Pre-warm Ollama in a daemon thread so the first message doesn't pay
         # model-load lag. Once per process: a reconnect does not cool the
         # models, and re-warming three of them costs real GPU time.
-        _warming = prewarm_models(**configured_models())
+        _warming = prewarm_models(**configured_models(), read_prompt=partial(
+            read_his_prompt, schedule_manager, ("discord", "desk", "web")))
         _models_prewarmed = True
 
 

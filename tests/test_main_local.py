@@ -28,6 +28,7 @@ import fritz_utils
 import google_mcp
 import lifeline
 import main_local
+import mister_fritz
 import observability
 import prewarm
 import privacy
@@ -219,7 +220,14 @@ class TestWhatItStarts(_MainHarness):
     def test_it_warms_the_shared_model_set(self):
         """The same call main_discord makes (tests/test_discord_commands.py)."""
         main_local.main([])
-        self.started["prewarm_models"].assert_called_once_with(**prewarm.configured_models())
+        how = dict(self.started["prewarm_models"].call_args.kwargs)
+        read_prompt = how.pop("read_prompt")
+        self.assertEqual(how, prewarm.configured_models())
+        # And his prompt, as it is where this brain can be asked: not on
+        # Discord, though he was asked there in most.
+        with patch.object(mister_fritz, "read_his_prompt") as read:
+            read_prompt()
+        read.assert_called_once_with(self.started["start_admin_panel"].call_args.kwargs["schedule_manager"], ("desk", "web"))
         self.started["let_go_at_the_end"].assert_called_once_with()
 
     def test_he_lets_go_of_what_he_pinned_and_of_nobody_elses(self):

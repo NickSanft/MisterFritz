@@ -94,6 +94,33 @@ class TestPrewarmModels(unittest.TestCase):
         self.assertLess(len(self.prewarm.WARM_EMBED), 4 * 300)
         self.assertGreater(len(self.prewarm.WARM_EMBED), 4 * 100)
 
+    def _reading(self, read_prompt, chat=None) -> list:
+        """What is asked of whom, in order, where he has a prompt to read."""
+        did = []
+        self.fake.chat.side_effect = chat or (lambda **k: did.append((k["model"], k["messages"][0]["content"])))
+        self.fake.embed.side_effect = lambda **k: did.append(k["model"])
+        _wait_for(self.prewarm.prewarm_models(chat_models=("llava", "gemma4-fritz"), embedding_models=("mxbai-embed-large",),
+                                              read_prompt=lambda: read_prompt(did)))
+        return did
+
+    def test_his_own_prompt_is_read_in_place_of_the_long_one(self):
+        """Last of all, as it may wait for his tools to load."""
+        did = self._reading(lambda did: did.append("his prompt"))
+        self.assertEqual(did, [("llava", "."), ("gemma4-fritz", "."), "mxbai-embed-large", "his prompt"])
+
+    def test_where_it_can_t_be_read_the_long_one_is(self):
+        def fails(did):
+            raise RuntimeError("no tools")
+        with self.assertLogs(self.prewarm.logger, "INFO") as logs:
+            did = self._reading(fails)
+        self.assertEqual(did, [("llava", "."), ("gemma4-fritz", "."), "mxbai-embed-large", ("gemma4-fritz", self.prewarm.WARM_CHAT)])
+        self.assertTrue(any("His prompt could not be read ahead (RuntimeError)" in line for line in logs.output))
+
+    def test_a_model_that_would_not_load_is_asked_no_more(self):
+        def missing(**k):
+            raise RuntimeError("ollama down")
+        self.assertEqual(self._reading(lambda did: did.append("his prompt"), chat=missing), ["mxbai-embed-large"])
+
     def test_embedding_models_use_the_endpoint_memory_searches_use(self):
         """/api/embed, over a few sentences: the first memory search, of 21
         tokens, took 6.8 s after a warm-up of one."""

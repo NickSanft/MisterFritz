@@ -19,6 +19,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import admin_panel  # noqa: E402
 import main_discord  # noqa: E402
+import mister_fritz  # noqa: E402
 import speech  # noqa: E402
 from main_discord import split_into_chunks, StreamingMessageHandler  # noqa: E402
 from tests.test_discord_voice import Call  # noqa: E402
@@ -626,7 +627,14 @@ class TestOnReadyIsIdempotent(OnReadyCase):
         import prewarm
         with self._loading_tts({"return_value": MagicMock()}):
             await self.reconnect()
-        main_discord.prewarm_models.assert_called_once_with(**prewarm.configured_models())
+        how = dict(main_discord.prewarm_models.call_args.kwargs)
+        read_prompt = how.pop("read_prompt")
+        self.assertEqual(how, prewarm.configured_models())
+        # And his prompt, as it is where he is asked in most on any surface.
+        with patch.object(mister_fritz, "_asked_in_most", side_effect=LookupError) as where, self.assertRaises(LookupError):
+            read_prompt()
+        where.assert_called_once_with(("discord", "desk", "web"))
+        self.assertIs(read_prompt.args[0], main_discord.schedule_manager)
 
     async def test_the_admin_panel_is_started_once(self):
         """The call is made every time; the guard that matters is inside

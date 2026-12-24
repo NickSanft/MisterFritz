@@ -4,9 +4,11 @@ import logging
 import os
 import re
 import threading
+import time
+from collections import Counter
 from contextlib import ExitStack, contextmanager
 from itertools import accumulate
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Literal, NamedTuple, TypedDict
 
 import httpx
 
@@ -1507,17 +1509,17 @@ GW2_GATE = "gw2"
 RELAY_LINE = "Carry a message by Discord DM to someone the person names in their message."
 
 
-def _relay_offered(metadata: dict) -> bool:
+def _relay_offered(metadata: dict, soon: bool = False) -> bool:
     """Whether the relay tool (agent_tools.make_relay_tool) is offered this
     turn: a Discord text turn (main_discord passes "relay"; /voice, the
     scheduler and every other surface don't), with the relay and its tool
-    switched on, and the bot there to send. The settings are read now, so
-    tests can set them."""
+    switched on, and the bot there to send, or to be there `soon`. The
+    settings are read now, so tests can set them."""
     turn = metadata.get("relay")
     return (fritz_utils.RELAY_ENABLED and fritz_utils.RELAY_AGENT_TOOL_ENABLED
             and metadata.get("surface") == "discord"
             and isinstance(turn, dict) and bool(turn.get("sender"))
-            and relay_service.can_carry())
+            and (soon or relay_service.can_carry()))
 
 
 def _per_user_tools(user_id: str, *, surface: str | None = None,
@@ -1731,25 +1733,26 @@ def _without_gw2(messages: list, older_than: float | None = None, marks=_GW2_MAR
     return [msg for i, msg in enumerate(messages) if i not in dropped] if dropped else messages
 
 
-def executor(state: EnhancedState, config: RunnableConfig):
-    """Run the ReAct agent over the conversation window and stream the reply.
+class _Offered(NamedTuple):
+    """What a turn is offered (_offered_to)."""
+    tools: dict[str, tuple[BaseTool, str]]      # besides those everybody has
+    with_files: bool                            # and the workspace's
+    per_user: dict[str, tuple[BaseTool, str]]   # those of them that _per_user_tools gave
+    decided: tuple                              # and what it decided
+    key: tuple                                  # what an agent made for the turn is kept under
 
-    This is now the only node that talks to the model. The multi-step planner
-    and synthesizer were removed; the ReAct loop decomposes work on its own.
-    """
-    messages = state["messages"]
 
-    metadata = config.get("metadata", {})
-    workspace_root = metadata.get("workspace_root")
+def _offered_to(metadata: dict, soon: bool = False) -> _Offered:
+    """The tools of a turn with this `metadata` (ask_stuff's), which follow
+    from where it is and whose: not from what is said, or each message would
+    have the whole prompt read anew (KNOWN_NOTE). One thing apart: a turn that
+    shows him somebody else's words has no files and no relay, whatever it
+    costs (ask_stuff's `quoted`). `soon`: for a turn yet to come
+    (read_his_prompt), as his Discord will be there to carry by then."""
     user_id = metadata.get("user_id", "")
-    include_file_tools = workspace_root is not None
-    progress_callback = metadata.get("progress_callback")
-    act_callback = metadata.get("act_callback")
-    streaming_callback = metadata.get("streaming_callback")
-    mood_callback = metadata.get("mood_callback")
     channel_id = metadata.get("channel_id")
     schedule_manager = metadata.get("schedule_manager")
-    cancel_event = metadata.get("cancel_event")
+    with_files = metadata.get("workspace_root") is not None
 
     extra_tools: dict = {}
     # A desk has no channel: a reminder set there shows there (plan 22). The
@@ -1777,7 +1780,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # The relay tool is bound to the turn's Discord account and server, so
     # those are in the cache key below.
     relay_key = None
-    if _relay_offered(metadata):
+    if _relay_offered(metadata, soon=soon):
         relay_key = (metadata["relay"]["sender"], metadata["relay"].get("guild_id"))
         extra_tools["relay_message"] = (make_relay_tool(*relay_key), RELAY_LINE)
     # Both, though most channels have no poll to see to: the second says so,
@@ -1792,45 +1795,127 @@ def executor(state: EnhancedState, config: RunnableConfig):
     per_user, decided = _per_user_tools(user_id, surface=metadata.get("surface"),
                                         private=metadata.get("private") is True)
     extra_tools.update(per_user)
-    gw2_open = _gw2_open(decided)
+    # The key is exactly what the closure tools capture. schedule_message,
+    # list_my_schedules and cancel_reminder are bound to channel_id and
+    # user_id, so those MUST be in the key or one person would inherit
+    # another's schedule tools. schedule_manager is keyed by identity
+    # because it is a process singleton; the cached closures hold a strong
+    # reference to it, so its id cannot be recycled underneath us. And
+    # what _per_user_tools decided, so a change in who is offered what
+    # (the owner, say) is never served a tool set built before it. And
+    # the relay tool's account and server (plan 12): user_id is resolved,
+    # so two accounts linked to one person share it, and a channel id
+    # says nothing of a DM's server. And whether it is the desk: the web
+    # chat has no channel either, and none of these tools. And whether the
+    # polls' tools are there, and the events', which are bound to nothing.
+    key = (with_files, channel_id, user_id, id(schedule_manager), decided, relay_key, at_the_desk, has_polls, has_events)
+    return _Offered(extra_tools, with_files, per_user, decided, key)
+
+
+def _prompt_with(offered: _Offered) -> tuple[str, list[BaseTool]]:
+    """The system prompt of such a turn, and its tools."""
+    described = get_conversation_tools_description(include_file_tools=offered.with_files, extra_tools=offered.tools or None)
+    return get_system_description(described), [tool for tool, _ in described.values()]
+
+
+# How many of his last checkpoints are looked at for where he is asked in
+# most: three or four are kept of each turn.
+_LATELY = 400
+# And how long the owner's Google is waited for: it takes some five seconds.
+GOOGLE_WAIT_S = 20.0
+
+
+def _asked_in_most(surfaces=()) -> dict:
+    """Where he was asked in most of late, on any of `surfaces` or all: the
+    metadata of the last turn there, as the checkpoints keep it, which is its
+    words, numbers and yes or no, and none of its objects. Empty where there
+    is none, or it can't be read."""
+    try:
+        # The newest by their index alone, so that no more is read than those:
+        # each row holds a whole conversation.
+        with checkpointer.cursor(transaction=False) as rows:
+            kept = rows.execute("SELECT metadata FROM checkpoints WHERE rowid IN (SELECT rowid FROM checkpoints WHERE checkpoint_ns = '' "
+                                "ORDER BY checkpoint_id DESC LIMIT ?) ORDER BY checkpoint_id DESC", (_LATELY,)).fetchall()
+        kept = [json.loads(turn) for (turn,) in kept]
+    except Exception as e:
+        logger.debug("Where he is asked in most can't be told: %s", type(e).__name__)
+        return {}
+    last: dict[tuple, dict] = {}
+    times: Counter = Counter()
+    for turn in kept:
+        surface = turn.get("surface")
+        # A schedule's turn keeps nobody waiting.
+        if not surface or surface == "scheduler" or (surfaces and surface not in surfaces):
+            continue
+        place = (turn.get("user_id"), surface, turn.get("private"), turn.get("channel_id") is None, turn.get("workspace_root") is None)
+        times[place] += 1
+        last.setdefault(place, turn)
+    return last[times.most_common(1)[0][0]] if times else {}
+
+
+def read_his_prompt(schedule_manager=None, surfaces=("discord",)) -> None:
+    """Have the model read his prompt before anybody asks him anything
+    (prewarm): his character and tools, as they are where he is asked in most
+    (_asked_in_most), or on the first of `surfaces` for his owner, where
+    nobody has. The first message there then finds it read, as every one
+    after does. Raises what goes wrong.
+
+    `surfaces`: those this brain serves, the first of them the likeliest.
+    """
+    place = _asked_in_most(surfaces) or {"user_id": fritz_utils.ROOT_USER or "", "surface": surfaces[0], "private": True,
+                                         "channel_id": 0}
+    place = {**place, "schedule_manager": schedule_manager}
+    if place["surface"] == "discord" and place.get("channel_id") is not None:       # not what /voice asks
+        place["relay"] = {"sender": place["user_id"]}
+        if not place.get("private"):
+            place["polls"] = place["events"] = True
+    # The owner's Google comes some seconds after he starts. Should it take
+    # long he reads without: a message by then would find nothing read.
+    until = time.monotonic() + GOOGLE_WAIT_S
+    while place["user_id"] == fritz_utils.ROOT_USER and google_mcp.loading() and time.monotonic() < until:
+        time.sleep(0.2)
+    system_prompt, tools = _prompt_with(_offered_to(place, soon=True))
+    began = time.monotonic()
+    ollama_instance.model_copy(update={"num_predict": 1}).bind_tools(tools).invoke([("system", system_prompt), ("user", ".")])
+    logger.info("His prompt is read (%s, %d tools, %.1f s)", place["surface"], len(tools), time.monotonic() - began)
+
+
+def executor(state: EnhancedState, config: RunnableConfig):
+    """Run the ReAct agent over the conversation window and stream the reply.
+
+    This is now the only node that talks to the model. The multi-step planner
+    and synthesizer were removed; the ReAct loop decomposes work on its own.
+    """
+    messages = state["messages"]
+
+    metadata = config.get("metadata", {})
+    user_id = metadata.get("user_id", "")
+    progress_callback = metadata.get("progress_callback")
+    act_callback = metadata.get("act_callback")
+    streaming_callback = metadata.get("streaming_callback")
+    mood_callback = metadata.get("mood_callback")
+    cancel_event = metadata.get("cancel_event")
+
+    offered = _offered_to(metadata)
+    per_user, gw2_open = offered.per_user, _gw2_open(offered.decided)
     # ask_stuff's, which it reads back once the turn is done; a turn run
     # without one (a test, say) has its own, so the tools always mark one.
     turn_flags = metadata.get("turn_flags")
     if turn_flags is None:
         turn_flags = _TurnFlags()
 
-    if include_file_tools or extra_tools:
-        # Memoised on the tool-set identity. Discord passes channel_id AND
-        # schedule_manager on EVERY message, so this branch always ran and the
-        # cached-agent fast path below was dead on the primary surface — each
-        # turn rebuilt the whole tool registry (including the skills/
+    if offered.with_files or offered.tools:
+        # Kept by what it was made of (_offered_to). Discord passes channel_id
+        # AND schedule_manager on EVERY message, so this branch always ran and
+        # the cached-agent fast path below was dead on the primary surface —
+        # each turn rebuilt the whole tool registry (including the skills/
         # importlib walk) and recompiled a ReAct agent before the model saw a
         # token.
-        #
-        # The key is exactly what the closure tools capture. schedule_message,
-        # list_my_schedules and cancel_reminder are bound to channel_id and
-        # user_id, so those MUST be in the key or one person would inherit
-        # another's schedule tools. schedule_manager is keyed by identity
-        # because it is a process singleton; the cached closures hold a strong
-        # reference to it, so its id cannot be recycled underneath us. And
-        # what _per_user_tools decided, so a change in who is offered what
-        # (the owner, say) is never served a tool set built before it. And
-        # the relay tool's account and server (plan 12): user_id is resolved,
-        # so two accounts linked to one person share it, and a channel id
-        # says nothing of a DM's server. And whether it is the desk: the web
-        # chat has no channel either, and none of these tools. And whether the
-        # polls' tools are there, and the events', which are bound to nothing.
-        cache_key = (include_file_tools, channel_id, user_id, id(schedule_manager), decided, relay_key,
-                     at_the_desk, has_polls, has_events)
         with _AGENT_CACHE_LOCK:
-            cached = _AGENT_CACHE.get(cache_key)
+            cached = _AGENT_CACHE.get(offered.key)
         if cached is None:
-            tools_desc = get_conversation_tools_description(
-                include_file_tools=include_file_tools,
-                extra_tools=extra_tools or None,
-            )
-            active_tools = [tool_info[0] for tool_info in tools_desc.values()]
-            cached = (get_system_description(tools_desc),
+            system_prompt, active_tools = _prompt_with(offered)
+            cached = (system_prompt,
                       create_agent(ollama_instance, tools=active_tools,
                                    middleware=_agent_middleware()))
             with _AGENT_CACHE_LOCK:
@@ -1840,7 +1925,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
                 # before this cache existed.
                 if len(_AGENT_CACHE) >= _AGENT_CACHE_MAX:
                     _AGENT_CACHE.pop(next(iter(_AGENT_CACHE)))
-                _AGENT_CACHE[cache_key] = cached
+                _AGENT_CACHE[offered.key] = cached
         system_prompt, agent = cached
     else:
         system_prompt = CACHED_SYSTEM_PROMPT

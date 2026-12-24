@@ -2190,9 +2190,14 @@ class TestTheGateInTheExecutor(_ExecutorCase):
 
     def test_the_call_site_passes_the_turn_s_surface_and_privacy(self):
         tree = ast.parse((REPO / "mister_fritz.py").read_text(encoding="utf-8"))
-        executor = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "executor")
-        [call] = [n for n in ast.walk(executor) if isinstance(n, ast.Call)
-                  and getattr(n.func, "id", None) == "_per_user_tools"]
+        parts = {n.name: n for n in tree.body if isinstance(n, ast.FunctionDef)}
+
+        def calls(where, name):
+            return [n for n in ast.walk(where) if isinstance(n, ast.Call) and getattr(n.func, "id", None) == name]
+        [asked] = calls(parts["executor"], "_offered_to")
+        self.assertEqual(([ast.unparse(a) for a in asked.args], asked.keywords), (["metadata"], []))
+        [call] = calls(tree, "_per_user_tools")
+        self.assertEqual(calls(parts["_offered_to"], "_per_user_tools"), [call])
         self.assertEqual([ast.unparse(a) for a in call.args], ["user_id"])
         self.assertEqual({k.arg: ast.unparse(k.value) for k in call.keywords},
                          {"surface": "metadata.get('surface')", "private": "metadata.get('private') is True"})

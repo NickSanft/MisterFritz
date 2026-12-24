@@ -178,13 +178,24 @@ E1's settings go in **before E2**. Today each turn's re-read throws the old chec
 
 ### E2. The changing words last (M; two or three commits)
 
-1. **The system message is his character and tools alone**, the same for every message in a conversation. Memories, profile, desk note, the `/gw2` command just run and the Guild Wars 2 notes (which gear, where from, what went wrong, stats) move into the framing of the person's last message (`_framed_for_model`), marked as what Fritz knows and not as what they said.
-2. **They fit.** Eight memories at most, about 1,500 characters, and none that is too far from what was said; the cut-off is set from the distances in the owner's store, without reading what is in it. The profile goes in once. The `search_memories` tool keeps its thirty.
+_Built on 24 December, in four commits; the model probe and the ten messages below are still to run, on the owner's say._
+
+1. **The system message is his character and tools alone** ✔, the same for every message in a conversation. Memories, profile, desk note, the `/gw2` command just run and the Guild Wars 2 notes (which gear, where from, what went wrong, stats) move into the framing of the person's last message (`_framed_for_model`), marked as what Fritz knows and not as what they said (`KNOWN_NOTE`).
+2. **They fit** ✔. Eight memories at most, about 1,500 characters (`MEMORY_INJECT_MAX_CHARS`, 4,000 before), and none that is too far from what was said. The profile goes in once. The `search_memories` tool keeps its thirty.
+   - How far is too far was set from the distances in the owner's store, on a copy, without reading what is in it: of 53 memories, the one nearest to each thing they had said lay 0.78 from it (the median; 95% within 1.04), and the one nearest to questions of no concern to them 1.0. So 1.0 is the bound, for `mxbai-embed-large`; another embedder has none.
+   - A long memory, a conversation's summary of 1,700 characters say, is cut to 600, or one alone would take the room of all. His own search still finds the whole.
+   - The last message with everything in it, at 4.3 characters a token: 730 tokens at the desk and 570 on Discord, 960 with two stat combinations named, 1,500 with the whole list of them. Only that last goes over.
    - The stat combinations are 2,665 characters, most of the room there is. A turn that names some gets those alone; the whole list is given only where none is named.
-   - `channel_poll` is offered wherever `create_poll` is, so the tools stay the same: it says itself when there is no poll.
-3. **The conversation is cut in steps.** Once past 4,096 tokens, `_history_window` drops the oldest messages one turn at a time, so the front changes every turn. It drops to about 3,000 instead, then stays put for several turns.
-4. **The warm-up reads his real prompt.** Today it reads filler that no message can use and that then holds 916 MiB in the cache. The start does the first message's reading instead, for the place he is asked in most: the tools differ between the desk, a direct message and a server's channel. The filler stays as the way back when his prompt can't be built.
-5. Plan 18's sentence is corrected.
+   - `channel_poll` is offered wherever `create_poll` is, so the tools stay the same: it says itself when there is no poll. So is the relay tool on a voice note or a picture alone, where it refuses, as nobody typed a name.
+   - **One case is left as it is:** a turn that shows him somebody else's words (a forward, or a reply to another's message) has no relay tool and no files, by the owner's rule in plan 23. It and the message after it are read whole.
+   - One that asks for *other* combinations than the one it names ("like Viper's, but with toughness") still gets the whole list: `gw2_stats` finds them by name alone.
+   - The profile's long lists are cut to the newest 300 characters of each, and his own search finds the whole.
+3. **The conversation is cut in steps** ✔. Once past 4,096 tokens, `_history_window` dropped the oldest messages one turn at a time, so the front changed every turn. Now it drops to about 3,000 instead, then stays put for several turns.
+4. **The warm-up reads his real prompt** ✔ (`mister_fritz.read_his_prompt`). It read filler that no message could use and that then held 916 MiB in the cache. Now the start does the first message's reading instead, for the place he is asked in most: the tools differ between the desk, a direct message and a server's channel. The filler stays as the way back when his prompt can't be read.
+   - Where that is, the last 400 checkpoints in `fritz.db` say: each has whose turn it was and where, beside what was said, which isn't read. A brain nobody has asked anything reads it as for his owner.
+   - It comes after the embedder and, for the owner, waits for Google's tools, which are in the prompt: five seconds as a rule, and twenty at most.
+   - A turn and the warm-up choose the tools in one function (`_offered_to`), and a test has both ask a stand-in for Ollama and compares what each sent, for each of four places.
+5. Plan 18's sentence is corrected ✔.
 
 **What must not change is what he says**, so this slice is judged on that first:
 
@@ -292,6 +303,7 @@ Looked at and left, with why:
 - The README said llava is "only loaded when an image is analysed". The warm-up loads it at every start. The sentence went with E4's second half; with `gpt-oss` or `llama3.2` the warm-up still loads it.
 - With a context of the same size, two models in Ollama's log can't be told apart by it. `llava` and Gemma were loaded together for a while on 19 and 20 December, so they can share the card when enough of it is free. `ollama_costs.py` goes by what each still held.
 - `relay_store.py`'s comment calls an unclosed database connection "harmless on CPython". In Python 3.12 they wait for the garbage collector: 400 in a row went from 142 handles to 304, and all came back. No growth, so only the comment is wrong.
+- Chroma 1.5.9's search now and then doesn't find what was written after a new store's first search, until the brain is started again, though it is stored: 7 times in some 470. In a store opened again, as at every start but the first, it didn't happen in 235. Not Fritz's, and not chased further.
 - Two clips arriving first, together, could load Whisper twice. E5's lock ends that.
 
 ## Decisions to record (proposed for `DECISIONS.md`, continuing from 73)
