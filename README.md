@@ -137,6 +137,34 @@ both roles, which pulled memories out of the turns as well. Add
 `gpt-oss` never unloads, and replies start within about a second. Five minutes
 after he stops, Ollama lets go of it.
 
+**To keep down the RAM Ollama holds** (optional), give Ollama two settings of
+its own. For each prompt it has read it keeps what would let it go on from
+there, in the PC's RAM and beside what a model takes of the graphics card: with
+Gemma 4 it was seen to hold 17.6 GiB of them. `LLAMA_ARG_CTX_CHECKPOINTS=8` is how
+many states of one prompt it keeps (32 without it), and
+`LLAMA_ARG_CACHE_RAM=4096` how many MiB of other prompts (8192). Over the same
+ten messages Gemma 4's process then held at most 5.6 GiB of RAM, not 9.2, and
+answered as soon. Now and then a conversation picked up again is read afresh,
+which takes about a second. They are for everything Ollama runs, not only Fritz.
+
+- **Windows:** as below, then quit Ollama by its icon near the clock, and start
+  it again.
+
+  ```powershell
+  setx LLAMA_ARG_CTX_CHECKPOINTS 8
+  setx LLAMA_ARG_CACHE_RAM 4096
+  ```
+
+- **Linux:** `sudo systemctl edit ollama`, with an `Environment="…"` line for
+  each under `[Service]`, then `sudo systemctl restart ollama`.
+- **macOS:** `launchctl setenv` with each name and value, then quit Ollama and
+  start it again.
+
+They go to Ollama, so in Fritz's `.env` they do nothing. Ollama hands them on to
+the server it runs, but its documents list neither, so an update could stop
+heeding them: [`scripts/ollama_costs.py`](#what-does-he-cost-this-pc) says what
+it holds, and the most it may.
+
 **Minimum for text-only operation (no image gen, no GPU):**
 - 16 GB RAM
 - Use `FAST_OLLAMA_MODEL` for both thinking and fast roles (set both env vars to `llama3.2`)

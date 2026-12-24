@@ -130,7 +130,7 @@ The page stops only for a fullscreen window, the lock screen or the display off.
 
 ### E1. Cap the model server, and let go when he stops (M; three commits, and a setting on the owner's PC)
 
-1. **Two settings for Ollama** (set on the owner's PC on 24 December; what Fritz says of them is not written yet): `LLAMA_ARG_CTX_CHECKPOINTS=8` and `LLAMA_ARG_CACHE_RAM=4096`. At most 8 × 320 MiB and 4 GiB: 6.5 GiB, not 17.6.
+1. **Two settings for Ollama** (set on the owner's PC on 24 December) ✔: `LLAMA_ARG_CTX_CHECKPOINTS=8` and `LLAMA_ARG_CACHE_RAM=4096`. At most 8 × 320 MiB and 4 GiB: 6.5 GiB, not 17.6.
    - They go in Windows' own user variables, then Ollama is quit and started again. The brain's `.env` can't carry them, as Ollama is a program of its own.
    - Ollama hands its whole environment to `llama-server`, which reads both. That is in the source of the versions here (0.40.25 and its llama.cpp), and Ollama's maintainers advise the second one in their issues. The server's log has said *of 8* and *4096 MiB* since they were set. Ollama's docs list neither, so an update could change it: `ollama_costs.py` says what the server reports.
    - **Not lower.** One saved prompt with eight checkpoints is about 3 GiB (Gemma's largest with eight, in the logs, is 3,082 MiB), and one larger than the cache is never saved. Fewer than eight checkpoints could lose the one E2 needs during a turn with several tool calls.

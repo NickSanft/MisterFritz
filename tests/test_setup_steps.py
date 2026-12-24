@@ -251,9 +251,10 @@ class TestLookingForOllama(StepCase):
 
     def test_which_addresses_are_this_pc(self):
         for host, here in (("http://127.0.0.1:1", True), ("http://localhost", True), ("http://[::1]:1", True),
-                           ("http://127.0.0.2", True), ("http://10.0.0.1", False), ("http://a-pc", False)):
+                           ("http://127.0.0.2", True), ("http://10.0.0.1", False), ("http://a-pc", False),
+                           (None, True), ("localhost", True), ("a-pc:11434", False)):
             with self.subTest(host=host):
-                self.assertIs(setup_steps._on_this_pc(host), here)
+                self.assertIs(setup_steps.on_this_pc(host), here)
 
     def test_an_address_that_is_no_web_address(self):
         for host in ("file:///C:/Windows/win.ini", "ftp://127.0.0.1", "http://", "a-pc:port", "http://[::1"):

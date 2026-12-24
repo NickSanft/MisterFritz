@@ -48,6 +48,12 @@ import urllib.request
 from typing import Callable, Iterator, NamedTuple
 
 OLLAMA_HOST = "http://127.0.0.1:11434"
+# Two settings of Ollama's own server that keep down the RAM it holds for old
+# prompts: at most this many checkpoints of each (32 without it), and this many
+# MiB of prompts put by (8192). They cover all that Ollama runs, so they are
+# offered and never set unasked: scripts/setup.py prints them, and the README
+# says what they do.
+OLLAMA_MEMORY = {"LLAMA_ARG_CTX_CHECKPOINTS": "8", "LLAMA_ARG_CACHE_RAM": "4096"}
 # His whole context: the persona, the tools and the memories are past what
 # Ollama gives a model by default, and what doesn't fit it drops unasked.
 CONTEXT = 32768
@@ -126,8 +132,9 @@ def _base_url(host: str | None) -> str:
     return parts.geturl().rstrip("/")
 
 
-def _on_this_pc(url: str) -> bool:
-    host = urllib.parse.urlsplit(url).hostname or ""
+def on_this_pc(host: str | None) -> bool:
+    """Whether the Ollama at `host`, as people write it, is this PC's own."""
+    host = urllib.parse.urlsplit(_base_url(host)).hostname or ""
     try:
         return host == "localhost" or ipaddress.ip_address(host).is_loopback
     except ValueError:
@@ -140,7 +147,7 @@ def _ollama(url: str, path: str, body: dict | None = None, timeout: float = _TIM
         request = urllib.request.Request(url + path, data=data, headers={"Content-Type": "application/json"})
         # An office's proxy knows nothing of this PC's own Ollama, and Windows'
         # list of exceptions needn't have 127.0.0.1.
-        direct = [urllib.request.ProxyHandler({})] if _on_this_pc(url) else []
+        direct = [urllib.request.ProxyHandler({})] if on_this_pc(url) else []
         return urllib.request.build_opener(*direct).open(request, timeout=timeout)
     except urllib.error.HTTPError:
         raise

@@ -271,7 +271,8 @@ class TestTheWholeWizard(WizardCase):
         with tempfile.TemporaryDirectory() as tmp, \
                 patch.object(fritz_setup, "ENV_PATH", Path(os.path.realpath(tmp)) / ".env"), \
                 patch.object(fritz_setup.sys, "argv", ["setup.py"]), \
-                patch.object(fritz_setup, "cuda_hint"), patch("builtins.print"):
+                patch.object(fritz_setup, "cuda_hint"), \
+                patch.object(fritz_setup, "memory_hint") as self.memory_hint, patch("builtins.print"):
             if env:
                 fritz_setup.ENV_PATH.write_text(env, encoding="utf-8")
             self.asked(fritz_setup.main, discord=MagicMock(return_value=BOT), ollama=self.ollama,
@@ -291,6 +292,7 @@ class TestTheWholeWizard(WizardCase):
         written = self.wizard("".join(f"{k}={v}\n" for k, v in kept.items()), confirms=[True, True, True])
         self.assertEqual({k: written.get(k) for k in kept}, kept)
         self.ollama.assert_called_once_with("http://a-pc:11434")
+        self.memory_hint.assert_called_once_with("http://a-pc:11434")
         self.assertEqual([c.args[:2] for c in self.models.call_args_list],
                          [([name], "http://a-pc:11434") for name in ("gpt-oss", "llama3.2", "llava", "mxbai-embed-large")])
         self.assertEqual(written["VISION_MODEL"], "")
@@ -392,6 +394,51 @@ class TestWhatHeThinksWith(WizardCase):
             self.assertIn(name, fritz_setup.setup_steps.MODELS)
         source = (_SETUP_PATH.parents[1] / "fritz_utils.py").read_text(encoding="utf-8")
         self.assertIn(f'"THINKING_OLLAMA_MODEL", "{fritz_setup.GEMMA}")', source)
+
+
+class TestOllamasMemory(unittest.TestCase):
+    """Two settings of Ollama's own, printed and never set (plan 26, E1)."""
+    HERE = "http://127.0.0.1:11434"
+
+    def said(self, system: str = "Windows", host: str = HERE, **there) -> str:
+        unset = {name: "" for name in fritz_setup.setup_steps.OLLAMA_MEMORY}
+        with patch.dict(os.environ, {**unset, **there}), patch.object(fritz_setup.platform, "system", return_value=system), \
+                patch.object(fritz_setup, "_NO_COLOR", True), patch("sys.stdout", new_callable=io.StringIO) as out:
+            before = dict(os.environ)
+            fritz_setup.memory_hint(host)
+            self.assertEqual(dict(os.environ), before)
+            return out.getvalue()
+
+    def test_as_each_system_takes_them(self):
+        for system, lines in (
+                ("Windows", ("    setx LLAMA_ARG_CTX_CHECKPOINTS 8\n", "    setx LLAMA_ARG_CACHE_RAM 4096\n", "quit Ollama")),
+                ("Darwin", ("    launchctl setenv LLAMA_ARG_CTX_CHECKPOINTS 8\n", "    launchctl setenv LLAMA_ARG_CACHE_RAM 4096\n",
+                            "quit Ollama")),
+                ("Linux", ('      Environment="LLAMA_ARG_CTX_CHECKPOINTS=8"\n', '      Environment="LLAMA_ARG_CACHE_RAM=4096"\n',
+                           "systemctl edit ollama", "systemctl restart ollama"))):
+            with self.subTest(system=system):
+                said = self.said(system)
+                for line in lines:
+                    self.assertIn(line, said)
+                self.assertIn("not only Fritz", said)
+                self.assertEqual(("setx" in said, "launchctl" in said, "systemctl" in said),
+                                 (system == "Windows", system == "Darwin", system == "Linux"))
+
+    def test_one_that_is_there_is_left_out(self):
+        said = self.said(LLAMA_ARG_CTX_CHECKPOINTS="16")
+        self.assertNotIn("setx LLAMA_ARG_CTX_CHECKPOINTS", said)
+        self.assertIn("setx LLAMA_ARG_CACHE_RAM 4096", said)
+        self.assertEqual(self.said(LLAMA_ARG_CTX_CHECKPOINTS="16", LLAMA_ARG_CACHE_RAM="1").splitlines()[-1],
+                         "✓ The two settings that keep it down are there already.")
+
+    def test_an_ollama_elsewhere_is_not_this_pcs_to_set(self):
+        self.assertEqual(self.said(host="http://a-pc:11434"), "")
+
+    def test_the_readme_gives_the_same_two(self):
+        readme = (_SETUP_PATH.parent.parent / "README.md").read_text(encoding="utf-8")
+        for name, value in fritz_setup.setup_steps.OLLAMA_MEMORY.items():
+            self.assertIn(f"`{name}={value}`", readme)
+            self.assertIn(f"  setx {name} {value}\n", readme)
 
 
 class TestGoogleStep(unittest.TestCase):

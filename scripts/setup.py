@@ -19,6 +19,7 @@ What it does:
   4. Prompts for a Discord bot token, and has Discord check it.
   5. Asks whether the bot's owner is you, or for your Discord user ID.
   6. Writes a complete .env file (backing up any existing one).
+  7. Prints how to keep down the RAM Ollama holds, which is yours to do.
 
     python scripts/setup.py --google
 
@@ -376,6 +377,35 @@ def cuda_hint() -> None:
         warn("CUDA not available. Image generation and TTS will fall back to CPU (slow).")
 
 
+# ── Step 8: Ollama's memory (informational only) ─────────────────────────────
+
+def memory_hint(host: str) -> None:
+    """The two settings that cap the RAM Ollama holds for old prompts, as this
+    system takes them. Not set here: they are for all that Ollama runs."""
+    if not setup_steps.on_this_pc(host):
+        return  # What is set here wouldn't reach it.
+    section("Ollama's memory (optional)")
+    wanted = {name: value for name, value in setup_steps.OLLAMA_MEMORY.items() if not os.environ.get(name)}
+    if not wanted:
+        success("The two settings that keep it down are there already.")
+        return
+    info("Ollama keeps old prompts in the PC's RAM. Over the same ten messages Gemma 4 held")
+    print("  up to 9.2 GiB of it, and 5.6 with these set, and was as quick. They are for")
+    print("  everything you run with Ollama, not only Fritz:")
+    print()
+    system = platform.system()
+    if system == "Linux":
+        print("    sudo systemctl edit ollama       and in it, under [Service]:")
+        for name, value in wanted.items():
+            print(f'      Environment="{name}={value}"')
+        print("    sudo systemctl restart ollama")
+        return
+    for name, value in wanted.items():
+        print(f"    setx {name} {value}" if system == "Windows" else f"    launchctl setenv {name} {value}")
+    print()
+    print("  Then quit Ollama, by its icon near the clock, and start it again.")
+
+
 # ── Main flow ────────────────────────────────────────────────────────────────
 
 # ── --google: the owner's Google, read-only (plan 14 PR 16) ─────────────────
@@ -465,6 +495,7 @@ def main() -> None:
     root_user = gather_root_user(existing.get("ROOT_USER") or None, bot and bot["owner"])
 
     cuda_hint()
+    memory_hint(host)
 
     write_env({
         **existing,
