@@ -265,6 +265,49 @@ class TestTheMemories(_Files):
         with contextlib.closing(sqlite3.connect(queue)) as conn:
             self.assertEqual(conn.execute("SELECT operation, COUNT(*) FROM embeddings_queue GROUP BY 1").fetchall(), [(3, 20_000)])
 
+    def index_files(self):
+        return sorted(Path(self.chroma).glob("*/data_level0.bin")) + sorted(Path(self.chroma).glob("*/length.bin"))
+
+    def test_the_room_an_index_was_made_with_is_cleared(self):
+        """Chroma writes that as it finds it in the memory of the process, and
+        nothing reads it: words he was to forget may be in it."""
+        level0, lengths = self.index_files()
+        for path in (level0, lengths):
+            self.assertGreater(path.stat().st_size, 300)
+            with open(path, "r+b") as f:
+                f.seek(100)
+                f.write(SECRET.encode())
+        sizes = [path.stat().st_size for path in (level0, lengths)]
+        privacy.forget_memories("discord-1")
+        self.assertLessEqual({"data_level0.bin", "length.bin"}, set(self.found()))
+        traces.tidy()
+        self.assertEqual((self.found(), self.marks()), ({}, []))
+        self.assertEqual([path.read_bytes() for path in (level0, lengths)], [bytes(size) for size in sizes])
+        self.assert_all_there(self.vectorstore.collection)
+
+    def test_one_with_vectors_in_it_is_left_as_it_is(self):
+        many = range(1000, 2010)
+        self.vectorstore.collection.upsert(ids=[f"more{n}" for n in many], embeddings=[_vector(n) for n in many],
+                                           documents=["x"] * len(many), metadatas=[{"namespace": "discord-3"}] * len(many))
+        level0, lengths = self.index_files()
+        before = [path.read_bytes() for path in (level0, lengths)]
+        self.assertGreater(len(before[0]), 1000 * 32 * 4)
+        privacy.forget_memories("discord-1")
+        traces.tidy()
+        self.assertEqual((self.marks(), [path.read_bytes() for path in (level0, lengths)]), ([], before))
+
+    def test_one_being_written_is_left_to_the_next_time(self):
+        level0, _ = self.index_files()
+        level0.write_bytes(b"\1" * 900)
+        with patch.object(chroma_file.time, "sleep", lambda _s: level0.write_bytes(b"\2" * 900)), \
+                self.assertRaisesRegex(sqlite3.OperationalError, "its index was being written"):
+            chroma_file.work("afresh", os.path.join(self.chroma, "chroma.sqlite3"), 1)
+        self.assertEqual(level0.read_bytes(), b"\2" * 900)
+        # And whoever waits to add something has its turn.
+        self.add("next", 3, "discord-2", "likes cake")
+        chroma_file.work("afresh", os.path.join(self.chroma, "chroma.sqlite3"), 1)
+        self.assertEqual(level0.read_bytes(), bytes(900))
+
     def test_a_queue_that_is_busy_is_left_to_the_night(self):
         real = self.vectorstore.collection.delete
         with contextlib.closing(sqlite3.connect(os.path.join(self.chroma, "chroma.sqlite3"))) as other, \
