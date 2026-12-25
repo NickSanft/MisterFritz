@@ -10,6 +10,7 @@ import json
 import logging
 import pathlib
 import re
+import types
 import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
@@ -455,6 +456,12 @@ class TestTheOneShotReminderBelongsToWhoeverAskedForIt(unittest.TestCase):
             4242, self.CALLER, 10, "stand up", mention=None)
         self.assertIn("ab12cd34", reply)
 
+    def test_with_nothing_to_say_there_is_none(self):
+        """It would come as a bare mention, or not at all."""
+        for nothing in ("", " \n"):
+            self.assertIn("nothing in it to say", self._tool().invoke({"delay_minutes": 10, "message": nothing}))
+            self.manager.schedule_once.assert_not_called()
+
     def test_he_is_told_that_his_words_are_posted_as_they_are(self):
         self.assertIn("nothing is looked up or worked out then", self._tool().description)
 
@@ -667,6 +674,31 @@ class TestHisDeskNote(unittest.TestCase):
             self._leave("a very private kettle")
             self._leave("a very private kettle", user_id="")
         self.assertNotIn("private kettle", "\n".join(logs.output))
+
+
+class TestTheDocumentsAreNotReadOutForAStranger(unittest.TestCase):
+    """Whoever wrote the page, or the message he replies to, could have him
+    look in the owner's documents and say what is there, in a channel."""
+
+    def _asked(self, *, shared=False, **flags):
+        config = {"metadata": {"turn_flags": types.SimpleNamespace(**flags)}}
+        with patch.object(agent_tools.fritz_utils, "DOCUMENTS_SHARED", shared), \
+                patch.object(agent_tools.document_engine, "query_documents", return_value="900 a month") as looked:
+            said = agent_tools.search_documents.invoke({"query": "the rent"}, config=config)
+        self.assertEqual(looked.called, said == "900 a month")
+        return said
+
+    def test_not_on_a_turn_with_what_others_wrote(self):
+        self.assertEqual(self._asked(read_the_web=True), agent_tools.google_mcp.NO_DOCUMENTS_THEN)
+        self.assertIn(agent_tools.google_mcp.NO_DOCUMENTS_THEN, agent_tools.NOT_THIS_TURN, "nor is it asked for again")
+
+    def test_on_any_other_and_once_they_are_everybodys(self):
+        for turn in ({"read_the_web": False}, {}, {"read_the_web": True, "shared": True}):
+            with self.subTest(**turn):
+                self.assertEqual(self._asked(**turn), "900 a month")
+        with patch.object(agent_tools.document_engine, "query_documents", return_value="900 a month"):
+            self.assertEqual(agent_tools.search_documents.invoke({"query": "the rent"}), "900 a month")
+        self.assertEqual(set(agent_tools.search_documents.args), {"query"}, "he isn't shown the rest")
 
 
 if __name__ == "__main__":

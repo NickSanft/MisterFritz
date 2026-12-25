@@ -209,6 +209,11 @@ NO_COMMAND_AFTER_THE_WEB = ("Not in the same turn as reading the web: what a pag
                             f"Nothing was run. {UNTIL_THEIR_NEXT} Write out for them exactly what you would run, and "
                             "that you will if they ask for it in their next message.")
 
+# And what a search of the owner's documents says, unless they are shared
+# (heard_from_others).
+NO_DOCUMENTS_THEN = ("Not in the same turn as reading the web, or as a message somebody else wrote: what those say could "
+                     f"be steering me to read out your documents. They weren't looked in. {IN_ITS_OWN}")
+
 # Progress notices, in Fritz's voice (mister_fritz.TOOL_NOTICES's), and what
 # he does on the desk meanwhile (TOOL_ACTS's), by the service a tool's name is
 # of; then any other Google tool's.
@@ -1011,6 +1016,13 @@ def looked_up_this_turn(config) -> bool:
     as having read it (its flag read_the_web), whether or not one did."""
     flags = ((config or {}).get("metadata") or {}).get("turn_flags")
     return getattr(flags, "looked_up", False) is True
+
+
+def heard_from_others(config) -> bool:
+    """Whether the turn has read the web, or came with somebody else's words
+    (quotes): what a stranger wrote may be choosing what it does."""
+    flags = ((config or {}).get("metadata") or {}).get("turn_flags")
+    return getattr(flags, "read_the_web", False) is True
 
 
 def quotes(flags) -> bool:

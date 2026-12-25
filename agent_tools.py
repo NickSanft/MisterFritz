@@ -448,16 +448,22 @@ def generate_image(prompt: str):
 
 
 @tool(parse_docstring=True)
-def search_documents(query: str):
+def search_documents(config: RunnableConfig, query: str):
     """
     Use this tool to get information when the user asks about the description provided in the prompt.
 
     Args:
+    config: The RunnableConfig.
     query: The question or search term to look for in the documents that match the search_documents description.
 
     Returns:
     string: The answer derived from the documents.
     """
+    # Kept for the owner, they aren't looked in for a page he read, nor for
+    # somebody else's message that came with the turn: either may have been
+    # written to have him read them out where others are.
+    if not fritz_utils.DOCUMENTS_SHARED and google_mcp.heard_from_others(config):
+        return google_mcp.NO_DOCUMENTS_THEN
     with time_tool("search_documents"):
         return document_engine.query_documents(query)
 
@@ -799,6 +805,8 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
         refused = _no_reminder(user_id, config, GW2_NO_REMINDER)
         if refused:
             return refused
+        if not message.strip():
+            return "Failed to schedule: there is nothing in it to say."
         try:
             # Who asked, for it to mention: the turn's own, never of the
             # tool's, whose closure serves everyone linked to `user_id`.
@@ -1024,7 +1032,7 @@ POLL_NOT_REMOVED = ("FAILED: not in the same turn as reading the web or their ma
 # and closes.
 NOT_THIS_TURN = (
     google_mcp.NOT_AFTER_THE_WEB, google_mcp.NOT_WITH_A_QUOTE, google_mcp.NOT_AFTER_READING,
-    google_mcp.NO_COMMAND_AFTER_THE_WEB,
+    google_mcp.NO_COMMAND_AFTER_THE_WEB, google_mcp.NO_DOCUMENTS_THEN,
     GW2_NO_WEB, GW2_NO_MEMORY, GW2_NO_NOTE, GW2_NO_REMINDER, GW2_NO_DESK_REMINDER, GW2_NO_RELAY,
     QUOTED_NO_MEMORY, QUOTED_NO_NOTE, GW2_PERHAPS_NO_MEMORY, GW2_PERHAPS_NO_NOTE,
     RELAY_AFTER_READING, POLL_AFTER_THE_WEB,

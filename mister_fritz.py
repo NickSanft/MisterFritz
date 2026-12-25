@@ -2171,6 +2171,9 @@ def executor(state: EnhancedState, config: RunnableConfig):
                                     if turn_flags.quoted and (tool_name in QUOTED_REFUSING
                                                               or google_mcp.is_tool(tool_name)):
                                         continue
+                                    if (tool_name == "search_documents" and turn_flags.read_the_web
+                                            and not fritz_utils.DOCUMENTS_SHARED):
+                                        continue
                                     if turn_flags.gw2_perhaps and tool_name in QUOTED_REFUSING:
                                         continue
                                     # A Google notice only for a tool this turn

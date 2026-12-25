@@ -701,8 +701,12 @@ class TestExecutorTokenStreaming(unittest.TestCase):
         self.assertEqual(agent_tools.QUOTED_REFUSING, {"desk_note", "save_memory"})
         with patch.object(mister_fritz.google_mcp, "is_tool", lambda name: name == "roll_dice"), \
                 patch.dict(mister_fritz.TOOL_NOTICES, roll_dice="Looking at your mail."):
-            self.assertEqual(self._told("desk_note", "save_memory", "roll_dice", "search_web", turn_flags=flags),
-                             [("read", None), said["search_web"]])
+            self.assertEqual(self._told("desk_note", "save_memory", "roll_dice", "search_documents", "search_web",
+                                        turn_flags=flags), [("read", None), said["search_web"]])
+        # The owner's documents he would look in, were they everybody's.
+        # (Not offered them here, for the turn to be the recording agent's.)
+        with patch.multiple(mister_fritz.fritz_utils, DOCUMENTS_SHARED=True, may_search_documents=lambda who: False):
+            self.assertEqual(self._told("search_documents", turn_flags=flags), [("read", None), said["search_documents"]])
         # With no Guild Wars 2 in the turn, each as before.
         self.assertEqual(self._told("desk_note", "save_memory", turn_flags=mister_fritz._TurnFlags()),
                          [("place", "desk"), said["desk_note"], ("write", None), said["save_memory"]])

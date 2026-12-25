@@ -1563,9 +1563,11 @@ class ScheduledRepliesWithoutPreviews(_Loaded):
         self.assertEqual([c.kwargs.get("suppress_embeds") for c in channel.send.call_args_list], [True, True])
         # Anyone else's, as ever.
         channel.send.reset_mock()
-        sink.mention = None
+        sink = scheduler.DiscordChannelSink(bot=None, channel_id=1)
+        sink.channel = channel
         asyncio.run(sink.deliver("discord-999", "hello", schedule_id="s2"))
-        channel.send.assert_called_once_with("hello")
+        [said] = channel.send.call_args_list
+        self.assertEqual((said.args, set(said.kwargs)), (("hello",), {"nonce"}))
 
 
 class DiscordWithoutPreviews(unittest.IsolatedAsyncioTestCase):
