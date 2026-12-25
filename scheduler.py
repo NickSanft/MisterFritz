@@ -65,7 +65,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 
 import fritz_utils
 from bot_adapters import fritz_error, split_into_chunks
-from fritz_utils import MAX_SCHEDULES_PER_USER, SCHEDULE_DB, SCHEDULE_MIN_DELAY_MIN, MessageSource, resolve_identity
+from fritz_utils import MAX_SCHEDULES_PER_USER, SCHEDULE_DB, MessageSource, resolve_identity
 import identity_store
 import traces
 import uploads
@@ -73,7 +73,7 @@ import uploads
 logger = logging.getLogger(__name__)
 
 _INTERVAL_RE = re.compile(r'^(\d+)([mhd])$')
-_LONGEST_MIN = 3650 * 24 * 60       # ten years; Windows' clock ends in the year 3000
+LONGEST_MIN = 3650 * 24 * 60       # ten years; Windows' clock ends in the year 3000
 
 # The channel of a reminder set at the desk, which has none: no Discord id is 0.
 THE_DESK = 0
@@ -245,15 +245,26 @@ def _made_at(created_at: str) -> datetime | None:
     return at if at.tzinfo else at.replace(tzinfo=timezone.utc)
 
 
-def next_time(at: str, now: datetime | None = None) -> datetime:
-    """The next time it is `at` in SCHEDULE_TIMEZONE: "15:00" or "3:00 PM",
+def next_time(at: str, now: datetime | None = None, zone: str | None = None) -> datetime:
+    """The next time it is `at` in `zone`, or SCHEDULE_TIMEZONE: "15:00" or "3:00 PM",
     after a day if it isn't the next one ("tomorrow", "friday",
     "2026-12-24"). Worked out here, not by the model, which gets it wrong.
     "Tonight" is from five in the evening to five in the morning.
 
+    One with an offset of its own ("2026-12-24T09:00+01:00") is by that.
+
     Raises ValueError for one that can't be read, or that has passed, or
     that doesn't say which half of the day it is in ("3:00")."""
-    now = _there(now or datetime.now(timezone.utc), fritz_utils.SCHEDULE_TIMEZONE)
+    zone = zone or fritz_utils.SCHEDULE_TIMEZONE
+    now = _there(now or datetime.now(timezone.utc), zone)
+    try:
+        exact = datetime.fromisoformat(at.strip())
+    except ValueError:
+        exact = None
+    if exact is not None and exact.tzinfo is not None:
+        if exact <= now:
+            raise ValueError(f"{moment(exact, zone)} has passed")
+        return exact.astimezone(timezone.utc)
     read = _AT_RE.fullmatch(at.strip().lower())
     day, clock = read.groups() if read else (None, "")
     if day != "tonight" and _EITHER_HALF.fullmatch(clock):
@@ -291,7 +302,7 @@ def next_time(at: str, now: datetime | None = None) -> datetime:
             found = datetime.combine(on, clock.replace(fold=fold), tzinfo=now.tzinfo).astimezone(timezone.utc)
             if found > now:
                 return found
-    raise ValueError(f"{moment(found, fritz_utils.SCHEDULE_TIMEZONE)} has passed")
+    raise ValueError(f"{moment(found, zone)} has passed")
 
 
 def as_kept(schedule: dict) -> str:
@@ -508,8 +519,8 @@ class ScheduleManager:
             if not minutes:
                 # APScheduler would run it every second.
                 raise ValueError(f"'{schedule_expr.strip()}' is no time at all. The shortest interval is '1m'.")
-            if minutes > _LONGEST_MIN:
-                raise ValueError(f"'{schedule_expr.strip()}' is too long an interval. The longest is '{_LONGEST_MIN // 1440}d'.")
+            if minutes > LONGEST_MIN:
+                raise ValueError(f"'{schedule_expr.strip()}' is too long an interval. The longest is '{LONGEST_MIN // 1440}d'.")
             return IntervalTrigger(minutes=minutes,
                                    start_date=(made or datetime.now(timezone.utc)) + timedelta(minutes=minutes))
 
@@ -906,19 +917,16 @@ class ScheduleManager:
         self,
         channel_id: int,
         user_id: str,
-        delay_minutes: int,
+        at: datetime,
         prompt: str,
         mention: int | None = None,
     ) -> str:
-        """Have `prompt` posted once, as it is, after delay_minutes, however late the PC's sleep or a
+        """Have `prompt` posted once, as it is, `at` that moment, however late the PC's sleep or a
         restart makes it. `mention` is the Discord account that asked, which it mentions in a server."""
-        if delay_minutes < SCHEDULE_MIN_DELAY_MIN:
-            raise ValueError(f"Delay must be at least {SCHEDULE_MIN_DELAY_MIN} minute(s).")
-        run_at = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
-        schedule_id = self._keep_once(user_id, channel_id, prompt, run_at, mention)
+        schedule_id = self._keep_once(user_id, channel_id, prompt, at, mention)
         self._set_since.add(schedule_id)
-        self._book_once(schedule_id, user_id, channel_id, prompt, mention, run_at)
-        logger.info("One-shot task %s for %s in %dm", schedule_id, user_id, delay_minutes)
+        self._book_once(schedule_id, user_id, channel_id, prompt, mention, at)
+        logger.info("One-shot task %s for %s at %s", schedule_id, user_id, at.isoformat(timespec="minutes"))
         return schedule_id
 
     def _book_once(self, schedule_id: str, user_id: str, channel_id: int, words: str, mention: int | None,

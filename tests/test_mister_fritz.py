@@ -1454,6 +1454,7 @@ class TestAgentCache(unittest.TestCase):
         self.assertFalse(three & set(offered[-1]))
         ask(surface="discord", channel_id=100)
         self.assertIn("current Discord channel", offered[-1]["schedule_message"])
+        self.assertIn("never work out the one from the other", " ".join(offered[-1]["schedule_message"].split()))
         ask(surface="desk", private=True)
         self.assertEqual(len(offered), 3, "the desk's is kept")
 
@@ -1627,7 +1628,8 @@ class TestTheOwnersDeskNote(unittest.TestCase):
         # (relay_message's are someone's message); Google's and Guild Wars 2's
         # are found by name (google_mcp.is_tool, gw2_tools.is_tool;
         # test_gw2_tools.TestTheFailureLog).
-        self.assertEqual(mister_fritz._WORDS_TOOLS, frozenset({"desk_note", "relay_message", "create_poll", "propose_event"}))
+        self.assertEqual(mister_fritz._WORDS_TOOLS, frozenset({"desk_note", "relay_message", "create_poll", "propose_event",
+                                                               "schedule_message"}))
 
     def test_the_note_is_left_through_a_real_agent_and_its_turn_s_desk_since(self):
         """The tool reads desk_since from the config the agent hands it (the

@@ -65,23 +65,28 @@ def _record_tool(name: str) -> None:
     METRICS.increment(f"tool.{name}")
 
 
+def _zone_named(timezone_name: str) -> ZoneInfo | None:
+    """The zone of that IANA name, or None for one nobody knows."""
+    try:
+        return ZoneInfo(timezone_name)
+    except (KeyError, ValueError, OSError):
+        # Windows' files take any spelling of one; elsewhere "asia/tokyo"
+        # is another name.
+        return next((ZoneInfo(known) for known in available_timezones() if known.casefold() == timezone_name.casefold()), None)
+
+
 def _zone(timezone_name: str = "") -> ZoneInfo:
     """The zone of that IANA name; without one, or with one nobody knows, the
     zone he keeps time in (SCHEDULE_TIMEZONE)."""
     if timezone_name:
-        try:
-            return ZoneInfo(timezone_name)
-        except (KeyError, ValueError, OSError):
-            # Windows' files take any spelling of one; elsewhere "asia/tokyo"
-            # is another name.
-            for known in available_timezones():
-                if known.casefold() == timezone_name.casefold():
-                    return ZoneInfo(known)
-            # Its length alone at WARNING: the model's words, which on a turn
-            # that has read the owner's mail may be the mail's (google_mcp).
-            logger.warning("Unknown timezone (%d characters), falling back to %s", len(timezone_name),
-                           fritz_utils.SCHEDULE_TIMEZONE)
-            logger.debug("Unknown timezone %r", timezone_name)
+        zone = _zone_named(timezone_name)
+        if zone is not None:
+            return zone
+        # Its length alone at WARNING: the model's words, which on a turn
+        # that has read the owner's mail may be the mail's (google_mcp).
+        logger.warning("Unknown timezone (%d characters), falling back to %s", len(timezone_name),
+                       fritz_utils.SCHEDULE_TIMEZONE)
+        logger.debug("Unknown timezone %r", timezone_name)
     return ZoneInfo(fritz_utils.SCHEDULE_TIMEZONE)
 
 
@@ -800,37 +805,84 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
     real id.
 
     Its words are written now and posted as they are (scheduler._say), as the
-    desk's are.
+    desk's are, and at a clock time as they said it, as the desk's are: with
+    minutes alone the model did the sum, and was hours out.
     """
 
     @tool
-    def schedule_message(delay_minutes: int, message: str, config: RunnableConfig) -> str:
-        """Schedule a one-time message to be sent in the current Discord channel after a delay.
-        Use this when the user asks you to remind them of something or say something in N minutes.
-        delay_minutes must be a positive integer.
+    def schedule_message(message: str, config: RunnableConfig, delay_minutes: int | None = None,
+                         at: str | None = None, timezone_name: str | None = None) -> str:
+        """Schedule a one-time message to be sent in the current Discord channel, at a time or after a delay.
+        Use this when the user asks you to remind them of something, or to say something later.
         message: what you will say to them then, whole and in your own words ("It is time to stretch
         your legs."). It is posted just as you write it: nothing is looked up or worked out then. For
         something to be done or looked up at a time, they have /schedule add, which repeats: say so.
+        Give one of these two, whichever they said, and never work out the one from the other:
+        delay_minutes: how long from now, in minutes: 30 for "in half an hour".
+        at: a time on their clock, "15:00" or "3:00 PM", never "3:00" alone, for the next time it is that.
+        For another day put the day first: "tomorrow 09:00", "friday 09:00" or "2026-12-24 09:00".
+        timezone_name: only if they named another place's clock ("3 PM Paris time"): "Europe/Paris", with
+        at as they said it.
         The answer gives the time as <t:...> tags. Tell them the time with those, copied exactly:
         Discord shows each reader the day and time where they are."""
         refused = _no_reminder(user_id, config, GW2_NO_REMINDER)
         if refused:
             return refused
-        if not message.strip():
-            return "Failed to schedule: there is nothing in it to say."
         try:
+            if not message.strip():
+                raise ValueError("there is nothing in it to say")
+            moment = _reminder_time(delay_minutes, at, timezone_name)
             # Who asked, for it to mention: the turn's own, never of the
             # tool's, whose closure serves everyone linked to `user_id`.
             asker = (config.get("metadata") or {}).get("discord_id")
-            sid = schedule_manager.schedule_once(channel_id, user_id, delay_minutes, message, mention=asker)
+            sid = schedule_manager.schedule_once(channel_id, user_id, moment, message, mention=asker)
             from scheduler import stamp
-            at = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
-            return f"Scheduled (ID: {sid}) for {stamp(at)}."
+            return f"Scheduled (ID: {sid}) for {stamp(moment)}."
+        except OverflowError:
+            return "Failed to schedule: that is too far off."
+        except ValueError as e:
+            return f"Failed to schedule: {e}."
         except Exception as e:
-            logger.warning("schedule_message tool failed: %s", e)
-            return f"Failed to schedule: {e}"
+            # Its name alone: the words are theirs.
+            logger.warning("schedule_message failed: %s", type(e).__name__)
+            return "Failed to schedule: the reminders can't be written to just now."
 
+    schedule_message.description += _whose_clock()
     return schedule_message
+
+
+def _reminder_time(delay_minutes: int | None, at: str | None, timezone_name: str | None = None) -> datetime:
+    """When a reminder is for: `at`, a clock time as they said it, which code
+    makes a moment of (scheduler.next_time), by the clock of that zone if one
+    is named, or in `delay_minutes`. Raises
+    ValueError saying what is wrong with it, or OverflowError if it is
+    further off than a schedule may be."""
+    import scheduler
+    now = datetime.now(timezone.utc)
+    if at and at.strip():
+        # Some models give both, the one they don't mean as 0.
+        if delay_minutes:
+            raise ValueError("give delay_minutes or at, not both")
+        name = (timezone_name or "").strip()
+        zone = _zone_named(name) if name else None
+        if name and zone is None:
+            raise ValueError(f"I don't know the time zone {name!r}: one like \"Europe/Paris\"")
+        moment = scheduler.next_time(at, zone=zone and zone.key)
+        # A clock is read to the minute: "15:00" will do at 14:59:30.
+        if moment - now < timedelta(minutes=SCHEDULE_MIN_DELAY_MIN - 1):
+            raise ValueError(f"that is too soon: {SCHEDULE_MIN_DELAY_MIN} minutes from now at the least")
+    elif delay_minutes is None or delay_minutes < SCHEDULE_MIN_DELAY_MIN:
+        raise ValueError(f"it needs a time: at, or delay_minutes of {SCHEDULE_MIN_DELAY_MIN} or more")
+    else:
+        moment = now + timedelta(minutes=delay_minutes)
+    if moment - now > timedelta(minutes=scheduler.LONGEST_MIN):
+        raise OverflowError
+    return moment
+
+
+def _whose_clock() -> str:
+    """Whose clock `at` is read by: the brain's, which may not be theirs."""
+    return f"\nWithout timezone_name a time given as at is read in {fritz_utils.SCHEDULE_TIMEZONE}."
 
 
 def _no_reminder(user_id: str, config, in_gw2: str) -> str | None:
@@ -868,16 +920,18 @@ def make_desk_reminder_tool(user_id: str, schedule_manager) -> BaseTool:
 
     @tool
     def schedule_message(message: str, config: RunnableConfig, delay_minutes: int | None = None,
-                         at: str | None = None) -> str:
+                         at: str | None = None, timezone_name: str | None = None) -> str:
         """Set a reminder that shows on the user's desktop, in your speech bubble, at a time.
         Use this whenever they ask you to remind them of something or to say something later: without
         it nothing will come, so never say you will remind them unless it has answered "Set".
         message: what you will say to them then, whole and in your own words ("It is time to stretch
         your legs."). It is shown just as you write it: nothing is looked up or worked out then.
-        Give one of these two:
-        delay_minutes: in how many minutes.
-        at: the time on their clock, "15:00" or "3:00 PM", never "3:00" alone, for the next time it is that.
+        Give one of these two, whichever they said, and never work out the one from the other:
+        delay_minutes: how long from now, in minutes: 30 for "in half an hour".
+        at: a time on their clock, "15:00" or "3:00 PM", never "3:00" alone, for the next time it is that.
         For another day put the day first: "tomorrow 09:00", "friday 09:00" or "2026-12-24 09:00".
+        timezone_name: only if they named another place's clock ("3 PM Paris time"): "Europe/Paris", with
+        at as they said it.
         It comes once. You can't set one that repeats here: say so if they ask for one. Tell them the
         day and time the answer gives."""
         refused = _no_reminder(user_id, config, GW2_NO_DESK_REMINDER)
@@ -890,14 +944,7 @@ def make_desk_reminder_tool(user_id: str, schedule_manager) -> BaseTool:
                 raise ValueError("there is nothing in it to say")
             if len(words) > DESK_REMINDER_MAX_CHARS:
                 raise ValueError(f"it is too long: {DESK_REMINDER_MAX_CHARS} characters at most")
-            if at and at.strip():
-                if delay_minutes:
-                    raise ValueError("give delay_minutes or at, not both")
-                moment = scheduler.next_time(at)
-            elif delay_minutes is None or delay_minutes < SCHEDULE_MIN_DELAY_MIN:
-                raise ValueError(f"it needs a time: at, or delay_minutes of {SCHEDULE_MIN_DELAY_MIN} or more")
-            else:
-                moment = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
+            moment = _reminder_time(delay_minutes, at, timezone_name)
             sid = schedule_manager.remind(user_id, moment, words)
             return (f"Set (ID: {sid}) for {scheduler.moment(moment, fritz_utils.SCHEDULE_TIMEZONE)}. "
                     "It will show on their desktop then.")
@@ -910,9 +957,7 @@ def make_desk_reminder_tool(user_id: str, schedule_manager) -> BaseTool:
             logger.warning("the desk's schedule_message failed: %s", type(e).__name__)
             return "FAILED, nothing is set: the reminders can't be written to just now."
 
-    # Whose clock `at` is read by: the brain's, which may not be the desk's.
-    schedule_message.description += (f"\nA time given as at is read in {fritz_utils.SCHEDULE_TIMEZONE}: if they "
-                                     "are somewhere else, give theirs as it is there.")
+    schedule_message.description += _whose_clock()
     return schedule_message
 
 

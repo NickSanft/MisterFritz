@@ -514,13 +514,14 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 
 | Variable | Default | Description |
 |---|---|---|
-| `SCHEDULE_MIN_DELAY_MIN` | `1` | Minimum delay in minutes for a one-shot reminder. |
+| `SCHEDULE_MIN_DELAY_MIN` | `1` | How soon a one-shot reminder may be, in minutes from when it is asked for. |
 | `MAX_SCHEDULES_PER_USER` | `10` | Recurring schedules per person. An abuse cap; raise it for a trusted server. |
 
 - **What comes on Discord is a new message**, so it notifies whoever has notifications on there; while he works on it he is seen typing. A one-off reminder ("remind me in ten minutes") also mentions you in a server, and only you. What `/schedule add` makes doesn't, unless you set its `ping`. In a DM neither needs to.
 - **An interval** is a number and `m`, `h` or `d` (`30m`, `2h`, `1d`), from a minute to ten years, and counts from when it was made, whenever he was last started.
 - **A cron** is five fields: minute, hour, day, month and day of the week (`0 9 * * mon-fri`). Its hours are in `SCHEDULE_TIMEZONE`, kept with it. Days of the week can be names or numbers, where `0` and `7` are Sunday, and are kept as names. A schedule made before he read them so (the changelog says from which version) with a number there still runs a day later than the number says (`1` on a Tuesday), as it always has; `/schedule list` shows when, and making it again puts it right.
 - **A one-off reminder is his own words**, written as he sets it and posted as they are: nothing is looked up when it fires and no model runs. What is to be done or looked up at a time is for `/schedule add`.
+- **It is for when you say**: "in half an hour", "at 3 pm", "tomorrow at 9". A time of day is by the clock of `SCHEDULE_TIMEZONE`, so if you mean another place's, say so ("at 3 pm in Paris"). The time he answers with is shown where you are.
 - **If the PC sleeps** through its moment, a one-off reminder comes as the PC wakes, and says when it was for; what `/schedule add` makes still runs if it is within three hours of it, once however many it missed, and otherwise waits for its next time. While Discord or the network is away he tries again, for ten minutes, or with a one-off reminder until it is posted.
 - **If he is started again**, what `/schedule add` makes goes on, but not what fell due while he was off; a one-off reminder is kept in `fritz.db` until it is posted, so one that fell due meanwhile comes as he starts, and says when it was for. Without Discord it shows at a desk of yours, as one [set there](#reminders-at-the-desk) does.
 - **To see what is set**, or take one away: `/schedule list`, which has the one-off ones too, or ask him. They don't count toward `MAX_SCHEDULES_PER_USER`.
@@ -1028,7 +1029,7 @@ A desktop app that asks for widgets is fed them by the brain over the same socke
 Ask him at the desktop app to remind you of something ("in half an hour", "at 3", "tomorrow at 9", "on Friday at 9") and it shows in his bubble there when the time comes, with Discord or without, whichever way the brain runs.
 
 - **He writes the words as he sets it**, and they are shown as he wrote them. Nothing is looked up when it fires and no model runs, so it is on time even while he is answering something else or Ollama is off.
-- **The time is worked out in code**, in `SCHEDULE_TIMEZONE`, and he tells you the day and the time it is set for.
+- **The time is worked out in code**, in `SCHEDULE_TIMEZONE` or by the clock of a place you name, and he tells you the day and the time it is set for.
 - **It waits for you.** It is kept in `fritz.db` until his bubble has shown it on a desk of yours (sent it, for an app from before this), so a restart loses none. One that falls due while the brain is off, the PC asleep or the app closed, or that he was holding back when you closed him, comes once it can, and says when it was for.
 - **Ask him what is set, or to cancel one.** They are also in `/schedule list` if the desk is linked to your Discord identity, on the admin panel's *Schedules*, and in `/export`; `/forget schedules` removes them. They don't count toward `MAX_SCHEDULES_PER_USER`.
 - **It comes once.** Reminders that repeat are still made with `/schedule add` on Discord.

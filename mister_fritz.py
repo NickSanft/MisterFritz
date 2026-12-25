@@ -1816,7 +1816,7 @@ def _offered_to(metadata: dict, soon: bool = False) -> _Offered:
         else:
             extra_tools["schedule_message"] = (
                 make_schedule_message_tool(user_id, channel_id, schedule_manager),
-                "Schedule a one-time message to be sent in the current channel after N minutes.",
+                "Schedule a one-time message to be sent in the current channel, in N minutes or at a time they name.",
             )
         extra_tools["list_my_schedules"] = (
             make_list_schedules_tool(user_id, schedule_manager),
@@ -2873,14 +2873,15 @@ def _is_transient(exc: BaseException) -> bool:
 _MENTIONS_A_PATH = re.compile(r"[A-Za-z]:[\\/]|/[^\s]*/|\\\\")
 
 
-# Tools whose arguments are words never logged (desk_note's note; every
+# Tools whose arguments are words never logged (desk_note's note; what a
+# reminder is to say; every
 # Google tool's, whose arguments are the owner's searches and whose errors may
 # quote the owner's mail; and every Guild Wars 2 tool's, which name a
 # person's characters): a failure of one is logged by name (a Google or GW2
 # tool's counted as Google's or GW2's, by no name of its own), never with its
 # error's content, which for a bad call is LangGraph's "Error invoking tool
 # ... with kwargs {...}".
-_WORDS_TOOLS = frozenset({"desk_note", "relay_message", "create_poll", "propose_event"})
+_WORDS_TOOLS = frozenset({"desk_note", "relay_message", "create_poll", "propose_event", "schedule_message"})
 
 
 def _words_tool(name: str) -> bool:

@@ -465,9 +465,33 @@ class TestTheOneShotReminderBelongsToWhoeverAskedForIt(unittest.TestCase):
 
     def test_the_caller_is_who_the_job_runs_as(self):
         reply = self._tool().invoke({"delay_minutes": 10, "message": "stand up"})
-        self.manager.schedule_once.assert_called_once_with(
-            4242, self.CALLER, 10, "stand up", mention=None)
+        due = datetime.now(timezone.utc) + timedelta(minutes=10)
+        (where, who, at, words), kwargs = self.manager.schedule_once.call_args
+        self.assertEqual((where, who, words, kwargs), (4242, self.CALLER, "stand up", {"mention": None}))
+        self.assertTrue(timedelta(0) <= due - at < timedelta(seconds=20), at)
         self.assertIn("ab12cd34", reply)
+
+    def test_at_a_clock_time_as_they_said_it(self):
+        """With minutes alone the model did the sum, and "tomorrow at 9" came
+        hours early while he said nine."""
+        with patch.object(agent_tools.fritz_utils, "SCHEDULE_TIMEZONE", "Europe/Paris"):
+            tool = self._tool()
+            nine = datetime(2035, 12, 24, 8, 0, tzinfo=timezone.utc)
+            # Some models give both, the one they don't mean as 0.
+            for minutes in (None, 0):
+                reply = tool.invoke({"at": "2035-12-24 9:00 AM", "delay_minutes": minutes, "message": "tea"})
+                self.assertEqual(self.manager.schedule_once.call_args.args[2], nine)
+                self.assertIn(f"for <t:{int(nine.timestamp())}:F>", reply)
+            # By another place's clock, worked out here too: he left it out.
+            tool.invoke({"at": "2035-12-24 9:00 AM", "timezone_name": "asia/tokyo", "message": "tea"})
+            self.assertEqual(self.manager.schedule_once.call_args.args[2], datetime(2035, 12, 24, 0, 0, tzinfo=timezone.utc))
+            self.manager.schedule_once.reset_mock()
+            self.assertIn("I don't know the time zone 'Middle-earth'",
+                          tool.invoke({"at": "2035-12-24 9:00 AM", "timezone_name": "Middle-earth", "message": "tea"}))
+            self.manager.schedule_once.assert_not_called()
+        said = " ".join(tool.description.split())
+        self.assertIn("never work out the one from the other", said)
+        self.assertIn("is read in Europe/Paris", said)
 
     def test_with_nothing_to_say_there_is_none(self):
         """It would come as a bare mention, or not at all."""
@@ -497,7 +521,7 @@ class TestTheOneShotReminderBelongsToWhoeverAskedForIt(unittest.TestCase):
         self.assertAlmostEqual(int(read.group(1)), due.timestamp(), delta=20)
         self.assertIn("copied exactly", " ".join(tool.description.split()))
         # And not of what the turn hands it.
-        self.assertEqual(set(tool.args), {"delay_minutes", "message"})
+        self.assertEqual(set(tool.args), {"message", "delay_minutes", "at", "timezone_name"})
 
     def test_no_placeholder_identity_survives(self):
         """The specific regression: the value must be the caller's, and must
@@ -516,12 +540,42 @@ class TestTheOneShotReminderBelongsToWhoeverAskedForIt(unittest.TestCase):
         self.manager.schedule_once.assert_not_called()
         self.assertIn("don't know who is asking", reply)
 
-    def test_a_scheduling_failure_is_still_reported_not_raised(self):
+    def test_what_cant_be_set_says_why_and_sets_nothing(self):
         tool = self._tool()
-        self.manager.schedule_once.side_effect = ValueError("Delay must be at least 1 minute(s).")
-        reply = tool.invoke({"delay_minutes": 0, "message": "x"})
-        self.assertIn("Failed to schedule", reply)
-        self.assertIn("at least 1 minute", reply)
+        for args, why in (({}, "it needs a time"), ({"delay_minutes": 0}, "of 1 or more"), ({"delay_minutes": -5}, "it needs a time"),
+                          ({"at": " "}, "it needs a time"), ({"at": "15:00", "delay_minutes": 5}, "not both"),
+                          ({"at": "3:00"}, "in the morning and in the afternoon"), ({"at": "teatime"}, "I can't read 'teatime'"),
+                          ({"at": "2020-01-01 09:00"}, "has passed"), ({"delay_minutes": 10 ** 15}, "too far off")):
+            with self.subTest(args=args):
+                reply = tool.invoke({"message": "x", **args})
+                self.assertTrue(reply.startswith("Failed to schedule: "), reply)
+                self.assertIn(why, reply)
+        self.manager.schedule_once.assert_not_called()
+
+    def test_how_soon_and_how_far_off_it_may_be(self):
+        """However it is asked for."""
+        soon = datetime.now(agent_tools._zone("")) + timedelta(minutes=30)
+        with patch.object(agent_tools, "SCHEDULE_MIN_DELAY_MIN", 60):
+            for args, why in (({"delay_minutes": 59}, "of 60 or more"), ({"at": f"{soon:%Y-%m-%d %H:%M%z}"}, "too soon: 60 minutes")):
+                with self.subTest(args=args):
+                    self.assertIn(why, self._tool().invoke({"message": "x", **args}))
+                    self.manager.schedule_once.assert_not_called()
+            self.assertIn("Scheduled", self._tool().invoke({"message": "x", "at": f"{soon + timedelta(minutes=31):%Y-%m-%d %H:%M%z}"}))
+        # With the least there is, a time of day in the very next minute.
+        self.assertIn("Scheduled", self._tool().invoke(
+            {"message": "x", "at": f"{datetime.now(timezone.utc) + timedelta(seconds=20):%Y-%m-%d %H:%M:%S%z}"}))
+        for args in ({"at": "2999-01-01 09:00"}, {"delay_minutes": 11 * 366 * 24 * 60}):
+            with self.subTest(args=args):
+                self.assertIn("too far off", self._tool().invoke({"message": "x", **args}))
+                self.manager.schedule_once.assert_not_called()
+
+    def test_a_store_that_fails_is_reported_without_the_words(self):
+        tool = self._tool()
+        self.manager.schedule_once.side_effect = RuntimeError("no such row: stand up")
+        with self.assertLogs(agent_tools.logger, "WARNING") as logs:
+            reply = tool.invoke({"delay_minutes": 5, "message": "stand up"})
+        self.assertTrue(reply.startswith("Failed to schedule: "), reply)
+        self.assertNotIn("stand up", reply + " ".join(logs.output))
 
     def test_every_schedule_factory_takes_the_caller_first(self):
         """The three factories are wired on adjacent lines in
@@ -580,8 +634,10 @@ class TestAReminderSetAtTheDesk(unittest.TestCase):
     def test_at_a_time(self):
         # Some models give both, the one they don't mean as 0.
         for minutes in (None, 0):
-            self._set(at="2036-12-24 09:00", delay_minutes=minutes)
-            self.assertEqual(self.manager.remind.call_args.args[1], datetime(2036, 12, 24, 8, 0, tzinfo=timezone.utc))
+            self._set(at="2035-12-24 09:00", delay_minutes=minutes)
+            self.assertEqual(self.manager.remind.call_args.args[1], datetime(2035, 12, 24, 8, 0, tzinfo=timezone.utc))
+        self._set(at="2035-12-24 09:00", timezone_name="Asia/Tokyo")
+        self.assertEqual(self.manager.remind.call_args.args[1], datetime(2035, 12, 24, 0, 0, tzinfo=timezone.utc))
 
     def test_what_cant_be_set_says_so_and_sets_nothing(self):
         for args, why in (({}, "it needs a time"), ({"delay_minutes": 0}, "it needs a time"),
@@ -613,12 +669,13 @@ class TestAReminderSetAtTheDesk(unittest.TestCase):
         """The model is told it goes to the desktop, comes once, and that
         nothing comes without it; and not of its own config."""
         self.assertEqual(self.tool.name, "schedule_message")
-        for said in ("desktop", "It comes once", "never say you will remind them", "tomorrow 09:00"):
+        for said in ("desktop", "It comes once", "never say you will remind them", "tomorrow 09:00",
+                     "never work out the one from the other"):
             self.assertIn(said, " ".join(self.tool.description.split()))
         self.assertNotIn("Discord", self.tool.description)
         # Whose clock it is: the brain's, which may be in another zone.
         self.assertIn("is read in Europe/Paris", self.tool.description)
-        self.assertEqual(set(self.tool.args), {"message", "delay_minutes", "at"})
+        self.assertEqual(set(self.tool.args), {"message", "delay_minutes", "at", "timezone_name"})
 
     def test_the_list_says_when_each_is(self):
         self.manager.list_schedules.return_value = [

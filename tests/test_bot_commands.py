@@ -46,6 +46,10 @@ FAKE_IDENTITY = "discord-424242"
 _CHAIN = {FAKE_IDENTITY: "discord-9", "discord-9": "discord-10"}
 
 
+def in_minutes(minutes: int) -> datetime:
+    return datetime.now(timezone.utc) + timedelta(minutes=minutes)
+
+
 def _fake_interaction(username: str, user_id: int = FAKE_USER_ID) -> MagicMock:
     """Build an Interaction-like object that records the response message."""
     interaction = MagicMock()
@@ -400,8 +404,8 @@ class TestSchedulesOnDiscord(unittest.IsolatedAsyncioTestCase):
         under the account itself: both are theirs to see and to remove."""
         await self.add("1h")
         with patch.dict(fritz_utils.IDENTITY_LINKS, {FAKE_IDENTITY: "web-owner"}):
-            once = self.manager.schedule_once(4242, "web-owner", 5_000_000, "Tea.", mention=FAKE_USER_ID)
-            self.manager.schedule_once(4242, "discord-5", 5, "Not theirs.")
+            once = self.manager.schedule_once(4242, "web-owner", in_minutes(5_000_000), "Tea.", mention=FAKE_USER_ID)
+            self.manager.schedule_once(4242, "discord-5", in_minutes(5), "Not theirs.")
             (_, first), (name, about) = await self.rows()
             self.assertEqual((first.splitlines()[-1], about.splitlines()[-1]), ("the weather", "Tea."))
             self.assertIn(f"`{once}` · once, ", name)
