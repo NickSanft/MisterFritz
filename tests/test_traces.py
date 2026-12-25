@@ -19,6 +19,7 @@ from unittest.mock import MagicMock, patch
 import chromadb
 
 import bot_commands
+import chroma_file
 import fritz_utils
 import identity_store
 import privacy
@@ -253,13 +254,15 @@ class TestTheMemories(_Files):
 
     def test_a_long_queue_takes_no_time(self):
         """Chroma stands still, and he with it, for as long as this takes."""
-        with contextlib.closing(sqlite3.connect(":memory:", isolation_level=None)) as conn:
+        queue = os.path.join(self.folder, "queue.db")
+        with contextlib.closing(sqlite3.connect(queue)) as conn, conn:
             conn.execute("CREATE TABLE embeddings_queue (seq_id INTEGER PRIMARY KEY, topic TEXT, id TEXT, operation INTEGER)")
             conn.executemany("INSERT INTO embeddings_queue (topic, id, operation) VALUES ('t', ?, ?)",
                              [(str(n), operation) for operation in (2, 3) for n in range(20_000)])
-            t0 = time.monotonic()
-            traces._run_alone(conn, traces._DROP_CANCELLED)
-            self.assertLess(time.monotonic() - t0, 5)
+        t0 = time.monotonic()
+        chroma_file.work("drop", queue, 1)
+        self.assertLess(time.monotonic() - t0, 5)
+        with contextlib.closing(sqlite3.connect(queue)) as conn:
             self.assertEqual(conn.execute("SELECT operation, COUNT(*) FROM embeddings_queue GROUP BY 1").fetchall(), [(3, 20_000)])
 
     def test_a_queue_that_is_busy_is_left_to_the_night(self):
@@ -277,12 +280,42 @@ class TestTheMemories(_Files):
         self.assertEqual((self.queued(), self.found()), ({3: 4}, {}))
 
     def test_a_chroma_that_keeps_no_such_queue(self):
-        with patch.object(traces, "_DROP_CANCELLED", "DELETE FROM some_other_queue"), \
-                patch.object(traces, "_DROP_NAMES", "UPDATE collections SET some_other_column = 1"), \
-                patch.object(traces, "_MERGE_WORDS", "INSERT INTO some_other_index VALUES (1)"):
-            self.assertEqual(privacy.forget_memories("discord-1"), 4)
+        other = os.path.join(self.folder, "other.sqlite3")
+        with contextlib.closing(sqlite3.connect(other)) as conn, conn:
+            conn.execute("CREATE TABLE collections (id TEXT)")
+            conn.execute("INSERT INTO collections VALUES (?)", (SECRET,))
+            conn.execute("DELETE FROM collections")
+        for job in chroma_file.JOBS:
+            chroma_file.run(job, other, 1)
+        self.assertEqual(self.found().get("other.sqlite3"), None)
+
+    def test_nothing_but_chroma_opens_its_file_in_his_process(self):
+        """Chroma's SQLite isn't Python's: on Linux the two don't see each
+        other's locks in one process, and spoil the file."""
+        real, opened = sqlite3.connect, []
+
+        def connect(database, *args, **kwargs):
+            opened.append(os.path.basename(str(database)))
+            return real(database, *args, **kwargs)
+
+        with patch.object(sqlite3, "connect", connect):
+            privacy.forget_all("discord-1")
             traces.tidy()
-        self.assertEqual((self.marks(), self.vectorstore.collection.count()), ([], self.COUNT))
+        self.assertEqual((self.marks(), self.found()), ([], {}))
+        self.assertIn("fritz.db", opened)
+        self.assertNotIn(chroma_file.NAME, opened)
+
+    def test_a_program_that_wont_run_is_left_to_the_next_time(self):
+        for how in (patch.object(sys, "executable", os.path.join(self.folder, "no-python")),
+                    patch.object(chroma_file, "_MOST_S", 0.001),
+                    patch.object(chroma_file, "__file__", os.path.join(self.folder, "no-program.py"))):
+            with how, self.assertLogs("traces", level="WARNING") as told:
+                privacy.forget_memories("discord-1")
+                traces.tidy()
+            self.assertIn("still holds traces", told.output[-1])
+            self.assertEqual(self.marks(), ["chroma.sqlite3.untidy"])
+        traces.tidy()
+        self.assertEqual((self.marks(), self.found()), ([], {}))
 
     def test_he_never_stands_still_for_it(self):
         """Chroma waits for its file with the whole of Python held. In a
@@ -317,6 +350,7 @@ class TestTheMemories(_Files):
             tidying.join()
             print(n, len(done))
         """)], capture_output=True, text=True, timeout=40, cwd=self.folder)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
         writes, tidied = map(int, proc.stdout.split()[-2:])
         self.assertGreater(min(writes, tidied), 1, (writes, tidied, proc.stderr[-2000:]))
 

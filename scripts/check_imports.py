@@ -38,6 +38,7 @@ CORE = [
     "bring_over",
     "cards",
     "chat_auth",
+    "chroma_file",
     "companion_api",
     "companion_bind",
     "companion_protocol",

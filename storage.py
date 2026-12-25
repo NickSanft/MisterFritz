@@ -214,7 +214,7 @@ class ChromaStore(BaseStore[str, Union[str, bytes]]):
             with traces.left_in_chroma(self.persist_directory):
                 self.vectorstore.delete(ids=ids)
             # Their words are in Chroma's queue as well. After the delete, and
-            # not before it: _drop_cancelled says why.
+            # not before it: chroma_file.DROP_CANCELLED says why.
             traces.drop_queued(self.persist_directory)
         elif ids:
             self.vectorstore.delete(ids=ids)
