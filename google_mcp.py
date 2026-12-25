@@ -122,6 +122,9 @@ HIDDEN = (EMAIL_ARG, "full", "expected_sha256", *READ_ON)
 HIDDEN_IN = {"get_gmail_message_content": ("page_size",)}
 # The tools whose answer may be a saved mail's raw source (a file).
 SAVED_MAIL_TOOLS = ("get_drive_file_content",)
+# And one whose answer gives its times in UTC, whatever zone it was asked in.
+UTC_TOOLS = ("query_freebusy",)
+_UTC_TIME = re.compile(r"\b\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z\b")
 # What a tool is always called with, whatever the model asks.
 FORCED = {"get_gmail_message_content": {"full": False}}
 # What an argument is refused (no call made), and left out of its choices
@@ -716,6 +719,7 @@ class _GoogleTool(BaseTool):
             if args.get(arg) in refused:
                 raise ValueError(NOT_RAW)
         args.update(FORCED.get(self.name, {}))
+        args.update(_by_his_clock(args))
         args[EMAIL_ARG] = fritz_utils.GOOGLE_USER_EMAIL
         with _CALLING:
             # Checked as the call's turn comes: one before it may have found
@@ -749,7 +753,32 @@ class _GoogleTool(BaseTool):
                              or "Google said no, and didn't say why.")
         if self.name in SAVED_MAIL_TOOLS and _ENCODED_MAIL.search(text):
             raise ValueError(NOT_A_SAVED_MAIL)
+        if self.name in UTC_TOOLS:
+            text = _UTC_TIME.sub(lambda m: datetime.fromisoformat(m[0]).astimezone(_zone()).isoformat(), text)
         return _capped(text)
+
+
+def _by_his_clock(args: dict) -> dict:
+    """A calendar tool's time_min and time_max, where they name no zone, by
+    the brain's (SCHEDULE_TIMEZONE), with its offset: workspace-mcp reads a
+    day alone, or a time without one, in UTC, and tomorrow lost its evening.
+    A day alone is its midnight; as the end, on the day it begins, the next
+    one, else there is nothing between them."""
+    found, begins = {}, datetime.now(_zone())
+    for name in ("time_min", "time_max"):
+        said = args.get(name)
+        said = said.strip(" \"'") if isinstance(said, str) else ""
+        try:
+            at = datetime.fromisoformat(said)
+        except ValueError:
+            continue
+        if at.tzinfo is None:
+            at = at.replace(tzinfo=_zone())
+            if name == "time_max" and len(said) == 10 and at <= begins < at + timedelta(days=1):
+                at += timedelta(days=1)
+            found[name] = at.isoformat(timespec="seconds")
+        begins = at
+    return found
 
 
 def _named(given: dict, declared: tuple[str, ...]) -> dict:
@@ -826,6 +855,12 @@ def _described(text: str, hidden: tuple[str, ...]) -> str:
     return "\n\n".join(kept)
 
 
+def _without_utc(text: str) -> str:
+    """What a calendar tool says of its times, less the examples that end in
+    Z: he writes his the same way, and a day in UTC isn't the owner's."""
+    return re.sub(r"(T\d\d:\d\d:\d\d)Z\b", r"\1", text).replace(" in RFC3339 format", "")
+
+
 def _wrap(listed) -> BaseTool:
     schema = dict(listed.inputSchema or {"type": "object", "properties": {}})
     hidden = (*HIDDEN, *HIDDEN_IN.get(listed.name, ()))
@@ -834,7 +869,14 @@ def _wrap(listed) -> BaseTool:
              "properties": {k: _offered(k, v, told) for k, v in (schema.get("properties") or {}).items()
                             if k not in hidden},
              "required": [k for k in (schema.get("required") or []) if k not in hidden]}
-    return _GoogleTool(name=listed.name, description=_described(listed.description or listed.name, hidden),
+    description = _described(listed.description or listed.name, hidden)
+    if "time_min" in shown["properties"]:
+        description = (f"{_without_utc(description)}\n\nTimes are by the clock in {fritz_utils.SCHEDULE_TIMEZONE}: write "
+                       "time_min and time_max without a Z or an offset, a whole day as that day and the next.")
+        for spec in shown["properties"].values():
+            if isinstance(spec, dict) and isinstance(spec.get("description"), str):
+                spec["description"] = _without_utc(spec["description"])
+    return _GoogleTool(name=listed.name, description=description,
                        args_schema=shown, declared=tuple(schema.get("properties") or {}))
 
 

@@ -829,6 +829,66 @@ class TheWrappedTool(_Loaded):
         self.assertIn("page_size", google_mcp._wrap(listed("search_gmail_messages", paged))
                       .tool_call_schema["properties"])
 
+    @staticmethod
+    def midnight(day):
+        return google_mcp.datetime.fromisoformat(day).replace(tzinfo=google_mcp._zone()).isoformat()
+
+    def _asked(self, name="get_events", told=None, **given):
+        """What workspace-mcp is asked for, in Chicago at four in the
+        afternoon of Christmas Eve, and what he is told."""
+        times = {"time_min": {"type": "string", "description": "The start in RFC3339 format (e.g., '2024-05-12T10:00:00Z')."},
+                 "time_max": {"type": "string"}}
+        clock = type("_Then", (google_mcp.datetime,), {"now": classmethod(lambda cls, tz=None: google_mcp.datetime(
+            2026, 12, 24, 22, tzinfo=google_mcp.timezone.utc).astimezone(tz))})
+        self.calls.clear()
+        self.answers = [answer(told)] if told else []
+        with patch.object(fritz_utils, "SCHEDULE_TIMEZONE", "America/Chicago"), patch.object(google_mcp, "datetime", clock):
+            self.wrapped = google_mcp._wrap(types.SimpleNamespace(
+                name=name, inputSchema={"type": "object", "properties": times}, annotations=None,
+                description="Events.\n\nArgs:\n    time_min (str): The start in RFC3339 format (e.g., "
+                            "'2024-05-12T10:00:00Z' or '2024-05-12')."))
+            said = self.wrapped.invoke(given, config=_config())
+        asked = self.calls[0][1]
+        return (asked.get("time_min"), asked.get("time_max")) if told is None else said
+
+    def test_a_day_is_the_owners_day_and_not_utcs(self):
+        """workspace-mcp takes one with no zone for UTC's: "tomorrow" ended at
+        six in the evening."""
+        for given, asked in (
+                (("2026-12-25", "2026-12-26"), ("2026-12-25T00:00:00-06:00", "2026-12-26T00:00:00-06:00")),
+                (("2026-12-25T18:00:00", "2026-12-25T23:59:59"), ("2026-12-25T18:00:00-06:00", "2026-12-25T23:59:59-06:00")),
+                (("2026-12-25T18:00", "2026-12-25 20:30"), ("2026-12-25T18:00:00-06:00", "2026-12-25T20:30:00-06:00")),
+                (('"2026-07-04"', None), ("2026-07-04T00:00:00-05:00", None)),
+                # A day alone as its own end is that day's.
+                (("2026-12-25", "2026-12-25"), ("2026-12-25T00:00:00-06:00", "2026-12-26T00:00:00-06:00")),
+                (("2026-12-25T12:00:00", "2026-12-25"), ("2026-12-25T12:00:00-06:00", "2026-12-26T00:00:00-06:00")),
+                ((None, "2026-12-24"), (None, "2026-12-25T00:00:00-06:00")),
+                # As the clocks change, too.
+                (("2026-11-01", "2026-11-01"), ("2026-11-01T00:00:00-05:00", "2026-11-02T00:00:00-06:00"))):
+            with self.subTest(given=given):
+                self.assertEqual(self._asked(**{k: v for k, v in zip(("time_min", "time_max"), given) if v}), asked)
+
+    def test_what_names_its_zone_or_is_no_time_goes_as_it_is(self):
+        for given in (("2026-12-25T00:00:00Z", "2026-12-26T00:00:00Z"), ("2026-12-25T00:00:00+09:00", "2026-12-26T00:00:00+09:00"),
+                      ("tomorrow", "2026-13-45")):
+            with self.subTest(given=given):
+                self.assertEqual(self._asked(time_min=given[0], time_max=given[1]), given)
+
+    def test_he_is_told_whose_clock_and_shown_no_z(self):
+        self._asked()
+        told = self.wrapped.description + self.wrapped.tool_call_schema["properties"]["time_min"]["description"]
+        self.assertIn("by the clock in America/Chicago", told)
+        self.assertIn("'2024-05-12T10:00:00'", told)
+        self.assertNotIn("00Z", told)
+        self.assertNotIn("RFC3339", told)
+
+    def test_when_they_are_busy_is_told_by_that_clock(self):
+        busy = "Time range: 2026-12-25T06:00:00.000Z to 2026-12-26T06:00:00Z\n    - 2026-12-25T21:00:00Z to 2026-12-25T22:30:00Z"
+        self.assertEqual(self._asked("query_freebusy", told=busy, time_min="2026-12-25", time_max="2026-12-26"),
+                         "Time range: 2026-12-25T00:00:00-06:00 to 2026-12-26T00:00:00-06:00\n"
+                         "    - 2026-12-25T15:00:00-06:00 to 2026-12-25T16:30:00-06:00")
+        self.assertEqual(self._asked("get_events", told=busy), busy, "whose events carry their own")
+
     def test_an_argument_by_another_name_is_taken_and_one_it_lacks_refused(self):
         """As workspace-mcp takes them: a model mirroring Google's own names
         (calendarId, timeMin) is understood; one it doesn't take is refused,
@@ -839,7 +899,7 @@ class TheWrappedTool(_Loaded):
             "user_google_email": {"type": "string"}}}))
         events.invoke({"calendarId": "primary", "timeMin": "2026-12-01", "userGoogleEmail": "x@example.org"},
                       config=_config())
-        self.assertEqual(self.calls[0][1], {"calendar_id": "primary", "time_min": "2026-12-01",
+        self.assertEqual(self.calls[0][1], {"calendar_id": "primary", "time_min": self.midnight("2026-12-01"),
                                             "user_google_email": ADDRESS})
         flags = _Flags()
         # Not a name it takes; two for one; another beside the name itself
