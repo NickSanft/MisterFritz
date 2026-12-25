@@ -51,6 +51,7 @@ import contextlib
 import functools
 import logging
 import re
+import secrets
 import sqlite3
 import uuid
 from datetime import date, datetime, timedelta, timezone
@@ -328,6 +329,9 @@ class DiscordChannelSink:
     def __init__(self, bot, channel_id: int, mention: int | None = None):
         self.bot, self.channel_id, self.mention = bot, channel_id, mention
         self.channel = None
+        # What of its text is still to go, once some of it has gone.
+        self._left: list[str] | None = None
+        self._nonce = secrets.randbits(63)
 
     @property
     def private(self) -> bool:
@@ -368,22 +372,28 @@ class DiscordChannelSink:
         return self.channel.typing()
 
     async def deliver(self, identity: str, text: str, *, schedule_id: str) -> bool:
+        """Called again after it failed, it goes on from where it was: what
+        is there already isn't said twice, nor anybody mentioned twice. A
+        message whose answer was lost on the way may be there too: with the
+        nonce it had, Discord knows it for the same."""
         # The owner's turn, with Google on, may have read their mail: no
         # link previews, which would have Discord fetch a URL it holds
         # (google_mcp.quiet_links). Nothing passed otherwise, as before.
         import google_mcp
         how = {"suppress_embeds": True} if google_mcp.quiet_links(identity) else {}
         pings = {}
-        if self.mention is not None and not self.private:
+        if self._left is None and self.mention is not None and not self.private:
             # On a line of its own over several: a list or a heading that
             # comes first is one only at a line's start.
             text = f"<@{self.mention}>" + ("\n" if "\n" in text else " ") + text
             # Them alone, whoever else the text names (main_discord.make_client).
             pings["allowed_mentions"] = discord.AllowedMentions(
                 everyone=False, roles=False, replied_user=False, users=[discord.Object(self.mention)])
-        for chunk in split_into_chunks(text):
-            await self.channel.send(chunk, **how, **pings)
-            pings = {}
+        left = split_into_chunks(text) if self._left is None else self._left
+        while left:
+            await self.channel.send(left[0], nonce=self._nonce, **how, **pings)
+            self._left = left = left[1:]
+            self._nonce, pings = secrets.randbits(63), {}
         return True
 
 
@@ -504,6 +514,7 @@ class ScheduleManager:
         where the network or Discord is AWAY, and not where he is refused."""
         loop, went = asyncio.get_running_loop(), []
         until = loop.time() + POST_FOR_S
+        sinks = list(sinks)
         while sinks:
             left = []
             for sink in sinks:
@@ -544,13 +555,8 @@ class ScheduleManager:
 
         logger.info("Running scheduled task %s for %s", schedule_id, user_id)
         identity = resolve_identity(user_id)
-        sinks, ready = self._sinks(channel_id, mention), []
-        for sink in sinks:
-            try:
-                if await sink.ready(identity, schedule_id):
-                    ready.append(sink)
-            except Exception:
-                logger.exception("Schedule %s: the %s sink failed to get ready", schedule_id, sink.name)
+        sinks = self._sinks(channel_id, mention)
+        ready, away = await self._who_can_take_it(schedule_id, identity, sinks)
         loop = asyncio.get_running_loop()
         async with contextlib.AsyncExitStack() as shown:
             for sink in list(ready):
@@ -569,9 +575,10 @@ class ScheduleManager:
                 return
 
             # Private only when everywhere it may go is: Guild Wars 2's gate
-            # (gw2_tools.gate) goes by it.
-            private = all(getattr(s, "private", False) is True
-                          for s in sinks if s in ready or getattr(s, "late", False))
+            # (gw2_tools.gate) goes by it. One still away isn't known to be:
+            # its channel hasn't been found.
+            goes = [s for s in sinks if s in ready or s in away or getattr(s, "late", False)]
+            private = all(getattr(s, "private", False) is True for s in goes)
             try:
                 # A cron job has no live user object, which is exactly why the
                 # alias table exists: without it Fritz would greet the owner as
@@ -599,9 +606,38 @@ class ScheduleManager:
                 text = fritz_error("scheduled_task", e, note=(
                     f"The task you scheduled, `{schedule_id}`, did not go to plan, I'm afraid."))
 
+        async def one(sink) -> bool:
+            if sink in away and not await sink.ready(identity, schedule_id):
+                return False
+            return await sink.deliver(identity, text, schedule_id=schedule_id)
+
         # Those that were ready, and those that look again as they deliver.
-        await self._post(schedule_id, [s for s in sinks if s in ready or getattr(s, "late", False)],
-                         lambda sink: sink.deliver(identity, text, schedule_id=schedule_id))
+        await self._post(schedule_id, goes, one)
+
+    @staticmethod
+    async def _who_can_take_it(schedule_id: str, identity: str, sinks) -> tuple[list, list]:
+        """Those of `sinks` that can take it, and those that couldn't say, as
+        the network or Discord is AWAY: a DM's channel is asked of Discord
+        each time. While nothing else can take it, they are asked again, for
+        as long as it would be posted again: his turn may want the network
+        too. Something else ready, it isn't kept waiting for them."""
+        loop, ready, away = asyncio.get_running_loop(), [], list(sinks)
+        until = loop.time() + POST_FOR_S
+        while True:
+            asked, away = away, []
+            for sink in asked:
+                try:
+                    if await sink.ready(identity, schedule_id):
+                        ready.append(sink)
+                except Exception as e:
+                    if isinstance(e, AWAY):
+                        logger.warning("Schedule %s: the %s sink is away (%s)", schedule_id, sink.name, type(e).__name__)
+                        away.append(sink)
+                    else:
+                        logger.exception("Schedule %s: the %s sink failed to get ready", schedule_id, sink.name)
+            if ready or not away or loop.time() >= until:
+                return ready, away
+            await asyncio.sleep(POST_AGAIN_S)
 
     def remind(self, user_id: str, at: datetime, words: str) -> str:
         """Keep `words` to show on `user_id`'s desks at `at`, as they are.

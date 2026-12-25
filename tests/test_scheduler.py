@@ -757,13 +757,13 @@ class TestAReminderNotifies(RunTaskCase):
 
     async def test_nobody_unless_asked(self):
         [said] = await self.sent(self._channel())
-        self.assertEqual((said.args, said.kwargs), (("Tea, ma'am.",), {}))
+        self.assertEqual((said.args, set(said.kwargs)), (("Tea, ma'am.",), {"nonce"}))
 
     async def test_not_in_a_dm_which_notifies_as_it_is(self):
         import discord
         dm = MagicMock(spec=discord.DMChannel, send=AsyncMock())
         [said] = await self.sent(dm, mention=self.HER)
-        self.assertEqual((said.args, said.kwargs), (("Tea, ma'am.",), {}))
+        self.assertEqual((said.args, set(said.kwargs)), (("Tea, ma'am.",), {"nonce"}))
 
     async def test_a_list_still_begins_a_line_and_only_the_first_message_pings(self):
         first, *rest = await self.sent(self._channel(), "# Today\n" + "- tea\n" * 500, mention=self.HER)
@@ -1191,6 +1191,50 @@ class TestAOneOffReminderIsSaid(RunTaskCase):
             ask = await self._run(manager, module)
         ask.assert_called_once()
         self.assertEqual(self._said(channel), ["the reminder"] * 2)
+
+    async def test_what_is_there_already_is_not_said_again_nor_anybody_mentioned_again(self):
+        manager, module = self._manager()
+        manager.bot.get_channel.return_value = channel = self._channel()
+        parts = ["a" * 1900, "b" * 1900, "c" * 1900]
+        channel.send.side_effect = [None, OSError("no route"), OSError("no route"), None, None]
+        with patch.object(module, "POST_AGAIN_S", 0.01), self.assertLogs("scheduler", "WARNING"):
+            await self._run(manager, module, answer="\n".join(parts), mention=77)
+        said = self._said(channel)
+        self.assertEqual([one.strip()[-1] for one in said], ["a", "b", "b", "b", "c"])
+        self.assertEqual(["<@77>" in one for one in said], [True] + [False] * 4)
+        # Discord takes a message with the nonce of one it has for the same.
+        nonces = [c.kwargs["nonce"] for c in channel.send.await_args_list]
+        self.assertEqual((len(set(nonces)), nonces[1], nonces[2]), (3, nonces[3], nonces[3]))
+
+    async def test_a_dm_not_found_yet_costs_a_schedule_nothing(self):
+        """discord.py keeps no DM he hasn't written in, so it is asked for
+        each time: with the network not back yet, that day's run was gone."""
+        manager, module = self._manager()
+        channel = self._channel()
+        manager.bot.get_channel.return_value = None
+        manager.bot.fetch_channel = AsyncMock(side_effect=[OSError("no route"), OSError("no route"), channel])
+        with patch.object(module, "POST_AGAIN_S", 0.01), self.assertLogs("scheduler", "WARNING"):
+            ask = await self._run(manager, module)
+        ask.assert_called_once()
+        self.assertEqual(self._said(channel), ["the reminder"])
+        manager.bot.fetch_channel = AsyncMock(side_effect=OSError("no route"))
+        with patch.multiple(module, POST_AGAIN_S=0.01, POST_FOR_S=0.05), self.assertLogs("scheduler", "WARNING"):
+            ask = await asyncio.wait_for(self._run(manager, module), 5)
+        ask.assert_not_called()
+
+    async def test_a_desk_isnt_kept_waiting_for_it(self):
+        import companion_api
+        manager, module = self._manager()
+        channel, shown = self._channel(), []
+        manager.bot.get_channel.return_value = None
+        manager.bot.fetch_channel = AsyncMock(side_effect=[OSError("no route"), OSError("no route"), channel])
+        with patch.object(companion_api, "deliver_reminder", lambda who, text, sid: shown.append(text) or 1), \
+                patch.object(companion_api, "desks_of", lambda who: 1), \
+                patch.object(module, "POST_AGAIN_S", 0.01), self.assertLogs("scheduler", "WARNING"):
+            ask = await self._run(manager, module)
+        ask.assert_called_once()
+        self.assertIs(ask.call_args.kwargs["private"], False, "it may be a channel's, for all he knows")
+        self.assertEqual((shown, self._said(channel)), (["the reminder"], ["the reminder"]))
 
     async def test_not_where_he_is_refused_nor_for_ever(self):
         import discord
