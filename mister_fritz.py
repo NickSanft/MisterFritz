@@ -88,6 +88,7 @@ import gw2_tools
 import relay_service
 import identity_store
 import mood_tags
+import storage
 import widgets
 from observability import METRICS, init_logging
 
@@ -409,7 +410,7 @@ def _make_memory_key(summary: str) -> str:
     return f"memory_of_{slug}"[:_MEMORY_KEY_MAX]
 
 
-def _summarize_and_profile(messages: list, user_id: str | None) -> None:
+def _summarize_and_profile(messages: list, user_id: str | None, since: int | None = None) -> None:
     """The expensive half of summarisation: two LLM calls and a Chroma write.
 
     Runs off the graph thread when SUMMARIZE_ASYNC is on. Nothing downstream
@@ -423,17 +424,22 @@ def _summarize_and_profile(messages: list, user_id: str | None) -> None:
     true if someone is still watching the cost.
     """
     with METRICS.time_block("summarize_background"):
-        _summarize_and_profile_inner(messages, user_id)
+        try:
+            _summarize_and_profile_inner(messages, user_id, since)
+        except storage.Forgotten:
+            logger.info("No summary is kept: %s's memories were forgotten meanwhile", user_id)
 
 
-def _summarize_and_profile_inner(messages: list, user_id: str | None) -> None:
+def _summarize_and_profile_inner(messages: list, user_id: str | None, since: int | None) -> None:
     try:
         prompt = messages + [HumanMessage(content="Please summarize the conversation above:")]
         summary_response = ollama_instance.invoke(prompt)
         timestamp = get_current_time_internal()
         summary = f"Summary made at {timestamp} \r\n {summary_response.content}"
         logger.debug("Summary: %s", summary)
-        add_memory(user_id, _make_memory_key(summary), summary)
+        add_memory(user_id, _make_memory_key(summary), summary, since)
+    except storage.Forgotten:
+        raise
     except Exception as e:
         logger.warning("Conversation summarisation failed (non-fatal): %s", e)
         return
@@ -449,8 +455,10 @@ def _summarize_and_profile_inner(messages: list, user_id: str | None) -> None:
              "Be specific and brief; do not invent signals."),
             ("user", summary),
         ])
-        update_user_profile(user_id, signals.model_dump())
+        update_user_profile(user_id, signals.model_dump(), since)
         logger.debug("Updated user profile for %s from conversation signals", user_id)
+    except storage.Forgotten:
+        raise
     except Exception as e:
         logger.warning("User profile signal extraction failed (non-fatal): %s", e)
 
@@ -596,6 +604,7 @@ def summarize_conversation(state: EnhancedState, config: RunnableConfig):
     logger.info("Summarizing conversation")
     metadata = config.get("metadata", {})
     user_id = metadata.get("user_id")
+    since = metadata.get("memories_since")
     # Snapshot before the trim — the worker must not race the state update.
     # Without Guild Wars 2: the summary is read back in every context. Nor
     # what he said of somebody else's words: nothing of those is remembered.
@@ -618,7 +627,7 @@ def summarize_conversation(state: EnhancedState, config: RunnableConfig):
         else:
             def _worker():
                 try:
-                    _summarize_and_profile(snapshot, user_id)
+                    _summarize_and_profile(snapshot, user_id, since)
                 finally:
                     with _summarize_lock:
                         _summarize_inflight.discard(key)
@@ -627,7 +636,7 @@ def summarize_conversation(state: EnhancedState, config: RunnableConfig):
             ).start()
             METRICS.increment("summarize_backgrounded")
     else:
-        _summarize_and_profile(snapshot, user_id)
+        _summarize_and_profile(snapshot, user_id, since)
 
     # Keep the last TWO, not the last one. The trim runs after the executor has
     # appended its reply, so [:-1] left only Fritz's own AIMessage — and the
@@ -2713,6 +2722,8 @@ def ask_stuff(
             "discord_id": discord_id,
             # Its desk's forgettings as it begins (set inside the gate below).
             "desk_since": None,
+            # And its person's memories' (likewise).
+            "memories_since": None,
         }
     }
     inputs = {
@@ -2744,6 +2755,8 @@ def ask_stuff(
             # leave after (a thread the forget doesn't wait for, or a tool
             # still running once the turn is stopped) from being left.
             config["metadata"]["desk_since"] = widgets.generation(user_id_clean)
+            # So with what it, and what follows it, would remember of them.
+            config["metadata"]["memories_since"] = storage.forgets(user_id_clean)
             for s in app.stream(inputs, config=config, stream_mode="values"):
                 final_state = s
                 # pretty_print writes to stdout. It used to fire on every
@@ -2791,7 +2804,7 @@ def ask_stuff(
     # words came with: what he says of them is no fact about this person.
     if (final_text and base_prompt and not turn_flags.interrupted and not quoted
             and not (turn_flags.gw2_ran or turn_flags.gw2_in_view or turn_flags.gw2_topic or turn_flags.gw2_perhaps)):
-        extract_memories_background(user_id_clean, base_prompt, final_text)
+        extract_memories_background(user_id_clean, base_prompt, final_text, config["metadata"]["memories_since"])
 
     if turn_flags.stamped is not None:
         final_text = turn_flags.stamped

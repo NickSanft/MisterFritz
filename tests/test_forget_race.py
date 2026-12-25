@@ -17,18 +17,22 @@ a turn that never committed would leave behind.
 """
 import asyncio
 import itertools
+import json
 import sqlite3
 import threading
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import httpx
 from langchain_core.messages import HumanMessage
 
 import admin_panel
+import agent_tools
+import fritz_utils
 import mister_fritz
 import privacy
+import storage
 from fritz_utils import CHAT_DB_NAME, MessageSource
 from test_cancel import _bounded, _Harness, _Record, _SlowModel
 
@@ -333,6 +337,172 @@ class TestForgetWithNothingToWaitFor(_RaceHarness):
                 # it is cleared, CPython would release a leaked gate anyway.
                 held = threads[0] in mister_fritz.threads_in_flight()
         self.assertIs(held, False, "a gate was left held")
+
+
+class _Memories:
+    """The memory store's part that counts here: what is kept, of whom."""
+
+    def __init__(self):
+        self.kept = {}
+
+    def put(self, namespace, key, value, index=None):
+        self.kept[key] = (namespace, value)
+
+    def get(self, key):
+        return self.kept.get(key, (None, None))[1]
+
+    def delete_namespace(self, namespace):
+        gone = [key for key, (whose, _) in self.kept.items() if whose == namespace]
+        for key in gone:
+            del self.kept[key]
+        return len(gone)
+
+    def of(self, user):
+        return [value for whose, value in self.kept.values() if whose == (user,)]
+
+
+class TestWhatATurnWouldStillRemember(_RaceHarness):
+    """The facts of a turn, and a long conversation's summary, are written by
+    threads that nothing waits for. /forget all deleted the memories and then
+    waited for the turn, whose fact was stored a moment later: every time, for
+    somebody who asked while he was still answering."""
+
+    FACT = "The user is allergic to penicillin."
+
+    def setUp(self):
+        super().setUp()
+        self.memories = _Memories()
+        self.asked, self.answer = threading.Event(), threading.Event()
+        self.addCleanup(self.answer.set)
+        client = MagicMock()
+        client.Client.return_value.chat.side_effect = self._extractor
+        for where, name, value in (
+                (storage, "get_default_chroma_store", lambda: self.memories),
+                (agent_tools, "get_default_chroma_store", lambda: self.memories),
+                (agent_tools, "_ollama_client", client),
+                (agent_tools, "MEMORY_EXTRACT_MIN_USER_CHARS", 1), (agent_tools, "MEMORY_EXTRACT_MIN_REPLY_CHARS", 1),
+                (mister_fritz, "extract_memories_background", self._extract)):
+            stub = patch.object(where, name, value)
+            stub.start()
+            self.addCleanup(stub.stop)
+        self.threads = []
+
+    def _extract(self, *args):
+        self.threads.append(threading.Thread(target=agent_tools._extract_and_store_memories, args=args, daemon=True))
+        self.threads[-1].start()
+
+    def _extractor(self, **_kwargs):
+        self.asked.set()
+        self.assertTrue(self.answer.wait(15))
+        return MagicMock(message=MagicMock(content=json.dumps({"facts": [self.FACT]})))
+
+    def written(self):
+        self.answer.set()
+        for thread in self.threads:
+            thread.join(15)
+            self.assertFalse(thread.is_alive())
+
+    def test_forget_all_while_he_is_answering(self):
+        turn = self.in_flight(self.user)
+        result = _bounded(self, lambda: privacy.forget_all(self.user))
+        turn.finished()
+        self.written()
+        self.assertEqual(self.memories.of(self.user), [], "the forgotten fact came back")
+        self.assertNotIn("forget_memories", result["failed"])
+
+    def test_forget_memories_while_the_fact_is_being_drawn(self):
+        turn = self.in_flight(self.user, tokens=2)
+        turn.finished()
+        self.assertTrue(self.asked.wait(10), "no fact was being drawn")
+        _bounded(self, lambda: privacy.forget_memories(self.user))
+        self.written()
+        self.assertEqual(self.memories.of(self.user), [])
+
+    def test_the_next_turns_facts_are_kept(self):
+        """One that waited for the forget is the first of a new acquaintance."""
+        _bounded(self, lambda: privacy.forget_all(self.user))
+        self.in_flight(self.user, tokens=2).finished()
+        self.written()
+        self.assertEqual([list(value.values()) for value in self.memories.of(self.user)], [[self.FACT]])
+
+    def test_somebody_elses_are_none_of_its_concern(self):
+        turn = self.in_flight(self.user, tokens=2)
+        _bounded(self, lambda: privacy.forget_all(self.user + "9"))
+        turn.finished()
+        self.written()
+        self.assertEqual(len(self.memories.of(self.user)), 1)
+
+    def test_a_linked_accounts_forget_reaches_the_turn(self):
+        """The turn runs, and remembers, as who the account is linked to."""
+        alias = self.user + "alt"
+        with patch.object(fritz_utils, "IDENTITY_LINKS", {alias: self.user}):
+            turn = self.in_flight(self.user, user=alias, tokens=2)
+            _bounded(self, lambda: privacy.forget_all(alias))
+            turn.finished()
+            self.written()
+        self.assertEqual(self.memories.kept, {})
+
+    def test_a_summary_and_profile_under_way(self):
+        config = {"metadata": {"user_id": self.user, "memories_since": storage.forgets(self.user)}}
+        state = {"messages": [HumanMessage(content=f"line {i}", id=str(i)) for i in range(40)]}
+        for ends_in in ("the summary", "the profile"):
+            with self.subTest(ends_in=ends_in):
+                config["metadata"]["memories_since"] = storage.forgets(self.user)
+                reached, go_on = threading.Event(), threading.Event()
+
+                def model(_prompt, stop_here):
+                    if stop_here:
+                        reached.set()
+                        go_on.wait(15)
+                    return MagicMock(content="They are allergic to penicillin.",
+                                     model_dump=lambda: {"interests": ["penicillin"]})
+
+                fast = MagicMock()
+                fast.with_structured_output.return_value.invoke.side_effect = lambda p: model(p, ends_in == "the profile")
+                slow = MagicMock()
+                slow.invoke.side_effect = lambda p: model(p, ends_in == "the summary")
+                with patch.object(mister_fritz, "ollama_instance", slow), \
+                        patch.object(mister_fritz, "fast_ollama_instance", fast), \
+                        patch.object(mister_fritz, "SUMMARIZE_ASYNC", True):
+                    mister_fritz.summarize_conversation(state, config)
+                    self.assertTrue(reached.wait(10))
+                    privacy.forget_memories(self.user)
+                    go_on.set()
+                    deadline = time.monotonic() + 10
+                    while mister_fritz._summarize_inflight and time.monotonic() < deadline:
+                        time.sleep(0.01)
+                self.assertEqual(self.memories.kept, {})
+
+    def test_save_memory_after_a_forget_says_it_kept_nothing(self):
+        config = {"metadata": {"user_id": self.user, "memories_since": storage.forgets(self.user)}}
+        self.assertIn("Added memory", agent_tools.save_memory.invoke({"fact": self.FACT}, config=config))
+        privacy.forget_memories(self.user)
+        self.assertEqual(agent_tools.save_memory.invoke({"fact": self.FACT}, config=config), agent_tools.FORGOTTEN_NO_MEMORY)
+        self.assertEqual(self.memories.kept, {})
+
+    def test_a_write_that_has_begun_is_waited_for(self):
+        """Else it lands after the delete: the count was the same as it looked."""
+        begun, go_on = threading.Event(), threading.Event()
+        real = self.memories.put
+
+        def put(*args, **kwargs):
+            begun.set()
+            go_on.wait(15)
+            real(*args, **kwargs)
+
+        with patch.object(self.memories, "put", put):
+            writer = threading.Thread(target=agent_tools.add_memory, args=(self.user, "k", self.FACT, storage.forgets(self.user)))
+            writer.start()
+            self.assertTrue(begun.wait(10))
+            removed = []
+            forget = threading.Thread(target=lambda: removed.append(privacy.forget_memories(self.user)))
+            forget.start()
+            forget.join(0.2)
+            self.assertTrue(forget.is_alive(), "it didn't wait")
+            go_on.set()
+            for thread in (writer, forget):
+                thread.join(15)
+        self.assertEqual((removed, self.memories.kept), ([1], {}))
 
 
 if __name__ == "__main__":

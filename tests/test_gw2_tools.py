@@ -2608,7 +2608,7 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
         captured = []
         state = {"messages": self.thread()}
         with patch.object(mister_fritz, "SUMMARIZE_ASYNC", False), \
-                patch.object(mister_fritz, "_summarize_and_profile", lambda msgs, uid: captured.append(msgs)):
+                patch.object(mister_fritz, "_summarize_and_profile", lambda msgs, uid, since: captured.append(msgs)):
             out = mister_fritz.summarize_conversation(state, {"metadata": {"user_id": "discord-1"}})
         self.assertEqual([m.id for m in captured[0]], ["h0", "a0", "h2", "a2", "h3"])
         # The trim is what it was.
@@ -2621,7 +2621,7 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
         self.assertEqual(mister_fritz._without_gw2(list(state["messages"])), [])
         for asynchronous in (False, True):
             with self.subTest(asynchronous=asynchronous), patch.object(mister_fritz, "SUMMARIZE_ASYNC", asynchronous), \
-                    patch.object(mister_fritz, "_summarize_and_profile", lambda msgs, uid: captured.append(msgs)):
+                    patch.object(mister_fritz, "_summarize_and_profile", lambda msgs, uid, since: captured.append(msgs)):
                 out = mister_fritz.summarize_conversation(state, {"metadata": {"user_id": "discord-1"}})
                 self.assertEqual(len(out["messages"]), len(state["messages"]) - 2)
         self.assertEqual(captured, [])
@@ -2859,7 +2859,7 @@ class TestNothingCarriedOutOfIt(unittest.TestCase):
             self.assertEqual(save("Has 12 gems.", flags), agent_tools.GW2_PERHAPS_NO_MEMORY)
             add.assert_not_called()
             self.assertEqual(save("Likes tea.", mister_fritz._TurnFlags()), "Memory saved.")
-            add.assert_called_once_with("discord-1", "fact_likes_tea.", "Likes tea.")
+            add.assert_called_once_with("discord-1", "fact_likes_tea.", "Likes tea.", None)
             # A turn without flags, as before.
             self.assertEqual(save("Likes jam.", None), "Memory saved.")
         self.assertIn("Nothing is saved", agent_tools.GW2_NO_MEMORY)

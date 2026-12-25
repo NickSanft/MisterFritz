@@ -98,6 +98,9 @@ def forget_memories(user_id: str) -> int:
     punctuation the two never matched, so /forget memories reported success and
     deleted nothing. The fix was to stop transforming the id at all — both
     sides now use the identity verbatim.
+
+    Waits for no turn, but what one under way would still have remembered is
+    dropped (storage.forgetting).
     """
     # Resolved HERE, at the entry point. It used to happen inside two of
     # these functions and nowhere else, so an IDENTITY_LINKS alias was
@@ -110,10 +113,14 @@ def forget_memories(user_id: str) -> int:
         return 0
     # Lazy import: ChromaStore boots embeddings on first construction, and
     # we go through the singleton so the cost is paid once per process.
-    from storage import get_default_chroma_store
+    from storage import forgetting, get_default_chroma_store
     try:
         store = get_default_chroma_store()
-        return sum(store.delete_namespace((str(identity),)) for identity in identities)
+        removed = 0
+        for identity in identities:
+            with forgetting(str(identity)):
+                removed += store.delete_namespace((str(identity),))
+        return removed
     except Exception as e:
         raise _failed("forget_memories", ", ".join(identities), e) from e
 
@@ -497,8 +504,13 @@ def forget_all(user_id: str, schedule_manager: Any = None) -> dict:
     # IDENTITY_LINKS: under chained links (A->B, B->C), /forget all from A
     # deleted C's memories, conversation, schedules and workspace.
     operations = (
+        # Before the conversation, which waits for a turn under way: another
+        # that began in between would be given them, and its answer stands in
+        # the new conversation. And after it: that turn still had the old
+        # conversation, and what it would remember of it goes as well.
         ("memories", 0, lambda: forget_memories(user_id)),
         ("conversation_rows", 0, lambda: forget_conversation(user_id)),
+        ("memories", 0, lambda: result["memories"] + forget_memories(user_id)),
         ("schedules", 0, lambda: forget_schedules(user_id, schedule_manager)),
         ("workspace_dropped", False, lambda: forget_workspace(user_id)),
         # The display-name alias is personal data too — leaving it behind would
@@ -512,14 +524,15 @@ def forget_all(user_id: str, schedule_manager: Any = None) -> dict:
         ("gw2_key_dropped", False, lambda: forget_gw2(user_id, result)),
     )
     result: dict = {}
-    failed: list[str] = []
+    failed: dict[str, str] = {}
     for key, neutral, operation in operations:
         try:
             result[key] = operation()
+            failed.pop(key, None)       # it did, the second time
         except PrivacyOperationFailed as e:
-            result[key] = neutral
-            failed.append(e.operation)
-    result["failed"] = failed
+            result.setdefault(key, neutral)
+            failed[key] = e.operation
+    result["failed"] = list(failed.values())
     return result
 
 

@@ -20,7 +20,7 @@ import threading
 import time
 import typing
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import ANY, MagicMock, patch
 
 import httpx
 import ollama
@@ -1215,7 +1215,7 @@ class TestAskStuffIdentity(unittest.TestCase):
                 patch.object(mister_fritz, "extract_memories_background") as remembered:
             said = mister_fritz.ask_stuff("when?", mister_fritz.MessageSource.LOCAL, "discord-1", surface="discord")
         self.assertEqual((said["text"], said["bound_hit"]), ("At <t:1798131600:F>.", True))
-        remembered.assert_called_once_with("discord-1", "when?", "At eleven.")
+        remembered.assert_called_once_with("discord-1", "when?", "At eleven.", ANY)
         with patch.object(mister_fritz.app, "stream", side_effect=lambda *a, **k: iter([{"messages": [AIMessage(content="Tea.")]}])), \
                 patch.object(mister_fritz, "extract_memories_background"):
             said = mister_fritz.ask_stuff("tea?", mister_fritz.MessageSource.LOCAL, "discord-1", surface="discord")

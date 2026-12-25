@@ -37,6 +37,7 @@ from fritz_utils import (
 )
 from observability import METRICS, time_tool
 from ollama_recovery import call_with_recovery
+import storage
 from storage import get_default_chroma_store
 import google_mcp
 import gw2_tools
@@ -121,10 +122,13 @@ def search_memories_internal(config: RunnableConfig, query: str, nearest: int | 
     return json_summaries
 
 
-def add_memory(user_id: str, memory_key: str, memory_to_store: str) -> str:
-    """Store a memory for a user."""
+def add_memory(user_id: str, memory_key: str, memory_to_store: str, since: int | None = None) -> str:
+    """Store a memory for a user. Raises storage.Forgotten, and stores
+    nothing, when theirs have been forgotten since `since` (storage.forgets,
+    as its turn began)."""
     memory_dict = {memory_key: memory_to_store}
-    _get_chroma_store().put((str(user_id),), str(uuid.uuid4()), memory_dict)
+    with storage.remembering(str(user_id), since):
+        _get_chroma_store().put((str(user_id),), str(uuid.uuid4()), memory_dict)
     return "Added memory for {}: {}".format(memory_key, memory_to_store)
 
 
@@ -158,8 +162,10 @@ _EXTRACTION_SCHEMA = {
 _EXTRACTION_TOKENS = 1024
 
 
-def _extract_and_store_memories(user_id: str, user_message: str, assistant_response: str) -> None:
-    """Run a fast LLM pass to pull facts from the turn and persist them. Non-blocking caller."""
+def _extract_and_store_memories(user_id: str, user_message: str, assistant_response: str,
+                                since: int | None = None) -> None:
+    """Run a fast LLM pass to pull facts from the turn and persist them. Non-blocking caller.
+    None is kept of a turn that began before their memories were forgotten (`since`)."""
     if not user_message or not assistant_response:
         return
     # Trivial turns ("hi", "lol", "thanks") almost never carry memorable facts.
@@ -198,18 +204,21 @@ def _extract_and_store_memories(user_id: str, user_message: str, assistant_respo
         for fact in facts[:5]:  # cap at 5 per turn to avoid noise
             if isinstance(fact, str) and len(fact.strip()) > 8:
                 key = f"auto_{fact[:50].replace(' ', '_').lower()}"
-                add_memory(user_id, key, fact.strip())
+                add_memory(user_id, key, fact.strip(), since)
                 logger.debug("Auto-extracted memory for %s: %s", user_id, fact)
+    except storage.Forgotten:
+        logger.info("Nothing is remembered of a turn that %s's memories were forgotten in", user_id)
     except Exception as e:
         logger.debug("Memory extraction skipped (non-fatal): %s", e)
 
 
-def extract_memories_background(user_id: str, user_message: str, assistant_response: str) -> None:
+def extract_memories_background(user_id: str, user_message: str, assistant_response: str,
+                                since: int | None = None) -> None:
     """Spawn a daemon thread to extract memories without blocking the response."""
     import threading
     threading.Thread(
         target=_extract_and_store_memories,
-        args=(user_id, user_message, assistant_response),
+        args=(user_id, user_message, assistant_response, since),
         daemon=True,
     ).start()
 
@@ -241,8 +250,9 @@ def get_user_profile(user_id: str) -> dict:
     return {}
 
 
-def update_user_profile(user_id: str, updates: dict) -> None:
-    """Merge signal updates into the user profile and persist it.
+def update_user_profile(user_id: str, updates: dict, since: int | None = None) -> None:
+    """Merge signal updates into the user profile and persist it. As
+    add_memory, not once it has been forgotten since `since`.
 
     Automatically increments the interaction count and derives the
     relationship_level from it — those two fields are not settable via updates.
@@ -253,7 +263,7 @@ def update_user_profile(user_id: str, updates: dict) -> None:
     The failure is silent and slow — relationship_level simply stops
     progressing — so it surfaces only as Fritz never warming up to someone.
     """
-    with _PROFILE_LOCK:
+    with storage.remembering(str(user_id), since), _PROFILE_LOCK:
         _update_user_profile_locked(user_id, updates)
 
 
@@ -489,6 +499,8 @@ QUOTED_NO_MEMORY = ("Not in the same turn as a message somebody else wrote: it c
 GW2_PERHAPS_NO_MEMORY = ("Not in reply to that message: for all I can tell it is of your Guild Wars 2 account, and what I "
                          "remember reaches places your account does not. Nothing is saved. "
                          f"{google_mcp.UNTIL_THEIR_NEXT} Told in a message that is no reply, I shall keep it.")
+FORGOTTEN_NO_MEMORY = ("They have had everything I remember of them forgotten since this message began. Nothing is saved. "
+                       "Told in their next one, I shall keep it.")
 
 
 @tool(parse_docstring=True)
@@ -522,7 +534,10 @@ def save_memory(config: RunnableConfig, fact: str):
     with time_tool("save_memory"):
         user_id = config.get("metadata", {}).get("user_id", "unknown")
         key = f"fact_{fact[:50].replace(' ', '_').lower()}"
-        return add_memory(user_id, key, fact)
+        try:
+            return add_memory(user_id, key, fact, config.get("metadata", {}).get("memories_since"))
+        except storage.Forgotten:
+            return FORGOTTEN_NO_MEMORY
 
 
 # The longest side of a picture as the vision model is given it: it looks at

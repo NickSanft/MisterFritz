@@ -416,7 +416,7 @@ class TestForgetAll(unittest.TestCase):
         manager = MagicMock()
         manager.remove_all_for_user.return_value = 3
 
-        with patch.object(self.privacy, "forget_memories", return_value=10), \
+        with patch.object(self.privacy, "forget_memories", side_effect=[7, 3]), \
              patch.object(self.privacy, "forget_conversation", return_value=5), \
              patch.object(self.privacy, "forget_workspace", return_value=True), \
              patch.object(self.privacy, "forget_alias", return_value=True), \
@@ -681,6 +681,41 @@ class TestTheAggregatesStayBestEffort(PrivacyCase):
         self.assertEqual(result["memories"], 0)           # neutral, but labelled
         self.assertEqual(result["conversation_rows"], 7)  # the rest still ran
         self.assertEqual(result["relays"], 1)
+
+    def test_the_memories_go_before_the_conversation_and_after_it(self):
+        """Before: a turn that begins once the conversation is gone would be
+        given them, and its answer stands in the new one. After: a turn that
+        began before still had the old conversation to remember things of."""
+        kept, order = {"tea"}, []
+
+        def memories(_user):
+            order.append("memories")
+            gone = len(kept)
+            kept.clear()
+            return gone
+
+        def conversation(_user):
+            order.append("conversation")
+            self.assertEqual(kept, set(), "a turn now would be given them")
+            kept.add("what the last turn saved")
+            return 7
+
+        others = {name: MagicMock(return_value=0) for name in
+                  ("forget_schedules", "forget_workspace", "forget_alias", "forget_relay", "forget_gw2")}
+        with patch.multiple(self.privacy, forget_memories=memories, forget_conversation=conversation, **others):
+            result = self.privacy.forget_all("discord-1", MagicMock())
+        self.assertEqual((order, kept), (["memories", "conversation", "memories"], set()))
+        self.assertEqual((result["memories"], result["conversation_rows"], result["failed"]), (2, 7, []))
+
+    def test_a_refusal_the_second_try_made_good_is_none(self):
+        """And one the second time is, whatever the first removed."""
+        refused = self.privacy.PrivacyOperationFailed("forget_memories", RuntimeError("locked"))
+        for answers, told in (([refused, 5], (5, [])), ([5, refused], (5, ["forget_memories"])),
+                              ([refused, refused], (0, ["forget_memories"]))):
+            with self.subTest(answers=answers), patch.object(self.privacy, "forget_memories", side_effect=answers), \
+                    patch.object(self.privacy, "forget_conversation", return_value=0):
+                result = self.privacy.forget_all("discord-1")
+            self.assertEqual((result["memories"], result["failed"]), told)
 
     def test_every_refusal_is_named_not_only_the_first(self):
         with patch.multiple(self.privacy,

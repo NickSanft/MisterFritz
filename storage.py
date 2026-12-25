@@ -1,3 +1,4 @@
+import contextlib
 import json
 import sqlite3
 import threading
@@ -232,6 +233,53 @@ class ChromaStore(BaseStore[str, Union[str, bytes]]):
                 "metadata": metas[i],
             })
         return out
+
+
+# ── Remembering and forgetting somebody ──────────────────────────────────────
+# What a turn learns of somebody is written after it, by threads that ask a
+# model first, and nothing waits for them. One that began before they had
+# their memories forgotten wrote them back a moment later, and they had been
+# told that all was gone. So each forget is counted, a turn notes the count as
+# it begins, and what it would remember after another forget isn't kept.
+
+class Forgotten(Exception):
+    """This person's memories were forgotten while the turn that would have
+    one kept was under way: it goes with them."""
+
+
+_forgets: Dict[str, int] = {}
+_memory_locks: Dict[str, threading.Lock] = {}
+
+
+def _memory_lock(identity: str) -> threading.Lock:
+    # One each: a write waits for the embedder, and only its own person's
+    # forget is to wait for that. setdefault is one step for every thread.
+    return _memory_locks.setdefault(identity, threading.Lock())
+
+
+def forgets(identity: str) -> int:
+    """How often this identity's memories have been forgotten since he
+    started: `since`, for `remembering`."""
+    return _forgets.get(identity, 0)
+
+
+@contextlib.contextmanager
+def remembering(identity: str, since: Optional[int] = None):
+    """Around a write to somebody's memories. Raises Forgotten, and nothing is
+    written, when they have been forgotten since `since`."""
+    with _memory_lock(identity):
+        if since is not None and since != forgets(identity):
+            raise Forgotten("forgotten since this turn began")
+        yield
+
+
+@contextlib.contextmanager
+def forgetting(identity: str):
+    """Around the forgetting of somebody's memories: a write that has begun is
+    waited for, and one still to come is dropped."""
+    with _memory_lock(identity):
+        _forgets[identity] = forgets(identity) + 1
+        yield
 
 
 # ── Shared ChromaStore singleton ─────────────────────────────────────────────
