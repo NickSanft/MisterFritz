@@ -64,6 +64,7 @@ import speech
 # stt is safe at module level: it imports pydub (core) and defers the Whisper
 # model itself. tts is NOT — see speech.Xtts, which imports it.
 from stt import transcribe as _whisper_transcribe
+import uploads
 import voice_message
 import workspace_store
 
@@ -1339,6 +1340,7 @@ if __name__ == '__main__':
     except brain_lock.BrainBusy as e:
         logger.error("%s", e)
         sys.exit(1)
+    uploads.sweep()
     # Before anything starts a child of its own (lifeline.py says why).
     stopping = _Stop()
     lifeline.watch(stopping.ask)

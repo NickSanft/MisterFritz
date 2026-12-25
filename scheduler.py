@@ -68,6 +68,7 @@ import fritz_utils
 from bot_adapters import fritz_error, split_into_chunks
 from fritz_utils import MAX_SCHEDULES_PER_USER, SCHEDULE_DB, SCHEDULE_MIN_DELAY_MIN, MessageSource, resolve_identity
 import identity_store
+import uploads
 
 logger = logging.getLogger(__name__)
 
@@ -983,9 +984,11 @@ class ScheduleManager:
         # any future user-facing schedule listings if we add filtering there.
         try:
             self.scheduler.add_job(
-                self._wal_checkpoint,
+                self._nightly,
                 trigger=CronTrigger(hour=3, minute=0),
                 id="_internal_wal_checkpoint",
+                # However late: a PC that slept through it does it on waking.
+                misfire_grace_time=None,
                 replace_existing=True,
             )
         except Exception as e:
@@ -995,8 +998,14 @@ class ScheduleManager:
         self._started = True
         logger.info("Scheduler started, %d job(s) restored", restored)
 
+    def _nightly(self) -> None:
+        """What is done while nobody is about. Called daily by an internal
+        APScheduler job."""
+        self._wal_checkpoint()
+        uploads.sweep()
+
     def _wal_checkpoint(self) -> None:
-        """Truncate the SQLite WAL file. Called daily by an internal APScheduler job.
+        """Truncate the SQLite WAL file.
 
         Under WAL mode + heavy writes, the WAL file can grow into hundreds of
         MB before SQLite checkpoints on its own. `wal_checkpoint(TRUNCATE)`

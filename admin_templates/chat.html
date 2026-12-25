@@ -888,7 +888,7 @@
               // Kept for the sent-message card. Dimensions and format are the
               // server's reading of the actual bytes, not the file's claims.
               pendingMeta = {
-                  name: body.name || "attachment",
+                  name: body.name || "attachment", url: body.url,
                   width: body.width, height: body.height, format: body.format,
               };
               pendingRow.classList.add("active");
@@ -996,6 +996,8 @@
         textSpan.textContent = message;
         userRow._body.appendChild(textSpan);
         list.appendChild(userRow);
+        // What is shown beside the message is what goes with it (uploads.take).
+        const picture = pendingMeta ? pendingMeta.url.split("/").pop() : "";
         clearPending();
 
         const progressLines = [];
@@ -1046,12 +1048,18 @@
 
         const fd = new FormData();
         fd.append("message", message);
+        fd.append("picture", picture);
 
         fetch("/chat/stream", {
             method: "POST", body: fd, credentials: "same-origin",
             signal: abortController.signal,
         })
             .then(async (resp) => {
+                if (resp.status === 409) {
+                    body.textContent = await resp.text();
+                    textarea.value = message;
+                    return;
+                }
                 if (!resp.ok) {
                     body.textContent = "Error: HTTP " + resp.status;
                     return;

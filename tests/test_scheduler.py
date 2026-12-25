@@ -1714,6 +1714,18 @@ class TestTheInternalUpkeepJob(unittest.TestCase):
                          "the write-ahead log was not truncated")
         self.assertIn("WAL checkpoint", "; ".join(caught.output))
 
+    def test_the_nights_work(self):
+        """All of it, and late when the PC slept through the hour: APScheduler
+        drops a job a second late unless it is told not to."""
+        self.manager.start()
+        (job,) = [c for c in self.manager.scheduler.add_job.call_args_list if c.kwargs.get("id") == "_internal_wal_checkpoint"]
+        self.assertEqual((job.args[0], job.kwargs["misfire_grace_time"]), (self.manager._nightly, None))
+        with patch.object(self.manager, "_wal_checkpoint") as checkpoint, \
+                patch.object(self.sched_mod.uploads, "sweep") as sweep:
+            self.manager._nightly()
+        checkpoint.assert_called_once_with()
+        sweep.assert_called_once_with()
+
     def test_a_checkpoint_failure_is_logged_not_raised(self):
         """It runs from inside APScheduler; raising would only land in its job
         log, and the next run would try again anyway."""

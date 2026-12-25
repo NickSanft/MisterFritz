@@ -219,6 +219,8 @@ def main(argv: list[str] | None = None) -> int:
     except brain_lock.BrainBusy as e:
         logger.error("%s", e)
         return 1
+    import uploads
+    uploads.sweep()
 
     # Before anything starts a child of its own, and before the slow imports:
     # a parent gone meanwhile is noticed as soon as they are done.

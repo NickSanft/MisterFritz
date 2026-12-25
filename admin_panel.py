@@ -56,6 +56,7 @@ from bot_adapters import fritz_error
 import chat_auth
 import fritz_utils
 import privacy
+import uploads
 import workspace_store
 from fritz_utils import (
     ADMIN_PANEL_PASSWORD,
@@ -74,7 +75,6 @@ from fritz_utils import (
     __version__,
     canonical_user_id,
     resolve_identity,
-    safe_user_token,
     split_user_id,
     thread_id_for,
 )
@@ -469,7 +469,7 @@ async def users_list(request: Request) -> HTMLResponse:
 _KEPT = {
     "forget_memories": "their memories", "forget_conversation": "their conversation", "forget_schedules": "their schedules",
     "forget_workspace": "their workspace", "forget_alias": "their name", "forget_relay": "their relayed messages",
-    "forget_gw2": "their Guild Wars 2 key",
+    "forget_pictures": "their pictures", "forget_gw2": "their Guild Wars 2 key",
 }
 
 
@@ -1079,7 +1079,13 @@ async def chat_stream(request: Request) -> Response:
         return Response(status_code=413, content=f"Message longer than {CHAT_MESSAGE_MAX_CHARS} characters.")
 
     schedule_manager = _schedule_manager_from_request(request)
-    pending_images = _drain_pending_images(identity)
+    # What the page shows beside the message goes with it, and nothing else:
+    # one taken off again was still sent. A page from before it said so: all.
+    shown = {name for name in form.getlist("picture") if name} if "picture" in form else None
+    pending_images = uploads.take(identity, shown)
+    if shown and len(pending_images) < len(shown):
+        uploads.drop(pending_images)
+        return Response(status_code=409, content="That picture is no longer here. Please attach it again.")
     source = MessageSource.DISCORD_TEXT_AND_IMAGE if pending_images else MessageSource.LOCAL
     event_queue: queue.Queue = queue.Queue()
     cancel_event = threading.Event()
@@ -1149,6 +1155,7 @@ async def chat_stream(request: Request) -> Response:
             # The real exception is already in the log and the audit entry.
             event_queue.put(("error", fritz_error("chat_stream", e)))
         finally:
+            uploads.drop(pending_images)
             event_queue.put(_CHAT_STREAM_DONE)
 
     # Use a plain daemon thread (not run_in_executor) so the worker is
@@ -1263,17 +1270,14 @@ async def chat_asset(request: Request) -> Response:
     media_type = _CHAT_ASSET_CONTENT_TYPES.get(os.path.splitext(rel)[1].lower())
     if media_type is None:
         return Response(status_code=404)
-    # Must match the prefix chat_upload_image writes, which is derived from the
-    # identity — not the display name — so a rename cannot orphan an upload.
-    safe_user = safe_user_token(identity)
     for root in _chat_asset_roots():
         root_parent = os.path.dirname(root)
         full = os.path.abspath(os.path.join(root_parent, rel))
         if full == root or full.startswith(root + os.sep):
             if not os.path.isfile(full):
                 continue
-            # temp_images holds uploads, written to "temp_images/<safe_user>/"
-            # by chat_upload_image, so only the uploader may fetch their own.
+            # temp_images holds uploads, each in its person's own folder
+            # (uploads.folder), so only the uploader may fetch their own.
             # Compared as an exact directory match: the previous filename-prefix
             # form was unsafe because '_' is a legal identity character, so
             # "web-alice_" also prefixed web-alice_2's uploads.
@@ -1281,7 +1285,7 @@ async def chat_asset(request: Request) -> Response:
             # generated_image-<ts>.png with no owner recorded anywhere, so they
             # stay readable by any signed-in chat user until there is a registry.
             if os.path.basename(root) == "temp_images" and \
-                    os.path.dirname(full) != os.path.join(root, safe_user):
+                    os.path.dirname(full) != uploads.folder(identity):
                 audit_log("chat_asset_denied", user_id=identity, path=rel)
                 return Response(status_code=404)
             return FileResponse(full, media_type=media_type,
@@ -1328,22 +1332,6 @@ async def chat_forget(request: Request) -> Response:
 
 
 # ── Phase web-chat-4: file uploads ───────────────────────────────────────────
-# Pending-image registry: maps canonical identity → list of absolute paths
-# attached to the user's next chat message. Single-process, in-memory — fine for
-# the local admin/chat panel deployment model.
-_pending_images: dict[str, list[str]] = {}
-_pending_images_lock = threading.Lock()
-
-
-def _stash_pending_image(user_id: str, path: str) -> None:
-    with _pending_images_lock:
-        _pending_images.setdefault(user_id, []).append(path)
-
-
-def _drain_pending_images(user_id: str) -> list[str]:
-    with _pending_images_lock:
-        return _pending_images.pop(user_id, [])
-
 
 def _safe_filename(name: str) -> str:
     """Strip path separators and exotic punctuation from an uploaded filename.
@@ -1406,9 +1394,9 @@ def _sniff_image(raw: bytes) -> tuple[str, int, int] | None:
 
 
 async def chat_upload_image(request: Request) -> Response:
-    """Accept a multipart-form image, save it to ./temp_images/, and stash
-    the path in the per-user pending list. The next /chat/stream or
-    /chat/stream picks it up and passes as user_image_paths to ask_stuff."""
+    """Accept a multipart-form image and save it to ./temp_images/, where it
+    waits for the message it goes with: /chat/stream passes it to ask_stuff
+    as user_image_paths, and deletes it once that is over (uploads)."""
     user, _display = _chat_identity(request)
     if not user:
         return JSONResponse({"error": "not signed in"}, status_code=401)
@@ -1452,23 +1440,16 @@ async def chat_upload_image(request: Request) -> Response:
     ts = int(time.time())
     # Extension comes from what the bytes actually are, never from the client.
     safe_name = f"{_safe_stem(getattr(upload, 'filename', 'upload'))}.{canonical_ext}"
-    # Identity-derived, so chat_asset's ownership check matches even after a
-    # rename — and never contains a character Windows rejects in a path.
-    safe_user = safe_user_token(user)
     # Ownership lives in a DIRECTORY, not a filename prefix. The prefix form
     # ("<safe_user>_<ts>_<name>") could not be checked safely: '_' is a legal
     # identity character, so a startswith("web-alice_") test also matched
     # web-alice_2's uploads and let one user read another's files. A directory
-    # component can be compared with ==, which has no such ambiguity.
-    user_dir = os.path.abspath(os.path.join("temp_images", safe_user))
-    os.makedirs(user_dir, exist_ok=True)
-    target = os.path.join(user_dir, f"{ts}_{safe_name}")
-    with open(target, "wb") as f:
-        f.write(raw)
-
-    _stash_pending_image(user, target)
-    audit_log("chat_upload_image", user_id=user, result="ok",
-              path=target, bytes=len(raw))
+    # component can be compared with ==, which has no such ambiguity. It is
+    # named after the identity, so chat_asset's check matches even after a
+    # rename — and never contains a character Windows rejects in a path.
+    target = uploads.save(user, f"{ts}_{safe_name}", raw)
+    # Not its name: this line stays when the picture has gone.
+    audit_log("chat_upload_image", user_id=user, result="ok", bytes=len(raw))
     # width/height/format feed the chat's image card caption ("1440×900 · PNG").
     # They come from the sniffed bytes, not from anything the client asserted.
     return JSONResponse({

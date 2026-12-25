@@ -34,6 +34,7 @@ import prewarm
 import privacy
 import relay_store
 import scheduler
+import uploads
 
 REPO = Path(__file__).resolve().parents[1]
 
@@ -177,9 +178,10 @@ class TestWhatItStarts(_MainHarness):
         for name in ("hold", "start_metrics_server", "start_admin_panel"):
             self.started[name].side_effect = (
                 lambda *a, _name=name, **k: order.append(_name) or 8001)
-        self.assertEqual(main_local.main([]), 0)
+        with patch.object(uploads, "sweep", side_effect=lambda: order.append("sweep")):
+            self.assertEqual(main_local.main([]), 0)
         self.started["hold"].assert_called_once_with("main_local.py", fritz_utils.CHROMA_DB_PATH)
-        self.assertEqual(order, ["hold", "start_metrics_server", "start_admin_panel"])
+        self.assertEqual(order, ["hold", "sweep", "start_metrics_server", "start_admin_panel"])
 
     def test_it_serves_with_no_discord_token(self):
         self.assertEqual(main_local.main([]), 0)

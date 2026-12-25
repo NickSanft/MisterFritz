@@ -398,6 +398,19 @@ def forget_workspace(user_id: str) -> bool:
         raise _failed("forget_workspace", ", ".join(identities), e) from e
 
 
+def forget_pictures(user_id: str) -> int:
+    """Delete the pictures this person sent him in the web chat: each goes
+    once its turn is over (uploads), so what there is waits for a message.
+
+    The folder is named after the account as it signed in: see _reached_by.
+    """
+    import uploads
+    try:
+        return sum(uploads.forget(identity) for identity in _reached_by(user_id))
+    except Exception as e:
+        raise _failed("forget_pictures", user_id, e) from e
+
+
 def get_workspace_for_export(user_id: str) -> Optional[str]:
     # Resolved HERE, at the entry point. It used to happen inside two of
     # these functions and nowhere else, so an IDENTITY_LINKS alias was
@@ -519,6 +532,7 @@ def forget_all(user_id: str, schedule_manager: Any = None) -> dict:
         # Messages this person sent or received through the relay. NOT their
         # relay blocks: see forget_relay.
         ("relays", 0, lambda: forget_relay(user_id)),
+        ("pictures", 0, lambda: forget_pictures(user_id)),
         # True only when a key was deleted: the report and the warning name
         # Guild Wars 2 only to somebody who registered a key.
         ("gw2_key_dropped", False, lambda: forget_gw2(user_id, result)),

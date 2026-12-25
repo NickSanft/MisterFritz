@@ -868,6 +868,8 @@ class TestForgetAllSaysWhatItDoes(unittest.IsolatedAsyncioTestCase):
               "workspace_dropped": True, "alias_dropped": True, "relays": 404,
               # False: GW2 is named only to somebody who registered a key.
               "gw2_key_dropped": False,
+              # So are the web chat's pictures, to somebody who has some.
+              "pictures": 505,
               # Named refusals rather than zeros. Empty here: every assertion
               # in this class is about a complete run.
               "failed": []}
@@ -877,8 +879,11 @@ class TestForgetAllSaysWhatItDoes(unittest.IsolatedAsyncioTestCase):
         report = bot_commands._forget_all_report(self.RESULT)
         for line in ("memories: 101", "conversation rows: 202", "schedules: 303",
                      "workspace dropped: True", "the name I knew you by: forgotten",
-                     "relayed messages, sent and received: 404"):
+                     "relayed messages, sent and received: 404", "pictures sent in the web chat: 505"):
             self.assertIn(line, report)
+        self.assertNotIn("pictures", bot_commands._forget_all_report(dict(self.RESULT, pictures=0)))
+        self.assertIn("pictures sent in the web chat: could NOT be removed",
+                      bot_commands._forget_all_report(dict(self.RESULT, pictures=0, failed=["forget_pictures"])))
         # Each flag flipped on its own, so rendering one from the other fails.
         no_alias = bot_commands._forget_all_report(dict(self.RESULT, alias_dropped=False))
         self.assertIn("the name I knew you by: none held", no_alias)

@@ -37,6 +37,7 @@ from mister_fritz import ask_stuff
 from observability import init_logging, start_metrics_server
 from prewarm import let_go_at_the_end
 from stt import transcribe
+import uploads
 
 init_logging()
 logger = logging.getLogger(__name__)
@@ -156,6 +157,7 @@ def main():
     except brain_lock.BrainBusy as e:
         logger.error("%s", e)
         sys.exit(1)
+    uploads.sweep()
     # The owner's Google (read-only), loaded on a thread of its own: nothing
     # unless GOOGLE_MCP_ENABLED.
     google_mcp.start()

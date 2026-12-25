@@ -439,6 +439,8 @@ class TestForgetAll(unittest.TestCase):
             # purpose: a new store that forget_all forgets to report is the
             # exact under-report alias_dropped already was.
             "relays": 4,
+            # The web chat's, which wait for a message: none here.
+            "pictures": 0,
             # A Guild Wars 2 key: True only when one was deleted, so the
             # report names GW2 to nobody who never registered one.
             "gw2_key_dropped": True,
@@ -701,7 +703,7 @@ class TestTheAggregatesStayBestEffort(PrivacyCase):
             return 7
 
         others = {name: MagicMock(return_value=0) for name in
-                  ("forget_schedules", "forget_workspace", "forget_alias", "forget_relay", "forget_gw2")}
+                  ("forget_schedules", "forget_workspace", "forget_alias", "forget_relay", "forget_pictures", "forget_gw2")}
         with patch.multiple(self.privacy, forget_memories=memories, forget_conversation=conversation, **others):
             result = self.privacy.forget_all("discord-1", MagicMock())
         self.assertEqual((order, kept), (["memories", "conversation", "memories"], set()))

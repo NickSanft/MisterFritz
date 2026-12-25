@@ -342,6 +342,11 @@ def _forget_all_report(result: dict) -> str:
         value = ("could NOT be removed" if operation in refused
                  else render(result[key]))
         lines.append(f"\u2022 {label}: {value}\n")
+    # Named only to somebody who uses the web chat, where they are sent.
+    if "forget_pictures" in refused:
+        lines.append("\u2022 pictures sent in the web chat: could NOT be removed\n")
+    elif result.get("pictures"):
+        lines.append(f"\u2022 pictures sent in the web chat: {result['pictures']}\n")
     # Named only to somebody who registered a key, or when its store refused
     # and Fritz cannot say whether they had one. Nobody else hears of it.
     if "forget_gw2" in refused:

@@ -49,6 +49,7 @@ importlib.reload(fritz_utils)
 import workspace_store  # noqa: E402
 importlib.reload(workspace_store)
 import privacy  # noqa: E402
+import uploads  # noqa: E402
 importlib.reload(privacy)
 import admin_panel  # noqa: E402
 importlib.reload(admin_panel)
@@ -77,7 +78,7 @@ ALICE_FILE_PREFIX = "web-alice_"
 # Uploads live in a per-user DIRECTORY under temp_images/, not behind a
 # filename prefix — '_' is a legal identity character, so a prefix test also
 # matched web-alice_2's files. See TestChatAssetOwnership.
-ALICE_UPLOAD_DIR = "web-alice"
+ALICE_UPLOAD_DIR = os.path.basename(uploads.folder("web-alice"))
 
 
 def _login(client: TestClient, username: str = "alice",
@@ -2146,20 +2147,22 @@ class TestChatAssetOwnership(unittest.TestCase):
         client = _build_client()
         _login(client, "alice")          # identity web-alice
         # web-alice_2 is a DIFFERENT person whose identity happens to start
-        # with alice's, exactly the collision the old check missed.
-        victim_dir = os.path.join("temp_images", "web-alice_2")
-        os.makedirs(victim_dir, exist_ok=True)
-        victim = os.path.join(victim_dir, "123_secret.png")
-        with open(victim, "wb") as f:
-            f.write(_TINY_PNG)
-        try:
-            with patch.object(admin_panel, "audit_log") as audit:
-                r = client.get("/chat/assets/temp_images/web-alice_2/123_secret.png")
-            self.assertEqual(r.status_code, 404)
-            self.assertEqual(audit.call_args.args[0], "chat_asset_denied")
-        finally:
-            os.unlink(victim)
-            os.rmdir(victim_dir)
+        # with alice's, exactly the collision the old check missed. web-Alice
+        # is one too, and Windows takes their names for the same.
+        for other in ("web-alice_2", "web-Alice"):
+            victim_dir = uploads.folder(other)
+            os.makedirs(victim_dir, exist_ok=True)
+            victim = os.path.join(victim_dir, "123_secret.png")
+            with open(victim, "wb") as f:
+                f.write(_TINY_PNG)
+            try:
+                with self.subTest(other=other), patch.object(admin_panel, "audit_log") as audit:
+                    r = client.get(f"/chat/assets/temp_images/{os.path.basename(victim_dir)}/123_secret.png")
+                    self.assertEqual(r.status_code, 404)
+                    self.assertEqual(audit.call_args.args[0], "chat_asset_denied")
+            finally:
+                os.unlink(victim)
+                os.rmdir(victim_dir)
 
     def test_upload_lands_in_a_per_user_directory(self):
         """The write path and the ownership check have to agree, or every
@@ -2210,7 +2213,7 @@ _SVG_PAYLOAD = b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</scrip
 
 def _drain_for_user(user: str):
     """Clear any leftover pending image so tests can run independently."""
-    admin_panel._drain_pending_images(user)
+    uploads.forget(user)
 
 
 class TestChatUploadImage(unittest.TestCase):
@@ -2247,8 +2250,8 @@ class TestChatUploadImage(unittest.TestCase):
         self.assertTrue(body["ok"])
         self.assertIsNotNone(body["url"])
         # The pending dict has an entry for alice now.
-        with admin_panel._pending_images_lock:
-            pending = list(admin_panel._pending_images.get(ALICE_ID, []))
+        with uploads._lock:
+            pending = list(uploads._waiting.get(ALICE_ID, []))
         self.assertEqual(len(pending), 1)
         self.assertTrue(os.path.isfile(pending[0]))
 
@@ -2513,8 +2516,8 @@ class TestChatUploadImageSniffing(unittest.TestCase):
         r = self._upload("evil.html", _TINY_PNG)
         self.assertEqual(r.status_code, 200)
         self.assertTrue(r.json()["name"].endswith(".png"))
-        with admin_panel._pending_images_lock:
-            pending = list(admin_panel._pending_images.get(ALICE_ID, []))
+        with uploads._lock:
+            pending = list(uploads._waiting.get(ALICE_ID, []))
         self.assertEqual(len(pending), 1)
         self.assertTrue(pending[0].endswith(".png"))
         self.assertNotIn(".html", os.path.basename(pending[0]))
@@ -2634,7 +2637,7 @@ class TestPendingImagePlumbing(unittest.TestCase):
     def test_send_picks_up_pending_image_and_clears(self):
         client = _build_client()
         _login(client)
-        admin_panel._stash_pending_image(ALICE_ID, "/tmp/fake-img.png")
+        uploads.wait(ALICE_ID, "/tmp/fake-img.png")
 
         captured = {}
 
@@ -2657,8 +2660,8 @@ class TestPendingImagePlumbing(unittest.TestCase):
         # MessageSource class that won't `==` the one admin_panel captured.
         self.assertEqual(captured["source"].name, "DISCORD_TEXT_AND_IMAGE")
         # The pending registry is empty after consumption.
-        with admin_panel._pending_images_lock:
-            self.assertNotIn(ALICE_ID, admin_panel._pending_images)
+        with uploads._lock:
+            self.assertNotIn(ALICE_ID, uploads._waiting)
 
     def test_send_without_pending_uses_local_source(self):
         client = _build_client()
