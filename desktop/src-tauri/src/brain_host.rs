@@ -253,7 +253,13 @@ pub(crate) struct Pack(PathBuf);
 
 impl Pack {
     fn python(&self) -> PathBuf {
-        self.0.join("python").join("python.exe")
+        self.python_folder().join("python.exe")
+    }
+
+    /// Where his Python is, and beside it what a PC may not have of
+    /// Microsoft's (build_brain_pack.py's `complete`).
+    pub(crate) fn python_folder(&self) -> PathBuf {
+        self.0.join("python")
     }
 
     /// One of his own programs.

@@ -147,11 +147,12 @@ def clean_ipa(raw: str) -> str:
     return " ".join(filter(None, "".join(kept).strip().split(" ")))
 
 
-def espeak_args(lang: str, data: Path | None) -> list[str]:
+def espeak_args(lang: str, data: bool) -> list[str]:
     """What espeak-ng is run with. Never the text, which it reads from its
     stdin: an argument goes by way of Windows' code page, which has no room
-    for much of what he writes. `data` is the folder its data is in."""
-    return ["-q", "--ipa", "-v", lang, *(["--path", str(data)] if data else []), "--stdin"]
+    for much of what he writes. Nor the folder of its `data`, where it is
+    started instead: that is in somebody's own, which may be C:\\Users\\José."""
+    return ["-q", "--ipa", "-v", lang, *(["--path", "."] if data else []), "--stdin"]
 
 
 def token_ids(phonemes: str, vocab: dict[str, int]) -> list[int]:
@@ -208,7 +209,7 @@ class KokoroVoice:
     until a quiet spell. One line at a time; a second waits."""
 
     def __init__(self, folder: str | Path, voice: str = DEFAULT_VOICE):
-        self.folder = Path(folder)
+        self.folder = Path(folder).absolute()
         self.voice, self._lang = voice_and_language(voice)
         self._speaking = threading.Lock()
         self._quiet = QuietSpell(self._speaking, self._let_go)
@@ -265,13 +266,17 @@ class KokoroVoice:
 
     def _phonemes(self, text: str) -> str:
         program, data = self._espeak()
+        # Not his own surroundings, which hold his bot's token.
+        env = {name: os.environ[name] for name in ("SYSTEMROOT", "PATH", "HOME") if name in os.environ}
+        if sys.platform == "win32":
+            # espeak-ng asks for Microsoft's Visual C++ files, which Windows
+            # doesn't come with. The desk's installer puts them beside Python.
+            env["PATH"] = os.pathsep.join(filter(None, (os.path.dirname(sys.executable), env.get("PATH"))))
         try:
             # The newline isn't optional: --stdin overwrites the last byte.
             ran = subprocess.run(
-                [program, *espeak_args(self._lang, data)], input=text.encode("utf-8", "replace") + b"\n",
+                [program, *espeak_args(self._lang, data is not None)], cwd=data, env=env, input=text.encode("utf-8", "replace") + b"\n",
                 capture_output=True, timeout=ESPEAK_TIMEOUT_SEC, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                # Not his own surroundings, which hold his bot's token.
-                env={name: os.environ[name] for name in ("SYSTEMROOT", "PATH", "HOME") if name in os.environ},
             )
         except (OSError, subprocess.TimeoutExpired) as e:
             # Its words hold the program and its arguments, never the text,

@@ -94,6 +94,14 @@ def needs_no_visual_c(at: Places) -> None:
         raise Failed(f"{EXE} needs {sorted(asked)}, which a PC may not have.")
 
 
+def carries_his_voices_visual_c(at: Places) -> None:
+    """His voice is fetched later, and needs them too: he has it use those
+    beside his brain's Python (kokoro_tts.rs, kokoro_voice.py)."""
+    needs = json.loads((pack.REPO / "desktop" / "src-tauri" / "voice-cases.json").read_text(encoding="utf-8"))["visualC"]
+    if missing := [name for name in needs if not (at.program / "brain" / "python" / name).is_file()]:
+        raise Failed(f"his brain's Python has no {missing} beside it, which his voice needs on a PC without them.")
+
+
 def reads_only_his_own_settings(at: Places, tmp: Path) -> None:
     """Each .env above his code is somebody else's, though python-dotenv left
     to itself would take the nearest. With one everywhere but in his own
@@ -184,6 +192,7 @@ def try_it(installer: Path, built: Path, at: Places) -> None:
         print("Installing him")
         install(installer, built, at)
         needs_no_visual_c(at)
+        carries_his_voices_visual_c(at)
         print("Trying his brain where it is installed")
         pack.preflight(at.program / "brain", tmp)
         reads_only_his_own_settings(at, tmp)

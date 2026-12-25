@@ -16,7 +16,9 @@
 //! Fritz (plan 14, PR 10): the text goes to espeak-ng on its stdin, as
 //! UTF-8, not as an argument. An argument reaches a console program through
 //! Windows' ANSI code page, which has no room for much of what a reply holds
-//! (an em dash's neighbours, any letter outside Western Europe's). And no
+//! (an em dash's neighbours, any letter outside Western Europe's). His
+//! voice's folder is in the owner's own, which may have such a letter in its
+//! name, so espeak-ng is started in it and told `--path .`. And no
 //! thiserror: the errors say themselves, so no crate is added for them.
 
 use std::fmt;
@@ -30,7 +32,8 @@ use std::process::{Command, Stdio};
 pub struct Phonemizer {
     /// Path to the `espeak-ng` executable.
     bin: PathBuf,
-    /// The directory *containing* `espeak-ng-data` (passed via `--path`).
+    /// The directory *containing* `espeak-ng-data`, which espeak-ng is
+    /// started in (`--path .`).
     /// On a bundled/portable layout espeak-ng won't find its data otherwise,
     /// so this is required when present. `None` if no data dir is bundled.
     data: Option<PathBuf>,
@@ -108,7 +111,10 @@ impl Phonemizer {
             // CREATE_NO_WINDOW.
             cmd.creation_flags(0x0800_0000);
         }
-        cmd.args(espeak_args(lang, self.data.as_deref()))
+        if let Some(dir) = &self.data {
+            cmd.current_dir(plain_path(dir));
+        }
+        cmd.args(espeak_args(lang, self.data.is_some()))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
@@ -136,18 +142,20 @@ impl Phonemizer {
 
 /// The espeak-ng arguments for quiet IPA phonemization. `-q` suppresses audio;
 /// `--ipa` emits IPA with stress marks (matching the `phonemizer` espeak
-/// backend Kokoro trained on); `--path` points at the bundled data dir;
+/// backend Kokoro trained on); `--path` points at the bundled data, when
+/// there is some, which is where it is started: an argument reaches it in the
+/// code page, and with `C:\Users\José` in one it found nothing or crashed.
 /// `--stdin` takes the text from stdin, all of it before speaking.
-fn espeak_args(lang: &str, data: Option<&Path>) -> Vec<String> {
+fn espeak_args(lang: &str, data: bool) -> Vec<String> {
     let mut args = vec![
         "-q".to_string(),
         "--ipa".to_string(),
         "-v".to_string(),
         lang.to_string(),
     ];
-    if let Some(dir) = data {
+    if data {
         args.push("--path".to_string());
-        args.push(plain_path(dir));
+        args.push(".".to_string());
     }
     args.push("--stdin".to_string());
     args
@@ -163,7 +171,7 @@ fn espeak_args(lang: &str, data: Option<&Path>) -> Vec<String> {
 /// separator, so it missed its data, fell back to the dir itself and exited
 /// on `phontab`: every Kokoro line failed outside a dev build (seen on this
 /// version's release build; for an installed build, from the code: none was
-/// tried).
+/// tried). It is where espeak-ng is started now, which is no better verbatim.
 fn plain_path(dir: &Path) -> String {
     let s = dir.to_string_lossy();
     if let Some(rest) = s.strip_prefix(r"\\?\UNC\") {
@@ -227,26 +235,22 @@ mod tests {
 
     #[test]
     fn args_are_quiet_ipa_with_lang_and_the_text_on_stdin() {
-        let args = espeak_args("en-us", None);
+        let args = espeak_args("en-us", false);
         assert_eq!(args, vec!["-q", "--ipa", "-v", "en-us", "--stdin"]);
     }
 
     #[test]
     fn args_put_the_path_before_stdin() {
-        let args = espeak_args("en-us", Some(Path::new("C:/e/tts")));
-        assert_eq!(args, vec!["-q", "--ipa", "-v", "en-us", "--path", "C:/e/tts", "--stdin"]);
+        let args = espeak_args("en-us", true);
+        assert_eq!(args, vec!["-q", "--ipa", "-v", "en-us", "--path", ".", "--stdin"]);
     }
 
     /// v1.60.0: a built app's `tts` dir is `\\?\`-prefixed (Tauri
     /// canonicalizes the exe path), and espeak-ng can't find its data under
-    /// one, so `--path` always goes out plain.
+    /// one, so it is always started in the plain one.
     #[test]
-    fn args_pass_a_plain_path_never_a_verbatim_one() {
-        let args = espeak_args("en-us", Some(Path::new(r"\\?\C:\Program Files\DivoraVoice\tts")));
-        assert_eq!(
-            args,
-            vec!["-q", "--ipa", "-v", "en-us", "--path", r"C:\Program Files\DivoraVoice\tts", "--stdin"],
-        );
+    fn it_is_started_in_a_plain_folder_never_a_verbatim_one() {
+        assert_eq!(plain_path(Path::new(r"\\?\C:\Program Files\DivoraVoice\tts")), r"C:\Program Files\DivoraVoice\tts");
         assert_eq!(plain_path(Path::new(r"\\?\UNC\host\share\tts")), r"\\host\share\tts");
         assert_eq!(plain_path(Path::new(r"C:\e\tts")), r"C:\e\tts");
         assert_eq!(plain_path(Path::new("/opt/divora/tts")), "/opt/divora/tts");
@@ -260,7 +264,7 @@ mod tests {
     /// real test isn't run in CI. Needles are split by `concat!`.
     #[test]
     fn the_text_is_never_an_argument() {
-        let args = espeak_args("en-gb", Some(Path::new("C:/e/tts")));
+        let args = espeak_args("en-gb", true);
         assert!(!args.iter().any(|a| a == "--"), "no text after a separator");
         assert_eq!(args.last().map(String::as_str), Some("--stdin"));
         let file = include_str!("tts_phonemize.rs").replace('\r', "");
@@ -269,7 +273,8 @@ mod tests {
         let body = &body[..body.find("\n    }\n").unwrap()];
         let at = |needle: &str| body.find(needle).unwrap_or_else(|| panic!("{needle}"));
         assert_eq!(body.matches(concat!(".arg", "s(")).count(), 1, "only espeak_args'");
-        assert!(body.contains(concat!("cmd.args(", "espeak_args(lang, self.data.as_deref()))")));
+        assert!(body.contains(concat!("cmd.args(", "espeak_args(lang, self.data.is_some()))")));
+        assert!(body.contains(concat!("if let Some(dir) = &self.data {\n            cmd.current_", "dir(plain_path(dir));\n")));
         assert_eq!(body.matches(concat!(".arg", "(")).count(), 0);
         let text = at(concat!("stdin.write_all(", "text.as_bytes())?;"));
         let newline = at(concat!("stdin.write_all(", "b\"\\n\")?;"));
@@ -310,6 +315,27 @@ mod tests {
         assert_eq!(p.phonemize("Buy milk", "en-gb").unwrap(), p.phonemize("Buy milk.", "en-gb").unwrap());
         assert_eq!(p.phonemize("Hi", "en-gb").unwrap(), p.phonemize("Hi.", "en-gb").unwrap());
         assert_eq!(p.phonemize("caf\u{e9}", "en-gb").unwrap(), p.phonemize("caf\u{e9}.", "en-gb").unwrap());
+        // And in the folder of somebody whose name isn't plain letters: one
+        // that Windows' code page has, and one it hasn't.
+        for name in ["Jos\u{e9} \u{d1}and\u{fa}", "\u{141}ukasz \u{65e5}\u{672c}"] {
+            let theirs = crate::scratch::run().join("espeak").join(name);
+            copy_espeak(&dir, &theirs);
+            assert_eq!(Phonemizer::from_dir(&theirs.canonicalize().unwrap()).phonemize("I'm back.", "en-gb").expect(name), plain);
+            let _ = std::fs::remove_dir_all(&theirs);
+        }
+    }
+
+    /// espeak-ng alone, of what is fetched to `from`.
+    fn copy_espeak(from: &Path, to: &Path) {
+        std::fs::create_dir_all(to).unwrap();
+        for entry in std::fs::read_dir(from).unwrap().flatten() {
+            let (name, here) = (entry.file_name(), entry.path());
+            if here.is_dir() {
+                copy_espeak(&here, &to.join(name));
+            } else if entry.metadata().unwrap().len() < 5_000_000 {
+                std::fs::copy(&here, to.join(name)).unwrap();
+            }
+        }
     }
 
     #[test]
@@ -343,7 +369,7 @@ mod tests {
         assert_eq!(args.len(), 2);
         for case in args {
             let wanted: Vec<String> = serde_json::from_value(case["args"].clone()).unwrap();
-            assert_eq!(espeak_args(case["lang"].as_str().unwrap(), case["data"].as_str().map(Path::new)), wanted);
+            assert_eq!(espeak_args(case["lang"].as_str().unwrap(), case["data"].as_bool().unwrap()), wanted);
         }
     }
 

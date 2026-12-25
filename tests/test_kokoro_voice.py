@@ -7,8 +7,10 @@ where."""
 import json
 import os
 import pathlib
+import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -61,7 +63,7 @@ class TestAsTheDeskDoes(unittest.TestCase):
         for case in CASES["ipa"]:
             self.assertEqual(kv.clean_ipa(case["raw"]), case["clean"], case)
         for case in CASES["args"]:
-            self.assertEqual(kv.espeak_args(case["lang"], case["data"] and pathlib.Path(case["data"])), case["args"])
+            self.assertEqual(kv.espeak_args(case["lang"], case["data"]), case["args"])
         vocab = kv.read_vocab(CASES["config"])
         self.assertEqual(len(vocab), 7)
         for case in CASES["tokens"]:
@@ -190,12 +192,44 @@ class TestSaying(Speaking):
             self.voice.say("Caf\u00e9 \u2014 \u017bukowski's")
         [(args, how)] = self.asked
         self.assertEqual(args, [str(self.folder / "espeak-ng.exe"), "-q", "--ipa", "-v", "en-gb",
-                                "--path", str(self.folder), "--stdin"])
+                                "--path", ".", "--stdin"])
+        self.assertEqual(how["cwd"], self.folder)
         self.assertEqual(how["input"], "Caf\u00e9 \u2014 \u017bukowski's\n".encode())
         self.assertEqual(how["creationflags"], 0x0800_0000)
         self.assertEqual(how["env"].get("SYSTEMROOT"), "C:\\Windows")
         self.assertLessEqual(set(how["env"]), {"SYSTEMROOT", "PATH", "HOME"})
         self.assertGreater(how["timeout"], 0)
+
+    def test_the_name_of_somebodys_folder_never_reaches_espeak(self):
+        """An argument goes by way of Windows' code page: in the folder of a
+        José it found nothing, and in Łukasz's it crashed."""
+        theirs = self.folder / "Łukasz José" / "tts"
+        theirs.mkdir(parents=True)
+        for name in (kv.MODEL_FILE, kv.CONFIG_FILE, kv.VOICES_FILE):
+            shutil.copy(self.folder / name, theirs)
+        with patch.object(kv.sys, "platform", "win32"):
+            KokoroVoice(theirs).say("Good evening.")
+        [((program, *args), how)] = self.asked
+        self.assertEqual((program, how["cwd"]), (str(theirs / "espeak-ng.exe"), theirs))
+        self.assertTrue(all(arg.isascii() for arg in args), args)
+
+    def test_a_folder_named_from_his_own_is_still_found(self):
+        # Told where to start espeak-ng, Windows would look for it from there.
+        here = os.getcwd()
+        self.addCleanup(os.chdir, here)
+        os.chdir(self.folder.parent)
+        voice = KokoroVoice(self.folder.name)
+        self.assertTrue(voice.folder.is_absolute())
+        self.assertTrue(voice.folder.samefile(self.folder))
+
+    def test_what_a_pc_hasnt_of_visual_c_is_beside_his_python(self):
+        with patch.object(kv.sys, "platform", "win32"), patch.dict(os.environ, {"PATH": "elsewhere"}), \
+                patch.object(kv.sys, "executable", os.path.join("brain", "python", "python.exe")):
+            self.voice.say("Good evening.")
+            del os.environ["PATH"]
+            self.voice.say("Good evening.")
+        beside = os.path.join("brain", "python")
+        self.assertEqual([how["env"]["PATH"] for _, how in self.asked], [os.pathsep.join([beside, "elsewhere"]), beside])
 
     def test_the_voice_he_was_given_and_its_language(self):
         KokoroVoice(self.folder, "af_heart").say("Hi")
@@ -325,6 +359,25 @@ REAL = os.environ.get("FRITZ_TTS_TEST_DIR")
 @unittest.skipUnless(REAL, "needs the fetched voice (FRITZ_TTS_TEST_DIR)")
 class TestTheRealVoice(unittest.TestCase):
     """The desk's `the_brain_really_says_it_the_same`, from here."""
+
+    def test_nothing_of_visual_cs_is_asked_for_but_what_he_is_given(self):
+        sys.path.insert(0, str(pathlib.Path(kv.__file__).parent / "scripts"))
+        self.addCleanup(sys.path.pop, 0)
+        import build_brain_pack
+        asked = {name for file in ("onnxruntime.dll", "espeak-ng.exe", "libespeak-ng.dll")
+                 for name in build_brain_pack.imports(pathlib.Path(REAL) / file) if name.startswith(("vcruntime", "msvcp", "concrt"))}
+        self.assertEqual(asked, set(CASES["visualC"]))
+
+    def test_he_speaks_from_the_folder_of_somebody_with_an_accent(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name in ("José Ñandú", "Łukasz 日本"):
+                theirs = pathlib.Path(folder) / name
+                theirs.mkdir()
+                for file in ("espeak-ng.exe", "libespeak-ng.dll"):
+                    shutil.copy(pathlib.Path(REAL) / file, theirs)
+                shutil.copytree(pathlib.Path(REAL) / "espeak-ng-data", theirs / "espeak-ng-data")
+                for case in CASES["spoken"]:
+                    self.assertEqual(KokoroVoice(theirs, case["voice"])._phonemes(case["text"]), case["phonemes"], name)
 
     def test_he_says_it_as_the_desk_does(self):
         vocab = kv.read_vocab((pathlib.Path(REAL) / kv.CONFIG_FILE).read_text(encoding="utf-8"))

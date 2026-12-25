@@ -72,13 +72,13 @@ class TestTheTrial(OnAPc):
                 old.unlink(missing_ok=True)
             return done
         with contextlib.ExitStack() as patched:
-            for name in ("install", "needs_no_visual_c", "reads_only_his_own_settings", "start", "update", "uninstall"):
+            for name in ("install", "needs_no_visual_c", "carries_his_voices_visual_c", "reads_only_his_own_settings", "start", "update", "uninstall"):
                 patched.enter_context(patch.object(trying, name, step(name)))
             patched.enter_context(patch.object(trying.pack, "preflight"))
             old.parent.mkdir(parents=True)
             self.at.settings.parent.mkdir()
             trying.try_it(pathlib.Path("installer.exe"), self.built, self.at)
-        self.assertEqual(did, ["install", "needs_no_visual_c", "reads_only_his_own_settings", "start",
+        self.assertEqual(did, ["install", "needs_no_visual_c", "carries_his_voices_visual_c", "reads_only_his_own_settings", "start",
                                "install over an old one", "start", "update over an old one", "uninstall"])
 
 
@@ -161,6 +161,16 @@ class TestWhatItWouldNotice(OnAPc):
         with patch.object(trying.pack, "imports", return_value={"kernel32.dll", "vcruntime140.dll"}):
             with self.assertRaisesRegex(trying.Failed, "vcruntime140.dll"):
                 trying.needs_no_visual_c(self.at)
+
+    def test_his_voices_share_of_visual_c_is_beside_his_python(self):
+        python = self.at.program / "brain" / "python"
+        python.mkdir(parents=True, exist_ok=True)
+        for name in ("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll"):
+            (python / name).touch()
+        with self.assertRaisesRegex(trying.Failed, r"no \['vcruntime140_1\.dll'\]"):
+            trying.carries_his_voices_visual_c(self.at)
+        (python / "vcruntime140_1.dll").touch()
+        trying.carries_his_voices_visual_c(self.at)
 
     def test_somebody_elses_settings_are_laid_in_his_way_and_taken_up_again(self):
         self.installed()

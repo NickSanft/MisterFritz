@@ -1046,9 +1046,16 @@ but for ONNX Runtime, which it has as a package; `src-tauri/voice-cases.json`
 holds the two to the same answers. The app's fetch ([`voice_fetch.rs`](src-tauri/src/voice_fetch.rs))
 uses Windows' own WinHTTP, so the system's proxy settings apply, and
 follows a redirect only to another https address; the script's `--check`
-says whether they are all there and right, without the network. ONNX Runtime needs Microsoft's Visual
-C++ runtime, which most Windows PCs have. Until it is all there, the log's
-`voice: not installed` line names what is missing. ONNX Runtime is opened
+says whether they are all there and right, without the network. Until it is
+all there, the log's `voice: not installed` line names what is missing.
+
+ONNX Runtime and espeak-ng need Microsoft's Visual C++ runtime, which most
+PCs have but Windows doesn't come with. On one without it the app copies the
+four files they ask for out of its own brain's Python (the installer has them
+there) to beside his voice; the brain has espeak-ng find them where they are.
+With no brain installed, Settings says to install Microsoft's
+redistributable. espeak-ng is started in its folder rather than told its
+name, which it can't read with an accent in it. ONNX Runtime is opened
 only from that folder, by its full path (Windows keeps an older one of its
 own in System32 that the app can't use), and only once the app has loaded
 it itself and found it a 1.24 or later: `ort` hangs for good on one it

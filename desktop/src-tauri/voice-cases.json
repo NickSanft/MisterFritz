@@ -7,6 +7,7 @@
   "threads": 4,
   "styleDim": 256,
   "files": ["kokoro-v1.0.int8.onnx", "voices-divora.bin", "kokoro-config.json"],
+  "visualC": ["msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"],
   "defaultVoice": "bm_george",
   "voices": {"af_heart": "en-us", "af_bella": "en-us", "af_aoede": "en-us", "am_michael": "en-us", "am_puck": "en-us", "bf_emma": "en-gb", "bm_george": "en-gb"},
   "chunks": [
@@ -71,8 +72,8 @@
     {"raw": "a  b", "clean": "a  b"}
   ],
   "args": [
-    {"lang": "en-gb", "data": null, "args": ["-q", "--ipa", "-v", "en-gb", "--stdin"]},
-    {"lang": "en-us", "data": "voice", "args": ["-q", "--ipa", "-v", "en-us", "--path", "voice", "--stdin"]}
+    {"lang": "en-gb", "data": false, "args": ["-q", "--ipa", "-v", "en-gb", "--stdin"]},
+    {"lang": "en-us", "data": true, "args": ["-q", "--ipa", "-v", "en-us", "--path", ".", "--stdin"]}
   ],
   "config": "{\"vocab\": {\"h\": 50, \"ɛ\": 86, \"l\": 54, \"o\": 57, \"ʊ\": 135, \"ˈ\": 156, \" \": 16, \"ab\": 99}, \"other\": 1}",
   "tokens": [

@@ -344,28 +344,18 @@ fn runtime_in(cell: &OnceLock<Result<(), String>>, dll: &Path) -> Result<(), Tts
 /// a version it refuses (it builds its error through the library it couldn't
 /// load, re-entering its own once-lock), so a missing, broken or old DLL, or
 /// a PC without the Visual C++ runtime, would hang his voice for good.
-/// Loaded with the flags `ort`'s own load uses (libloading's, none), so what
-/// loads here loads there, and kept loaded when it can be used, so `ort`'s
-/// load is of the same library.
+/// Kept loaded when it can be used: `ort`'s own load, of the same path, is of
+/// this one then, and looks for nothing it needs itself.
 #[cfg(windows)]
 fn runtime_usable(dll: &Path) -> Result<String, String> {
-    use windows::core::{s, HSTRING};
+    use windows::core::s;
     use windows::Win32::Foundation::FreeLibrary;
-    use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_FLAGS};
+    use windows::Win32::System::LibraryLoader::GetProcAddress;
+    let module = opened(dll, crate::brain_host::pack().map(|p| p.python_folder()).as_deref(), &VISUAL_C)?;
     // SAFETY: a library loaded by its full path; it is only asked its
     // version and its API's presence, through the entry point every ONNX
     // Runtime exports, with the signature ort-sys gives it.
     unsafe {
-        // As libloading loads it for ort: with critical errors failed rather
-        // than shown, so a damaged DLL is an error, not a "Bad Image" box
-        // waiting for a click.
-        let mut previous = 0u32;
-        let guarded = SetThreadErrorMode(SEM_FAILCRITICALERRORS, &mut previous) != 0;
-        let loaded = LoadLibraryExW(&HSTRING::from(dll.as_os_str()), None, LOAD_LIBRARY_FLAGS(0));
-        if guarded {
-            SetThreadErrorMode(previous, std::ptr::null_mut());
-        }
-        let module = loaded.map_err(|e| format!("couldn't load {}: {}", dll.display(), e.message()))?;
         let checked = (|| {
             let entry = GetProcAddress(module, s!("OrtGetApiBase")).ok_or("it isn't ONNX Runtime (no OrtGetApiBase)")?;
             let entry: unsafe extern "system" fn() -> *const ort::sys::OrtApiBase = std::mem::transmute(entry);
@@ -389,6 +379,84 @@ fn runtime_usable(dll: &Path) -> Result<String, String> {
         }
         checked
     }
+}
+
+/// Microsoft's Visual C++ runtime, as far as his voice asks for it: ONNX
+/// Runtime all of it, espeak-ng some. Windows doesn't come with it.
+#[cfg(windows)]
+const VISUAL_C: [&str; 4] = ["msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll"];
+
+/// What a PC without it is told, where there is no copy to give him.
+#[cfg(windows)]
+const NO_VISUAL_C: &str = "it needs Microsoft's Visual C++ runtime, which this PC hasn't. \
+    Install “Microsoft Visual C++ Redistributable” (X64) from Microsoft's site, then quit Fritz and start him again";
+
+/// `dll`, loaded from its full path. What it needs is looked for beside it
+/// as well. If something isn't on this PC, `needs` are put there out of
+/// `from`, which is the folder of his brain's Python: the installer carries
+/// them for that. espeak-ng, in the same folder, finds them there too.
+#[cfg(windows)]
+fn opened(dll: &Path, from: Option<&Path>, needs: &[&str]) -> Result<windows::Win32::Foundation::HMODULE, String> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::{ERROR_MOD_NOT_FOUND, ERROR_PROC_NOT_FOUND};
+    use windows::Win32::System::LibraryLoader::{LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH};
+    let load = || {
+        // SAFETY: a library loaded by its full path, whose pointer outlives
+        // the call; the error mode is this thread's own, and put back.
+        unsafe {
+            // As libloading loads it for ort: with critical errors failed
+            // rather than shown, so a damaged DLL is an error, not a "Bad
+            // Image" box waiting for a click.
+            let mut previous = 0u32;
+            let guarded = SetThreadErrorMode(SEM_FAILCRITICALERRORS, &mut previous) != 0;
+            let loaded = LoadLibraryExW(&HSTRING::from(dll.as_os_str()), None, LOAD_WITH_ALTERED_SEARCH_PATH);
+            if guarded {
+                SetThreadErrorMode(previous, std::ptr::null_mut());
+            }
+            loaded
+        }
+    };
+    let said = |e: windows::core::Error| format!("couldn't load {}: {}", dll.display(), e.message());
+    // One of an old Visual C++ may be there without what is asked of it.
+    let lacks = |e: &windows::core::Error| [ERROR_MOD_NOT_FOUND, ERROR_PROC_NOT_FOUND].iter().any(|w| e.code() == w.to_hresult());
+    let why = match load() {
+        Ok(module) => return Ok(module),
+        Err(e) if !lacks(&e) || !dll.is_file() => return Err(said(e)),
+        Err(e) => said(e),
+    };
+    // The page is told what to do about it, the log what happened.
+    let put = match from.zip(dll.parent()) {
+        Some((from, to)) => put_beside(from, to, needs).map_err(|e| format!("they couldn't be put beside it: {e}")),
+        None => Err("there is no brain here to have them from".to_owned()),
+    };
+    if let Err(e) = put {
+        tracing::warn!("voice: {why} (Visual C++'s files, it seems; {e})");
+        return Err(NO_VISUAL_C.into());
+    }
+    tracing::info!("voice: this PC hasn't all of Visual C++'s files, so his brain's are beside his voice now");
+    load().map_err(said)
+}
+
+/// Copy the files `names` from one folder to another, each whole or not at
+/// all. One of an earlier brain's gives way to this one's: it is looked for
+/// before the PC's own, and didn't do.
+#[cfg(windows)]
+fn put_beside(from: &Path, to: &Path, names: &[&str]) -> std::io::Result<()> {
+    use std::io::Write;
+    for name in names {
+        let (its, there) = (std::fs::read(from.join(name))?, to.join(name));
+        if std::fs::read(&there).is_ok_and(|had| had == its) {
+            continue;
+        }
+        let part = to.join(format!("{name}.part"));
+        let mut file = std::fs::File::create(&part)?;
+        file.write_all(&its)?;
+        file.sync_all()?;
+        drop(file);
+        // Something may be looking the new file over.
+        crate::voice_fetch::rename(&part, &there)?;
+    }
+    Ok(())
 }
 
 /// SEM_FAILCRITICALERRORS, for SetThreadErrorMode.
@@ -754,6 +822,8 @@ mod tests {
             assert_eq!(cases[name], ours, "{name}");
         }
         assert_eq!(cases["files"], serde_json::json!([MODEL_FILE, VOICES_FILE, CONFIG_FILE]));
+        #[cfg(windows)]
+        assert_eq!(cases["visualC"], serde_json::json!(VISUAL_C));
         assert_eq!(cases["defaultVoice"], DEFAULT_VOICE);
         let voices = cases["voices"].as_object().unwrap();
         assert_eq!(voices.len(), PRESET_VOICES.len());
@@ -1077,6 +1147,67 @@ mod tests {
             assert!(log.contains(want), "{log}");
         }
         assert_eq!(ort::MINOR_VERSION, 24, "the api-24 feature");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// On a PC without Microsoft's Visual C++ files he was silent, and all
+    /// that was said was that a file which is there couldn't be found. One of
+    /// those files stands in for ONNX Runtime: changed to ask for another by
+    /// a name no PC has.
+    #[cfg(windows)]
+    #[test]
+    fn what_a_pc_hasnt_of_visual_c_is_put_beside_his_voice() {
+        use windows::Win32::Foundation::FreeLibrary;
+        let system = Path::new(r"C:\Windows\System32");
+        let (asks, asked) = (system.join("msvcp140_1.dll"), system.join("msvcp140.dll"));
+        if !asks.is_file() || !asked.is_file() {
+            return eprintln!("this PC has no Visual C++ to try it with");
+        }
+        let d = scratch("visualc");
+        let (voice, pack) = (d.join("tts"), d.join("python"));
+        std::fs::create_dir_all(&voice).unwrap();
+        std::fs::create_dir_all(&pack).unwrap();
+        let mut bytes = std::fs::read(asks).unwrap();
+        let at: Vec<usize> = (0..bytes.len() - 12).filter(|&i| bytes[i..i + 12].eq_ignore_ascii_case(b"msvcp140.dll")).collect();
+        assert!(!at.is_empty(), "it asks for the other");
+        for i in at {
+            bytes[i..i + 12].copy_from_slice(b"fritz140.dll");
+        }
+        let dll = voice.join("asks.dll");
+        std::fs::write(&dll, bytes).unwrap();
+        let needs = ["fritz140.dll"];
+        // Nothing to have it from; or a pack that hasn't got it either.
+        for from in [None, Some(pack.as_path())] {
+            let (refused, log) = logged(|| opened(&dll, from, &needs));
+            let said = refused.unwrap_err();
+            assert!(said.contains("Visual C++ Redistributable") && !said.contains("asks.dll"), "{said}");
+            assert!(log.contains("couldn't load") && log.contains("asks.dll"), "{log}");
+        }
+        std::fs::copy(asked, pack.join("fritz140.dll")).unwrap();
+        let module = opened(&dll, Some(&pack), &needs).expect("with his brain's");
+        let mut names: Vec<_> = std::fs::read_dir(&voice).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, ["asks.dll", "fritz140.dll"], "and nothing half copied");
+        // SAFETY: loaded just now, and nothing of it is used.
+        unsafe { FreeLibrary(module) }.unwrap();
+        // There from now on: found beside it, with nothing to have it from.
+        let module = opened(&dll, None, &needs).expect("it is beside it");
+        // SAFETY: as above.
+        unsafe { FreeLibrary(module) }.unwrap();
+        // One of an earlier brain's, which would be found first for good.
+        std::fs::write(voice.join("fritz140.dll"), "old, or damaged").unwrap();
+        opened(&dll, None, &needs).expect_err("it won't do");
+        let own = std::fs::read(pack.join("fritz140.dll")).unwrap();
+        put_beside(&pack, &voice, &needs).unwrap();
+        assert!(std::fs::read(voice.join("fritz140.dll")).unwrap() == own, "this brain's");
+        // The same one is left alone.
+        let written = || std::fs::metadata(voice.join("fritz140.dll")).unwrap().modified().unwrap();
+        let before = written();
+        put_beside(&pack, &voice, &needs).unwrap();
+        assert_eq!(written(), before);
+        // And his real one is given his brain's folder to have them from.
+        let src = include_str!("kokoro_tts.rs");
+        assert!(src.contains(concat!("opened(dll, crate::brain_host::pack().map(|p| p.python_", "folder()).as_deref(), &VISUAL_C)?;")));
         let _ = std::fs::remove_dir_all(&d);
     }
 
