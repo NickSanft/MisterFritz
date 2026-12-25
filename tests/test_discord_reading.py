@@ -1042,10 +1042,6 @@ class TestSomebodyElsesWords(unittest.TestCase):
         with self.assertRaises(ValueError) as said:
             google_mcp._glance({"metadata": {"turn_flags": flags}})
         self.assertEqual(str(said.exception), google_mcp.NOT_WITH_A_QUOTE)
-        remind = agent_tools.make_schedule_message_tool("discord-7", 42, MagicMock())
-        with patch.object(google_mcp, "on_for", return_value=True):
-            said = remind.invoke({"delay_minutes": 5, "message": "m"}, config={"metadata": {"turn_flags": flags}})
-        self.assertEqual(said, google_mcp.NO_REMINDER_WITH_A_QUOTE)
 
 
 class TestWhereHeIs(unittest.IsolatedAsyncioTestCase):

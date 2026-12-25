@@ -266,6 +266,9 @@ def get_source_info(source: MessageSource, display_name: str,
     elif source == MessageSource.DESKTOP_VOICE:
         return (f"User is speaking to you at their desk ({who}). Please answer in 30 words or "
                 f"less. {mood_tags.ASK}")
+    elif source == MessageSource.SCHEDULE:
+        return (f"This isn't said to you now: it is what the user had you do every so often ({who}), and it is time for it. "
+                "Your answer is posted to them. They may not be there, so do it now and ask nothing back.")
     return f"User is interacting via CLI ({who})"
 
 

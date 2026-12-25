@@ -33,9 +33,14 @@ nobody, and it used to be edited into a line that said a task was running.
 In a server a one-off reminder mentions who asked for it, and a schedule
 whoever made it, if they said so. A DM notifies them as it is.
 
-A reminder set at the desk (plan 22) is another thing: words Fritz wrote as
-he set it, shown on the owner's desks as he wrote them, with no turn when it
-fires, so it is on time whatever the model is doing. It needs no Discord. It
+A one-off reminder is words Fritz wrote as he set it, and they are posted as
+he wrote them, with no turn when it fires: put to him as a message of theirs,
+"stretch your legs" was answered, not said. It is in memory alone, so it is
+gone if he is started again before its moment; one that falls due while the
+PC is asleep comes when it wakes, and says when it was for.
+
+A reminder set at the desk (plan 22) is the same, shown on the owner's desks:
+so it is on time whatever the model is doing. It needs no Discord. It
 is kept in a row of its own until a desk has shown it: one that falls due
 while the brain is off, the PC asleep or no desk connected, or that a desk
 was closed with before it could show it, comes once it can, and says when it
@@ -51,6 +56,7 @@ import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional, Protocol
 
+import aiohttp
 import discord
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
@@ -75,6 +81,14 @@ _ONCE = "once "
 DESK_LOOK_S = 15
 # Shown this long after its moment, it says when that was.
 LATE_AFTER = timedelta(minutes=2)
+# What a schedule was to do while the PC slept is still done when it wakes,
+# within this of its moment: the morning's news at noon is no news.
+STILL_RUN_S = 3 * 60 * 60
+# What can't be posted, as Discord or the network is away (a PC just woken has
+# neither), is tried again this often, for this long.
+POST_AGAIN_S = 20
+POST_FOR_S = 10 * 60
+AWAY = (OSError, aiohttp.ClientError, discord.DiscordServerError)
 
 # How long the scheduler waits, at most, before it looks at the clock.
 CLOCK_LOOK_S = 30
@@ -484,11 +498,48 @@ class ScheduleManager:
         reminder with no desk connected goes as it always did."""
         return [DiscordChannelSink(self.bot, channel_id, mention), CompanionSink()]
 
+    @staticmethod
+    async def _post(schedule_id: str, sinks, one) -> None:
+        """`one` of each of `sinks`, which says whether it went there: again
+        where the network or Discord is AWAY, and not where he is refused."""
+        loop, went = asyncio.get_running_loop(), []
+        until = loop.time() + POST_FOR_S
+        while sinks:
+            left = []
+            for sink in sinks:
+                try:
+                    if await one(sink):
+                        went.append(sink.name)
+                except Exception as e:
+                    if loop.time() < until and isinstance(e, AWAY):
+                        logger.warning("Schedule %s: the %s sink failed to deliver (%s); trying again",
+                                       schedule_id, sink.name, type(e).__name__)
+                        left.append(sink)
+                    else:
+                        logger.exception("Schedule %s: the %s sink failed to deliver", schedule_id, sink.name)
+            sinks = left
+            if sinks:
+                await asyncio.sleep(POST_AGAIN_S)
+        logger.info("Schedule %s delivered to %s", schedule_id, ", ".join(went) or "nowhere")
+
+    async def _say(self, schedule_id: str, user_id: str, channel_id: int, words: str,
+                   mention: int | None, at: datetime) -> None:
+        """A one-off reminder's `words`, posted as they are."""
+        identity = resolve_identity(user_id)
+
+        async def one(sink) -> bool:
+            if not await sink.ready(identity, schedule_id):
+                return False
+            late = datetime.now(timezone.utc) - at >= LATE_AFTER
+            text = f"{words}\n\n(This was for {discord.utils.format_dt(at, 'F')}.)" if late else words
+            return await sink.deliver(identity, text, schedule_id=schedule_id)
+
+        await self._post(schedule_id, self._sinks(channel_id, mention), one)
+
     async def _run_task(self, schedule_id: str, user_id: str, channel_id: int, prompt: str,
-                        mention: int | None = None, once: bool = False):
+                        mention: int | None = None):
         """Execute a scheduled task and deliver the result through every sink
-        that can take it: the Discord channel, then the owner's desks.
-        `once` is a one-off reminder, whose prompt is what to say then."""
+        that can take it: the Discord channel, then the owner's desks."""
         from mister_fritz import ask_stuff
 
         logger.info("Running scheduled task %s for %s", schedule_id, user_id)
@@ -500,8 +551,6 @@ class ScheduleManager:
                     ready.append(sink)
             except Exception:
                 logger.exception("Schedule %s: the %s sink failed to get ready", schedule_id, sink.name)
-        # A one-off reminder's words are said whatever comes of its turn.
-        words = f"It is time for what you had me remind you of: “{prompt}”." if once else None
         loop = asyncio.get_running_loop()
         async with contextlib.AsyncExitStack() as shown:
             for sink in list(ready):
@@ -531,7 +580,7 @@ class ScheduleManager:
                 response_data = await loop.run_in_executor(
                     None,
                     lambda: ask_stuff(
-                        prompt, MessageSource.LOCAL, user_id,
+                        prompt, MessageSource.SCHEDULE, user_id,
                         display_name=display, channel_key=str(channel_id),
                         # Queue behind a live conversation on this thread rather
                         # than being turned away: the text that comes back is
@@ -543,25 +592,16 @@ class ScheduleManager:
                         surface="scheduler", private=private,
                     ),
                 )
-                text = (response_data.get("text") or "").strip()
-                if words and (not text or response_data.get("bound_hit")):
-                    text = f"{words}\n\n{text}".strip()
-                text = text or f"I find I have nothing to say this time for the task you scheduled, `{schedule_id}`."
+                text = ((response_data.get("text") or "").strip()
+                        or f"I find I have nothing to say this time for the task you scheduled, `{schedule_id}`.")
             except Exception as e:
                 logger.error("Schedule %s: its turn failed", schedule_id)
                 text = fritz_error("scheduled_task", e, note=(
-                    f"{words} I meant to put it better, but something went wrong." if once else
                     f"The task you scheduled, `{schedule_id}`, did not go to plan, I'm afraid."))
 
-        delivered = []
         # Those that were ready, and those that look again as they deliver.
-        for sink in [s for s in sinks if s in ready or getattr(s, "late", False)]:
-            try:
-                if await sink.deliver(identity, text, schedule_id=schedule_id):
-                    delivered.append(sink.name)
-            except Exception:
-                logger.exception("Schedule %s: the %s sink failed to deliver", schedule_id, sink.name)
-        logger.info("Schedule %s delivered to %s", schedule_id, ", ".join(delivered) or "nowhere")
+        await self._post(schedule_id, [s for s in sinks if s in ready or getattr(s, "late", False)],
+                         lambda sink: sink.deliver(identity, text, schedule_id=schedule_id))
 
     def remind(self, user_id: str, at: datetime, words: str) -> str:
         """Keep `words` to show on `user_id`'s desks at `at`, as they are.
@@ -674,6 +714,7 @@ class ScheduleManager:
             trigger=trigger,
             args=[schedule_id, user_id, channel_id, prompt, ping],
             id=schedule_id,
+            misfire_grace_time=STILL_RUN_S,
         )
         logger.info("Added schedule %s for %s: %s (%s)", schedule_id, user_id, schedule_expr, zone)
         return schedule_id
@@ -836,17 +877,19 @@ class ScheduleManager:
         prompt: str,
         mention: int | None = None,
     ) -> str:
-        """Register a one-shot job that fires once after delay_minutes. Not persisted to DB.
-        `mention` is the Discord account that asked, which it mentions in a server."""
+        """Have `prompt` posted once, as it is, after delay_minutes, however late the PC's sleep makes
+        it. Not persisted to DB. `mention` is the Discord account that asked, which it mentions in a
+        server."""
         if delay_minutes < SCHEDULE_MIN_DELAY_MIN:
             raise ValueError(f"Delay must be at least {SCHEDULE_MIN_DELAY_MIN} minute(s).")
         schedule_id = str(uuid.uuid4())[:8]
         run_at = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
         self.scheduler.add_job(
-            self._run_task,
+            self._say,
             trigger=DateTrigger(run_date=run_at),
-            args=[schedule_id, user_id, channel_id, prompt, mention, True],
+            args=[schedule_id, user_id, channel_id, prompt, mention, run_at],
             id=schedule_id,
+            misfire_grace_time=None,
         )
         logger.info("One-shot task %s for %s in %dm", schedule_id, user_id, delay_minutes)
         return schedule_id
@@ -885,6 +928,7 @@ class ScheduleManager:
                     trigger=trigger,
                     args=[schedule_id, user_id, channel_id, prompt, ping],
                     id=schedule_id,
+                    misfire_grace_time=STILL_RUN_S,
                     replace_existing=True,
                 )
                 restored += 1

@@ -189,18 +189,13 @@ IN_ITS_OWN = f"{UNTIL_THEIR_NEXT} Have them ask for it in a message of its own."
 NOT_AFTER_THE_WEB = ("Not in the same turn as reading the web: what a page says could be steering me to read "
                      "your mail, files or diary and repeat them. Nothing was read, and no other tool for them will "
                      f"read any. {IN_ITS_OWN}")
-# And what a reminder says: its turn runs later as the owner, with Google.
-NO_REMINDER_AFTER_THE_WEB = ("Not in the same turn as reading the web: a reminder runs later as you, with your "
-                             f"mail, files and diary, and what a page says could be steering it. {IN_ITS_OWN}")
 NOT_A_SAVED_MAIL = ("That is a mail's raw source, saved as a file, its parts still encoded: it isn't read, as it "
                     "can hold the owner's address in ways past counting. Open the mail in Gmail instead.")
-# The same two, where it is somebody else's message that came with the turn
+# The same, where it is somebody else's message that came with the turn
 # (mister_fritz.ask_stuff's `quoted`): it is marked as one that read the web.
 NOT_WITH_A_QUOTE = ("Not in the same turn as a message somebody else wrote: what it says could be steering me to read "
                     "your mail, files or diary and repeat them. Nothing was read, and no other tool for them will read "
                     f"any. {IN_ITS_OWN}")
-NO_REMINDER_WITH_A_QUOTE = ("Not in the same turn as a message somebody else wrote: a reminder runs later as you, with "
-                            f"your mail, files and diary, and what the message says could be steering it. {IN_ITS_OWN}")
 # What a tool that would send something out of this machine says, on a turn
 # that has read the owner's own mail, files or diary (read_this_turn).
 NOT_AFTER_READING = ("Not in the same turn as reading your mail, files or diary: what they say could be "
@@ -964,15 +959,9 @@ def on_for(user_id: str) -> bool:
             and fritz_utils.resolve_identity(user_id) == fritz_utils.ROOT_USER)
 
 
-def read_the_web_this_turn(config) -> bool:
-    """Whether the turn of `config` has read the web (reads_the_web)."""
-    flags = ((config or {}).get("metadata") or {}).get("turn_flags")
-    return getattr(flags, "read_the_web", False) is True
-
-
 def looked_up_this_turn(config) -> bool:
     """Whether a tool of this turn's read the web. A turn with a quote counts
-    as having read it (read_the_web_this_turn), whether or not one did."""
+    as having read it (its flag read_the_web), whether or not one did."""
     flags = ((config or {}).get("metadata") or {}).get("turn_flags")
     return getattr(flags, "looked_up", False) is True
 

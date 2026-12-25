@@ -1910,3 +1910,5 @@ class MessageSource(Enum):
     DISCORD_VOICE_NOTE = 8,
     # So is one typed in the chat of the voice channel he is in.
     DISCORD_VOICE_CHAT = 9,
+    # What somebody had him do every so often (scheduler).
+    SCHEDULE = 10,

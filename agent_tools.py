@@ -777,25 +777,26 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
     """Return a tool that lets Fritz schedule a one-time message in the current channel.
 
     `user_id` is the caller's canonical identity, and it is not bookkeeping:
-    the job this books runs a full agent turn through `ask_stuff`, which uses
-    the value verbatim as the Chroma memory namespace and as the LangGraph
-    thread id. This once passed the literal string "scheduled", which put
-    every user's reminders in one namespace and one shared thread - so one
-    person's reminder was recalled into another's - and left all of it out of
-    reach of /forget and /export, which resolve the caller's real id.
+    it is whose desks the reminder goes to besides, and who may cancel or
+    forget it. This once passed the literal string "scheduled", which left
+    every reminder out of reach of /forget, which resolves the caller's
+    real id.
+
+    Its words are written now and posted as they are (scheduler._say), as the
+    desk's are.
     """
 
     @tool
     def schedule_message(delay_minutes: int, message: str, config: RunnableConfig) -> str:
         """Schedule a one-time message to be sent in the current Discord channel after a delay.
         Use this when the user asks you to remind them of something or say something in N minutes.
-        delay_minutes must be a positive integer. message is what Fritz should say when the time arrives.
+        delay_minutes must be a positive integer.
+        message: what you will say to them then, whole and in your own words ("It is time to stretch
+        your legs."). It is posted just as you write it: nothing is looked up or worked out then. For
+        something to be done or looked up at a time, they have /schedule add, which repeats: say so.
         The answer gives the time as <t:...> tags. Tell them the time with those, copied exactly:
         Discord shows each reader the day and time where they are."""
-        # Nor after reading the web, when that turn would have the owner's
-        # Google: a page could have written it to read theirs and say it here.
-        refused = _no_reminder(user_id, config, GW2_NO_REMINDER,
-                               after_the_web=google_mcp.NO_REMINDER_AFTER_THE_WEB)
+        refused = _no_reminder(user_id, config, GW2_NO_REMINDER)
         if refused:
             return refused
         try:
@@ -813,18 +814,13 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
     return schedule_message
 
 
-def _no_reminder(user_id: str, config, in_gw2: str, after_the_web: str | None = None) -> str | None:
+def _no_reminder(user_id: str, config, in_gw2: str) -> str | None:
     """Why no reminder may be set on this turn, or None."""
-    # A whole turn later, as the owner, from what it says (on Discord), and
-    # kept and listed (at the desk): not after the owner's mail was read.
+    # Its words are posted in the channel (on Discord), or kept and listed
+    # (at the desk): not after the owner's mail was read.
     if google_mcp.read_this_turn(config):
         return google_mcp.NOT_AFTER_READING
-    if after_the_web and google_mcp.read_the_web_this_turn(config) and google_mcp.on_for(user_id):
-        quoting = google_mcp.quotes((config.get("metadata") or {}).get("turn_flags"))
-        return google_mcp.NO_REMINDER_WITH_A_QUOTE if quoting else after_the_web
-    # Nor on a turn with Guild Wars 2 in it: a Discord reminder's words run
-    # as a turn of their own, unmarked, so what they repeat would be kept in
-    # the history a guild @mention is shown, and remembered; the desk's are
+    # Nor on a turn with Guild Wars 2 in it, for the same: the desk's are
     # listed by list_my_schedules, in a guild channel too.
     if gw2_tools.in_this_turn(config):
         return in_gw2
@@ -910,8 +906,8 @@ QUOTED_NO_NOTE = ("Not in the same turn as a message somebody else wrote: the no
 GW2_PERHAPS_NO_NOTE = ("Not in reply to that message: for all I can tell it is of your Guild Wars 2 account, and the note "
                        f"is shown where your account is not. No note is left. {google_mcp.UNTIL_THEIR_NEXT} "
                        "Have them ask for it in a message that is no reply.")
-GW2_NO_REMINDER = ("Not while Guild Wars 2 is in our conversation: the reminder is a turn of its "
-                   "own later, kept and remembered where your account is not. Nothing is "
+GW2_NO_REMINDER = ("Not while Guild Wars 2 is in our conversation: the reminder may be read where "
+                   "your account is not. Nothing is "
                    "scheduled; they may ask again once two messages have passed without Guild Wars 2.")
 GW2_NO_DESK_REMINDER = ("Not while Guild Wars 2 is in our conversation: a reminder is kept, and listed "
                         "where your account is not. Nothing is set; they may ask again once two messages have "
@@ -1028,7 +1024,6 @@ POLL_NOT_REMOVED = ("FAILED: not in the same turn as reading the web or their ma
 # and closes.
 NOT_THIS_TURN = (
     google_mcp.NOT_AFTER_THE_WEB, google_mcp.NOT_WITH_A_QUOTE, google_mcp.NOT_AFTER_READING,
-    google_mcp.NO_REMINDER_AFTER_THE_WEB, google_mcp.NO_REMINDER_WITH_A_QUOTE,
     GW2_NO_WEB, GW2_NO_MEMORY, GW2_NO_NOTE, GW2_NO_REMINDER, GW2_NO_DESK_REMINDER, GW2_NO_RELAY,
     QUOTED_NO_MEMORY, QUOTED_NO_NOTE, GW2_PERHAPS_NO_MEMORY, GW2_PERHAPS_NO_NOTE,
     RELAY_AFTER_READING, POLL_AFTER_THE_WEB,

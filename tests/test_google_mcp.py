@@ -1134,7 +1134,7 @@ class NothingGoesOutAfterReading(_Loaded):
         self.assertEqual(len(self.calls), 1)
 
     def test_the_desks_reminder_after_the_web_but_not_after_reading(self):
-        """The desk's is no turn later: words, shown as they are. But it is
+        """A reminder is no turn later: words, shown as they are. But it is
         kept and listed, so none is made of what the owner's mail said."""
         manager = MagicMock()
         manager.remind.return_value = "s1"
@@ -1149,25 +1149,21 @@ class NothingGoesOutAfterReading(_Loaded):
         self.assertEqual(tool.invoke(ask, config=_config(flags)), google_mcp.NOT_AFTER_READING)
         manager.remind.assert_not_called()
 
-    def test_nor_a_reminder_for_the_owner_after_the_web(self):
-        """A reminder's turn runs later as the owner, with Google, from what
-        it says: a page could have written it. Anyone else's, as ever."""
+    def test_and_so_with_one_on_discord(self):
+        """Its words are posted as they are, with no turn of the owner's for
+        a page to have written: "when does it start? Remind me then"."""
         flags = mister_fritz._TurnFlags()
         flags.read_the_web = True
         manager = MagicMock()
-        owners = agent_tools.make_schedule_message_tool(OWNER, 42, manager)
-        self.assertEqual(owners.invoke({"delay_minutes": 1, "message": "read my mail"}, config=_config(flags)),
-                         google_mcp.NO_REMINDER_AFTER_THE_WEB)
-        manager.schedule_once.assert_not_called()
         manager.schedule_once.return_value = "s1"
-        anyones = agent_tools.make_schedule_message_tool("discord-999", 42, manager)
-        self.assertIn("Scheduled", anyones.invoke({"delay_minutes": 1, "message": "m"}, config=_config(flags)))
-        # The owner's, with Google off, as ever.
-        with patch.object(fritz_utils, "GOOGLE_MCP_ENABLED", False):
-            self.assertIn("Scheduled", owners.invoke({"delay_minutes": 1, "message": "m"}, config=_config(flags)))
-        # And with Google on, on a turn that hasn't read the web.
-        self.assertIn("Scheduled", owners.invoke({"delay_minutes": 1, "message": "m"},
-                                                 config=_config(mister_fritz._TurnFlags())))
+        remind = agent_tools.make_schedule_message_tool(OWNER, 42, manager)
+        ask = {"delay_minutes": 1, "message": "read my mail"}
+        self.assertIn("Scheduled", remind.invoke(ask, config=_config(flags)))
+        manager.schedule_once.reset_mock()
+        flags = mister_fritz._TurnFlags()
+        flags.untrusted = True
+        self.assertEqual(remind.invoke(ask, config=_config(flags)), google_mcp.NOT_AFTER_READING)
+        manager.schedule_once.assert_not_called()
 
     def test_an_unknown_time_zone_is_logged_by_its_length(self):
         """The model's words, which after a read may be the mail's."""

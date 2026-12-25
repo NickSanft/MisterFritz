@@ -430,7 +430,7 @@ class TestProfileUpdateIsSerialised(unittest.TestCase):
 
 
 class TestTheOneShotReminderBelongsToWhoeverAskedForIt(unittest.TestCase):
-    """`schedule_message` books a job that runs a full agent turn, and
+    """`schedule_message` books a job as its caller, and
     `ask_stuff` uses the id it carries verbatim as the Chroma memory namespace
     and as the LangGraph thread id (mister_fritz.py:850-851).
 
@@ -454,6 +454,9 @@ class TestTheOneShotReminderBelongsToWhoeverAskedForIt(unittest.TestCase):
         self.manager.schedule_once.assert_called_once_with(
             4242, self.CALLER, 10, "stand up", mention=None)
         self.assertIn("ab12cd34", reply)
+
+    def test_he_is_told_that_his_words_are_posted_as_they_are(self):
+        self.assertIn("nothing is looked up or worked out then", self._tool().description)
 
     def test_it_mentions_the_account_that_asked_on_this_turn(self):
         """Not the one it was made for: the tool is kept, and serves every
