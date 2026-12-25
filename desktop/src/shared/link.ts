@@ -107,7 +107,7 @@ export function connectionLines(
   if (s.host) return hostWords(s.host);
   // His page holds the connection: with his window closed there is none.
   if (avatar && (!avatar.open || avatar.phase === "closed" || avatar.phase === "closing")) {
-    return { title: "His window is closed", detail: "Show him and he'll connect to his brain.", tone: "quiet" };
+    return { title: "His window is closed", detail: avatar.error ?? "Show him and he'll connect to his brain.", tone: "quiet" };
   }
   const wait = s.retryIn === null ? "Trying again now." : `Trying again in ${s.retryIn} s.`;
   switch (s.link) {

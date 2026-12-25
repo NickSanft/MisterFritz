@@ -770,6 +770,14 @@ describe("what the control window says", () => {
     const closing = standing(status("watchdog"));
     expect(closing.offerShow).toBe(true);
     expect(closing.tourWaits).toBe(shut);
+    // Closed on him: why, for as long as there is no other.
+    const why = status("watchdog").error;
+    expect(why).toContain("didn't start");
+    expect([closing.line, standing({ ...status("closed"), error: why }).line]).toEqual([why, why]);
+    // Locked in place for not answering, he is there all the same.
+    const lost = { ...shown, error: "Fritz stopped responding." };
+    expect(standing(lost)).toEqual({ ...standing(shown), line: "Fritz stopped responding." });
+    expect(standing({ ...lost, parked: true }).line).toContain("out of sight");
     expect(standing({ ...shown, open: false }).tourWaits).toBe(shut);
     expect(standing({ ...shown, phase: "closed" }).tourWaits).toBe(shut);
     const arranging = standing(status("arranging"));
@@ -1023,6 +1031,7 @@ describe("what the control window says of his brain", () => {
     for (const s of [status("closed"), status("watchdog")]) {
       const l = connectionLines(link("online"), s, true, URL);
       expect(l.title).toBe("His window is closed");
+      expect(l.detail).toBe(s.error ?? "Show him and he'll connect to his brain.");
       expect(l.tone).toBe("quiet");
     }
     // Not yet known: what the page last said stands.

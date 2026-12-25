@@ -105,7 +105,7 @@ describe("the avatar's wire contract", () => {
     expect(RENDERER_CMD).toBe(c.renderer.name);
     expect(Object.keys(rendererArgs("a line"))).toEqual(c.renderer.args);
     // The values the page sends are ones the shell parses.
-    for (const stage of ["ready", "painted"] as const) expect(fixture.handshakeStages).toContain(handshakeArgs(1, stage).stage);
+    expect((["ready", "painted", "noGraphics"] as const).map((stage) => handshakeArgs(1, stage).stage)).toEqual(fixture.handshakeStages);
     expect(fixture.modeRequests).toContain(modeArgs("locked").mode);
   });
 

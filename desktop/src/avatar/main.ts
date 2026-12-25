@@ -174,6 +174,7 @@ import {
   RELOAD_EVENT,
   STATUS_EVENT,
   askVisit,
+  drawnWith,
   fetchOwnersModel,
   reportLoaded,
   pageInstance,
@@ -205,14 +206,14 @@ const rehearsal = render.loop === "hop" ? new Rehearsal() : null;
 /** The looped hop's turn, for the hop and the director alike. */
 let rehearsed: string | null = null;
 
-const renderer = new THREE.WebGLRenderer({
+const renderer = drawnWith(instance, () => new THREE.WebGLRenderer({
   canvas,
   alpha: true,
   antialias: render.antialias,
   premultipliedAlpha: true,
   // An always-on companion should sit on the integrated GPU where it can.
   powerPreference: "low-power",
-});
+}));
 renderer.setClearColor(0x000000, 0);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 

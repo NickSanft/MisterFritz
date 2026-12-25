@@ -5,7 +5,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fixture from "./wire.fixture.json";
 import { MAX_PIXEL_RATIO, pixelRatio } from "./stage";
-import { RENDERER_CMD, sendRenderer } from "./status";
+import { HANDSHAKE_CMD, RENDERER_CMD, drawnWith, sendRenderer } from "./status";
 import {
   LOOPS,
   MAGENTA,
@@ -131,6 +131,25 @@ describe("how his page is drawn, for measuring it", () => {
     expect(warn).toHaveBeenCalledTimes(1);
   });
 
+  it("tells the shell when there is no WebGL for him, and goes no further", async () => {
+    vi.mocked(invoke).mockReset();
+    vi.mocked(invoke).mockResolvedValue(undefined);
+    const made = {};
+    expect(drawnWith(3, () => made)).toBe(made);
+    expect(vi.mocked(invoke)).not.toHaveBeenCalled();
+    const why = new Error("Error creating WebGL context.");
+    expect(() => drawnWith(3, () => { throw why; })).toThrow(why);
+    expect(vi.mocked(invoke).mock.calls).toEqual([
+      [RENDERER_CMD, { line: "none: Error creating WebGL context." }],
+      [HANDSHAKE_CMD, { instance: 3, stage: "noGraphics" }],
+    ]);
+    // The shell gone meanwhile: still only that he can't be drawn.
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    vi.mocked(invoke).mockRejectedValue("gone");
+    expect(() => drawnWith(3, () => { throw why; })).toThrow(why);
+    await Promise.resolve();
+  });
+
   it("writes one line on its renderer: which GPU, with what, and what was set", () => {
     const gl = (named: unknown, ext: boolean, attrs: WebGLContextAttributes | null, samples: unknown): GlInfo => ({
       RENDERER: 1,
@@ -164,9 +183,9 @@ describe("his page's use of it", () => {
   it("reads it once, before the renderer is made with its antialiasing", () => {
     const read = main.indexOf("const told = parseRender((window as unknown as Record<string, unknown>)[RENDER_GLOBAL]);");
     expect(read).toBeGreaterThan(0);
-    expect(read).toBeLessThan(main.indexOf("const renderer = new THREE.WebGLRenderer({"));
+    expect(read).toBeLessThan(main.indexOf("const renderer = drawnWith(instance, () => new THREE.WebGLRenderer({"));
     expect(main.split("parseRender(").length - 1).toBe(1);
-    expect(of("const renderer = new THREE.WebGLRenderer({", "});")).toContain("  antialias: render.antialias,\n");
+    expect(of("const renderer = drawnWith(instance, () => new THREE.WebGLRenderer({", "}));")).toContain("  antialias: render.antialias,\n");
     expect(main).toContain("if (told.wrong.length > 0) console.warn(");
     expect(main).toContain("const ratioCap = render.pixelRatio ?? MAX_PIXEL_RATIO;");
     expect(of("function fit(): void {", "\n}\n")).toContain(

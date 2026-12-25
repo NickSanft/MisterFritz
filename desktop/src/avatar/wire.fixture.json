@@ -115,7 +115,8 @@
   "hotkeyDefaults": { "prompt": "Ctrl+Alt+F", "arrange": "Ctrl+Alt+A", "park": "Ctrl+Alt+H", "ptt": "Ctrl+Alt+V" },
   "handshakeStages": [
     "ready",
-    "painted"
+    "painted",
+    "noGraphics"
   ],
   "modeRequests": [
     "locked",
@@ -179,7 +180,7 @@
       "canArrange": false,
       "fit": false,
       "parked": false,
-      "error": "Fritz's window didn't start, so it was closed. Try Show Fritz again.",
+      "error": "His window didn't start, so it was closed. Show him to try again.",
       "visit": null
     },
     "parked": {

@@ -301,7 +301,7 @@ export function standing(s: AvatarStatus | null): Standing {
   if (!s) return { line: "Waiting for Fritz…", offerShow: false, arrangeWaits: "Waiting for Fritz…", tourWaits: "Waiting for Fritz…" };
   if (!s.open || s.phase === "closed" || s.phase === "closing") {
     const waits = "Show him first: his window is closed.";
-    return { line: "His window is closed. Show him to open it again.", offerShow: true, arrangeWaits: waits, tourWaits: waits };
+    return { line: s.error ?? "His window is closed. Show him to open it again.", offerShow: true, arrangeWaits: waits, tourWaits: waits };
   }
   if (s.parked) {
     return {
@@ -319,7 +319,8 @@ export function standing(s: AvatarStatus | null): Standing {
       tourWaits: "Press Esc first: you're arranging him.",
     };
   }
-  return { line: "He's on your desktop.", offerShow: false, arrangeWaits: s.canArrange ? null : "In a moment: he's still getting ready.", tourWaits: null };
+  // He may have been locked in place for not answering.
+  return { line: s.error ?? "He's on your desktop.", offerShow: false, arrangeWaits: s.canArrange ? null : "In a moment: he's still getting ready.", tourWaits: null };
 }
 
 /** He is on screen and free: what a tour asked for at the first run's end

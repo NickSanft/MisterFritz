@@ -34,6 +34,12 @@ A brain he runs himself keeps its things apart, in
 The pictures he conjures go to a *Mister Fritz* folder in your Pictures
 (*His speech bubble*).
 
+A window of his that hasn't started within 10 seconds is closed: he opens it
+once more by himself, and Settings › Fritz and `logs\fritz.log` say so. One
+that Windows has no WebGL for (the 3D graphics he is drawn with) is closed at
+once, and they say that; another would do no better, so he waits for *Show
+him*.
+
 He tells of the ways to reach him twice, once each, and only for something
 you did (`tips.rs`, plan 22, R7). A lone click on him, which does nothing
 else, has his bubble say that a double-click or the prompt's key asks him
@@ -1524,10 +1530,11 @@ a run nobody clicks; set to a section (`brain`, `hotkeys`, `appearance`,
 run. The two that only the brain Fritz runs has (`data`, `discord`) come
 once the window has heard of it, so for those it may open at Brain. Without
 a token it opens at the first run anyway. In a debug build,
+`FRITZ_PRETEND_AVATAR_NO_READY` has his window never say it has started, and
 `FRITZ_PRETEND_SAY` asks the brain its text once he first connects, as Ask
 would, and `FRITZ_SAVE_CLIPS` set to a folder opens the microphone while
 push-to-talk is held and saves each clip there as a WAV, for a live check of
-his ears (a release build reads neither).
+his ears (a release build reads none of them).
 
 A debug build has no brain beside it: `FRITZ_BRAIN_PACK` names one to run, a
 folder made by `python scripts/build_brain_pack.py OUT` at the repository's

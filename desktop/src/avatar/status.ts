@@ -38,7 +38,7 @@ export const NO_READY_GLOBAL = "__FRITZ_AVATAR_NO_READY__";
 
 export type Mode = "locked" | "arrange";
 export type PhaseName = "closed" | "starting" | "shown" | "painted" | "closing";
-export type HandshakeStage = "ready" | "painted";
+export type HandshakeStage = "ready" | "painted" | "noGraphics";
 export type ModeRequest = "locked" | "arrange" | "toggle";
 export type VisitStage = "granted" | "leaving" | "atCard" | "returning";
 export type Side = "left" | "right";
@@ -203,6 +203,19 @@ export async function sendRenderer(line: string): Promise<void> {
     await invoke(RENDERER_CMD, rendererArgs(line));
   } catch (e) {
     console.warn(`avatar: ${RENDERER_CMD} failed`, e);
+  }
+}
+
+/** What `make` draws him with. A PC may have none to give (WebGL off or
+ * blocked, its driver broken): the page can't go on, so the shell is told,
+ * closes the window at once, and has Settings say why. */
+export function drawnWith<T>(instance: number, make: () => T): T {
+  try {
+    return make();
+  } catch (e) {
+    void sendRenderer(`none: ${e instanceof Error ? e.message : String(e)}`);
+    void sendHandshake(instance, "noGraphics");
+    throw e;
   }
 }
 

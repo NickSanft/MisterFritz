@@ -522,6 +522,10 @@ pub fn handshake(app: &AppHandle, instance: u32, stage: HandshakeStage) -> Overl
     let input = match stage {
         HandshakeStage::Ready => Input::Ready { instance },
         HandshakeStage::Painted => Input::Painted { instance },
+        HandshakeStage::NoGraphics => {
+            tracing::warn!(instance, "his window was given no WebGL to draw him with, so it is closed");
+            Input::NoGraphics { instance }
+        }
     };
     step(app, input).unwrap_or_else(|_| status(app))
 }
@@ -699,6 +703,7 @@ fn dispatch(app: &AppHandle, effects: &[Effect], on_main: bool) {
             Effect::ArmWatchdog { instance } => arm_watchdog(app, instance),
             Effect::ArmLease { instance, gen } => arm_lease(app, instance, gen),
             Effect::ArmVisit { gen, stage } => arm_visit(app, gen, stage),
+            Effect::Reopen => reopen(app),
             _ => {}
         }
     }
@@ -716,8 +721,8 @@ fn dispatch(app: &AppHandle, effects: &[Effect], on_main: bool) {
 }
 
 /// The effects that are main-thread work, in order: the window's, the
-/// tray's, the visit's moves, and the status event. `Build` is `open`'s and
-/// the three timers are threads.
+/// tray's, the visit's moves, and the status event. `Build` is `open`'s,
+/// `Reopen` opens him anew, and the three timers are threads.
 fn main_thread_effects(effects: &[Effect]) -> Vec<Effect> {
     effects
         .iter()
@@ -729,6 +734,7 @@ fn main_thread_effects(effects: &[Effect]) -> Vec<Effect> {
                     | Effect::ArmWatchdog { .. }
                     | Effect::ArmLease { .. }
                     | Effect::ArmVisit { .. }
+                    | Effect::Reopen
             )
         })
         .collect()
@@ -842,6 +848,7 @@ fn window_effect(shared: &OverlayShared, effect: Effect, n: &impl Native) {
         | Effect::ArmWatchdog { .. }
         | Effect::ArmLease { .. }
         | Effect::ArmVisit { .. }
+        | Effect::Reopen
         | Effect::Emit
         | Effect::RefreshTray => {}
         // `run_effects`' own: they step the machine again.
@@ -1103,11 +1110,26 @@ fn arm_watchdog(app: &AppHandle, instance: u32) {
         .name("fritz-avatar-watchdog".into())
         .spawn(move || {
             thread::sleep(WATCHDOG);
-            let _ = step(&h, Input::Watchdog { instance });
+            // Nothing to do when it had started by then.
+            if step_effects(&h, Input::Watchdog { instance }).is_ok_and(|(_, did)| !did.is_empty()) {
+                tracing::warn!(instance, "his window didn't start within {} s, so it is closed", WATCHDOG.as_secs());
+            }
         });
     if let Err(e) = spawned {
         tracing::warn!(error = %e, "couldn't start the avatar watchdog");
     }
+}
+
+/// `Reopen`: where he last stood, as *Show him* does, and hidden if he is.
+/// Not here: opening him asks for `core`, which may be held now.
+fn reopen(app: &AppHandle) {
+    let h = app.clone();
+    tauri::async_runtime::spawn(async move {
+        if !crate::quitting() {
+            tracing::info!("his window didn't start: opening it once more");
+            crate::open_avatar(&h);
+        }
+    });
 }
 
 /// `ArmVisit`: `VisitTimeout` once the stage's limit has passed, stepped on
@@ -1278,7 +1300,12 @@ fn arm_lease(app: &AppHandle, instance: u32, gen: u32) {
         .name("fritz-avatar-lease".into())
         .spawn(move || loop {
             thread::sleep(LEASE_TICK);
-            let _ = step(&h, Input::LeaseTick { instance, gen });
+            // A miss alone changes nothing; the last one locks him.
+            if let Ok((OverlayStatus { error: Some(why), .. }, did)) = step_effects(&h, Input::LeaseTick { instance, gen }) {
+                if !did.is_empty() {
+                    tracing::warn!(instance, "arranging him: {why}");
+                }
+            }
             if !shared(&h).is_some_and(|s| s.core().in_lease(instance, gen)) {
                 break;
             }
@@ -1635,6 +1662,22 @@ mod tests {
         assert!(BROWSER_ARGS.ends_with(" --autoplay-policy=no-user-gesture-required"), "his voice plays with no click");
     }
 
+    /// Opened again off the step that asks for it: a step on another thread
+    /// holds `core`, which opening him takes. And never as he quits.
+    #[test]
+    fn he_is_opened_again_apart_from_the_step() {
+        let src = include_str!("overlay_windows.rs").replace('\r', "");
+        let of = |from: &str, to: &str| {
+            let at = src.find(from).expect(from);
+            &src[at..at + src[at..].find(to).expect(to)]
+        };
+        assert!(of("fn dispatch(", "\n}\n").contains("Effect::Reopen => reopen(app),"));
+        let reopen = of("fn reopen(", "\n}\n");
+        let spawned = reopen.find("tauri::async_runtime::spawn(async move {").unwrap();
+        let quitting = reopen.find("if !crate::quitting() {").unwrap();
+        assert!(spawned < quitting && quitting < reopen.find("crate::open_avatar(&h);").unwrap());
+    }
+
     /// The window, tray, visit and status work keeps its order on the main
     /// thread; the window is built by `open`, and the timers are threads.
     #[test]
@@ -1662,6 +1705,7 @@ mod tests {
                 stage: Stage::Leaving,
             },
             Effect::Return { gen: 1, to: BACK },
+            Effect::Reopen,
             Effect::Uncloak,
         ];
         assert_eq!(

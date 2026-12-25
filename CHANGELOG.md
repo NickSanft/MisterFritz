@@ -117,6 +117,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   - `chat_upload_image` returns `width`, `height` and `format` alongside the URL, read off the sniffed bytes rather than anything the client asserted, and sent images render as the framed card with a `1440×900 · PNG` caption.
 
 ### Fixed
+- **He says why his window didn't open.** When it hadn't started within ten seconds, or Windows had no 3D graphics to give it, it was closed again and nothing said so, in Settings or in his log. Both say why now, and after a slow start he tries once more by himself.
 - **He has a voice on a PC without Microsoft's Visual C++ runtime.** Windows doesn't come with it, and his voice said only that a file which is there couldn't be loaded. He now uses the copy the installer brings for his brain. Where there is none, he says what to install.
 - **He has a voice whatever your Windows folder is called.** espeak-ng, which reads his words as sounds, was given the whole name of his voice's folder: with an accent or another alphabet in it, as in `C:\Users\José`, it found nothing or crashed, and he was silent at the desk and on Discord.
 - **He finishes what he is saying before he starts again with new models.** A download that ended while he was answering at the desk cut him off mid-sentence. He now waits until he is done, for five minutes at most.

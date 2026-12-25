@@ -73,7 +73,11 @@ pub const BAD_STAGE: &str = "Unknown stage for Fritz.";
 pub const PARKED: &str = "Fritz is hidden. Show him first.";
 
 /// Why the watchdog closed a window that never said it was listening.
-pub const NO_START: &str = "Fritz's window didn't start, so it was closed. Try Show Fritz again.";
+pub const NO_START: &str = "His window didn't start, so it was closed. Show him to try again.";
+
+/// Why his window was closed when its page had nothing to draw him with.
+pub const NO_GRAPHICS: &str = "Windows gave his window no 3D graphics (WebGL) to draw him with, so it was closed. \
+    A newer driver for this PC's graphics may put that right; then show him again.";
 
 /// Why the lease locked the overlay: the page never beat in this Arrange.
 pub const LEASE_NEVER: &str = "Fritz didn't respond, so he stayed locked in place.";
@@ -124,14 +128,17 @@ pub enum HandshakeStage {
     Ready,
     /// The page has drawn a frame since it was shown.
     Painted,
+    /// The page was given no WebGL, so it can't draw him.
+    NoGraphics,
 }
 
 impl HandshakeStage {
-    /// `"ready"` or `"painted"`; anything else is `None`.
+    /// `"ready"`, `"painted"` or `"noGraphics"`; anything else is `None`.
     pub fn parse(s: &str) -> Option<Self> {
         match s {
             "ready" => Some(Self::Ready),
             "painted" => Some(Self::Painted),
+            "noGraphics" => Some(Self::NoGraphics),
             _ => None,
         }
     }
@@ -285,6 +292,9 @@ pub enum Input {
     Painted {
         instance: u32,
     },
+    NoGraphics {
+        instance: u32,
+    },
     /// The watchdog's time ran out.
     Watchdog {
         instance: u32,
@@ -383,6 +393,9 @@ pub enum Effect {
     /// Close the window (it then sends [`Input::CloseRequested`]).
     CloseWindow,
     DestroyWindow,
+    /// Open him again: his window didn't start, and this is the one time he
+    /// tries by himself. At a slow logon the first can take too long.
+    Reopen,
     /// Send [`OverlayStatus`] on [`OVERLAY_STATUS_EVENT`].
     Emit,
     /// Rebuild the tray menu (the Lock item comes and goes with Arrange).
@@ -472,9 +485,12 @@ pub struct OverlayCore {
     /// Fritz is hidden: a live window sits off screen. The user's choice,
     /// so it outlives the window, and the next one opens parked.
     pub parked: bool,
-    /// Why this window is closing abnormally, or why the lease ended
-    /// Arrange.
+    /// Why his window was closed on him, until the next opens; or why the
+    /// lease ended Arrange, while that window lasts.
     pub error: Option<&'static str>,
+    /// He has opened himself again after a window that didn't start, and
+    /// none has started since.
+    pub again: bool,
     /// The visit to a card under way, if any.
     pub visit: Option<Visit>,
     /// The latest visit's number; 0 before any.
@@ -500,6 +516,7 @@ impl OverlayCore {
             fit: false,
             parked: false,
             error: None,
+            again: false,
             visit: None,
             visit_gen: 0,
         }
@@ -589,6 +606,7 @@ impl OverlayCore {
             (Input::BuildFailed { instance: j }, Phase::Creating { instance, .. })
                 if j == instance =>
             {
+                self.error.get_or_insert(NO_START);
                 self.closed();
                 vec![Emit]
             }
@@ -599,6 +617,7 @@ impl OverlayCore {
                 },
             ) if j == instance => {
                 // Shown as soon as it is built.
+                self.again = false;
                 self.phase = Phase::Creating {
                     instance,
                     ready_early: true,
@@ -607,6 +626,7 @@ impl OverlayCore {
                 Vec::new()
             }
             (Input::Ready { instance: j }, Phase::Starting { instance }) if j == instance => {
+                self.again = false;
                 self.phase = Phase::Shown { instance };
                 vec![Show, Emit]
             }
@@ -614,8 +634,10 @@ impl OverlayCore {
                 vec![ApplyWindow, Emit]
             }
             (Input::Ready { instance: j }, Phase::Painted { instance }) if j == instance => {
-                // The page reloaded: it paints again before it may arrange.
+                // The page reloaded: it paints again before it may arrange,
+                // and has done with not answering.
                 self.phase = Phase::Shown { instance };
+                self.error = None;
                 if self.mode == Mode::Arrange {
                     self.lock_edge()
                 } else {
@@ -630,6 +652,34 @@ impl OverlayCore {
                 self.phase = Phase::Closing { instance };
                 self.error = Some(NO_START);
                 vec![DestroyWindow, Emit]
+            }
+            (
+                Input::NoGraphics { instance: j },
+                Phase::Creating {
+                    instance,
+                    ready_early,
+                    ..
+                },
+            ) if j == instance => {
+                // Closed once it is built.
+                self.phase = Phase::Creating {
+                    instance,
+                    ready_early,
+                    cancel: true,
+                };
+                self.error = Some(NO_GRAPHICS);
+                vec![Emit]
+            }
+            (
+                Input::NoGraphics { instance: j },
+                Phase::Starting { instance }
+                | Phase::Shown { instance }
+                | Phase::Painted { instance },
+            ) if j == instance => {
+                let mut effects = vec![DestroyWindow, Emit];
+                effects.extend(self.closing(instance));
+                self.error = Some(NO_GRAPHICS);
+                effects
             }
             (
                 Input::Close,
@@ -669,7 +719,12 @@ impl OverlayCore {
             }
             (Input::Destroyed, _) if self.has_window() => {
                 self.closed();
-                vec![Emit, RefreshTray]
+                let mut effects = vec![Emit, RefreshTray];
+                if self.error == Some(NO_START) && !self.again {
+                    self.again = true;
+                    effects.push(Effect::Reopen);
+                }
+                effects
             }
             (Input::Mode(req), _) => return self.set_mode(req),
             (Input::Alive { instance, gen }, _) if self.in_lease(instance, gen) => {
@@ -698,6 +753,11 @@ impl OverlayCore {
             (Input::Park { on }, _) => {
                 let changed = self.parked != on;
                 self.parked = on;
+                // Hidden and shown since, he is well. Why there is no
+                // window at all stays.
+                if changed && self.live() {
+                    self.error = None;
+                }
                 match (changed, self.live()) {
                     (false, _) => Vec::new(),
                     // Arrange never outlives parking: locked first, so the
@@ -780,25 +840,29 @@ impl OverlayCore {
 
     /// Into Closing, Locked. A closing window gets no window state
     /// (`reconcile_plan` is `None`) and the keyboard isn't handed back, so
-    /// leaving Arrange here only takes the tray item away.
+    /// leaving Arrange here only takes the tray item away. What the lease
+    /// had to say goes with the window it was said of.
     fn closing(&mut self, instance: u32) -> Option<Effect> {
         let was_arranging = self.mode == Mode::Arrange;
         self.phase = Phase::Closing { instance };
         self.mode = Mode::Locked;
         self.arranged = false;
         self.missed = 0;
+        self.error = None;
         was_arranging.then_some(Effect::RefreshTray)
     }
 
-    /// Back to Closed: Locked, not fitted, no error. Parking is the user's
-    /// choice, so it stays.
+    /// Back to Closed: Locked, not fitted. Parking is the user's choice, so
+    /// it stays; so does why the window was closed on him, for Settings.
     fn closed(&mut self) {
+        if !matches!(self.phase, Phase::Closing { .. } | Phase::Creating { .. }) {
+            self.error = None;
+        }
         self.phase = Phase::Closed;
         self.mode = Mode::Locked;
         self.arranged = false;
         self.missed = 0;
         self.fit = false;
-        self.error = None;
     }
 
     /// A new window's first apply, then off screen if Fritz is parked, so
@@ -1165,8 +1229,7 @@ pub struct OverlayStatus {
     pub fit: bool,
     /// Fritz is hidden (parked off screen), whether or not a window is open.
     pub parked: bool,
-    /// Why this window is closing abnormally (the watchdog), or why the
-    /// lease ended Arrange.
+    /// Why his window was closed on him, or why the lease ended Arrange.
     pub error: Option<String>,
     /// The visit to a card under way, for the page to play its part.
     pub visit: Option<VisitStatus>,
@@ -1215,7 +1278,7 @@ mod tests {
         hotkey_overlay_request, placement_settled, setter_plan, should_return_focus, Effect,
         HandshakeStage, Input, Mode, ModeRequest, OverlayCore, OverlayRect, Phase, PhaseName,
         Refusal, Setter, WindowState, HOTKEY_ARRANGE, LEASE_LOST, LEASE_MISSES, LEASE_NEVER,
-        NO_READY_GLOBAL, NO_START, OVERLAY_LABEL, OVERLAY_STATUS_EVENT, OVERLAY_TITLE, PARKED,
+        NO_GRAPHICS, NO_READY_GLOBAL, NO_START, OVERLAY_LABEL, OVERLAY_STATUS_EVENT, OVERLAY_TITLE, PARKED,
         PRETEND_NO_READY_ENV, RENDER_GLOBAL, TRAY_LOCK_ID, TRAY_LOCK_LABEL,
     };
     use super::{Side, Stage, Visit, ARRANGING, VISITING};
@@ -1225,7 +1288,7 @@ mod tests {
     // `Park` here is the effect; the input is always written `Input::Park`.
     use Effect::{
         ApplyWindow, ArmLease, ArmWatchdog, Build, CloseWindow, DestroyWindow, Emit, Focus, Park,
-        RefreshTray, ReturnFocus, Show,
+        RefreshTray, Reopen, ReturnFocus, Show,
     };
     use Effect::{ArmVisit, Cloak, Leave, Return, Uncloak};
 
@@ -1692,6 +1755,7 @@ mod tests {
                     Go(&[Emit], |c| {
                         c.phase = Phase::Closed;
                         c.fit = false;
+                        c.error = Some(NO_START);
                     }),
                 )],
             ),
@@ -1729,6 +1793,7 @@ mod tests {
                         &["painted", "parked painted"],
                         Go(&[ApplyWindow, Emit], |c| {
                             c.phase = Phase::Shown { instance: 1 };
+                            c.error = None;
                         }),
                     ),
                     (
@@ -1761,6 +1826,49 @@ mod tests {
             ),
             (Input::Watchdog { instance: 9 }, &[]),
             (
+                Input::NoGraphics { instance: 1 },
+                &[
+                    (
+                        &["creating", "cancelled", "parked creating"],
+                        Go(&[Emit], |c| {
+                            c.phase = Phase::Creating {
+                                instance: 1,
+                                ready_early: false,
+                                cancel: true,
+                            };
+                            c.error = Some(NO_GRAPHICS);
+                        }),
+                    ),
+                    (
+                        &["early", "parked early"],
+                        Go(&[Emit], |c| {
+                            c.phase = Phase::Creating {
+                                instance: 1,
+                                ready_early: true,
+                                cancel: true,
+                            };
+                            c.error = Some(NO_GRAPHICS);
+                        }),
+                    ),
+                    (
+                        &["starting", "shown", "painted", "parked painted"],
+                        Go(&[DestroyWindow, Emit], |c| {
+                            c.phase = Phase::Closing { instance: 1 };
+                            c.error = Some(NO_GRAPHICS);
+                        }),
+                    ),
+                    (
+                        ARRANGE,
+                        Go(&[DestroyWindow, Emit, RefreshTray], |c| {
+                            c.phase = Phase::Closing { instance: 1 };
+                            c.error = Some(NO_GRAPHICS);
+                            locked(c);
+                        }),
+                    ),
+                ],
+            ),
+            (Input::NoGraphics { instance: 9 }, &[]),
+            (
                 Input::Close,
                 &[
                     (
@@ -1787,6 +1895,7 @@ mod tests {
                         &["starting", "shown", "painted", "parked painted"],
                         Go(&[CloseWindow, Emit], |c| {
                             c.phase = Phase::Closing { instance: 1 };
+                            c.error = None;
                         }),
                     ),
                     (
@@ -1803,7 +1912,10 @@ mod tests {
                 &[
                     (
                         &["starting", "shown", "painted", "parked painted"],
-                        Go(&[Emit], |c| c.phase = Phase::Closing { instance: 1 }),
+                        Go(&[Emit], |c| {
+                            c.phase = Phase::Closing { instance: 1 };
+                            c.error = None;
+                        }),
                     ),
                     (
                         ARRANGE,
@@ -1816,25 +1928,27 @@ mod tests {
             ),
             (
                 Input::Destroyed,
-                &[(
-                    &[
-                        "starting",
-                        "shown",
-                        "painted",
-                        "arranging",
-                        "arranged",
-                        "closing",
-                        "parked painted",
-                        "parked closing",
-                    ],
-                    // Parked stays parked.
-                    Go(&[Emit, RefreshTray], |c| {
-                        c.phase = Phase::Closed;
-                        c.fit = false;
-                        c.error = None;
-                        locked(c);
-                    }),
-                )],
+                &[
+                    (
+                        LIVE,
+                        // Parked stays parked.
+                        Go(&[Emit, RefreshTray], |c| {
+                            c.phase = Phase::Closed;
+                            c.fit = false;
+                            c.error = None;
+                            locked(c);
+                        }),
+                    ),
+                    (
+                        // It didn't start: why is kept, and he tries again.
+                        &["closing", "parked closing"],
+                        Go(&[Emit, RefreshTray, Reopen], |c| {
+                            c.phase = Phase::Closed;
+                            c.fit = false;
+                            c.again = true;
+                        }),
+                    ),
+                ],
             ),
             (
                 Input::Mode(ModeRequest::Arrange),
@@ -1922,7 +2036,10 @@ mod tests {
                     (NOT_LIVE, Go(&[Emit], |c| c.parked = true)),
                     (
                         &["starting", "shown", "painted"],
-                        Go(&[Park { on: true }, Emit], |c| c.parked = true),
+                        Go(&[Park { on: true }, Emit], |c| {
+                            c.parked = true;
+                            c.error = None;
+                        }),
                     ),
                     // Locked first, then off screen.
                     (
@@ -1940,7 +2057,10 @@ mod tests {
                     (PARKED_NOT_LIVE, Go(&[Emit], |c| c.parked = false)),
                     (
                         &["parked painted"],
-                        Go(&[Park { on: false }, Emit], |c| c.parked = false),
+                        Go(&[Park { on: false }, Emit], |c| {
+                            c.parked = false;
+                            c.error = None;
+                        }),
                     ),
                 ],
             ),
@@ -2044,7 +2164,7 @@ mod tests {
     /// How many kinds of input there are, and each one's number: a new one
     /// doesn't compile here until it is added, and then both tables need a
     /// row for it.
-    const KINDS: usize = 23;
+    const KINDS: usize = 24;
     fn kind(input: &Input) -> u8 {
         match input {
             Input::Open { .. } => 0,
@@ -2070,6 +2190,7 @@ mod tests {
             Input::Moved { .. } => 20,
             Input::VisitTimeout { .. } => 21,
             Input::VisitAbort { .. } => 22,
+            Input::NoGraphics { .. } => 23,
         }
     }
 
@@ -2214,6 +2335,11 @@ mod tests {
         };
         let closing: fn(&mut OverlayCore) = |c| {
             c.phase = Phase::Closing { instance: 1 };
+            c.visit = None;
+        };
+        let blind: fn(&mut OverlayCore) = |c| {
+            c.phase = Phase::Closing { instance: 1 };
+            c.error = Some(NO_GRAPHICS);
             c.visit = None;
         };
         let destroyed: fn(&mut OverlayCore) = |c| {
@@ -2530,6 +2656,16 @@ mod tests {
                             &[Cloak, Return { gen: 3, to: BACK }, Emit, RefreshTray],
                             destroyed,
                         ),
+                    ),
+                ],
+            ),
+            (
+                Input::NoGraphics { instance: I },
+                &[
+                    (HERE, Go(&[DestroyWindow, Emit], blind)),
+                    (
+                        GONE,
+                        Go(&[Cloak, Return { gen: 3, to: BACK }, DestroyWindow, Emit], blind),
                     ),
                 ],
             ),
@@ -2891,28 +3027,88 @@ mod tests {
         assert_eq!(core.status().error.as_deref(), Some(NO_START));
     }
 
-    /// The watchdog's error rides only the closing statuses, so a main
-    /// window that reloads later doesn't toast it again.
+    /// Why his window didn't start is Settings' to say for as long as there
+    /// is none: it used to go as the window did, unread. The first time he
+    /// tries once more by himself, and only the first, until one starts.
     #[test]
-    fn watchdog_error_rides_only_closing() {
+    fn a_window_that_doesnt_start_says_why_and_is_opened_once_more() {
+        fn fails(core: &mut OverlayCore) -> Vec<Effect> {
+            core.step(Input::Open { fit: false }).unwrap();
+            assert_eq!(core.status().error, None, "a new window, a new start");
+            let instance = core.last_instance;
+            step_all(core, &[Input::Built { instance }, Input::Watchdog { instance }]);
+            assert_eq!(core.status().error.as_deref(), Some(NO_START));
+            assert_eq!(core.step(Input::CloseRequested), Ok(Vec::new()));
+            let effects = core.step(Input::Destroyed).unwrap();
+            assert_eq!(core.status().phase, PhaseName::Closed);
+            assert_eq!(core.status().error.as_deref(), Some(NO_START));
+            effects
+        }
+        for early in [false, true] {
+            let mut core = OverlayCore::new();
+            assert_eq!(fails(&mut core), [Emit, RefreshTray, Reopen]);
+            for _ in 0..2 {
+                assert_eq!(fails(&mut core), [Emit, RefreshTray], "not over and over");
+            }
+            for input in [Input::Park { on: true }, Input::Park { on: false }] {
+                assert_eq!(core.step(input), Ok(vec![Emit]));
+                assert_eq!(core.status().error.as_deref(), Some(NO_START), "{input:?}");
+            }
+            // One that starts, closed by its owner: nothing to say of it,
+            // and the next that doesn't is tried again.
+            core.step(Input::Open { fit: false }).unwrap();
+            let instance = core.last_instance;
+            let mut start = [Input::Built { instance }, Input::Ready { instance }];
+            if early {
+                start.reverse();
+            }
+            step_all(&mut core, &start);
+            assert_eq!(core.step(Input::Watchdog { instance }), Ok(Vec::new()));
+            step_all(&mut core, &[Input::Close]);
+            assert_eq!(core.step(Input::Destroyed), Ok(vec![Emit, RefreshTray]));
+            assert_eq!(core.status().error, None);
+            assert_eq!(fails(&mut core), [Emit, RefreshTray, Reopen]);
+        }
+    }
+
+    /// Where Windows has no WebGL for him, another window would do no
+    /// better: closed as soon as its page says so, and not tried again.
+    #[test]
+    fn a_window_without_graphics_is_closed_at_once_and_says_so() {
         let mut core = OverlayCore::new();
-        step_all(
-            &mut core,
-            &[
-                Input::Open { fit: false },
-                Input::Built { instance: I },
-                Input::Watchdog { instance: I },
-            ],
-        );
+        step_all(&mut core, &[Input::Open { fit: false }, Input::Built { instance: I }]);
+        assert_eq!(core.step(Input::NoGraphics { instance: I }), Ok(vec![DestroyWindow, Emit]));
+        assert_eq!(core.step(Input::Watchdog { instance: I }), Ok(Vec::new()));
+        assert_eq!(core.step(Input::Destroyed), Ok(vec![Emit, RefreshTray]));
+        assert_eq!(core.status().error.as_deref(), Some(NO_GRAPHICS));
+        // Said while it was still being built: never shown.
+        step_all(&mut core, &[Input::Open { fit: false }, Input::NoGraphics { instance: 2 }]);
+        assert_eq!(core.step(Input::Built { instance: 2 }), Ok(vec![CloseWindow, Emit]));
+        step_all(&mut core, &[Input::CloseRequested]);
+        assert_eq!(core.step(Input::Destroyed), Ok(vec![Emit, RefreshTray]));
+        assert_eq!(core.status().error.as_deref(), Some(NO_GRAPHICS));
+        // And one that Windows wouldn't make at all.
+        step_all(&mut core, &[Input::Open { fit: false }, Input::BuildFailed { instance: 3 }]);
         assert_eq!(core.status().error.as_deref(), Some(NO_START));
-        assert_eq!(core.step(Input::CloseRequested), Ok(Vec::new()));
-        assert_eq!(core.status().error.as_deref(), Some(NO_START));
-        core.step(Input::Destroyed).unwrap();
-        assert_eq!(core.status().phase, PhaseName::Closed);
-        assert_eq!(core.status().error, None);
-        for input in [Input::Park { on: true }, Input::Park { on: false }] {
-            assert_eq!(core.step(input), Ok(vec![Emit]));
-            assert_eq!(core.status().error, None, "{input:?}");
+    }
+
+    /// What the lease said was of the window he was arranged in, and of
+    /// then: Settings says it until he is hidden or shown, or his page
+    /// starts anew.
+    #[test]
+    fn what_the_lease_said_isnt_said_for_good() {
+        for last in [
+            &[Input::Close, Input::Destroyed][..],
+            &[Input::Destroyed],
+            &[Input::Park { on: true }],
+            &[Input::Ready { instance: I }],
+        ] {
+            let mut core = painted();
+            core.error = Some(LEASE_LOST);
+            step_all(&mut core, &[Input::Park { on: false }, Input::Mode(ModeRequest::Locked)]);
+            assert_eq!(core.status().error.as_deref(), Some(LEASE_LOST), "nothing has changed");
+            step_all(&mut core, last);
+            assert_eq!(core.status().error, None, "{last:?}");
         }
     }
 
@@ -3681,6 +3877,7 @@ mod tests {
             4 => Input::BuildFailed { instance },
             5 | 6 => Input::Ready { instance },
             7 | 8 => Input::Painted { instance },
+            9 if on => Input::NoGraphics { instance },
             9 => Input::Watchdog { instance },
             10 => Input::Close,
             11 => Input::CloseRequested,
@@ -3747,6 +3944,7 @@ mod tests {
         focus: usize,
         return_focus: usize,
         watchdog: usize,
+        reopened: usize,
         lease_never: usize,
         lease_lost: usize,
         clicks_taken: usize,
@@ -3784,6 +3982,7 @@ mod tests {
             | Input::BuildFailed { instance }
             | Input::Ready { instance }
             | Input::Painted { instance }
+            | Input::NoGraphics { instance }
             | Input::Watchdog { instance } => before.instance() != Some(instance),
             Input::Alive { instance, gen } | Input::LeaseTick { instance, gen } => {
                 before.phase != (Phase::Painted { instance })
@@ -3820,13 +4019,10 @@ mod tests {
         if after.arranged {
             assert_eq!(after.mode, Mode::Arrange, "{case}");
         }
-        // Closed: Locked, not fitted, no error.
+        // Closed: Locked, not fitted, and nothing said but why.
         if after.phase == Phase::Closed {
-            assert_eq!(
-                (after.mode, after.fit, after.error),
-                (Mode::Locked, false, None),
-                "{case}"
-            );
+            assert_eq!((after.mode, after.fit), (Mode::Locked, false), "{case}");
+            assert!(matches!(after.error, None | Some(NO_START | NO_GRAPHICS)), "{case}");
         }
         // Clicks are taken only in Arrange, after a beat, inside the lease,
         // and only a beat starts taking them.
@@ -3879,6 +4075,16 @@ mod tests {
         // Beats never cause status traffic.
         if matches!(s.input, Input::Alive { .. }) {
             assert!(!effects.contains(&Emit), "{case}");
+        }
+        // He opens himself again only once a window that didn't start is
+        // gone, and not twice with none started in between.
+        if effects.contains(&Reopen) {
+            reached.reopened += 1;
+            assert_eq!((after.phase, after.error), (Phase::Closed, Some(NO_START)), "{case}");
+            assert!(!before.again && after.again, "{case}");
+        }
+        if before.again && !after.again {
+            assert!(matches!(s.input, Input::Ready { .. }), "{case}");
         }
         // Every status change is told; every mode change reaches the tray.
         if after.status() != before.status() {
@@ -4044,6 +4250,7 @@ mod tests {
                 && reached.focus > 0
                 && reached.return_focus > 0
                 && reached.watchdog > 0
+                && reached.reopened > 0
                 && reached.lease_never > 0
                 && reached.lease_lost > 0
                 && reached.clicks_taken > 0
