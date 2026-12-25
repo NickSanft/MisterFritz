@@ -200,8 +200,9 @@ class TestProcessOneIngestion(unittest.TestCase):
             document_engine._process_one_ingestion(vs, "delete", "/x/foo.txt", self.text_splitter)
         vs.delete.assert_called_once_with(where={"source": "/x/foo.txt"})
 
-    def test_update_action_pre_deletes_then_ingests(self):
+    def test_update_action_puts_the_new_in_and_then_takes_the_old_out(self):
         vs = MagicMock()
+        vs.get.return_value = {"ids": ["old-1", "old-2"]}
         # Force load_document_by_extension to return one Document so add fires.
         from langchain_core.documents import Document
         fake_doc = Document(page_content="hi", metadata={"source": "/x/foo.txt"})
@@ -210,16 +211,79 @@ class TestProcessOneIngestion(unittest.TestCase):
              patch.object(document_engine, "filter_complex_metadata", side_effect=lambda x: x), \
              patch.object(document_engine, "_update_manifest"):
             document_engine._process_one_ingestion(vs, "update", "/x/foo.txt", self.text_splitter)
-        # First call deletes existing chunks, then add_documents fires.
-        self.assertEqual(vs.delete.call_count, 1)
-        self.assertEqual(vs.add_documents.call_count, 1)
+        self.assertEqual([c[0] for c in vs.method_calls], ["get", "add_documents", "delete"])
+        vs.delete.assert_called_once_with(ids=["old-1", "old-2"])
 
-    def test_add_action_does_not_pre_delete(self):
-        vs = MagicMock()
-        with patch.object(document_engine, "load_document_by_extension", return_value=[]), \
-             patch.object(document_engine, "_update_manifest"):
-            document_engine._process_one_ingestion(vs, "add", "/x/foo.txt", self.text_splitter)
-        vs.delete.assert_not_called()
+    def test_what_cant_be_read_leaves_what_was_stored(self):
+        for action in ("add", "update"):
+            vs = MagicMock()
+            with patch.object(document_engine, "load_document_by_extension", return_value=[]), \
+                 patch.object(document_engine, "_update_manifest") as written:
+                document_engine._process_one_ingestion(vs, action, "/x/foo.txt", self.text_splitter)
+            vs.delete.assert_not_called()
+            written.assert_not_called()
+
+
+class TestAFolderOfAnySizeIsStored(unittest.TestCase):
+    """On a real Chroma, which takes so many pieces in one go and no more. A
+    folder that came to more was refused whole, at each start."""
+
+    def setUp(self):
+        from chromadb.api.shared_system_client import SharedSystemClient
+        from langchain_core.embeddings import DeterministicFakeEmbedding
+        SharedSystemClient.clear_system_cache()
+        self.addCleanup(SharedSystemClient.clear_system_cache)
+        self.tmp = tempfile.mkdtemp()
+        self.store = document_engine.Chroma(persist_directory=self.tmp, collection_name="docs",
+                                            embedding_function=DeterministicFakeEmbedding(size=4))
+        patcher = patch.object(document_engine, "INDEXED_FILES_PATH", os.path.join(self.tmp, "indexed_files.txt"))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.path = os.path.join(self.tmp, "book.txt")
+        with open(self.path, "w") as f:
+            f.write("x")
+
+    def _keep(self, pieces, words="old"):
+        docs = [document_engine.Document(page_content=f"{words} {n}", metadata={"source": self.path}) for n in range(pieces)]
+        return document_engine._keep(self.store, self.path, docs, document_engine._text_splitter())
+
+    def _stored(self):
+        return self.store.get(include=["documents"])["documents"]
+
+    def test_more_pieces_than_chroma_takes_at_once(self):
+        most = self.store._client.get_max_batch_size()
+        self.assertLess(document_engine.PIECES_AT_ONCE, most)
+        self.assertEqual(self._keep(most + 200), most + 200)
+        self.assertEqual(self.store._collection.count(), most + 200)
+        self.assertIn(self.path, document_engine._load_index_manifest())
+
+    def test_a_changed_one_takes_the_place_of_what_was_there(self):
+        self._keep(3)
+        self._keep(2, "new")
+        self.assertEqual(sorted(self._stored()), ["new 0", "new 1"])
+        # Emptied, it is no longer found by what it said.
+        emptied = [document_engine.Document(page_content="", metadata={"source": self.path})]
+        self.assertEqual(document_engine._keep(self.store, self.path, emptied, document_engine._text_splitter()), 0)
+        self.assertEqual(self._stored(), [])
+
+    def test_one_that_fails_halfway_keeps_the_old_and_is_read_again(self):
+        self._keep(3)
+        os.unlink(document_engine.INDEXED_FILES_PATH)
+        add = self.store.add_documents
+
+        def once(docs):
+            if "new 0" not in self._stored():
+                return add(docs)
+            raise RuntimeError("Ollama is away")
+
+        with patch.object(document_engine, "PIECES_AT_ONCE", 2), \
+                patch.object(document_engine.Chroma, "add_documents", side_effect=once):
+            with self.assertRaises(RuntimeError):
+                self._keep(4, "new")
+        self.assertEqual(sorted(self._stored()), ["new 0", "new 1", "old 0", "old 1", "old 2"])
+        self.assertEqual(document_engine._load_index_manifest(), {})
+        self._keep(4, "new")
+        self.assertEqual(sorted(self._stored()), ["new 0", "new 1", "new 2", "new 3"])
 
 
 class TestBurstCoalescing(unittest.TestCase):
@@ -425,6 +489,20 @@ class TestAFileThatWasntReadIsTriedAgain(unittest.TestCase):
         self.store.add_documents.reset_mock()
         self.assertEqual(self.start(), {"notes.txt", "sums.xlsx"})
         self.assertEqual(self.added(), {"sums.xlsx"})
+
+    def test_one_that_cant_be_stored_leaves_the_others_and_the_watch(self):
+        def add(docs):
+            if any(d.metadata["source"].endswith("sums.xlsx") for d in docs):
+                raise RuntimeError("Ollama is away")
+        self.unreadable.clear()
+        self.store.add_documents.side_effect = add
+        self.assertEqual(self.start("a.txt", "notes.txt", "sums.xlsx"), {"a.txt", "notes.txt"})
+        document_engine.Observer.return_value.start.assert_called_once()
+
+    def test_nor_do_readers_that_wont_start_keep_it_from_watching(self):
+        self.readers.side_effect = OSError("no more processes")
+        self.assertEqual(self.start("notes.txt"), set())
+        document_engine.Observer.return_value.start.assert_called_once()
 
     def test_so_is_one_whose_reader_died(self):
         self.unreadable["sums.xlsx"] = RuntimeError("the process was ended")

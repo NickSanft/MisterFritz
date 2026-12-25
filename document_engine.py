@@ -58,6 +58,9 @@ SUPPORTED_EXTENSIONS = ('.docx', '.pdf', '.xlsx', '.csv', '.txt', '.md')
 # How many documents are read at once at his start, each in a Python of its own
 # that loads all this module does. It was one for each of the PC's threads.
 READERS_AT_ONCE = min(4, os.cpu_count() or 1)
+# How many pieces of one are embedded and stored in one go. Chroma takes 5,461
+# at most, and refused a whole folder that came to more.
+PIECES_AT_ONCE = 500
 
 # --- GLOBAL VARS ---
 # Changed from GLOBAL_RETRIEVER to GLOBAL_VECTORSTORE to allow add/delete operations
@@ -295,6 +298,25 @@ def _update_manifest(action: str, file_path: str) -> None:
             _write_index_manifest(manifest)
 
 
+def _text_splitter() -> RecursiveCharacterTextSplitter:
+    return RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200, add_start_index=True)
+
+
+def _keep(vectorstore, file_path: str, docs: List[Document], text_splitter) -> int:
+    """Store what `file_path` was read as, in place of what was stored of it,
+    and write it down as read. That goes last, so a file that fails halfway is
+    read again at the next start, and its old text is there until its new is.
+    Returns how many pieces it came to."""
+    splits = filter_complex_metadata(text_splitter.split_documents(docs))
+    before = vectorstore.get(where={"source": file_path}, include=[])["ids"]
+    for i in range(0, len(splits), PIECES_AT_ONCE):
+        vectorstore.add_documents(splits[i:i + PIECES_AT_ONCE])
+    if before:
+        vectorstore.delete(ids=before)
+    _update_manifest("add", file_path)
+    return len(splits)
+
+
 def _process_one_ingestion(vectorstore, action: str, file_path: str, text_splitter) -> None:
     """Apply a single (action, file_path) to the vectorstore.
 
@@ -314,22 +336,11 @@ def _process_one_ingestion(vectorstore, action: str, file_path: str, text_splitt
         return
 
     if action in ("add", "update"):
-        # For update, delete first so we don't accumulate duplicate chunks.
-        # A miss is expected on first ingest of a file, so debug-level only.
-        if action == "update":
-            try:
-                vectorstore.delete(where={"source": file_path})
-            except Exception as e:
-                logger.debug("   - Pre-update delete miss for %s: %s", file_path, e)
         try:
             docs = load_document_by_extension(file_path)
             if docs:
-                splits = text_splitter.split_documents(docs)
-                splits = filter_complex_metadata(splits)
-                if splits:
-                    vectorstore.add_documents(splits)
-                    _update_manifest("add", file_path)
-                    logger.info("   - Added %d chunks for %s", len(splits), os.path.basename(file_path))
+                kept = _keep(vectorstore, file_path, docs, text_splitter)
+                logger.info("   - Added %d chunks for %s", kept, os.path.basename(file_path))
         except Exception as e:
             METRICS.record_error("document_engine.ingest", e)
             logger.warning("   - Error ingesting %s: %s", file_path, e)
@@ -346,11 +357,7 @@ def ingestion_worker():
     file_path (last-write-wins). A LibreOffice save that emits 4 'modified'
     events for one file now produces a single ingest instead of four.
     """
-    text_splitter = RecursiveCharacterTextSplitter(
-        chunk_size=1000,
-        chunk_overlap=200,
-        add_start_index=True
-    )
+    text_splitter = _text_splitter()
 
     while True:
         try:
@@ -407,6 +414,30 @@ def ingestion_worker():
 
 
 # --- PART 1: OPTIMIZED INGESTION ENGINE ---
+
+def _ingest(vectorstore, files: List[str]) -> None:
+    """Read `files`, several at once, and store each as it is read. Only what
+    was stored is written down: the rest is tried again at the next start,
+    when what it needed may be there."""
+    text_splitter = _text_splitter()
+    with concurrent.futures.ProcessPoolExecutor(max_workers=READERS_AT_ONCE) as executor:
+        future_to_file = {executor.submit(load_document_by_extension, fp): fp for fp in files}
+
+        for i, future in enumerate(concurrent.futures.as_completed(future_to_file), 1):
+            fp = future_to_file.pop(future)
+            try:
+                docs = future.result()
+                if not docs:
+                    # It couldn't be read, and its own warning says why.
+                    logger.info("   [%d/%d] Nothing from: %s", i, len(files), os.path.basename(fp))
+                    continue
+                kept = _keep(vectorstore, fp, docs, text_splitter)
+                logger.info("   [%d/%d] Added %d chunks for %s", i, len(files), kept, os.path.basename(fp))
+            except Exception as exc:
+                METRICS.record_error("document_engine.load", exc)
+                logger.warning("   [%d/%d] Failed: %s generated %s", i, len(files), fp, exc)
+    logger.info("--- INGESTION COMPLETE ---")
+
 
 def initialize_vectorstore():
     """
@@ -478,52 +509,13 @@ def initialize_vectorstore():
         if updated_files:
             logger.info("--- DETECTED %d UPDATED DOCUMENTS ---", len(updated_files))
 
-        for file_path in updated_files:
-            try:
-                vectorstore.delete(where={"source": file_path})
-            except Exception as e:
-                # Miss is expected if the file was never indexed before.
-                logger.debug("Pre-update delete miss for %s: %s", file_path, e)
-
-        docs = []
-        loaded = []
-
-        # Optimization: Multiprocessing
-        with concurrent.futures.ProcessPoolExecutor(max_workers=READERS_AT_ONCE) as executor:
-            future_to_file = {executor.submit(load_document_by_extension, fp): fp for fp in files_to_ingest}
-
-            for i, future in enumerate(concurrent.futures.as_completed(future_to_file)):
-                fp = future_to_file[future]
-                try:
-                    loaded_docs = future.result()
-                    if not loaded_docs:
-                        # It couldn't be read, and its own warning says why.
-                        logger.info("   [%d/%d] Nothing from: %s", i + 1, len(files_to_ingest), os.path.basename(fp))
-                        continue
-                    docs.extend(loaded_docs)
-                    loaded.append(fp)
-                    logger.info("   [%d/%d] Loaded: %s", i + 1, len(files_to_ingest), os.path.basename(fp))
-                except Exception as exc:
-                    METRICS.record_error("document_engine.load", exc)
-                    logger.warning("   [%d/%d] Failed: %s generated %s", i + 1, len(files_to_ingest), fp, exc)
-
-        if docs:
-            logger.info("--- SPLITTING & EMBEDDING %d DOCUMENT CHUNKS ---", len(docs))
-            text_splitter = RecursiveCharacterTextSplitter(
-                chunk_size=1000,
-                chunk_overlap=200,
-                add_start_index=True
-            )
-            splits = text_splitter.split_documents(docs)
-            splits = filter_complex_metadata(splits)
-
-            vectorstore.add_documents(splits)
-
-            # Only what was read is written down: the rest is tried again at
-            # the next start, when what it needed may be there.
-            for file_path in loaded:
-                _update_manifest("add", file_path)
-            logger.info("--- INGESTION COMPLETE ---")
+        try:
+            _ingest(vectorstore, files_to_ingest)
+        except Exception as e:
+            # The readers couldn't be started, say. What is stored is still
+            # searched, and the folder watched.
+            METRICS.record_error("document_engine.ingest", e)
+            logger.warning("--- INGESTION STOPPED: %s ---", e)
     else:
         logger.info("--- NO DOCUMENT CHANGES TO INGEST ---")
 
