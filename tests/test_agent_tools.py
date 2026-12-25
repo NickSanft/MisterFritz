@@ -49,6 +49,40 @@ class TestGetCurrentTime(unittest.TestCase):
     def test_returns_string(self):
         self.assertIsInstance(get_current_time_internal(), str)
 
+    def _asked(self, **given):
+        """What the tool says at half past eleven at night, in Tennessee, on
+        New Year's Eve, by a brain kept in Tokyo."""
+        import datetime as dt
+
+        import agent_tools
+
+        class _Clock(dt.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return dt.datetime(2027, 1, 1, 5, 30, tzinfo=dt.timezone.utc).astimezone(tz)
+
+        with unittest.mock.patch.object(agent_tools, "datetime", _Clock), \
+                unittest.mock.patch.object(agent_tools.fritz_utils, "SCHEDULE_TIMEZONE", "Asia/Tokyo"):
+            return agent_tools.get_current_time.invoke(given)
+
+    def test_it_is_his_own_zones_time_and_says_the_day(self):
+        self.assertEqual(self._asked(), "2027-01-01T14:30:00+09:00 (Friday, Asia/Tokyo)")
+
+    def test_elsewhere_is_told_when_asked_for(self):
+        self.assertEqual(self._asked(timezone_name="America/Chicago"),
+                         "2026-12-31T23:30:00-06:00 (Thursday, America/Chicago)")
+        self.assertIn("05:30:00+00:00", self._asked(timezone_name="europe/london"), "however it is spelled")
+
+    def test_a_zone_nobody_knows_is_his_own_and_says_so(self):
+        for unknown in ("Tennessee", "America", "../secrets", "CST6"):
+            with self.subTest(unknown):
+                self.assertEqual(self._asked(timezone_name=unknown), "2027-01-01T14:30:00+09:00 (Friday, Asia/Tokyo)")
+
+    def test_the_tool_names_the_zone(self):
+        import agent_tools
+        self.assertIn(f"Left out, it is the time in {agent_tools.fritz_utils.SCHEDULE_TIMEZONE}.",
+                      agent_tools.get_current_time.description)
+
 
 class TestFormatPromptAndSource(unittest.TestCase):
     def test_format_prompt_contains_question(self):

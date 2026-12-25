@@ -1171,10 +1171,11 @@ class NothingGoesOutAfterReading(_Loaded):
 
     def test_an_unknown_time_zone_is_logged_by_its_length(self):
         """The model's words, which after a read may be the mail's."""
-        with self.assertLogs(agent_tools.logger, "DEBUG") as logs:
+        with patch.object(fritz_utils, "SCHEDULE_TIMEZONE", "Europe/London"), \
+                self.assertLogs(agent_tools.logger, "DEBUG") as logs:
             agent_tools.get_current_time.invoke({"timezone_name": "Lisbon, from Dr Patel's mail"})
         warned = [r.getMessage() for r in logs.records if r.levelname == "WARNING"]
-        self.assertEqual(warned, ["Unknown timezone (28 characters), falling back to US/Central"])
+        self.assertEqual(warned, ["Unknown timezone (28 characters), falling back to Europe/London"])
         self.assertEqual({r.levelname for r in logs.records if "Patel" in r.getMessage()}, {"DEBUG"})
 
     def test_of_a_google_call_and_a_fetch_in_one_step_one_keeps_the_other_out(self):

@@ -11,10 +11,10 @@ import threading
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Literal
+from zoneinfo import ZoneInfo, available_timezones
 
 import httpx
 import ollama as _ollama_client
-import pytz
 from bs4 import BeautifulSoup
 from ddgs import DDGS
 from langchain_core.runnables import RunnableConfig
@@ -74,20 +74,29 @@ def _record_tool(name: str) -> None:
     METRICS.increment(f"tool.{name}")
 
 
-def get_current_time_internal(timezone_name: str = "US/Central") -> str:
-    """Return the current time in the given IANA timezone as an RFC3339 string."""
-    try:
-        tz = pytz.timezone(timezone_name)
-    except pytz.UnknownTimeZoneError:
-        # Its length alone at WARNING: the model's words, which on a turn
-        # that has read the owner's mail may be the mail's (google_mcp).
-        logger.warning("Unknown timezone (%d characters), falling back to US/Central", len(timezone_name))
-        logger.debug("Unknown timezone %r", timezone_name)
-        tz = pytz.timezone("US/Central")
-    now = datetime.now(pytz.utc).astimezone(tz)
-    timestamp = now.isoformat()
-    logger.debug("Current time (%s): %s", timezone_name, timestamp)
-    return timestamp
+def _zone(timezone_name: str = "") -> ZoneInfo:
+    """The zone of that IANA name; without one, or with one nobody knows, the
+    zone he keeps time in (SCHEDULE_TIMEZONE)."""
+    if timezone_name:
+        try:
+            return ZoneInfo(timezone_name)
+        except (KeyError, ValueError, OSError):
+            # Windows' files take any spelling of one; elsewhere "asia/tokyo"
+            # is another name.
+            for known in available_timezones():
+                if known.casefold() == timezone_name.casefold():
+                    return ZoneInfo(known)
+            # Its length alone at WARNING: the model's words, which on a turn
+            # that has read the owner's mail may be the mail's (google_mcp).
+            logger.warning("Unknown timezone (%d characters), falling back to %s", len(timezone_name),
+                           fritz_utils.SCHEDULE_TIMEZONE)
+            logger.debug("Unknown timezone %r", timezone_name)
+    return ZoneInfo(fritz_utils.SCHEDULE_TIMEZONE)
+
+
+def get_current_time_internal(timezone_name: str = "") -> str:
+    """The current time in that zone (_zone), as an RFC3339 string."""
+    return datetime.now(_zone(timezone_name)).isoformat()
 
 
 # How far a memory may be from what was said and still come unasked, by the
@@ -290,19 +299,25 @@ def _update_user_profile_locked(user_id: str, updates: dict) -> None:
 # ── LangChain tools ───────────────────────────────────────────────────────────
 
 @tool(parse_docstring=True)
-def get_current_time(timezone_name: str = "US/Central") -> str:
+def get_current_time(timezone_name: str = "") -> str:
     """
-    Returns the current time as a string in RFC3339 (YYYY-MM-DDTHH:MM:SS) format.
-
-    Always pass the user's timezone if you know it. Check the user profile for a
-    'timezone' field before calling. Example - 2025-01-13T23:11:56.337644-06:00
+    Returns the current time in RFC3339 (YYYY-MM-DDTHH:MM:SS) format, then the day of the
+    week and the time zone it is in.
 
     Args:
-        timezone_name: IANA timezone name e.g. "America/Chicago", "America/New_York",
-                       "Europe/London", "Asia/Tokyo". Defaults to US/Central.
+        timezone_name: IANA timezone name e.g. "America/New_York", "Europe/London",
+                       "Asia/Tokyo". Leave it out unless they are somewhere else, or ask
+                       about somewhere else.
     """
     with time_tool("get_current_time"):
-        return get_current_time_internal(timezone_name)
+        zone = _zone(timezone_name)
+        now = datetime.now(zone)
+        return f"{now.isoformat(timespec='seconds')} ({DAYS[now.weekday()]}, {zone.key})"
+
+
+# In English whatever this PC's language, as the model is spoken to.
+DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
+get_current_time.description += f"\nLeft out, it is the time in {fritz_utils.SCHEDULE_TIMEZONE}."
 
 
 class KindAlone(RuntimeError):
@@ -1144,7 +1159,7 @@ def get_conversation_tools_description(
     list_my_schedules, cancel_reminder which need runtime context like channel_id).
     """
     tools = {
-        "get_current_time": (get_current_time, "Fetch the current time. Pass the user's timezone_name if known."),
+        "get_current_time": (get_current_time, "Fetch the current day, date and time. Give timezone_name only for somewhere else."),
         "scrape_web": (scrape_web, "If provided a URL by the user, this can be used to scrape a website's HTML."),
         "search_web": (search_web, "Use only to search the internet if you are unsure about something."),
         "roll_dice": (roll_dice, "Roll different types of dice."),
