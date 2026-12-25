@@ -311,8 +311,8 @@ class TestOneIsProposed(EventCase):
         self.http.send_message.side_effect = slowly
         here = self.here()
         with patch.object(discord_here, "TIMEOUT_S", 0.05), self.assertLogs("discord_here", "WARNING"):
-            self.assertEqual(await asyncio.to_thread(here.propose, "A walk", "tomorrow 9:00", "", None, ""), discord_here.NO_WORD)
-        self.assertEqual(await asyncio.to_thread(here.propose, "A walk", "tomorrow 9:00", "", None, ""), discord_events.ALREADY)
+            self.assertEqual(await asyncio.to_thread(here.propose, "A walk", "tomorrow 09:00", "", None, ""), discord_here.NO_WORD)
+        self.assertEqual(await asyncio.to_thread(here.propose, "A walk", "tomorrow 09:00", "", None, ""), discord_events.ALREADY)
 
 
 class TestItIsMade(EventCase):

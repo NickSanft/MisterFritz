@@ -1489,11 +1489,40 @@ class TestWhenAReminderAtTheDeskIsFor(unittest.TestCase):
             ("thursday 15:00", 24, "15:00"), ("thursday 09:00", 31, "09:00"),
             ("2026-12-28 09:00", 28, "09:00"), ("2026-12-28T09:00", 28, "09:00"),
             ("2027-02-28 09:00", 28, "09:00"),
+            ("14:00", 24, "14:00"), ("07:00", 25, "07:00"), ("03:00", 25, "03:00"), ("0:30", 25, "00:30"),
+            ("10:00", 25, "10:00"), ("3:00 am", 25, "03:00"),
         ):
             with self.subTest(at=at):
                 found = self.scheduler.next_time(at, NOON)
                 self.assertEqual(found.utcoffset(), timedelta(0))
                 self.assertEqual(f"{found.astimezone(ZoneInfo('America/New_York')):%d %H:%M}", f"{day} {clock}")
+
+    def test_one_in_either_half_of_the_day_is_asked_about(self):
+        """"3:00" was three in the morning, whoever asked for it at noon."""
+        for at in ("3:00", "at 3:00", "tomorrow 9:00", "today 5:15", "friday 5:15", "2026-12-28 9:00", "3:00:00"):
+            clock = at.split()[-1]
+            with self.subTest(at=at), self.assertRaises(ValueError) as why:
+                self.scheduler.next_time(at, NOON)
+            self.assertEqual(str(why.exception), f"{clock} is in the morning and in the afternoon: \"{clock} AM\" or \"{clock} PM\", "
+                                                 "whichever they mean, and ask them if you can't tell. It is 12:00 now")
+
+    def test_tonight_is_the_evening_and_the_small_hours_after_it(self):
+        half_past_midnight = NOON + timedelta(hours=12, minutes=30)
+        for now, at, day, clock in (
+            (NOON, "tonight 8:00", 24, "20:00"), (NOON, "tonight at 08:00", 24, "20:00"), (NOON, "tonight 5:15", 24, "17:15"),
+            (NOON, "tonight 11:30", 24, "23:30"), (NOON, "tonight 20:00", 24, "20:00"), (NOON, "tonight 8pm", 24, "20:00"),
+            (NOON, "tonight 12:00", 25, "00:00"), (NOON, "tonight 12:30", 25, "00:30"), (NOON, "tonight 12:00 AM", 25, "00:00"),
+            (NOON, "tonight 00:00", 25, "00:00"), (NOON, "tonight 1:00", 25, "01:00"), (NOON, "tonight 2 am", 25, "02:00"),
+            (NOON - timedelta(hours=2), "tonight 12:00 PM", 24, "12:00"),
+            (half_past_midnight, "tonight 2:00", 25, "02:00"), (half_past_midnight, "tonight 8:00", 25, "20:00"),
+            (half_past_midnight, "tonight 12:00", 26, "00:00"),
+        ):
+            with self.subTest(now=now, at=at):
+                found = self.scheduler.next_time(at, now).astimezone(ZoneInfo("America/New_York"))
+                self.assertEqual(f"{found:%d %H:%M}", f"{day} {clock}")
+        for at in ("tonight 9 am", "tonight 12:00 PM"):
+            with self.subTest(at=at), self.assertRaisesRegex(ValueError, "has passed"):
+                self.scheduler.next_time(at, NOON)
 
     def test_one_that_has_passed_or_cant_be_read_is_said(self):
         for at, said in (("today 09:00", self.scheduler.moment(NOON - timedelta(hours=3), "America/New_York") + " has passed"),

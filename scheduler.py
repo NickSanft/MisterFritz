@@ -231,6 +231,8 @@ def unstamped(text: str) -> str:
 
 
 _DAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+# No telling whether it is in the morning, but on a clock that has "03:00".
+_EITHER_HALF = re.compile(r"[1-9]:\d\d?(?::\d\d?)?")
 _CLOCKS = ("%H:%M", "%H:%M:%S", "%I:%M %p", "%I:%M%p", "%I %p", "%I%p")
 _AT_RE = re.compile(r"(?:(?:on +)?(\d{4}-\d\d-\d\d|(?!at\b)[a-z]+)(?:t|,? +))?(?:at +)?(\d.*)")
 
@@ -247,11 +249,17 @@ def next_time(at: str, now: datetime | None = None) -> datetime:
     """The next time it is `at` in SCHEDULE_TIMEZONE: "15:00" or "3:00 PM",
     after a day if it isn't the next one ("tomorrow", "friday",
     "2026-12-24"). Worked out here, not by the model, which gets it wrong.
+    "Tonight" is from five in the evening to five in the morning.
 
-    Raises ValueError for one that can't be read, or that has passed."""
+    Raises ValueError for one that can't be read, or that has passed, or
+    that doesn't say which half of the day it is in ("3:00")."""
     now = _there(now or datetime.now(timezone.utc), fritz_utils.SCHEDULE_TIMEZONE)
     read = _AT_RE.fullmatch(at.strip().lower())
     day, clock = read.groups() if read else (None, "")
+    if day != "tonight" and _EITHER_HALF.fullmatch(clock):
+        raise ValueError(f"{clock} is in the morning and in the afternoon: \"{clock} AM\" or \"{clock} PM\", whichever they "
+                         f"mean, and ask them if you can't tell. It is {now:%H:%M} now")
+    half_said = clock.endswith("m")
     for shape in _CLOCKS:
         try:
             clock = datetime.strptime(clock, shape).time()
@@ -261,9 +269,12 @@ def next_time(at: str, now: datetime | None = None) -> datetime:
     else:
         raise ValueError(f"I can't read {at!r} as a time: \"15:00\", \"tomorrow 09:00\", \"friday 09:00\" or "
                          "\"2026-12-24 09:00\"")
+    if day == "tonight" and not half_said and 5 <= clock.hour <= 12:
+        clock = clock.replace(hour=(clock.hour + 12) % 24)
     today = now.date()
     if day in (None, "today", "tonight"):
-        days = [today] if day else [today, today + timedelta(days=1)]
+        # Tonight's small hours are tomorrow's, unless they have begun.
+        days = [today, today + timedelta(days=1)] if day is None or day == "tonight" and clock.hour < 5 else [today]
     elif day == "tomorrow":
         days = [today + timedelta(days=1)]
     elif day in _DAYS:

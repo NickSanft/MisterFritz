@@ -876,8 +876,8 @@ def make_desk_reminder_tool(user_id: str, schedule_manager) -> BaseTool:
         your legs."). It is shown just as you write it: nothing is looked up or worked out then.
         Give one of these two:
         delay_minutes: in how many minutes.
-        at: the time on their clock, "15:00" or "3:00 PM", for the next time it is that. For another day
-        put the day first: "tomorrow 09:00", "friday 09:00" or "2026-12-24 09:00".
+        at: the time on their clock, "15:00" or "3:00 PM", never "3:00" alone, for the next time it is that.
+        For another day put the day first: "tomorrow 09:00", "friday 09:00" or "2026-12-24 09:00".
         It comes once. You can't set one that repeats here: say so if they ask for one. Tell them the
         day and time the answer gives."""
         refused = _no_reminder(user_id, config, GW2_NO_DESK_REMINDER)
