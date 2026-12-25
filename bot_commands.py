@@ -1087,9 +1087,17 @@ def _next_line(manager, schedule: dict) -> str | None:
     """When a schedule next runs, as each reader's Discord shows a moment."""
     due = scheduler.due(schedule["schedule"])
     if due is not None and due <= datetime.now(timezone.utc):
-        return f"It was for {scheduler.stamp(due)}, and waits for your desktop."
+        waits = "waits for your desktop" if schedule["at_the_desk"] else "comes as soon as it can"
+        return f"It was for {scheduler.stamp(due)}, and {waits}."
     at = manager.next_run(schedule["id"])
     return None if at is None else f"Next: {scheduler.stamp(at)}"
+
+
+def _schedules_of(manager, me: str) -> list[tuple[str, dict]]:
+    """What `me` has set, each with whom it is kept under: for /schedule add
+    that is their Discord account, and for a reminder he set as they talked,
+    whom that is linked to."""
+    return [(who, s) for who in dict.fromkeys((me, fritz_utils.resolve_identity(me))) for s in manager.list_schedules(who)]
 
 
 async def _refuse_key(interaction: discord.Interaction, said: str | None = None) -> None:
@@ -1295,8 +1303,8 @@ class FritzCommands(commands.Cog):
         if self.schedule_manager is None:
             await interaction.response.send_message("Scheduler is not available.", ephemeral=True)
             return
-        me = _identity(interaction)
-        schedules = self.schedule_manager.list_schedules(me)
+        found = _schedules_of(self.schedule_manager, _identity(interaction))
+        kept_under, schedules = {s["id"]: who for who, s in found}, [s for _who, s in found]
         if not schedules:
             await interaction.response.send_message(
                 linked("You have no scheduled tasks. Use `/schedule add` to create one."), ephemeral=True
@@ -1311,14 +1319,14 @@ class FritzCommands(commands.Cog):
         rows = []
         for s, name in zip(schedules[:_ROWS], names):
             name = _echo(name, min(256, most // 2))
-            about = ["Mentions you each time."] * bool(s.get("ping")) + [s["prompt"]]
+            about = ["Mentions you each time."] * (bool(s.get("ping")) and scheduler.due(s["schedule"]) is None) + [s["prompt"]]
             says = [name, *filter(None, [_next_line(self.schedule_manager, s)]), *about]
             # What it was, so that one pressed by mistake can be set again, but
             # for the end of a long prompt.
             rows.append((s["id"], _echo("\n".join(says), most), _echo("\n".join([f"Removed: {name}", *about]), most)))
 
         async def remove(schedule_id: str) -> None:
-            self.schedule_manager.remove_schedule(schedule_id, me)
+            self.schedule_manager.remove_schedule(schedule_id, kept_under[schedule_id])
 
         await interaction.response.send_message(
             view=_Rows(interaction, "discord_commands.schedule_remove", "### Your scheduled tasks", rows, foot, "Remove", "Removed", remove),
@@ -1333,7 +1341,9 @@ class FritzCommands(commands.Cog):
             await interaction.response.send_message("Scheduler is not available.", ephemeral=True)
             return
         try:
-            removed = self.schedule_manager.remove_schedule(schedule_id, _identity(interaction))
+            me = _identity(interaction)
+            whose = {s["id"]: who for who, s in _schedules_of(self.schedule_manager, me)}
+            removed = self.schedule_manager.remove_schedule(schedule_id, whose.get(schedule_id, me))
             if removed:
                 await interaction.response.send_message(
                     f"✅ Schedule `{schedule_id}` removed.", ephemeral=True
@@ -1356,7 +1366,7 @@ class FritzCommands(commands.Cog):
         me = canonical_user_id("discord", interaction.user.id)
         needle = current.casefold().strip()
         out = []
-        for s in self.schedule_manager.list_schedules(me):
+        for _who, s in _schedules_of(self.schedule_manager, me):
             which = f" — {schedule_when(s)} · {s['id']}".replace("`", "")
             about = _echo(_plain(" ".join((s["description"] or s["prompt"]).split())), max(20, 100 - len(which)))
             name = (about + which)[:100]

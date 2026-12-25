@@ -746,18 +746,18 @@ def _load_skills() -> dict:
 
 def make_list_schedules_tool(user_id: str, schedule_manager) -> BaseTool:
     """Return a tool that lists the user's recurring schedules, and the
-    reminders waiting at their desk."""
+    reminders still to come."""
 
     @tool
     def list_my_schedules() -> str:
-        """List the user's recurring scheduled tasks, and the reminders set at their desk.
+        """List the user's recurring scheduled tasks, and the one-time reminders still to come.
         Use this when the user asks what they have scheduled or what reminders are active."""
         try:
             schedules = schedule_manager.list_schedules(user_id)
         except Exception as e:
             return f"Failed to retrieve schedules: {e}"
         if not schedules:
-            return "You have no recurring scheduled tasks, and no reminders set at your desk."
+            return "You have no recurring scheduled tasks, and no reminders still to come."
         from scheduler import when   # with the zone its hours are in
         lines = []
         for s in schedules:
@@ -835,12 +835,12 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
 
 def _no_reminder(user_id: str, config, in_gw2: str) -> str | None:
     """Why no reminder may be set on this turn, or None."""
-    # Its words are posted in the channel (on Discord), or kept and listed
-    # (at the desk): not after the owner's mail was read.
+    # Its words are kept and listed, and on Discord posted in the channel:
+    # not after the owner's mail was read.
     if google_mcp.read_this_turn(config):
         return google_mcp.NOT_AFTER_READING
-    # Nor on a turn with Guild Wars 2 in it, for the same: the desk's are
-    # listed by list_my_schedules, in a guild channel too.
+    # Nor on a turn with Guild Wars 2 in it, for the same: they are listed by
+    # list_my_schedules, in a guild channel too.
     if gw2_tools.in_this_turn(config):
         return in_gw2
     if not user_id:

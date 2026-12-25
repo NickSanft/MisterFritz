@@ -390,11 +390,12 @@ class TestWhenItNextRuns(unittest.IsolatedAsyncioTestCase):
             return manager.scheduler.get_job(job).args
         self.assertEqual([args(self.manager, j)[3:5] for j in (pinged, quiet, once)],
                          [("ping", 77), ("ping", None), ("tea", 88)])
-        self.assertEqual({s["id"]: s["ping"] for s in self.manager.list_schedules("discord-1")}, {pinged: True, quiet: False})
-        again = self.module.ScheduleManager(None)
+        self.assertEqual({s["id"]: s["ping"] for s in self.manager.list_schedules("discord-1")},
+                         {pinged: True, quiet: False, once: True})
+        again = self.module.ScheduleManager(MagicMock())
         again.start()
         self.addCleanup(again.stop)
-        self.assertEqual([args(again, j)[3:] for j in (pinged, quiet)], [("ping", 77), ("ping", None)])
+        self.assertEqual([args(again, j)[3:5] for j in (pinged, quiet, once)], [("ping", 77), ("ping", None), ("tea", 88)])
 
     async def test_the_jobs_run_with_what_they_hold(self):
         """The arguments a job was booked with are those its function takes."""
@@ -425,19 +426,13 @@ class TestWhenItNextRuns(unittest.IsolatedAsyncioTestCase):
 
 
 class TestAOneShotCanBeCancelledAndForgotten(unittest.TestCase):
-    """`schedule_once` deliberately does not persist - a reminder that missed
-    its moment should not fire on the next boot - so the APScheduler job store
-    is a one-shot's only record.
-
-    `remove_schedule` only ever read the schedules table, so it returned False
-    for every id `schedule_message` handed out: Fritz confirmed a reminder and
-    then denied it existed. `/forget schedules` missed them for the same
-    reason, leaving the prompt booked and still due to fire.
+    """A one-off reminder is as much its owner's as a schedule is: Fritz used
+    to confirm one and then deny that it existed, and `/forget schedules` left
+    it due to fire.
 
     These tests use a real (unstarted) AsyncIOScheduler rather than the
-    MagicMock the rest of this file uses, because the behaviour under test IS
-    the job store: pending jobs are visible to get_job/get_jobs/remove_job,
-    and the owner is args[1] exactly as schedule_once writes it.
+    MagicMock the rest of this file uses: pending jobs are visible to
+    get_job/get_jobs/remove_job.
     """
 
     OWNER = "discord-111"
@@ -484,17 +479,6 @@ class TestAOneShotCanBeCancelledAndForgotten(unittest.TestCase):
         self.assertIsNotNone(self.manager.scheduler.get_job(sid),
                              "the job was removed despite the refusal")
 
-    def test_a_job_with_no_identifiable_owner_is_not_claimed(self):
-        """Reporting it as somebody else's would assert an owner there is no
-        evidence for, so it is reported the way an absent id is."""
-        self.manager.scheduler.add_job(
-            lambda _only_arg: None, trigger=self.sched_mod.DateTrigger(
-                run_date=self.sched_mod.datetime.now(self.sched_mod.timezone.utc)
-                + self.sched_mod.timedelta(minutes=5)),
-            args=["orphan"], id="orphan")
-        self.assertFalse(self.manager.remove_schedule("orphan", self.OWNER))
-        self.assertIsNotNone(self.manager.scheduler.get_job("orphan"))
-
     def test_forget_schedules_removes_one_shots_and_counts_them(self):
         """The privacy consequence: /forget schedules reports what it removed,
         and a one-shot used to be neither removed nor counted."""
@@ -518,11 +502,18 @@ class TestAOneShotCanBeCancelledAndForgotten(unittest.TestCase):
         self.assertIsNone(self.manager.scheduler.get_job(mine))
         self.assertIsNotNone(self.manager.scheduler.get_job(theirs))
 
-    def test_a_persisted_job_is_not_counted_twice(self):
-        """remove_all_for_user detaches the persisted jobs before sweeping the
-        store, so the sweep must not find them again."""
+    def test_it_is_listed_and_does_not_count_as_a_schedule(self):
+        import fritz_utils
+        with patch.object(fritz_utils, "SCHEDULE_TIMEZONE", "America/New_York"):
+            sid = self.manager.schedule_once(4242, self.OWNER, 10, "stand up", mention=77)
+        [listed] = self.manager.list_schedules(self.OWNER)
+        self.assertEqual((listed["id"], listed["prompt"], listed["ping"], listed["at_the_desk"], listed["timezone"]),
+                         (sid, "stand up", True, False, "America/New_York"))
+        self.assertAlmostEqual(self.sched_mod.due(listed["schedule"]), self.manager.scheduler.get_job(sid).trigger.run_date,
+                               delta=timedelta(seconds=1))
+        for _ in range(self.sched_mod.MAX_SCHEDULES_PER_USER):
+            self._book()
         self.manager.add_schedule(self.OWNER, 111, 4242, "ping", "30m")
-        self.assertEqual(self.manager.remove_all_for_user(self.OWNER), 1)
 
 
 if __name__ == "__main__":
@@ -543,6 +534,8 @@ class RunTaskCase(unittest.IsolatedAsyncioTestCase):
         manager = scheduler.ScheduleManager.__new__(scheduler.ScheduleManager)
         manager.bot = MagicMock()
         manager.scheduler = MagicMock()
+        # A one-off reminder's row has tests of its own (TestAOneOffReminderIsKept).
+        manager._is_kept, manager._let_go = MagicMock(return_value=True), MagicMock()
         return manager, scheduler
 
     @staticmethod
@@ -1139,6 +1132,7 @@ class TestAOneOffReminderIsSaid(RunTaskCase):
             await manager._say("sid1", "discord-1", 4242, "It is time to stretch your legs.", mention,
                                datetime.now(timezone.utc) - late)
         ask.assert_not_called()
+        manager._let_go.assert_called_once_with("sid1")
 
     async def test_as_it_was_written_and_to_a_desk_too(self):
         channel = self._channel()
@@ -1236,7 +1230,7 @@ class TestAOneOffReminderIsSaid(RunTaskCase):
         self.assertIs(ask.call_args.kwargs["private"], False, "it may be a channel's, for all he knows")
         self.assertEqual((shown, self._said(channel)), (["the reminder"], ["the reminder"]))
 
-    async def test_not_where_he_is_refused_nor_for_ever(self):
+    async def test_not_where_he_is_refused(self):
         import discord
         for refused in (self._discord_error(discord.Forbidden, 403), self._discord_error(discord.NotFound, 404)):
             channel = self._channel()
@@ -1244,11 +1238,178 @@ class TestAOneOffReminderIsSaid(RunTaskCase):
             with self.assertLogs("scheduler", "ERROR"):
                 await self.say(channel)
             channel.send.assert_awaited_once()
-        channel = self._channel()
+
+    async def test_what_a_schedule_had_him_do_is_not_tried_for_ever(self):
+        manager, module = self._manager()
+        manager.bot.get_channel.return_value = channel = self._channel()
         channel.send.side_effect = OSError("no route")
-        with self.assertLogs("scheduler", "ERROR"):
-            await asyncio.wait_for(self.say(channel, POST_FOR_S=0.05), 5)
+        with patch.multiple(module, POST_AGAIN_S=0.01, POST_FOR_S=0.05), self.assertLogs("scheduler", "ERROR"):
+            await asyncio.wait_for(self._run(manager, module), 5)
         self.assertGreater(channel.send.await_count, 1)
+
+
+class TestAOneOffReminderIsKept(unittest.IsolatedAsyncioTestCase):
+    """One set on Discord was in memory alone: gone if he was started again
+    before its moment, and nobody told. On the real scheduler and store."""
+
+    async def asyncSetUp(self):
+        import companion_api
+        fd, self.db_path = tempfile.mkstemp(suffix=".db")
+        os.close(fd)
+        self.addCleanup(_unlink_db, self.db_path)
+        self.module = _make_manager(self.db_path)[1]
+        self.shown = []
+        for stub in (patch.object(companion_api, "desks_of", lambda identity: 0),
+                     patch.object(companion_api, "show_reminder", lambda who, text, sid: self.shown.append((who, text)) or True),
+                     patch.object(self.module, "POST_AGAIN_S", 0.01)):
+            stub.start()
+            self.addCleanup(stub.stop)
+        self.channel = MagicMock(guild=None, send=AsyncMock())
+        self.manager = self.brain()
+
+    def brain(self, discord=True):
+        """He is started, again perhaps."""
+        manager = self.module.ScheduleManager(MagicMock() if discord else None)
+        if discord:
+            manager.bot.get_channel.return_value = self.channel
+        self.addCleanup(lambda: manager.scheduler.running and manager.stop())
+        return manager
+
+    def kept(self):
+        return [s["prompt"] for s in self.manager.list_all_schedules()]
+
+    def said(self):
+        return [c.args[0] for c in self.channel.send.await_args_list]
+
+    def was_for(self, sid, at):
+        with sqlite3.connect(self.db_path) as c:
+            c.execute("UPDATE schedules SET schedule_expr = ? WHERE id = ?", ("once " + at.isoformat(timespec="seconds"), sid))
+
+    async def until(self, what):
+        for _ in range(300):
+            if what():
+                return
+            await asyncio.sleep(0.01)
+        self.fail("it never came to that")
+
+    async def test_over_a_restart(self):
+        sid = self.manager.schedule_once(4242, "discord-1", 180, "Take the cake out.", mention=77)
+        before = self.manager.scheduler.get_job(sid)
+        again = self.brain()
+        again.start(desk_only=True)
+        self.assertIsNone(again.scheduler.get_job(sid), "it has no channel to go to yet")
+        again.start()
+        job = again.scheduler.get_job(sid)
+        self.assertEqual((job.func.__name__, job.args[:5]), ("_say", (sid, "discord-1", 4242, "Take the cake out.", 77)))
+        self.assertLess(abs(job.next_run_time - before.trigger.run_date), timedelta(seconds=1))
+        self.assertEqual(job.args[5], job.next_run_time)
+        self.assertIsNone(job.misfire_grace_time)
+
+    async def test_one_that_fell_due_meanwhile_comes_late_and_once(self):
+        sid = self.manager.schedule_once(4242, "discord-1", 5, "Tea.")
+        at = datetime.now(timezone.utc) - timedelta(hours=9)
+        self.was_for(sid, at)
+        again = self.brain()
+        again.start()
+        await self.until(lambda: not self.kept())
+        self.assertEqual(self.said(), [f"Tea.\n\n(This was for <t:{int(at.timestamp())}:F>.)"])
+        self.brain().start()
+        await asyncio.sleep(0.05)
+        self.assertEqual(len(self.said()), 1)
+
+    async def test_one_set_before_the_schedules_start_is_not_booked_again(self):
+        """Discord hands him messages before on_ready is done: it may even
+        have been posted, and not let go yet."""
+        self.manager.start(desk_only=True)
+        sid = self.manager.schedule_once(4242, "discord-1", 5, "Tea.")
+        self.was_for(sid, datetime.now(timezone.utc))
+        self.manager.scheduler.remove_job(sid)
+        self.manager.start()
+        self.assertIsNone(self.manager.scheduler.get_job(sid))
+
+    async def test_without_discord_it_comes_at_the_desk(self):
+        sid = self.manager.schedule_once(4242, "discord-1", 5, "Tea at <t:1798131600:t>.")
+        self.was_for(sid, datetime.now(timezone.utc))
+        self.brain(discord=False).start()
+        await self.until(lambda: not self.kept())
+        [(who, text)] = self.shown
+        self.assertEqual((who, self.said()), ("discord-1", []))
+        # In words there, as only Discord shows its times.
+        self.assertRegex(text, r"^Tea at Thursday 24 December.* at \d\d:\d\d \(.+\)\.$")
+
+    async def say(self, sid):
+        await asyncio.wait_for(self.manager._say(sid, "discord-1", 4242, "Tea.", None, datetime.now(timezone.utc)), 5)
+
+    async def test_until_it_is_posted_however_long_he_has_no_network(self):
+        sid = self.manager.schedule_once(4242, "discord-1", 5, "Tea.")
+        kept = []
+        self.channel.send.side_effect = lambda *a, **k: kept.append(self.kept()) or (_ for _ in ()).throw(OSError("no route"))
+        with patch.multiple(self.module, POST_FOR_S=0.03, POST_LATER_S=0.05), self.assertLogs("scheduler", "WARNING"):
+            going = asyncio.create_task(self.say(sid))
+            await self.until(lambda: len(kept) >= 6)
+            self.channel.send.side_effect = None
+            await going
+        self.assertEqual((set(map(tuple, kept)), self.kept()), ({("Tea.",)}, []))
+
+    async def test_a_refusal_that_passes_is_not_the_last_word(self):
+        """Too many at once, or his token changed: the reminder was let go of
+        unposted. Finding its channel may meet them too."""
+        import discord
+        for status in (401, 408, 429):
+            for finding in (False, True):
+                with self.subTest(status=status, finding=finding):
+                    sid = self.manager.schedule_once(4242, "discord-1", 5, "Tea.")
+                    self.channel.send = AsyncMock()
+                    self.manager.bot.get_channel.return_value = None if finding else self.channel
+                    no = RunTaskCase._discord_error(discord.HTTPException, status)
+                    first = AsyncMock(side_effect=[no, self.channel if finding else None])
+                    self.manager.bot.fetch_channel = first
+                    if not finding:
+                        self.channel.send = first
+                    with self.assertLogs("scheduler", "WARNING"):
+                        await self.say(sid)
+                    self.assertEqual((first.await_count, self.said(), self.kept()), (2, ["Tea."] * (1 if finding else 2), []))
+
+    async def test_nor_after_it_is_cancelled_or_forgotten(self):
+        for take_away in (lambda sid: self.manager.remove_schedule(sid, "discord-1"),
+                          lambda sid: self.manager.remove_all_for_user("discord-1")):
+            sid = self.manager.schedule_once(4242, "discord-1", 5, "Tea.")
+            self.channel.send = AsyncMock(side_effect=OSError("no route"))
+            with self.assertLogs("scheduler", "WARNING"):
+                going = asyncio.create_task(self.say(sid))
+                await self.until(lambda: self.channel.send.await_count)
+                self.assertTrue(take_away(sid))
+                self.channel.send.side_effect = None
+                tries = self.channel.send.await_count
+                await going
+            self.assertEqual(self.channel.send.await_count, tries)
+
+    async def test_one_refused_is_let_go(self):
+        sid = self.manager.schedule_once(4242, "discord-1", 5, "Tea.")
+        self.channel.send.side_effect = RunTaskCase._discord_error(__import__("discord").Forbidden, 403)
+        with self.assertLogs("scheduler", "ERROR"):
+            await self.say(sid)
+        self.assertEqual(self.kept(), [])
+
+    async def test_one_posted_whose_row_wont_go_is_not_posted_again(self):
+        sid = self.manager.schedule_once(4242, "discord-1", 5, "Tea.")
+        real, tries = self.manager._let_go, []
+
+        def locked_twice(which):
+            tries.append(which)
+            if len(tries) < 3:
+                raise sqlite3.OperationalError("database is locked")
+            real(which)
+
+        with patch.object(self.manager, "_let_go", locked_twice), self.assertLogs("scheduler", "ERROR"):
+            await self.say(sid)
+        self.assertEqual((len(tries), self.said(), self.kept()), (3, ["Tea."], []))
+
+    async def test_one_that_cant_be_looked_up_is_posted_all_the_same(self):
+        sid = self.manager.schedule_once(4242, "discord-1", 5, "Tea.")
+        broken = MagicMock(side_effect=sqlite3.OperationalError("database is locked"))
+        with patch.object(self.module.sqlite3, "connect", broken), self.assertLogs("scheduler", "WARNING"):
+            self.assertIs(self.manager._is_kept(sid), True)
 
 
 class TestWhatFellDueWhileThePcSlept(unittest.IsolatedAsyncioTestCase):

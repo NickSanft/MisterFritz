@@ -44,7 +44,8 @@ def _build_db(path):
         c.execute("CREATE TABLE relay_messages (id TEXT PRIMARY KEY, sender_id TEXT NOT NULL, "
                   "recipient_id TEXT NOT NULL, sender_account TEXT, recipient_account TEXT, body TEXT)")
         c.execute("CREATE TABLE store (namespace TEXT, key TEXT, value TEXT, PRIMARY KEY (namespace, key))")
-        c.execute("CREATE TABLE schedules (id TEXT PRIMARY KEY, user_id TEXT, channel_id INTEGER NOT NULL, prompt TEXT)")
+        c.execute("CREATE TABLE schedules (id TEXT PRIMARY KEY, user_id TEXT, channel_id INTEGER NOT NULL, prompt TEXT, "
+                  "schedule_expr TEXT NOT NULL)")
         c.execute("CREATE TABLE workspaces (user_id TEXT PRIMARY KEY, path TEXT)")
         c.executemany("INSERT INTO checkpoints VALUES (?, '', ?, 'x')",
                       [(ALIAS, "c1"), (ALIAS, "c2"), (ALIAS + "#55", "c3"),
@@ -60,9 +61,10 @@ def _build_db(path):
                        ("m3", ALIAS, "discord-7", None, None),
                        ("m4", "discord-8", "discord-7", "discord-8", "discord-7")])
         c.executemany("INSERT INTO store VALUES (?, ?, 'v')", [(ALIAS, "a"), (ALIAS, "b"), (ALIAS, "c"), (PRIMARY, "b")])
-        c.executemany("INSERT INTO schedules VALUES (?, ?, ?, 'p')",
-                      [("s1", ALIAS, 55), ("s2", "discord-7", 55), ("s3", ALIAS, 0), ("s4", "discord-7", 0),
-                       ("s5", ALIAS, 0)])
+        once = "once 2026-12-24T15:00:00+00:00"
+        c.executemany("INSERT INTO schedules VALUES (?, ?, ?, 'p', ?)",
+                      [("s1", ALIAS, 55, "30m"), ("s2", "discord-7", 55, once), ("s3", ALIAS, 0, once),
+                       ("s4", "discord-7", 0, once), ("s5", ALIAS, 55, once)])
         c.execute("INSERT INTO workspaces VALUES (?, '/tmp/ws')", (ALIAS,))
 
 
@@ -322,7 +324,7 @@ class TestTheRest(MergeCase):
         self.merge()
         self.assertEqual(self.rows("SELECT namespace, key FROM store"),
                          [(ALIAS, "b"), (PRIMARY, "a"), (PRIMARY, "b"), (PRIMARY, "c")])
-        # The reminders set at the desk go with them; what /schedule add made stays.
+        # The one-off reminders go with them, set at a desk or on Discord; what /schedule add made stays.
         self.assertEqual(self.rows("SELECT id, user_id FROM schedules ORDER BY id"),
                          [("s1", ALIAS), ("s2", "discord-7"), ("s3", PRIMARY), ("s4", "discord-7"), ("s5", PRIMARY)])
         self.assertEqual(self.rows("SELECT user_id FROM workspaces"), [(ALIAS,)])

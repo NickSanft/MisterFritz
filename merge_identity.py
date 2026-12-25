@@ -46,8 +46,9 @@ What moves, and how:
                   One no secret here opens is left, and said; with no secret
                   loading at all, the run is refused. The goal saved beside
                   it goes with it (the kept key's, when both have one).
-    reminders     Those set at a desk and still waiting: they'd reach it all
-                  the same, but he could neither list nor cancel them there.
+    reminders     The one-off ones still to come, set at a desk or on Discord:
+                  they'd come all the same, but he could neither list nor
+                  cancel them.
     store         The unused key-value table, as migrate_identity does.
 
 Left as they are: schedules made with /schedule add and the Discord
@@ -89,6 +90,7 @@ SET_ASIDE = "#before-"  # <thread>#before-<alias>: the primary's, with --alias-c
 # run; a test holds the two together.
 _RELATIONSHIP_LEVELS = ((25, "trusted"), (10, "familiar"), (3, "acquaintance"), (0, "stranger"))
 _THREAD_TABLES = ("checkpoints", "writes")
+_ONE_OFF = "schedule_expr LIKE 'once %'"      # a reminder that comes once (scheduler._ONCE)
 # Ids in one chromadb call: each is an SQLite variable inside it, and
 # get_max_batch_size can be above SQLite's limit of 32,766.
 _CHROMA_BATCH = 1000
@@ -300,7 +302,7 @@ def _plan_rest(conn: sqlite3.Connection, plan: Plan) -> None:
             (plan.alias, plan.primary)).fetchone()[0]
     if _has(conn, "schedules", "user_id"):
         plan.reminders, plan.schedules_left = conn.execute(
-            "SELECT COALESCE(SUM(channel_id = 0), 0), COALESCE(SUM(channel_id != 0), 0) "
+            f"SELECT COALESCE(SUM({_ONE_OFF}), 0), COALESCE(SUM(NOT {_ONE_OFF}), 0) "
             "FROM schedules WHERE user_id = ?", (plan.alias,)).fetchone()
     if _has(conn, "workspaces", "user_id"):
         plan.workspace_left = conn.execute("SELECT 1 FROM workspaces WHERE user_id = ?",
@@ -316,10 +318,10 @@ def _move_store(conn: sqlite3.Connection, plan: Plan) -> int:
 
 
 def _move_reminders(conn: sqlite3.Connection, plan: Plan) -> int:
-    """Those set at the desk (scheduler.THE_DESK, a channel no Discord id is)."""
+    """The one-off ones, which he keeps under whom somebody is linked to."""
     if not _has(conn, "schedules", "user_id"):
         return 0
-    return conn.execute("UPDATE schedules SET user_id = ? WHERE user_id = ? AND channel_id = 0",
+    return conn.execute(f"UPDATE schedules SET user_id = ? WHERE user_id = ? AND {_ONE_OFF}",
                         (plan.primary, plan.alias)).rowcount
 
 
@@ -590,7 +592,7 @@ def _report(plan: Plan) -> None:
     if plan.store:
         print(f"Key-value store: {plan.store} rows move.")
     if plan.reminders:
-        print(f"Reminders set at the desk: {plan.reminders} move.")
+        print(f"Reminders still to come: {plan.reminders} move.")
     gw2 = {"none": "none", "usable": "one in use", "rejected": "one ArenaNet refused",
            "unopenable": "one sealed under another secret, which nothing here opens",
            "unknown": "one I cannot check here",

@@ -35,16 +35,15 @@ whoever made it, if they said so. A DM notifies them as it is.
 
 A one-off reminder is words Fritz wrote as he set it, and they are posted as
 he wrote them, with no turn when it fires: put to him as a message of theirs,
-"stretch your legs" was answered, not said. It is in memory alone, so it is
-gone if he is started again before its moment; one that falls due while the
-PC is asleep comes when it wakes, and says when it was for.
+"stretch your legs" was answered, not said. It is kept in a row of its own
+until it is posted, or can't be: one that falls due while the brain is off,
+the PC asleep, or Discord or the network away, comes once it can, and says
+when it was for.
 
 A reminder set at the desk (plan 22) is the same, shown on the owner's desks:
-so it is on time whatever the model is doing. It needs no Discord. It
-is kept in a row of its own until a desk has shown it: one that falls due
-while the brain is off, the PC asleep or no desk connected, or that a desk
-was closed with before it could show it, comes once it can, and says when it
-was for.
+so it is on time whatever the model is doing. It needs no Discord. Its row
+stays until a desk has shown it: it waits for one to connect, too, and comes
+again if a desk was closed with before it could show it.
 """
 import asyncio
 import contextlib
@@ -78,7 +77,8 @@ _LONGEST_MIN = 3650 * 24 * 60       # ten years; Windows' clock ends in the year
 
 # The channel of a reminder set at the desk, which has none: no Discord id is 0.
 THE_DESK = 0
-# Its schedule: this, then the moment it is for (ISO 8601, UTC).
+# The schedule of a one-off reminder, there or on Discord: this, then the
+# moment it is for (ISO 8601, UTC).
 _ONCE = "once "
 # How often it looks for a desk it hasn't been sent to, until one has shown it.
 DESK_LOOK_S = 15
@@ -91,7 +91,17 @@ STILL_RUN_S = 3 * 60 * 60
 # neither), is tried again this often, for this long.
 POST_AGAIN_S = 20
 POST_FOR_S = 10 * 60
+# And a one-off reminder, which doesn't come again, this often from then on.
+POST_LATER_S = 5 * 60
 AWAY = (OSError, aiohttp.ClientError, discord.DiscordServerError)
+# Nor are these the last word: a token he lost while he runs, one that took too
+# long, and too many at once.
+_NOT_NOW = (401, 408, 429)
+
+
+def _is_away(e: Exception) -> bool:
+    return isinstance(e, AWAY) or isinstance(e, discord.HTTPException) and e.status in _NOT_NOW
+
 
 # How long the scheduler waits, at most, before it looks at the clock.
 CLOCK_LOOK_S = 30
@@ -177,7 +187,7 @@ def zone_of(schedule: dict) -> str | None:
 
 
 def due(schedule_expr: str) -> datetime | None:
-    """The moment a reminder set at the desk is for; None for a schedule that
+    """The moment a one-off reminder is for; None for a schedule that
     repeats, or one that can't be read."""
     if not schedule_expr.startswith(_ONCE):
         return None
@@ -275,14 +285,14 @@ def next_time(at: str, now: datetime | None = None) -> datetime:
 
 def as_kept(schedule: dict) -> str:
     """A schedule's own words for when it runs, as it was typed: or, for a
-    reminder set at the desk, which was never typed, as `when` says it."""
+    one-off reminder, which was never typed, as `when` says it."""
     return schedule["schedule"] if due(schedule["schedule"]) is None else when(schedule)
 
 
 def when(schedule: dict) -> str:
     """A schedule's "every …" as people read it: a cron with its zone (its
-    hours mean nothing without one), an interval as it is. A reminder set at
-    the desk is "once, …"."""
+    hours mean nothing without one), an interval as it is. A one-off
+    reminder is "once, …"."""
     at = due(schedule["schedule"])
     if at is not None:
         return f"once, {moment(at, schedule.get('timezone'))}"
@@ -437,6 +447,8 @@ class ScheduleManager:
         self.bot = bot
         self.scheduler = _Scheduler()
         self._started = False
+        # The one-off reminders for Discord set since: booked as they were.
+        self._set_since: set[str] = set()
         self._init_db()
 
     def _init_db(self):
@@ -511,9 +523,10 @@ class ScheduleManager:
         return [DiscordChannelSink(self.bot, channel_id, mention), CompanionSink()]
 
     @staticmethod
-    async def _post(schedule_id: str, sinks, one) -> None:
+    async def _post(schedule_id: str, sinks, one, until_posted: bool = False) -> None:
         """`one` of each of `sinks`, which says whether it went there: again
-        where the network or Discord is AWAY, and not where he is refused."""
+        where the network or Discord is away, and not where he is refused.
+        For POST_FOR_S, or for as long as it takes (`until_posted`)."""
         loop, went = asyncio.get_running_loop(), []
         until = loop.time() + POST_FOR_S
         sinks = list(sinks)
@@ -524,7 +537,7 @@ class ScheduleManager:
                     if await one(sink):
                         went.append(sink.name)
                 except Exception as e:
-                    if loop.time() < until and isinstance(e, AWAY):
+                    if _is_away(e) and (until_posted or loop.time() < until):
                         logger.warning("Schedule %s: the %s sink failed to deliver (%s); trying again",
                                        schedule_id, sink.name, type(e).__name__)
                         left.append(sink)
@@ -532,22 +545,47 @@ class ScheduleManager:
                         logger.exception("Schedule %s: the %s sink failed to deliver", schedule_id, sink.name)
             sinks = left
             if sinks:
-                await asyncio.sleep(POST_AGAIN_S)
+                await asyncio.sleep(POST_AGAIN_S if loop.time() < until else POST_LATER_S)
         logger.info("Schedule %s delivered to %s", schedule_id, ", ".join(went) or "nowhere")
 
     async def _say(self, schedule_id: str, user_id: str, channel_id: int, words: str,
                    mention: int | None, at: datetime) -> None:
-        """A one-off reminder's `words`, posted as they are."""
+        """A one-off reminder's `words`, posted as they are: until they are, or
+        he is refused there, or it is cancelled or forgotten."""
         identity = resolve_identity(user_id)
 
         async def one(sink) -> bool:
-            if not await sink.ready(identity, schedule_id):
+            if not self._is_kept(schedule_id) or not await sink.ready(identity, schedule_id):
                 return False
             late = datetime.now(timezone.utc) - at >= LATE_AFTER
             text = f"{words}\n\n(This was for {discord.utils.format_dt(at, 'F')}.)" if late else words
             return await sink.deliver(identity, text, schedule_id=schedule_id)
 
-        await self._post(schedule_id, self._sinks(channel_id, mention), one)
+        await self._post(schedule_id, self._sinks(channel_id, mention), one, until_posted=True)
+        # After it is posted: ended in between, he posts it again rather than
+        # never.
+        while True:
+            try:
+                return self._let_go(schedule_id)
+            except sqlite3.Error:
+                logger.exception("Reminder %s is posted, and couldn't be let go; trying again", schedule_id)
+                await asyncio.sleep(POST_AGAIN_S)
+
+    def _is_kept(self, schedule_id: str) -> bool:
+        try:
+            with sqlite3.connect(SCHEDULE_DB) as conn:
+                return conn.execute("SELECT 1 FROM schedules WHERE id = ?", (schedule_id,)).fetchone() is not None
+        except sqlite3.Error as e:
+            # Said once more than wanted, rather than not at all.
+            logger.warning("Reminder %s: whether it is still wanted can't be read (%s)", schedule_id, e)
+            return True
+
+    def _let_go(self, schedule_id: str) -> None:
+        """A one-off reminder is done with: it is kept no longer."""
+        with sqlite3.connect(SCHEDULE_DB) as conn:
+            conn.execute("DELETE FROM schedules WHERE id = ? AND schedule_expr LIKE ?", (schedule_id, _ONCE + "%"))
+            conn.commit()
+        self._set_since.discard(schedule_id)
 
     async def _run_task(self, schedule_id: str, user_id: str, channel_id: int, prompt: str,
                         mention: int | None = None):
@@ -644,18 +682,24 @@ class ScheduleManager:
     def remind(self, user_id: str, at: datetime, words: str) -> str:
         """Keep `words` to show on `user_id`'s desks at `at`, as they are.
         Returns the reminder's id."""
+        schedule_id = self._keep_once(user_id, THE_DESK, words, at)
+        self._book_reminder(schedule_id, user_id, at, words)
+        logger.info("Reminder %s for %s at the desk", schedule_id, user_id)
+        return schedule_id
+
+    @staticmethod
+    def _keep_once(user_id: str, channel_id: int, words: str, at: datetime, mention: int | None = None) -> str:
+        """A one-off reminder's row. Returns its id."""
         schedule_id = str(uuid.uuid4())[:8]
-        expr = _ONCE + at.astimezone(timezone.utc).isoformat(timespec="seconds")
         with sqlite3.connect(SCHEDULE_DB) as conn:
             conn.execute(
                 "INSERT INTO schedules (id, user_id, channel_id, guild_id, prompt, schedule_expr, "
-                "description, created_at, timezone) VALUES (?,?,?,NULL,?,?,NULL,?,?)",
-                (schedule_id, user_id, THE_DESK, words, expr,
-                 datetime.now(timezone.utc).isoformat(), fritz_utils.SCHEDULE_TIMEZONE),
+                "description, created_at, timezone, ping) VALUES (?,?,?,NULL,?,?,NULL,?,?,?)",
+                (schedule_id, user_id, channel_id, words,
+                 _ONCE + at.astimezone(timezone.utc).isoformat(timespec="seconds"),
+                 datetime.now(timezone.utc).isoformat(), fritz_utils.SCHEDULE_TIMEZONE, mention),
             )
             conn.commit()
-        self._book_reminder(schedule_id, user_id, at, words)
-        logger.info("Reminder %s for %s at the desk: %s", schedule_id, user_id, expr)
         return schedule_id
 
     def _book_reminder(self, schedule_id: str, user_id: str, at: datetime, words: str) -> None:
@@ -684,9 +728,9 @@ class ScheduleManager:
                                        (schedule_id,)).fetchone()
                 if row is None:
                     return
-                at, text = due(row[0]), words
+                at, text = due(row[0]), unstamped(words)
                 if at is not None and datetime.now(timezone.utc) - at >= LATE_AFTER:
-                    text = f"{words}\n\n(This was for {moment(at, row[1])}.)"
+                    text = f"{text}\n\n(This was for {moment(at, row[1])}.)"
                 # Kept over a try that fails after it: sent is sent.
                 sent = sent or companion_api.show_reminder(identity, text, schedule_id)
                 if sent:
@@ -701,10 +745,8 @@ class ScheduleManager:
             await asyncio.sleep(DESK_LOOK_S)
 
     def shown(self, schedule_id: str) -> None:
-        """A reminder set at the desk has been shown: it is kept no longer."""
-        with sqlite3.connect(SCHEDULE_DB) as conn:
-            conn.execute("DELETE FROM schedules WHERE id = ? AND channel_id = ?", (schedule_id, THE_DESK))
-            conn.commit()
+        """A desk has shown a one-off reminder: it is kept no longer."""
+        self._let_go(schedule_id)
         logger.info("Reminder %s shown at the desk", schedule_id)
 
     def add_schedule(
@@ -729,7 +771,7 @@ class ScheduleManager:
 
         with sqlite3.connect(SCHEDULE_DB) as conn:
             (existing,) = conn.execute(
-                "SELECT COUNT(*) FROM schedules WHERE user_id = ? AND channel_id != ?", (user_id, THE_DESK),
+                "SELECT COUNT(*) FROM schedules WHERE user_id = ? AND schedule_expr NOT LIKE ?", (user_id, _ONCE + "%"),
             ).fetchone()
             if existing >= MAX_SCHEDULES_PER_USER:
                 raise TooManySchedules(
@@ -764,10 +806,7 @@ class ScheduleManager:
                 "SELECT user_id FROM schedules WHERE id = ?", (schedule_id,)
             ).fetchone()
             if not row:
-                # Not persisted, so it is either a one-shot from
-                # schedule_once or nothing at all. Ask the job store, which
-                # is a one-shot's only record.
-                return self._remove_one_shot(schedule_id, user_id)
+                return False
             if row[0] != user_id:
                 raise PermissionError("You can only remove your own schedules.")
             conn.execute("DELETE FROM schedules WHERE id = ?", (schedule_id,))
@@ -785,56 +824,11 @@ class ScheduleManager:
         restored; and until the scheduler has started."""
         return getattr(self.scheduler.get_job(schedule_id), "next_run_time", None)
 
-    def _jobs_for(self, user_id: str) -> list:
-        """Live jobs whose owner is user_id.
-
-        Every job this class registers carries
-        `[schedule_id, user_id, channel_id, prompt, …]` as its args, so the owner
-        is args[1] whether the job was persisted or not. Callers decide which
-        kind they are looking at: a persisted one has a row in the schedules
-        table, a one-shot never does.
-        """
-        owned = []
-        for job in self.scheduler.get_jobs():
-            args = getattr(job, "args", None) or ()
-            if len(args) >= 2 and args[1] == user_id:
-                owned.append(job)
-        return owned
-
-    def _remove_one_shot(self, schedule_id: str, user_id: str) -> bool:
-        """Cancel a job that exists only in the scheduler.
-
-        schedule_once does not persist (there is nothing to restore - a
-        one-shot that missed its moment should not fire on the next boot), so
-        a one-shot has no row in the schedules table. That made every id
-        schedule_message ever handed out uncancellable: remove_schedule
-        returned False, so Fritz confirmed a reminder and then denied it
-        existed, and /forget schedules left it running.
-        """
-        job = self.scheduler.get_job(schedule_id)
-        if job is None:
-            return False
-        args = getattr(job, "args", None) or ()
-        if len(args) < 2:
-            # A job this class did not book, or one whose args no longer carry
-            # an owner. "Not yours" would be a claim about an owner there is
-            # no evidence for, so report it the way an absent id is reported.
-            logger.warning("Job %s has no identifiable owner; not removing", schedule_id)
-            return False
-        if args[1] != user_id:
-            # Same answer the persisted path gives, deliberately: a one-shot
-            # should not be the one place that reports somebody else's
-            # schedule as simply absent.
-            raise PermissionError("You can only remove your own schedules.")
-        self.scheduler.remove_job(schedule_id)
-        logger.info("Removed one-shot %s", schedule_id)
-        return True
-
     def list_schedules(self, user_id: str) -> list[dict]:
         """Return all schedules belonging to user_id."""
         with sqlite3.connect(SCHEDULE_DB) as conn:
             rows = conn.execute(
-                "SELECT id, prompt, schedule_expr, created_at, description, timezone, ping "
+                "SELECT id, prompt, schedule_expr, created_at, description, timezone, ping, channel_id "
                 "FROM schedules WHERE user_id = ? ORDER BY created_at",
                 (user_id,),
             ).fetchall()
@@ -847,6 +841,7 @@ class ScheduleManager:
                 "description": r[4] or "",
                 "timezone": r[5],
                 "ping": r[6] is not None,
+                "at_the_desk": r[7] == THE_DESK,
             }
             for r in rows
         ]
@@ -874,18 +869,7 @@ class ScheduleManager:
             except Exception as e:
                 logger.debug("remove_job(%s) raised on bulk removal: %s", sid, e)
 
-        # The persisted jobs are detached by now, so anything still in the
-        # store under this user is a one-shot - which has no row to delete and
-        # so used to survive /forget schedules entirely, still holding the
-        # prompt it was booked with.
-        one_shots = 0
-        for job in self._jobs_for(user_id):
-            try:
-                self.scheduler.remove_job(job.id)
-                one_shots += 1
-            except Exception as e:
-                logger.debug("remove_job(%s) raised on one-shot sweep: %s", job.id, e)
-        return len(ids) + one_shots
+        return len(ids)
 
     def list_all_schedules(self) -> list[dict]:
         """Return every schedule across all users. Admin / observability use."""
@@ -915,22 +899,27 @@ class ScheduleManager:
         prompt: str,
         mention: int | None = None,
     ) -> str:
-        """Have `prompt` posted once, as it is, after delay_minutes, however late the PC's sleep makes
-        it. Not persisted to DB. `mention` is the Discord account that asked, which it mentions in a
-        server."""
+        """Have `prompt` posted once, as it is, after delay_minutes, however late the PC's sleep or a
+        restart makes it. `mention` is the Discord account that asked, which it mentions in a server."""
         if delay_minutes < SCHEDULE_MIN_DELAY_MIN:
             raise ValueError(f"Delay must be at least {SCHEDULE_MIN_DELAY_MIN} minute(s).")
-        schedule_id = str(uuid.uuid4())[:8]
         run_at = datetime.now(timezone.utc) + timedelta(minutes=delay_minutes)
-        self.scheduler.add_job(
-            self._say,
-            trigger=DateTrigger(run_date=run_at),
-            args=[schedule_id, user_id, channel_id, prompt, mention, run_at],
-            id=schedule_id,
-            misfire_grace_time=None,
-        )
+        schedule_id = self._keep_once(user_id, channel_id, prompt, run_at, mention)
+        self._set_since.add(schedule_id)
+        self._book_once(schedule_id, user_id, channel_id, prompt, mention, run_at)
         logger.info("One-shot task %s for %s in %dm", schedule_id, user_id, delay_minutes)
         return schedule_id
+
+    def _book_once(self, schedule_id: str, user_id: str, channel_id: int, words: str, mention: int | None,
+                   at: datetime) -> None:
+        self.scheduler.add_job(
+            self._say,
+            trigger=DateTrigger(run_date=at),
+            args=[schedule_id, user_id, channel_id, words, mention, at],
+            id=schedule_id,
+            misfire_grace_time=None,
+            replace_existing=True,
+        )
 
     def start(self, desk_only: bool = False):
         """Start the scheduler and restore all persisted schedules from SQLite.
@@ -947,13 +936,20 @@ class ScheduleManager:
         for schedule_id, user_id, channel_id, prompt, schedule_expr, zone, ping, created_at in rows:
             try:
                 at = due(schedule_expr)
-                if at is not None:
+                # One whose moment has passed runs at once.
+                if at is not None and (channel_id == THE_DESK or self.bot is None):
+                    # Without Discord, one set there comes at the desk too.
                     if not self._started:
-                        # One whose moment has passed runs at once.
                         self._book_reminder(schedule_id, user_id, at, prompt)
                         restored += 1
                     continue
                 if desk_only:
+                    continue
+                if at is not None:
+                    # One set since he began may be on its way already.
+                    if schedule_id not in self._set_since:
+                        self._book_once(schedule_id, user_id, channel_id, prompt, ping, at)
+                        restored += 1
                     continue
                 # A cron made in a zone this host doesn't know (made on
                 # another host, say) fires in the host's, rather than never

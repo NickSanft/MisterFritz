@@ -521,8 +521,9 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 - **An interval** is a number and `m`, `h` or `d` (`30m`, `2h`, `1d`), from a minute to ten years, and counts from when it was made, whenever he was last started.
 - **A cron** is five fields: minute, hour, day, month and day of the week (`0 9 * * mon-fri`). Its hours are in `SCHEDULE_TIMEZONE`, kept with it. Days of the week can be names or numbers, where `0` and `7` are Sunday, and are kept as names. A schedule made before he read them so (the changelog says from which version) with a number there still runs a day later than the number says (`1` on a Tuesday), as it always has; `/schedule list` shows when, and making it again puts it right.
 - **A one-off reminder is his own words**, written as he sets it and posted as they are: nothing is looked up when it fires and no model runs. What is to be done or looked up at a time is for `/schedule add`.
-- **If the PC sleeps** through its moment, a one-off reminder comes as the PC wakes, and says when it was for; what `/schedule add` makes still runs if it is within three hours of it, once however many it missed, and otherwise waits for its next time. While Discord or the network is away he tries again for ten minutes.
-- **If he is started again**, what `/schedule add` makes goes on, but not what fell due while he was off; a one-off reminder set on Discord is lost, as it is kept only in memory. One set at the desk is kept ([below](#reminders-at-the-desk)).
+- **If the PC sleeps** through its moment, a one-off reminder comes as the PC wakes, and says when it was for; what `/schedule add` makes still runs if it is within three hours of it, once however many it missed, and otherwise waits for its next time. While Discord or the network is away he tries again, for ten minutes, or with a one-off reminder until it is posted.
+- **If he is started again**, what `/schedule add` makes goes on, but not what fell due while he was off; a one-off reminder is kept in `fritz.db` until it is posted, so one that fell due meanwhile comes as he starts, and says when it was for. Without Discord it shows at a desk of yours, as one [set there](#reminders-at-the-desk) does.
+- **To see what is set**, or take one away: `/schedule list`, which has the one-off ones too, or ask him. They don't count toward `MAX_SCHEDULES_PER_USER`.
 - **When something goes wrong** with a schedule he says so, with a `ref` to look for in his log.
 
 ### File tools and `execute_command`
@@ -647,7 +648,7 @@ The first says what it found, in counts, and changes nothing of yours (it takes 
 - **Conversations** take your identity's name with the same channel suffix. One never lands on one that holds a conversation: the alias's is kept beside yours, at `<you>#was-<alias>`, where `/forget` and `/export` reach it and nothing reads it. `--alias-conversation-live` does the opposite and sets yours aside at `<thread>#before-<alias>`.
 - **Relay blocks** the alias placed, and the relay's resolved sender and recipient, bind as yours. Blocks others placed on the alias stay: the relay resolves both ends.
 - **The Guild Wars 2 key** is opened as the alias's and sealed again as yours, with its status and when it was registered; never under a new secret. When you both have one, `--gw2-keep primary` or `--gw2-keep alias` says which stays; the other is deleted here, not revoked at ArenaNet. One filed under either through a link that no longer holds is another person's: it never moves, and it is never deleted to make room.
-- **Reminders set at the desk** and still waiting become yours, so he can list and cancel them there.
+- **One-off reminders** still to come, set at the desk or on Discord, become yours, so he can list and cancel them.
 
 Schedules made with `/schedule add` and the Discord workspace stay under the Discord id, where those commands look, and `audit.log` is left as it was but for a line about the key. It runs with Fritz stopped (it takes the same lock a brain does), and running it again finishes a run that stopped part way and otherwise does nothing.
 

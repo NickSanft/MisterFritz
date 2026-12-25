@@ -1820,7 +1820,7 @@ def _offered_to(metadata: dict, soon: bool = False) -> _Offered:
             )
         extra_tools["list_my_schedules"] = (
             make_list_schedules_tool(user_id, schedule_manager),
-            "List the user's recurring scheduled tasks, and the reminders set at their desk.",
+            "List the user's recurring scheduled tasks, and the one-time reminders still to come.",
         )
         extra_tools["cancel_reminder"] = (
             make_cancel_reminder_tool(user_id, schedule_manager),

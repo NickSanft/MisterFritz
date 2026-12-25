@@ -627,7 +627,7 @@ class TestAReminderSetAtTheDesk(unittest.TestCase):
         self.assertEqual(agent_tools.make_list_schedules_tool(self.ME, self.manager).invoke({}),
                          "ID `ab12cd34`: once, Sunday 24 December 2006 at 09:00 (Europe/Paris) → Tea.")
         self.manager.list_schedules.return_value = []
-        self.assertIn("no reminders set at your desk",
+        self.assertIn("no reminders still to come",
                       agent_tools.make_list_schedules_tool(self.ME, self.manager).invoke({}))
 
 

@@ -395,6 +395,24 @@ class TestSchedulesOnDiscord(unittest.IsolatedAsyncioTestCase):
             f"Next: <t:{int(soon.timestamp())}:F> (<t:{int(soon.timestamp())}:R>)\nTea.",
             "It was for <t:1000000000:F> (<t:1000000000:R>), and waits for your desktop.\nCake."])
 
+    async def test_a_reminder_he_set_for_them_as_they_talked(self):
+        """Kept under whom their account is linked to, where /schedule add's are
+        under the account itself: both are theirs to see and to remove."""
+        await self.add("1h")
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {FAKE_IDENTITY: "web-owner"}):
+            once = self.manager.schedule_once(4242, "web-owner", 5_000_000, "Tea.", mention=FAKE_USER_ID)
+            self.manager.schedule_once(4242, "discord-5", 5, "Not theirs.")
+            (_, first), (name, about) = await self.rows()
+            self.assertEqual((first.splitlines()[-1], about.splitlines()[-1]), ("the weather", "Tea."))
+            self.assertIn(f"`{once}` · once, ", name)
+            self.assertNotIn("each time", about)
+            offered = await self.cog._schedule_remove_which(_fake_interaction("someone"), "tea")
+            self.assertEqual([choice.value for choice in offered], [once])
+            interaction = _fake_interaction("someone")
+            await self.cog.schedule_remove.callback(self.cog, interaction, once)
+            self.assertIn("removed", interaction.response.send_message.await_args.args[0])
+        self.assertEqual(self.manager.list_schedules("web-owner"), [])
+
     async def test_it_mentions_whoever_asks_it_to(self):
         await self.add("1h", ping=True)
         await self.add("2h")
