@@ -41,6 +41,7 @@ from langgraph.graph import StateGraph, add_messages
 from agent_tools import (
     GW2_REFUSING,
     EVENT_LINE,
+    NOT_THIS_TURN,
     POLL_LINES,
     QUOTED_REFUSING,
     KindAlone,
@@ -2992,10 +2993,80 @@ def _tool_error_message(exc: BaseException, request) -> str:
             "work, and carry on without it.")
 
 
+# How every note to the model that isn't the person's begins (SAY_SOMETHING and
+# those like it): put to it as theirs, but no new message of theirs.
+_A_NOTE = "(A note from the system, not the person: "
+
+
+def _refused_again(messages) -> set[str]:
+    """The tools to take away for the rest of the turn `messages` ends with:
+    those that said in it, in two of the model's steps, that they won't in
+    this turn (NOT_THIS_TURN). Google's count as one tool, and go together,
+    as they refuse together. Not at the first: to be told may be enough, and
+    to take a tool away has the model read its whole prompt again, as the
+    tools stand at the front."""
+    refused_in: dict[str | None, set[int]] = {}
+    step = 0
+    for message in messages:
+        if isinstance(message, HumanMessage):
+            if not str(message.content).startswith(_A_NOTE):
+                refused_in.clear()
+        elif isinstance(message, AIMessage):
+            step += 1
+        elif isinstance(message, ToolMessage) and str(message.content).endswith(NOT_THIS_TURN):
+            whose = "" if google_mcp.is_tool(message.name) else message.name
+            refused_in.setdefault(whose, set()).add(step)
+    again = {name for name, steps in refused_in.items() if len(steps) > 1}
+    return (again - {""}) | set(google_mcp.tools()) if "" in again else again
+
+
+class _RefusedIsRefused(AgentMiddleware):
+    """Take away a tool the model calls again though it won't in this turn
+    (_refused_again).
+
+    Such a refusal can't be got past, and a small model tried: 15 calls in 11
+    seconds, one after another, for a calendar that was closed to that turn.
+    The refusals tell it not to; this is for a model that does so all the
+    same, which AGENT_RECURSION_LIMIT alone would stop, with no answer.
+
+    A tool it isn't offered it can still name, from its own earlier calls or
+    the prompt's list. Such a call is dropped, not run. With no other beside
+    it that is a reply of no words, which executor asks for once more.
+    """
+
+    def _less(self, request, gone):
+        last = next((i for i in range(len(request.messages) - 1, -1, -1)
+                     if isinstance(request.messages[i], AIMessage)), 0)
+        # Said once, as they go: not at each step after, nor as it is asked once more.
+        if isinstance(request.messages[-1], ToolMessage) and gone - _refused_again(request.messages[:last]):
+            METRICS.increment("agent.refused_again")
+            logger.warning("the model called again what won't be done in this turn; it goes on without those tools")
+        return request.override(tools=[t for t in request.tools if getattr(t, "name", None) not in gone])
+
+    @staticmethod
+    def _dropped(response, gone):
+        for i, message in enumerate(response.result):
+            calls = getattr(message, "tool_calls", None) or []
+            left = [call for call in calls if call["name"] not in gone]
+            if len(left) < len(calls):
+                # Its words before a call ("Let me look") are no answer.
+                response.result[i] = message.model_copy(
+                    update={"tool_calls": left, **({} if left else {"content": ""})})
+        return response
+
+    def wrap_model_call(self, request, handler):
+        gone = _refused_again(request.messages)
+        return self._dropped(handler(self._less(request, gone)), gone) if gone else handler(request)
+
+    async def awrap_model_call(self, request, handler):
+        gone = _refused_again(request.messages)
+        return self._dropped(await handler(self._less(request, gone)), gone) if gone else await handler(request)
+
+
 def _agent_middleware() -> list:
     """What every ReAct agent this module builds is wrapped in.
 
-Three of them, and the last two exist because a raising tool used to end
+    Four of them. The second and third exist because a raising tool used to end
     the whole turn: LangGraph's tool node re-raises anything that is not a tool
     INVOCATION error, so a search timeout or a ValueError travelled out of the
     agent, out of ask_stuff, and the person got the generic failure copy
@@ -3017,6 +3088,8 @@ Three of them, and the last two exist because a raising tool used to end
         _ToolFailuresAreVisible(),
         ToolErrorMiddleware(on_error=_tool_error_message),
         ToolRetryMiddleware(max_retries=2, retry_on=_is_transient, on_failure="error"),
+        # Round the model's calls, not the tools': it has no place in that order.
+        _RefusedIsRefused(),
     ]
 
 

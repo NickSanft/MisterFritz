@@ -2890,7 +2890,7 @@ class TestNothingCarriedOutOfIt(unittest.TestCase):
         self.assertEqual(mister_fritz.GW2_FOLLOW_UPS, 2)
         for said in (agent_tools.GW2_NO_MEMORY, agent_tools.GW2_NO_NOTE, agent_tools.GW2_NO_REMINDER,
                      agent_tools.GW2_NO_DESK_REMINDER, agent_tools.GW2_NO_WEB):
-            self.assertTrue(said.endswith("; ask me again once two messages have passed without Guild Wars 2."), said)
+            self.assertTrue(said.endswith("; they may ask again once two messages have passed without Guild Wars 2."), said)
 
     def test_no_reminder(self):
         manager = MagicMock()

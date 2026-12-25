@@ -26,8 +26,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from pathlib import Path
 from urllib.parse import quote
 
+from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
 
 import agent_tools
 import companion_protocol
@@ -1317,6 +1319,177 @@ class WhatIsSaid(_Loaded):
         self.assertNotIn("private thing", "\n".join(logs.output))
         self.assertIn("ValueError", logs.output[0])
         self.assertIn("private thing", told, "the model is still told")
+
+
+class _Stubborn(BaseChatModel):
+    """A model that calls the first of `wants` it is offered, each time, and
+    answers when it is offered none. Its first steps may be written for it."""
+
+    wants: tuple = ()
+    regardless: bool = False            # calls it though it isn't offered...
+    heeds: bool = True                  # ...until a note from the system asks for an answer
+    first: list = []
+    offers: list = []                   # what each of its steps was offered, shared by its copies
+    offered: tuple = ()
+
+    @property
+    def _llm_type(self):
+        return "stubborn"
+
+    def bind_tools(self, tools, **kwargs):
+        return self.model_copy(update={"offered": tuple(t.name for t in tools)})
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        self.offers.append(self.offered)
+        noted = self.heeds and str(messages[-1].content).startswith(mister_fritz._A_NOTE)
+        calls = self.first.pop(0) if self.first else [] if noted else [
+            w for w in self.wants if self.regardless or w in self.offered][:1]
+        said = AIMessage(content="Let me look." if calls else "Ask me about your diary by itself.", tool_calls=[
+            {"name": name, "args": {"text_to_search": "x"} if name == "search_web" else {}, "id": f"c{len(self.offers)}-{i}"}
+            for i, name in enumerate(calls)])
+        return ChatResult(generations=[ChatGeneration(message=said)])
+
+
+class ARefusalIsNotAskedForAgain(_Loaded):
+    """24 December 2026: one question had Gemma call the web and the diary in
+    one step. The diary was refused, "Ask me again in a message of its own",
+    and it did, 15 times in 11 seconds."""
+
+    ANSWER = "Ask me about your diary by itself."
+    GOOGLES = {*_Loaded.NAMES, google_mcp.GLANCE_TOOL}
+
+    def turn(self, **model):
+        """One turn of the owner's: what the model was offered at each step,
+        and his reply. What was counted is in self.counted, and how many
+        searches were made in self.searches."""
+        self.load()
+        self.sign_in()
+        stubborn = _Stubborn(**model)
+        mister_fritz._AGENT_CACHE.clear()
+        self.addCleanup(mister_fritz._AGENT_CACHE.clear)
+        flags = mister_fritz._TurnFlags()
+        state = {"messages": [HumanMessage(content="the news, and my day?", id="h1")],
+                 "image_paths": [], "user_image_paths": []}
+        with patch.object(mister_fritz, "ollama_instance", stubborn), \
+                patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
+                patch.object(mister_fritz, "get_user_profile", return_value={}), \
+                patch.object(agent_tools, "DDGS") as ddgs, \
+                patch.object(mister_fritz.METRICS, "increment") as counted, \
+                self.assertLogs(mister_fritz.logger, "WARNING"):
+            ddgs.return_value.text.return_value = []
+            out = mister_fritz.executor(state, config={"metadata": {"user_id": OWNER, "turn_flags": flags}})
+        self.counted = [c.args[0] for c in counted.call_args_list]
+        self.searches = ddgs.return_value.text.call_count
+        return stubborn.offers, str(out["messages"][-1].content)
+
+    def test_googles_tools_go_once_called_again_and_he_answers(self):
+        offers, said = self.turn(wants=("get_events", google_mcp.GLANCE_TOOL, "search_gmail_messages"),
+                                 first=[["search_web"]])
+        self.assertEqual(len(offers), 4, "the web, two calls refused, and his answer")
+        self.assertEqual(offers[2], offers[0], "one refusal takes nothing away: his prompt stays as read")
+        self.assertLessEqual(self.GOOGLES, set(offers[2]))
+        self.assertEqual([o for o in offers[2] if o not in self.GOOGLES], list(offers[3]),
+                         "the rest stay, in their order")
+        self.assertEqual(said, self.ANSWER)
+        self.assertEqual(self.calls, [], "nothing of Google's was read")
+        self.assertEqual(self.counted.count("tool.error.google"), 2)
+        self.assertEqual(self.counted.count("agent.refused_again"), 1)
+        self.assertNotIn("agent.recursion_limit", self.counted)
+
+    def test_a_call_for_one_that_is_gone_is_dropped_and_an_answer_asked_for(self):
+        """The model can name a tool it isn't offered: its own calls and the
+        prompt's list do. What it said before the call is no answer."""
+        offers, said = self.turn(wants=("get_events",), regardless=True, first=[["search_web"]])
+        self.assertEqual(len(offers), 5, "the web, two refused, one dropped, and asked once more")
+        self.assertEqual(said, self.ANSWER)
+        self.assertEqual(self.counted.count("tool.error.google"), 2)
+        self.assertEqual(self.counted.count("agent.empty_reply"), 1)
+        # Asked by a note, not by the person: what went stays gone.
+        self.assertEqual(self.GOOGLES & {*offers[3], *offers[4]}, set())
+        self.assertEqual(self.counted.count("agent.refused_again"), 1, "said once")
+        # One that won't be told ends all the same, and soon.
+        offers, said = self.turn(wants=("get_events",), regardless=True, heeds=False, first=[["search_web"]])
+        self.assertEqual(len(offers), 5)
+        self.assertEqual(self.counted.count("tool.error.google"), 2)
+        self.assertNotEqual(said, "Let me look.")
+        self.assertNotIn("agent.recursion_limit", self.counted)
+
+    def test_another_call_beside_a_dropped_one_is_made(self):
+        offers, said = self.turn(first=[["search_web"], ["get_events"], ["get_events"], ["get_events", "search_web"]])
+        self.assertEqual(len(offers), 5)
+        self.assertEqual(self.searches, 2, "the search beside it")
+        self.assertEqual(self.counted.count("tool.error.google"), 2)
+        self.assertEqual(said, self.ANSWER)
+
+    def test_the_web_goes_the_same_way_after_the_owners_was_read(self):
+        offers, said = self.turn(wants=("search_web",), first=[["get_events"], ["search_web"]])
+        self.assertEqual(len(self.calls), 1)
+        self.assertIn("search_web", offers[2])
+        self.assertNotIn("search_web", offers[3])
+        self.assertLessEqual({"get_events", "scrape_web"}, set(offers[3]), "Google's still answer; the page wasn't tried")
+        self.assertEqual(said, self.ANSWER)
+
+    def test_the_async_way_too(self):
+        self.load()
+        self.sign_in()
+        flags = mister_fritz._TurnFlags()
+        flags.read_the_web = True
+        stubborn = _Stubborn(wants=("get_events",), regardless=True)
+        agent = mister_fritz.create_agent(stubborn, tools=[t for t, _ in google_mcp.tools().values()],
+                                          middleware=mister_fritz._agent_middleware())
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            out = asyncio.run(agent.ainvoke({"messages": [HumanMessage(content="my day?")]}, config={**_config(flags), "recursion_limit": 12}))
+        self.assertEqual([len(o) for o in stubborn.offers], [4, 4, 0])
+        self.assertEqual((out["messages"][-1].content, out["messages"][-1].tool_calls), ("", []))
+
+    def test_only_two_steps_of_this_turn_take_a_tool_away(self):
+        self.load()
+        ask, step = HumanMessage(content="and?"), AIMessage(content="")
+        again = mister_fritz._refused_again
+
+        def refused(name="get_events", said=f"get_events refused that: {google_mcp.NOT_AFTER_THE_WEB}"):
+            return ToolMessage(content=said, name=name, tool_call_id="c")
+
+        two_at_once = [ask, step, refused(), refused("search_gmail_messages")]
+        self.assertEqual(again([]), set())
+        self.assertEqual(again(two_at_once), set(), "one step, of two calls")
+        self.assertEqual(again([*two_at_once, step, refused()]), self.GOOGLES)
+        self.assertEqual(again([*two_at_once, step, refused("search_gmail_messages")]), self.GOOGLES, "one tool, all told")
+        self.assertEqual(again([*two_at_once, step, refused(), ask]), set(), "another message")
+        self.assertEqual(again([*two_at_once, ask, step, refused()]), set(), "one in each message")
+        for note in (mister_fritz.SAY_SOMETHING, mister_fritz.CALL_UNREAD, mister_fritz.CALL_CUT, mister_fritz.GW2_UNTOOLED,
+                     mister_fritz.GW2_COIN, mister_fritz.GW2_FIGURES, mister_fritz.GW2_WHERE_FROM, mister_fritz.GW2_EXCUSED,
+                     mister_fritz.GW2_STATS_UNREAD):
+            self.assertEqual(again([*two_at_once, HumanMessage(content=note), step, refused()]), self.GOOGLES, note)
+        # Any other failure may be put right by another call.
+        wrong = refused(said="get_events refused that: get_events takes no when: what it takes is query. Nothing was read.")
+        self.assertEqual(again([ask, step, wrong, step, wrong, step, wrong]), set())
+        self.assertEqual(again([ask, step, refused(), step, wrong]), set())
+        # Others are counted each by itself, and go alone.
+        poll = refused("create_poll", agent_tools.POLL_AFTER_THE_WEB)
+        event = refused("propose_event", f"FAILED: {google_mcp.NOT_AFTER_READING}")
+        self.assertEqual(again([ask, step, poll, step, event]), set())
+        self.assertEqual(again([ask, step, poll, step, event, step, poll]), {"create_poll"})
+        # A tool that shows such words (a file, a page, a mail) hasn't refused.
+        shown = refused("read_file", f'NOT_AFTER_THE_WEB = "{google_mcp.NOT_AFTER_THE_WEB}"\n')
+        self.assertEqual(again([ask, step, shown, step, shown]), set())
+        # One that won't take a poll away still looks, and closes.
+        keeps = refused("channel_poll", agent_tools.POLL_NOT_REMOVED)
+        self.assertEqual(again([ask, step, keeps, step, keeps]), set())
+
+    def test_no_refusal_reads_to_the_model_as_an_order_to_try_again(self):
+        """It is the model that reads them, so "me" is the tool."""
+        said_to_it = {}
+        for module in (google_mcp, agent_tools):
+            for name, said in vars(module).items():
+                if name.isupper() and isinstance(said, str):
+                    self.assertNotRegex(said, r"(?i)(?<!can )\b(ask|tell) me\b", name)
+                    if google_mcp.UNTIL_THEIR_NEXT in said or "may ask again" in re.sub(r"\s+", " ", said):
+                        said_to_it[name] = said
+        # Each that says so is one that he counts, and the other way round.
+        for part in ("UNTIL_THEIR_NEXT", "IN_ITS_OWN"):
+            said_to_it.pop(part)
+        self.assertEqual(set(said_to_it.values()), set(agent_tools.NOT_THIS_TURN))
 
 
 class ScheduledRepliesWithoutPreviews(_Loaded):

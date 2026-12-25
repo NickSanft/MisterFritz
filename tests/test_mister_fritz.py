@@ -2028,11 +2028,12 @@ class TestEveryAgentIsBuiltWithIt(unittest.TestCase):
         would be converted and nothing would ever be retried; and a recorder
         anywhere but outermost cannot see the failures the tool node answers
         by itself, without raising."""
-        recorder, converter, retry = middleware
+        recorder, converter, retry, refused = middleware
         self.assertIsInstance(recorder, mister_fritz._ToolFailuresAreVisible)
         self.assertIsInstance(converter, ToolErrorMiddleware)
         self.assertIsInstance(retry, ToolRetryMiddleware)
         self.assertEqual(retry.on_failure, "error")
+        self.assertIsInstance(refused, mister_fritz._RefusedIsRefused)
 
     def test_and_the_per_user_agent_the_bot_actually_builds(self):
         """Discord passes channel_id and a schedule_manager on every message,
