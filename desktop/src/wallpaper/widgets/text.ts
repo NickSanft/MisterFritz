@@ -42,6 +42,29 @@ export function parseClockFormat(v: unknown): ClockFormat {
   return out;
 }
 
+/** The most formatters kept: the cards write in four ways between them, in
+ * the clock's zone, so this is several zones' or languages' worth. */
+const KEPT_MOST = 16;
+const kept = new Map<string, Intl.DateTimeFormat>();
+
+/** The formatter for `locale` and `how`, made once and used again. Each
+ * holds some 30 KB outside the script's own heap, where Chromium doesn't
+ * count it, and Settings' copy of the cards asks for hundreds as each word
+ * of their news comes: new ones each time were up to 300 MB in a page
+ * nobody saw (plan 26). One with no zone is in the PC's own, which can
+ * change while the page is open, so it is made anew. Throws, as a new one
+ * does, on a zone this browser doesn't know. */
+function formatter(locale: string | undefined, how: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  if (how.timeZone === undefined) return new Intl.DateTimeFormat(locale, how);
+  const key = JSON.stringify([locale, how]);
+  const have = kept.get(key);
+  if (have) return have;
+  const made = new Intl.DateTimeFormat(locale, how);
+  if (kept.size >= KEPT_MOST) kept.clear();
+  kept.set(key, made);
+  return made;
+}
+
 /** An hour's digits as `digits` asks: a leading zero added or taken off;
  * left as they are when they aren't one or two ASCII digits. */
 function hourAs(v: string, digits?: 1 | 2): string {
@@ -57,7 +80,7 @@ function hourAs(v: string, digits?: 1 | 2): string {
  * chooses them by locale ("3:41" in en-GB, "03:41" in en-US on 24 hours). */
 function hoursAndMinutes(when: Date, fmt: ClockFormat, zone?: string): string | null {
   try {
-    return new Intl.DateTimeFormat(fmt.locale, {
+    return formatter(fmt.locale, {
       hour: "numeric",
       minute: "2-digit",
       ...(zone === undefined ? {} : { timeZone: zone }),
@@ -83,7 +106,7 @@ export function whenText(at: number, now: number | null, fmt: ClockFormat = {}, 
   const when = new Date(at);
   if (now === null || now - at < DAY_MS) return hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
   const day = (timeZone?: string): string =>
-    new Intl.DateTimeFormat(fmt.locale, { month: "short", day: "numeric", timeZone }).format(when);
+    formatter(fmt.locale, { month: "short", day: "numeric", timeZone }).format(when);
   try {
     return day(zone);
   } catch {
@@ -125,7 +148,7 @@ export function clockText(p: ClockPayload, elapsedMs: number, fmt: ClockFormat =
   const time = hoursAndMinutes(when, fmt, p.zone);
   if (time === null) return null;
   try {
-    const date = new Intl.DateTimeFormat(fmt.locale, { weekday: "short", month: "short", day: "numeric", timeZone: p.zone }).format(when);
+    const date = formatter(fmt.locale, { weekday: "short", month: "short", day: "numeric", timeZone: p.zone }).format(when);
     return { time, date };
   } catch {
     // A zone this browser doesn't know.
@@ -218,7 +241,7 @@ export function deskNoteText(p: DeskPayload, fmt: ClockFormat = {}, zone?: strin
  * YYYY-MM-DD; null when the zone can't be read, or `when` is no time. */
 function dayIn(when: number, zone?: string): string | null {
   try {
-    const parts = new Intl.DateTimeFormat("en-US", {
+    const parts = formatter("en-US", {
       year: "numeric",
       month: "2-digit",
       day: "2-digit",

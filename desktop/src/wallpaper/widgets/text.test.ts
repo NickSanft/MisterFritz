@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import fixtures from "../../shared/protocol.fixtures.json";
 import wire from "../../avatar/wire.fixture.json";
 import {
@@ -84,6 +84,73 @@ describe("the clock's words", () => {
     expect(untilNextMinute(CLOCK, 0)).toBe(53_000 + 50);
     expect(untilNextMinute(CLOCK, 53_000)).toBe(60_000 + 50);
     expect(untilNextMinute({ now: "x", zone: "UTC" }, 0)).toBe(60_000);
+  });
+});
+
+describe("the formatters the cards write with (plan 26)", () => {
+  afterEach(() => vi.restoreAllMocks());
+  const EN = { locale: "en-US" };
+  const at = Date.parse(CLOCK.now);
+  /** How many new ones `run` makes. */
+  const made = (run: () => void): number => {
+    const spy = vi.spyOn(Intl, "DateTimeFormat");
+    run();
+    const n = spy.mock.calls.length;
+    spy.mockRestore();
+    return n;
+  };
+  const agenda = (zone: string) => agendaText({ day: "2026-11-29", events: [], more: false }, at, EN, zone);
+
+  it("are made once and used again, for every card's words", async () => {
+    // A page of its own: what the tests before it wrote with is kept too.
+    vi.resetModules();
+    const page = await import("./text");
+    const zone = "Pacific/Chatham";
+    const say = () => {
+      page.clockText({ ...CLOCK, zone }, 0, EN);
+      page.whenText(at, at, EN, zone);
+      page.whenText(at, at + 48 * 3_600_000, EN, zone);
+      page.agendaText({ day: "2026-11-29", events: [], more: false }, at, EN, zone);
+    };
+    // The time (the clock's and the rest's), the clock's date, a day, and
+    // the agenda's day.
+    expect(made(say)).toBe(4);
+    expect(made(() => { for (let i = 0; i < 50; i++) say(); })).toBe(0);
+  });
+
+  it("aren't taken for one another's: each zone, language and clock has its own", () => {
+    const time = (zone: string, fmt: object) => clockText({ ...CLOCK, zone }, 0, fmt);
+    for (let round = 0; round < 2; round++) {
+      expect(time("Asia/Tokyo", EN)).toEqual({ time: "12:41 PM", date: "Mon, Nov 30" });
+      expect(time("America/Chicago", EN)).toEqual({ time: "9:41 PM", date: "Sun, Nov 29" });
+      expect(time("America/Chicago", { ...EN, hour12: false })?.time).toBe("21:41");
+      expect(time("America/Chicago", { ...EN, hour12: true })?.time).toBe("9:41 PM");
+      expect(time("America/Chicago", { locale: "en-GB" })).toEqual({ time: "21:41", date: "Sun 29 Nov" });
+      expect(whenText(at, at + 48 * 3_600_000, EN, "Asia/Tokyo")).toBe("Nov 30");
+      expect(whenText(at, at + 48 * 3_600_000, EN, "America/Chicago")).toBe("Nov 29");
+      expect(agenda("America/Chicago").another).toBe(false);
+      expect(agenda("Asia/Tokyo").another).toBe(true);
+    }
+  });
+
+  it("are new each time in the PC's own zone, which can change under the page", () => {
+    expect(made(() => { for (let i = 0; i < 3; i++) whenText(at, null, EN); })).toBe(3);
+  });
+
+  it("are asked for anew with a zone this browser doesn't know, and nothing is kept of it", () => {
+    for (let i = 0; i < 2; i++) {
+      expect(clockText({ ...CLOCK, zone: "Nowhere/Here" }, 0, EN)).toBeNull();
+      expect(whenText(at, null, EN, "Nowhere/Here")).toBe(whenText(at, null, EN));
+    }
+  });
+
+  it("are a few at the most", () => {
+    const zones = Intl.supportedValuesOf("timeZone").filter((z) => z.startsWith("America/")).slice(0, 40);
+    expect(zones).toHaveLength(40);
+    zones.forEach((z) => whenText(at, null, EN, z));
+    // The last ones are still kept, the first are not.
+    expect(made(() => whenText(at, null, EN, zones[39]))).toBe(0);
+    expect(made(() => whenText(at, null, EN, zones[0]))).toBe(1);
   });
 });
 

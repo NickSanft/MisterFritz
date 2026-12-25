@@ -1437,6 +1437,14 @@ describe("the first run in the control window", () => {
     late(says("2026-12-07T09:01:00-06:00"));
     await new Promise((r) => setTimeout(r, 0));
     expect(copy().querySelector(".clock-time")?.textContent).toBe("09:02");
+    // Written with the formatters it has: hundreds of new ones a word piled
+    // up in the page, closed too (plan 26).
+    const made = vi.spyOn(Intl, "DateTimeFormat");
+    answers.widgets_now = () => says("2026-12-07T09:03:00-06:00");
+    emit(fixture.events.widgetStates, { fed: ["clock"], heard: [] });
+    await waitFor(() => expect(copy().querySelector(".clock-time")?.textContent).toBe("09:03"));
+    expect(made).not.toHaveBeenCalled();
+    made.mockRestore();
     // One the brain feeds no more goes.
     answers.widgets_now = () => [];
     emit(fixture.events.widgetStates, { fed: ["weather"], heard: [] });
