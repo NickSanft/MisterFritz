@@ -5,13 +5,16 @@ Tools are LangChain @tool-decorated functions; invoked via .invoke(input, config
 Authorization runs through fritz_utils.is_admin; we patch fritz_utils.ROOT_USER
 in each test to control who counts as admin.
 """
+import errno
 import os
 import shlex
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import fritz_utils
@@ -222,6 +225,336 @@ class TestEditFile(unittest.TestCase):
                 config=_config(self.tmp),
             )
         self.assertIn("Error", result)
+
+
+class _InAFolder(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def path(self, name: str) -> str:
+        return os.path.join(self.tmp, name)
+
+    def put(self, raw: bytes, name: str = "f.txt") -> str:
+        with open(self.path(name), "wb") as f:
+            f.write(raw)
+        return name
+
+    def held(self, name: str = "f.txt") -> bytes:
+        with open(self.path(name), "rb") as f:
+            return f.read()
+
+    def edit(self, old: str, new: str, name: str = "f.txt") -> str:
+        return edit_file.invoke({"path": name, "old_text": old, "new_text": new}, config=_config(self.tmp))
+
+    def write(self, content: str, name: str = "f.txt") -> str:
+        return write_file.invoke({"path": name, "content": content}, config=_config(self.tmp))
+
+    def read(self, name: str = "f.txt") -> str:
+        return read_file.invoke({"path": name}, config=_config(self.tmp))
+
+
+class TestAFileKeepsHowItIsWritten(_InAFolder):
+    """An edit changes what was asked and not one other byte: once every accent
+    of a file that wasn't UTF-8 was lost for good, and he said it went well
+    (plan 27, no. 54)."""
+
+    def test_an_older_file_keeps_its_letters(self):
+        self.put(b"Caf\xe9 M\xfcller owes \xa35\nPaid: no\n")
+        self.assertIn("replaced 1 occurrence", self.edit("Paid: no", "Paid: yes"))
+        self.assertEqual(self.held(), b"Caf\xe9 M\xfcller owes \xa35\nPaid: yes\n")
+
+    def test_they_are_read_found_and_written(self):
+        self.put(b"Andr\xe9 said \x93no\x94\r\n")
+        self.assertIn("Andr\u00e9 said \u201cno\u201d", self.read())
+        self.assertNotIn("can't be edited", self.read())
+        found = search_files.invoke({"pattern": "andr\u00e9 said"}, config=_config(self.tmp))
+        self.assertIn("f.txt:1: Andr\u00e9 said \u201cno\u201d", found)
+        self.assertIn("Edited", self.edit("Andr\u00e9 said", "Zo\u00eb wrote"))
+        self.assertEqual(self.held(), b"Zo\xeb wrote \x93no\x94\r\n")
+
+    def test_this_pc_s_own_code_page_comes_first(self):
+        self.put("\u041f\u0440\u0438\u0432\u0435\u0442, 5\n".encode("cp1251"))
+        with patch.object(workspace_search.locale, "getencoding", return_value="cp1251"):
+            self.assertIn("\u041f\u0440\u0438\u0432\u0435\u0442", self.read())
+            self.edit("5", "\u0434\u0430")
+        self.assertEqual(self.held(), "\u041f\u0440\u0438\u0432\u0435\u0442, \u0434\u0430\n".encode("cp1251"))
+
+    def test_a_code_page_nobody_knows_is_passed_over(self):
+        self.put(b"caf\xe9")
+        with patch.object(workspace_search.locale, "getencoding", return_value="cp65001x"):
+            self.assertIn("caf\u00e9", self.read())
+
+    def test_a_letter_it_has_no_place_for_changes_nothing(self):
+        self.put(b"caf\xe9\n")
+        said = self.edit("caf\u00e9", "\u0142\u00f3d\u017a")
+        self.assertIn("cp1252, which has no '\u0142'", said)
+        self.assertEqual(self.held(), b"caf\xe9\n")
+
+    def test_one_that_says_how_it_is_written(self):
+        for mark, encoding in ((b"\xef\xbb\xbf", "utf-8"), (b"\xff\xfe", "utf-16-le"), (b"\xfe\xff", "utf-16-be")):
+            with self.subTest(encoding=encoding):
+                self.put(mark + "caf\u00e9\r\nno\r\n".encode(encoding))
+                self.assertIn("    1 | caf\u00e9\n    2 | no", self.read())
+                self.edit("caf\u00e9\nno", "\u0142\u00f3d\u017a\nyes")
+                self.assertEqual(self.held(), mark + "\u0142\u00f3d\u017a\r\nyes\r\n".encode(encoding))
+
+    def test_what_isnt_text_is_left_alone(self):
+        # A byte no letter is in; and UTF-16 that doesn't say so.
+        for raw in (b"one \x81 two \xff\n", "one two".encode("utf-16-le")):
+            with self.subTest(raw=raw):
+                self.put(raw)
+                self.assertIn("can't be edited", self.read())
+                self.assertIn("It was not changed", self.edit("o", "a"))
+                # Nor by writing back what read_file showed.
+                shown = "\n".join(line.split(" | ", 1)[1] for line in self.read().splitlines()[1:])
+                if "\ufffd" in shown:
+                    self.assertIn("It was not changed", self.write(shown))
+                self.assertEqual(self.held(), raw)
+
+    def test_each_line_keeps_its_end(self):
+        for raw, old, new, then in (
+            (b"a\nb\nc\n", "b", "x\ny", b"a\nx\ny\nc\n"),
+            (b"a\r\nb\r\nc\r\n", "a\nb\n", "x\ny\nz\n", b"x\r\ny\r\nz\r\nc\r\n"),
+            (b"a\r\nb\r\nc\r\n", "\nb", "", b"a\r\nc\r\n"),
+            (b"a\r\nb\r\n", "a\r\nb", "x\r\ny", b"x\r\ny\r\n"),
+            (b"a\nb\n", "a\r\nb", "x\r\ny", b"x\ny\n"),
+            (b"a\rb\rc", "b\nc", "x\ny", b"a\rx\ry"),
+            # Both kinds in one: all but what is changed stays.
+            (b"a\nb\r\nc\nd\n", "c", "x\ny", b"a\nb\r\nx\ny\nd\n"),
+            (b"a\nb\r\nc\r\nd", "d", "x\ny", b"a\nb\r\nc\r\nx\r\ny"),
+            # The empty line between isn't half of the line end before it.
+            (b"foo\r\nbar\r\nfoo\r\n\r\nbar", "foo\n\nbar", "x", b"foo\r\nbar\r\nx"),
+            (b"a", "a", "x\ny", b"x\ny"),
+        ):
+            with self.subTest(raw=raw, old=old):
+                self.put(raw)
+                self.assertIn("Edited", self.edit(old, new))
+                self.assertEqual(self.held(), then)
+
+    def test_it_counts_the_rest(self):
+        self.put(b"a\r\n\r\na\r\n\r\na\r\n")
+        self.assertIn("(1 additional occurrence(s) remain)", self.edit("a\n\n", "b\n"))
+        self.assertEqual(self.held(), b"b\r\na\r\n\r\na\r\n")
+
+    def test_a_long_look_is_a_short_one(self):
+        # Anybody with a workspace can ask: nothing else he does may wait for it.
+        self.put(b"\r\n" * 400_000)
+        began = time.monotonic()
+        self.assertIn("not found", self.edit("\n" * 20_000 + "b", "x"))
+        self.assertLess(time.monotonic() - began, 5)
+
+    def test_written_over_it_keeps_its_line_ends_and_letters(self):
+        for raw, content, then in (
+            (b"a\nb\n", "x\ny\n", b"x\ny\n"),
+            (b"a\r\nb\r\n", "x\ny\n", b"x\r\ny\r\n"),
+            (b"caf\xe9\r\n", "\u00e9t\u00e9\n", b"\xe9t\xe9\r\n"),
+            # Its own way hasn't the letter: the whole file is new, so UTF-8.
+            (b"caf\xe9\r\n", "\u0142\n", "\u0142\r\n".encode()),
+            (b"\xef\xbb\xbfa\r\n", "x\n", b"\xef\xbb\xbfx\r\n"),
+            (b"\x81\xff\x00", "x\n", b"x\n"),
+            (b"", "x\ny", b"x\ny"),
+        ):
+            with self.subTest(raw=raw):
+                self.put(raw)
+                self.assertIn("Updated", self.write(content))
+                self.assertEqual(self.held(), then)
+
+    def test_he_is_told_how_it_was_written(self):
+        for name, raw, content, then in (
+            ("f.txt", b"a\r\n", "x\n", "Updated 'f.txt' (1 lines, 3 B); with Windows line ends, as it had"),
+            ("f.txt", b"a\r\n", "x\r\n", "Updated 'f.txt' (1 lines, 3 B)"),
+            ("f.txt", b"\xe9\n", "\u00e8\n", "Updated 'f.txt' (1 lines, 2 B); saved as cp1252, as it was"),
+            ("f.txt", b"\xe9\n", "\u0142\n", "Updated 'f.txt' (1 lines, 3 B); now saved as UTF-8, as cp1252 hasn't all of its letters"),
+            ("run.bat", None, "a\n", "Created 'run.bat' (1 lines, 3 B); with Windows line ends"),
+        ):
+            with self.subTest(raw=raw, content=content):
+                if raw is not None:
+                    self.put(raw, name)
+                self.assertEqual(self.write(content, name), then)
+
+    def test_a_script_is_one_linux_can_run(self):
+        self.put(b"#!/bin/sh\r\necho a\r\n", "run.sh")
+        self.write("#!/bin/sh\r\necho b\n", "run.sh")
+        self.assertEqual(self.held("run.sh"), b"#!/bin/sh\necho b\n")
+
+    def test_edits_side_by_side_are_all_made(self):
+        # As LangChain runs the tools of one turn.
+        self.put("".join(f"line {n:02} no\n" for n in range(24)).encode())
+        with ThreadPoolExecutor(8) as pool:
+            said = list(pool.map(lambda n: self.edit(f"{n:02} no", f"{n:02} yes"), range(24)))
+        self.assertTrue(all("Edited" in one for one in said), said)
+        self.assertEqual(self.held(), "".join(f"line {n:02} yes\n" for n in range(24)).encode())
+
+    def test_one_past_what_he_reads_isnt_edited(self):
+        self.put(b"a" * 101)
+        with patch.object(file_tools, "MAX_FILE_SIZE", 100):
+            self.assertIn("too large", self.edit("a", "b"))
+        self.assertEqual(self.held(), b"a" * 101)
+
+    def test_a_new_one_is_as_it_was_given(self):
+        for name, content, then in (("run.sh", "a\nb\n", b"a\nb\n"), ("w.txt", "a\r\nb", b"a\r\nb"),
+                                    ("run.BAT", "a\nb\r\n", b"a\r\nb\r\n"), ("caf\u00e9.txt", "\u00e9", b"\xc3\xa9")):
+            with self.subTest(name=name):
+                self.assertIn("Created", self.write(content, name))
+                self.assertEqual(self.held(name), then)
+
+    def test_what_is_no_character(self):
+        self.put(b"a\n")
+        self.assertIn("'\\ud800' is no character", self.write("\ud800"))
+        self.assertIn("which has no '\\ud800'", self.edit("a", "\ud800"))
+        self.assertEqual(self.held(), b"a\n")
+
+
+class TestAWriteThatFails(_InAFolder):
+    """It leaves the file as it was, and says so (plan 27, no. 221): opened to
+    be written over, it was empty before a word of the new was in it."""
+
+    FULL = OSError(errno.ENOSPC, "No space left on device")
+
+    def fails(self, whose, where, error) -> tuple[str, str]:
+        self.put(b"all of it\n")
+        with patch.object(whose, where, side_effect=error), patch.object(file_tools.time, "sleep"), \
+             patch.object(file_tools, "audit_log") as audit:
+            said = self.write("new\n"), self.edit("all", "none")
+        self.assertEqual(self.held(), b"all of it\n")
+        self.assertEqual(os.listdir(self.tmp), ["f.txt"], "nothing is left beside it")
+        self.assertEqual(len({call.kwargs["result"] for call in audit.call_args_list}), 1)
+        self.result = audit.call_args.kwargs["result"]
+        return said
+
+    def test_a_full_disk(self):
+        for said in self.fails(file_tools.os, "fsync", self.FULL):
+            self.assertIn("could not be written: No space left on device. No file was changed.", said)
+            self.assertNotIn(self.tmp, said)
+        self.assertEqual(self.result, "error")
+
+    def test_a_program_that_has_it_open(self):
+        for said in self.fails(file_tools, "_swap", PermissionError(13, "Access is denied")):
+            self.assertIn("Permission denied", said)
+            self.assertIn("No file was changed", said)
+        self.assertEqual(self.result, "permission_denied")
+
+    def test_one_that_has_it_for_a_moment_is_waited_for(self):
+        self.put(b"a\n")
+        tries = [PermissionError(13, "Access is denied")] * 3
+        swap = file_tools._swap
+
+        def busy(part, target):
+            if tries:
+                raise tries.pop()
+            swap(part, target)
+
+        with patch.object(file_tools, "_swap", side_effect=busy), patch.object(file_tools.time, "sleep") as slept:
+            self.assertIn("Edited", self.edit("a", "b"))
+        self.assertEqual((self.held(), slept.call_count), (b"b\n", 3))
+
+    def test_stopped_half_way(self):
+        self.put(b"all of it\n")
+        with patch.object(file_tools.os, "fsync", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
+            self.edit("all", "none")
+        self.assertEqual((self.held(), os.listdir(self.tmp)), (b"all of it\n", ["f.txt"]))
+
+    def test_one_that_is_read_only_stays(self):
+        # Its folder can be written to, which is all another file there needs.
+        self.put(b"mine\n")
+        os.chmod(self.path("f.txt"), 0o444)
+        self.addCleanup(os.chmod, self.path("f.txt"), 0o666)
+        if os.access(self.path("f.txt"), os.W_OK):
+            self.skipTest("nothing is read-only to root")
+        self.assertIn("read-only", self.write("his\n"))
+        self.assertIn("read-only", self.edit("mine", "his"))
+        self.assertEqual(self.held(), b"mine\n")
+
+    @unittest.skipIf(os.name == "nt", "Windows has no such modes")
+    def test_its_mode_stays(self):
+        self.put(b"#!/bin/sh\n", "run.sh")
+        os.chmod(self.path("run.sh"), 0o754)
+        self.edit("sh", "bash", "run.sh")
+        self.assertEqual(os.stat(self.path("run.sh")).st_mode & 0o7777, 0o754)
+
+    @unittest.skipIf(os.name == "nt", "Windows has no such modes")
+    def test_a_mount_that_takes_no_modes(self):
+        self.put(b"a\n")
+        with patch.object(file_tools.os, "chown", side_effect=PermissionError(1, "no")) as chown, \
+             patch.object(file_tools.os, "chmod", side_effect=PermissionError(1, "no")):
+            self.assertIn("Edited", self.edit("a", "b"))
+        # Its group's at least, where its owner can't be given it.
+        self.assertEqual([call.args[1] for call in chown.call_args_list], [os.stat(self.path("f.txt")).st_uid, -1])
+
+    @unittest.skipUnless(os.name == "nt", "Windows' own")
+    def test_who_may_read_it_and_where_it_is_from_stay(self):
+        def access():
+            said = subprocess.run(["icacls", self.path("f.txt")], capture_output=True, check=True).stdout
+            return said.count(b":(")
+
+        self.put(b"a\n")
+        with open(self.path("f.txt") + ":Zone.Identifier", "wb") as f:
+            f.write(b"[ZoneTransfer]\r\nZoneId=3\r\n")
+        whom = os.environ["USERNAME"]
+        subprocess.run(["icacls", self.path("f.txt"), "/inheritance:r", "/grant:r", f"{whom}:F"], capture_output=True, check=True)
+        self.assertEqual(access(), 1)
+        self.assertIn("Edited", self.edit("a", "b"))
+        self.assertIn("Updated", self.write("c\n"))
+        self.assertEqual((self.held(), access()), (b"c\n", 1))
+        self.assertIn(b"ZoneId=3", self.held("f.txt:Zone.Identifier"))
+        self.assertEqual(os.listdir(self.tmp), ["f.txt"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows' own")
+    def test_a_program_that_really_has_it_open(self):
+        self.put(b"a\n")
+        with open(self.path("f.txt"), "rb"), patch.object(file_tools.time, "sleep"):
+            self.assertIn("open in another program", self.edit("a", "b"))
+        self.assertEqual((self.held(), os.listdir(self.tmp)), (b"a\n", ["f.txt"]))
+
+    @unittest.skipUnless(os.name == "nt", "Windows' own")
+    def test_a_swap_that_stopped_between(self):
+        # The old one is gone and the new isn't there yet: Windows may say so.
+        self.put(b"a\n")
+
+        def gone(target, part, *_):
+            os.remove(target.value)
+            return 0
+
+        with patch.object(file_tools.ctypes, "WinDLL") as dll, \
+             patch.object(file_tools.ctypes, "get_last_error", return_value=1176):
+            dll.return_value.ReplaceFileW.side_effect = gone
+            self.assertIn("Edited", self.edit("a", "b"))
+            self.assertEqual((self.held(), os.listdir(self.tmp)), (b"b\n", ["f.txt"]))
+            # Nor can it be put there: it is the only one, and stays.
+            with patch.object(file_tools.os, "replace", side_effect=self.FULL):
+                self.assertIn("Error", self.edit("b", "c"))
+        (left,) = os.listdir(self.tmp)
+        self.assertEqual(self.held(left), b"c\n")
+
+    @unittest.skipUnless(os.name == "nt", "Windows' own")
+    def test_in_a_folder_as_deep_as_windows_goes(self):
+        deep = self.tmp
+        while len(deep) < 230:
+            deep = os.path.join(deep, "d" * min(20, 239 - len(deep)))
+        os.makedirs(deep)
+        name = os.path.relpath(os.path.join(deep, "a.txt"), self.tmp)
+        self.assertIn("Created", self.write("a", name))
+        self.assertIn("Edited", self.edit("a", "b", name))
+
+    def test_a_link_to_it_stays_one(self):
+        self.put(b"a\n")
+        try:
+            os.symlink(self.path("f.txt"), self.path("link.txt"))
+        except OSError:
+            self.skipTest("no right to make a symlink here (Windows without Developer Mode)")
+        self.assertIn("Edited", self.edit("a", "b", "link.txt"))
+        self.assertTrue(os.path.islink(self.path("link.txt")))
+        self.assertEqual(self.held(), b"b\n")
+
+    def test_a_folder_isnt_written_over(self):
+        os.mkdir(self.path("notes"))
+        self.assertIn("is a directory", self.write("x", "notes"))
+
+    def test_no_folder_can_be_made_there(self):
+        self.put(b"a\n")
+        self.assertIn("No file was changed", self.write("x", "f.txt/under/it.txt"))
+        self.assertEqual(self.held(), b"a\n")
 
 
 class TestSearchFiles(unittest.TestCase):

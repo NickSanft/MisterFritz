@@ -13,18 +13,23 @@ says what it finds a line at a time, so what it had found by then is kept:
 a file it is searching (true), a match in it ([path, line number, line]), a
 pattern that is none ("why"), and that it is done (null).
 
-It imports nothing but Python's own library, to start quickly.
+It imports nothing but Python's own library, to start quickly. How a text file
+is read is here for that reason (written), and file_tools has it from here.
 """
 from __future__ import annotations
 
+import codecs
 import faulthandler
 import fnmatch
+import io
 import json
+import locale
 import os
 import re
 import subprocess
 import sys
 import warnings
+from typing import NamedTuple
 
 # File extensions to include in search by default
 TEXT_EXTENSIONS = {
@@ -43,6 +48,47 @@ SKIPPED_FOLDERS = frozenset({
     'node_modules', '__pycache__', '.git', 'venv', '.venv', 'env',
     'dist', 'build', '.idea', '.vscode'
 })
+
+
+# What a text file may begin with to say how it is written.
+_MARKS = ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be"))
+
+
+class Written(NamedTuple):
+    """A text file's text, its line ends as they are, and how it is written."""
+    text: str
+    encoding: str
+    mark: bytes
+
+    def coded(self, text: str) -> bytes:
+        """`text` written as the file is. UnicodeEncodeError if that has no
+        letter for some of it."""
+        return self.mark + text.encode(self.encoding)
+
+
+def written(raw: bytes) -> Written | None:
+    """A text file's bytes, read so that writing them back gives the same
+    ones; or None, for what can't be. Most are UTF-8, and nothing else reads
+    as that by chance. An older file, or a table Excel saved as CSV, is in the
+    code page of the PC it is from: this one's, or the West's."""
+    ways = [(encoding, mark) for mark, encoding in _MARKS if raw.startswith(mark)]
+    for encoding, mark in ways or [("utf-8", b""), (locale.getencoding(), b""), ("cp1252", b"")]:
+        try:
+            read = Written(raw[len(mark):].decode(encoding), encoding, mark)
+            if "\0" not in read.text and read.coded(read.text) == raw:
+                return read
+        except (UnicodeError, LookupError):
+            continue
+    return None
+
+
+def lines(raw: bytes) -> list[str]:
+    """A file's lines to be looked at, whatever ends them, each with a \\n.
+    What can't be read in it shows as a replacement mark, so these are never
+    what is written back."""
+    read = written(raw)
+    text = read.text if read else raw.decode("utf-8", errors="replace")
+    return io.StringIO(text, newline=None).readlines()
 
 
 def _real(path: str) -> str:
@@ -165,15 +211,16 @@ def _search(wanted: dict, say) -> None:
     for path in _files(wanted["target"], wanted["workspace"], wanted["file_glob"], wanted["max_file_size"]):
         say(True)
         try:
-            with open(path, 'r', encoding='utf-8', errors='replace') as f:
-                for number, line in enumerate(f, 1):
-                    if compiled.search(line):
-                        say([os.path.relpath(path, wanted["workspace"]), number, line.rstrip()])
-                        found += 1
-                        if found >= wanted["max_matches"]:
-                            return say(None)
+            with open(path, 'rb') as f:
+                raw = f.read()
         except OSError:
             continue
+        for number, line in enumerate(lines(raw), 1):
+            if compiled.search(line):
+                say([os.path.relpath(path, wanted["workspace"]), number, line.rstrip()])
+                found += 1
+                if found >= wanted["max_matches"]:
+                    return say(None)
     say(None)
 
 

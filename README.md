@@ -532,7 +532,7 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 | Variable | Default | Description |
 |---|---|---|
 | `MAX_READ_LINES` | `500` | Lines returned by `read_file` per call. |
-| `MAX_FILE_SIZE_BYTES` | `1048576` | Largest file the file tools will read or search. |
+| `MAX_FILE_SIZE_BYTES` | `1048576` | Largest file the file tools will read, edit or search. |
 | `EXEC_ALLOWED_COMMANDS` | see `.env.example` | Allowlist of program names `execute_command` may invoke, matched on the bare `argv[0]` basename. The default list keeps interpreters, which means `execute_command` **is** arbitrary code execution for whoever can reach it — contained by the admin gate below rather than by argument parsing. |
 | `EXEC_REQUIRE_ADMIN` | `true` | Restricts `execute_command`, and only that tool, to admins. The other five file tools stay open to every workspace holder, confined by path resolution. Only `false`, `0`, `no` or `off` turns it off, not an empty value, and he then warns of it each time he starts. |
 | `EXEC_AFTER_THE_WEB` | `false` | Whether he may still run a command in a turn in which he has read a web page or searched the web. A page can be written to have him run one, so without it he writes the command out, and runs it if you ask for it in your next message. |
@@ -1207,6 +1207,9 @@ Phase 1 added an Ollama request timeout (default 120s of silence). If it trips, 
 
 **He won't read a page on my own network**
 He reads pages of the public web only, for anybody, you too: an address can come from whoever talks to him, or from a page he read, and at home it could be your router's page or another program's on his PC. So he also refuses an address with a password in it, and a name that leads to a home network. He goes straight to a page, not through a proxy set on the PC. A page has 20 seconds to come, and of a very long one he reads the first 2 MB; pictures, sounds and PDFs at an address he doesn't read.
+
+**He won't change a file in my workspace**
+What he edits he writes back as it was written, its line ends and its encoding with it: UTF-8, UTF-16 that says so at its start (Notepad's *Unicode*), or an older code page, this PC's or Windows' Western one. If some of a file reads as none of them, he doesn't edit it and says so, as he does if you want a letter in it that its encoding hasn't got. The largest he reads or edits is `MAX_FILE_SIZE_BYTES`. The new file is written beside the old and takes its place once it is whole, so a full disk leaves you the old one. On Windows, a file that another program has open, or that is read-only, stays as it is too.
 
 **`execute_command` rejects a command**
 The file-tools shell sandbox uses an allowlist. Allowed programs are listed in `EXEC_ALLOWED_COMMANDS` (see `.env.example`). Three other rules can reject a command: the program name must be bare (`python`, not `./python` or `C:\...\python.exe`); arguments may not contain `..` or absolute paths outside the workspace; and while `EXEC_REQUIRE_ADMIN=true` (the default) only admins may run programs at all — the other five file tools stay open to every workspace holder. Shell features (pipes, `&&`, redirects) are not interpreted — the agent must run separate commands instead. Commands run with a scrubbed environment: only `PATH` plus a few platform basics (`EXEC_ENV_PASSTHROUGH`) are passed through, so a script cannot read the bot's tokens out of `os.environ`. If a command works from a terminal but fails through the bot with a "not found" or TLS error, the fix is to add the variable it needs to `EXEC_ENV_PASSTHROUGH`.

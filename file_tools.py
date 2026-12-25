@@ -1,9 +1,14 @@
+import contextlib
+import ctypes
 import functools
 import logging
 import os
 import re
 import shlex
 import subprocess
+import threading
+import time
+import uuid
 from typing import Optional
 
 from langchain_core.runnables import RunnableConfig
@@ -22,7 +27,7 @@ from fritz_utils import (
     is_admin,
 )
 from observability import METRICS, audit_log, time_tool
-from workspace_search import _is_link, _real, _within
+from workspace_search import _is_link, _real, _within, written
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +112,114 @@ def _resolve_safe_path(workspace: str, relative_path: str) -> str:
     if not _within(_real(workspace), joined):
         raise ValueError(f"Path '{relative_path}' leads outside the workspace through a link. Access denied.")
     return joined
+
+
+# LangChain runs the tools of one turn side by side. Two edits of a file both
+# read the old one then, and the later put the earlier's work out again while
+# each was said to be done: so one is made at a time, from its reading on.
+_WRITING = threading.Lock()
+
+
+def _one_at_a_time(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with _WRITING:
+            return fn(*args, **kwargs)
+    return wrapper
+
+
+# Whether this is Windows: a name of the module's own, so a test can say so
+# (os.name itself is read all over the standard library).
+_WINDOWS = os.name == "nt"
+
+
+def _plain(text: str) -> str:
+    """`text` with every line ended by \\n, as the model writes them."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _ended_as(new: str, path: str, text: str) -> str:
+    """`new` with the line ends that `text`, what the file at `path` holds,
+    has most of. With none in it yet, `new` as it is given; but in a batch
+    file, Windows' command line loses its place without its own."""
+    theirs, both = _plain(text).count("\n"), text.count("\r\n")
+    alone = text.count("\n") - both
+    if theirs:
+        end = max((alone, "\n"), (both, "\r\n"), (theirs - both - alone, "\r"), key=lambda one: one[0])[1]
+    elif path.lower().endswith((".bat", ".cmd")):
+        end = "\r\n"
+    else:
+        return new
+    return _plain(new).replace("\n", end)
+
+
+def _put(target: str, data: bytes) -> None:
+    """Have the file at `target` hold `data`, or stay as it is: `data` is
+    written beside it first, and takes its place once all of it is on the
+    disk. So a full disk, or his being stopped half way, costs nobody their
+    file. OSError if it can't be done, and then nothing has changed."""
+    target = os.path.realpath(target)           # a link to it stays one
+    was = os.stat(target) if os.path.exists(target) else None
+    # Putting another file in its place would get round this, but on Windows.
+    if was and not os.access(target, os.W_OK):
+        raise PermissionError(f"{target} is read-only")
+    # A short name: a path on Windows has 260 characters, all told.
+    part = os.path.join(os.path.dirname(target), f".fritz~{uuid.uuid4().hex[:6]}")
+    try:
+        with open(part, "xb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        if was and not _WINDOWS:                # still its owner's, or its group's
+            for owner in (was.st_uid, -1):
+                with contextlib.suppress(OSError):
+                    os.chown(part, owner, was.st_gid)
+                    break
+            # Some mounts have one mode for everything, and refuse to be told.
+            if os.stat(part).st_mode != was.st_mode:
+                os.chmod(part, was.st_mode & 0o7777)
+        for wait in (0.02, 0.04, 0.08, 0.16, None):
+            try:
+                return _swap(part, target)
+            except PermissionError:             # a virus scanner has it for a moment, say
+                if wait is None:
+                    raise
+                time.sleep(wait)
+    except BaseException:
+        if not was or os.path.exists(target):   # never the only one there is
+            with contextlib.suppress(OSError):
+                os.remove(part)
+        raise
+
+
+def _swap(part: str, target: str) -> None:
+    """`part` in the place of `target`. If that is a file there already,
+    Windows has a call that leaves it what isn't in its contents: who may
+    read it, that it is hidden, that it came from the web."""
+    if not _WINDOWS or not os.path.exists(target):
+        return os.replace(part, target)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    if kernel32.ReplaceFileW(ctypes.c_wchar_p(target), ctypes.c_wchar_p(part), None, 0, None, None):
+        return
+    why = ctypes.get_last_error()
+    if not os.path.exists(target):              # it may be gone, and `part` not yet there
+        return os.replace(part, target)
+    raise ctypes.WinError(why)
+
+
+def _not_put(path: str, e: OSError) -> tuple[str, str]:
+    """What the audit log and the model are told of a file _put couldn't write."""
+    if isinstance(e, PermissionError):
+        return "permission_denied", (
+            f"Error: Permission denied writing to '{path}'. It may be read-only, or open in another program. "
+            "No file was changed.")
+    return "error", f"Error: '{path}' could not be written: {e.strerror or type(e).__name__}. No file was changed."
+
+
+def _no_letter(e: UnicodeEncodeError) -> str:
+    """The first character that couldn't be written, to be named."""
+    one = e.object[e.start]
+    return one if one.isprintable() else ascii(one).strip("'")
 
 
 @tool(parse_docstring=True)
@@ -199,10 +312,11 @@ def read_file(config: RunnableConfig, path: str, offset: int = 0, limit: Optiona
         limit = MAX_READ_LINES
 
     try:
-        with open(target, 'r', encoding='utf-8', errors='replace') as f:
-            all_lines = f.readlines()
+        with open(target, 'rb') as f:
+            raw = f.read()
     except PermissionError:
         return f"Error: Permission denied reading '{path}'."
+    all_lines = workspace_search.lines(raw)
 
     total_lines = len(all_lines)
     selected = all_lines[offset:offset + limit]
@@ -218,12 +332,15 @@ def read_file(config: RunnableConfig, path: str, offset: int = 0, limit: Optiona
     header = f"File: {path} ({total_lines} lines total)"
     if offset > 0 or offset + limit < total_lines:
         header += f" [showing lines {offset + 1}-{min(offset + limit, total_lines)}]"
+    if written(raw) is None:
+        header += " [not all of it reads as text, so it can't be edited]"
 
     return header + "\n" + "\n".join(numbered)
 
 
 @tool(parse_docstring=True)
 @_timed("write_file")
+@_one_at_a_time
 def write_file(config: RunnableConfig, path: str, content: str) -> str:
     """Writes content to a file within the workspace. Creates the file if it doesn't exist,
     or overwrites it if it does. Creates parent directories as needed.
@@ -239,35 +356,61 @@ def write_file(config: RunnableConfig, path: str, content: str) -> str:
     workspace = _get_workspace(config)
     target = _resolve_safe_path(workspace, path)
 
-    # Create parent directories if needed
-    parent = os.path.dirname(target)
-    if parent and not os.path.exists(parent):
-        os.makedirs(parent, exist_ok=True)
-
+    if os.path.isdir(target):
+        return f"Error: '{path}' is a directory."
     existed = os.path.isfile(target)
     user_id, workspace_root = _audit_identity(config)
-    bytes_written = len(content.encode('utf-8'))
+    # One that is there already keeps its line ends, and is written as it was
+    # where that has every letter of the new text. But for a script that names
+    # what runs it: with Windows' line ends, nothing on Linux finds that.
+    was = None
+    with contextlib.suppress(OSError):
+        if existed and os.path.getsize(target) <= MAX_FILE_SIZE:
+            with open(target, 'rb') as f:
+                was = written(f.read())
+    if existed and was is None and "\N{REPLACEMENT CHARACTER}" in content:
+        # As read_file showed it: what those stand for would be gone.
+        return (f"Error: Not all of '{path}' reads as text, and what doesn't would be lost. "
+                "It was not changed. Save the new text under another name.")
+    text = _plain(content) if content.startswith("#!") else _ended_as(content, target, was.text if was else "")
+    kept = []
     try:
-        with open(target, 'w', encoding='utf-8') as f:
-            f.write(content)
-    except PermissionError:
+        try:
+            data = was.coded(text) if was else text.encode('utf-8')
+            if was and was.encoding != "utf-8":
+                kept.append(f"saved as {was.encoding}, as it was")
+        except UnicodeEncodeError:
+            data = text.encode('utf-8')
+            kept.append(f"now saved as UTF-8, as {was.encoding} hasn't all of its letters")
+    except UnicodeEncodeError as e:
+        return f"Error: '{_no_letter(e)}' is no character that can be written. No file was changed."
+    bytes_written = len(data)
+    try:
+        # Create parent directories if needed
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        _put(target, data)
+    except OSError as e:
+        result, why = _not_put(path, e)
         audit_log(
             "file_write", user_id=user_id, workspace=workspace_root,
-            path=path, bytes=bytes_written, existed=existed, result="permission_denied",
+            path=path, bytes=bytes_written, existed=existed, result=result,
         )
-        return f"Error: Permission denied writing to '{path}'."
+        return why
 
     audit_log(
         "file_write", user_id=user_id, workspace=workspace_root,
         path=path, bytes=bytes_written, existed=existed, result="ok",
     )
     line_count = content.count('\n') + (1 if content and not content.endswith('\n') else 0)
+    if "\r\n" in text and "\r\n" not in content:
+        kept.append("with Windows line ends" + (", as it had" if existed else ""))
     action = "Updated" if existed else "Created"
-    return f"{action} '{path}' ({line_count} lines, {_format_size(bytes_written)})"
+    return "; ".join([f"{action} '{path}' ({line_count} lines, {_format_size(bytes_written)})", *kept])
 
 
 @tool(parse_docstring=True)
 @_timed("edit_file")
+@_one_at_a_time
 def edit_file(config: RunnableConfig, path: str, old_text: str, new_text: str) -> str:
     """Performs a targeted text replacement in a file within the workspace.
     Replaces the first occurrence of old_text with new_text.
@@ -287,28 +430,48 @@ def edit_file(config: RunnableConfig, path: str, old_text: str, new_text: str) -
 
     if not os.path.isfile(target):
         return f"Error: '{path}' does not exist."
+    file_size = os.path.getsize(target)
+    if file_size > MAX_FILE_SIZE:
+        return f"Error: File is too large ({_format_size(file_size)}). Maximum is {_format_size(MAX_FILE_SIZE)}."
 
     try:
-        with open(target, 'r', encoding='utf-8', errors='replace') as f:
-            content = f.read()
+        with open(target, 'rb') as f:
+            was = written(f.read())
     except PermissionError:
         return f"Error: Permission denied reading '{path}'."
+    if was is None:
+        return (f"Error: Not all of '{path}' reads as text, so it can't be edited without losing some of it. "
+                "It was not changed. Don't write it over either: tell them.")
 
-    if old_text not in content:
+    # Looked for with every line end the same, as the model saw the file, and
+    # changed where that is in the file: the rest of it stays as it is.
+    # (A pattern that takes any line end there can take ages to look for.)
+    content, sought = _plain(was.text), _plain(old_text)
+    first = content.find(sought)
+    if first < 0:
         return f"Error: The specified text was not found in '{path}'. Make sure the text matches exactly, including whitespace and indentation."
+    occurrences = content.count(sought)
+    ends = [len(end) for end in re.findall("\r\n|\r|\n", was.text)]
 
-    occurrences = content.count(old_text)
-    new_content = content.replace(old_text, new_text, 1)
+    def there(at: int) -> int:
+        """That place in the file's own text, where a line end may be two."""
+        before = ends[:content.count("\n", 0, at)]
+        return at + sum(before) - len(before)
 
+    rest = was.text[there(first + len(sought)):]
     try:
-        with open(target, 'w', encoding='utf-8') as f:
-            f.write(new_content)
-    except PermissionError:
+        data = was.coded(was.text[:there(first)] + _ended_as(new_text, target, was.text) + rest)
+    except UnicodeEncodeError as e:
+        return f"Error: '{path}' is saved as {was.encoding}, which has no '{_no_letter(e)}'. It was not changed."
+    try:
+        _put(target, data)
+    except OSError as e:
+        result, why = _not_put(path, e)
         audit_log(
             "file_edit", user_id=user_id, workspace=workspace_root,
-            path=path, old_len=len(old_text), new_len=len(new_text), result="permission_denied",
+            path=path, old_len=len(old_text), new_len=len(new_text), result=result,
         )
-        return f"Error: Permission denied writing to '{path}'."
+        return why
 
     audit_log(
         "file_edit", user_id=user_id, workspace=workspace_root,
@@ -520,11 +683,6 @@ def _validate_command_argv(argv: list[str], workspace: str) -> Optional[str]:
                 return f"Error: Argument '{arg}' leads outside the workspace through a link."
 
     return None
-
-
-# Whether this is Windows, for _as_run: a name of the module's own, so a
-# test can say so (os.name itself is read all over the standard library).
-_WINDOWS = os.name == "nt"
 
 
 def _as_run(argv: list[str]) -> list[str]:
