@@ -13,9 +13,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo, available_timezones
 
-import httpx
 import ollama as _ollama_client
-from bs4 import BeautifulSoup
 from ddgs import DDGS
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool, BaseTool
@@ -43,18 +41,10 @@ from storage import get_default_chroma_store
 import google_mcp
 import gw2_tools
 import relay_service
+import web_page
 import widgets
 
 logger = logging.getLogger(__name__)
-
-# Shared HTTP client for scrape_web. Reusing the client gives us connection
-# pooling and HTTP keep-alive across calls. Timeout splits connect vs read so
-# a slow-but-reachable host doesn't get the same budget as a dead one.
-_HTTP_CLIENT = httpx.Client(
-    timeout=httpx.Timeout(connect=5.0, read=10.0, write=10.0, pool=5.0),
-    follow_redirects=True,
-    headers={"User-Agent": "MisterFritz/1.0 (+scrape_web)"},
-)
 
 def _get_chroma_store():
     """Thin wrapper over storage.get_default_chroma_store for backwards compat.
@@ -365,19 +355,17 @@ def scrape_web(config: RunnableConfig, url: str):
         return GW2_NO_WEB
     try:
         with time_tool("scrape_web"), _kind_alone(config):
-            response = _HTTP_CLIENT.get(url)
-            response.raise_for_status()
-            soup = BeautifulSoup(response.text, 'html.parser')
-            for element in soup(['script', 'style', 'head', 'title', 'meta', '[document]']):
-                element.extract()
-            text = soup.get_text(' ')
-            clean_text = re.sub(r'\s+', ' ', text).strip()
             # Uncapped, a single long article was fed whole into the executor's
             # input and could evict the conversation window — and the Fritz
             # persona itself — from num_ctx. The now-deleted browser_tools.py
             # had this cap; the live scraper never did.
-            return clean_text[:SCRAPE_MAX_CHARS]
+            return web_page.read(url, SCRAPE_MAX_CHARS)
     except Exception as e:
+        # What he won't read he says in his own words, which hold nothing of
+        # the address: _kind_alone needn't keep them back.
+        refused = e.of if isinstance(e, KindAlone) else e
+        if isinstance(refused, web_page.Refused):
+            return f"FAILED: {refused}"
         # time_tool already recorded the error; this branch produces the
         # user-facing message and squashes the exception so the agent sees a string.
         logger.warning("Scrape web error: %s", e)

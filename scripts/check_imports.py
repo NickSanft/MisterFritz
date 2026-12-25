@@ -77,6 +77,7 @@ CORE = [
     "setup_steps",
     "speech",
     "voice_message",
+    "web_page",
     "storage",
     "workspace_store",
 ]

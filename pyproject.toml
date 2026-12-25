@@ -57,6 +57,9 @@ dependencies = [
     "typing_extensions>=4.15",
     # tools
     "httpx>=0.28",                 # plain client: no http2, no socks extras
+    # What httpx connects through. web_page.py names it to connect only to
+    # addresses it has looked at; httpx brings it already.
+    "httpcore>=1.0,<2",
     # Guild Wars 2 keys sealed at rest (secret_box.py, plan 15). It arrived
     # only through other packages before; declared now that Fritz imports it.
     "cryptography>=46",
@@ -226,6 +229,7 @@ py-modules = [
     "discord_turns",
     "discord_voice",
     "voice_message",
+    "web_page",
     "document_engine",
     "file_tools",
     "fritz_utils",

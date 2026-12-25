@@ -29,7 +29,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | Conversational AI | Witty butler-like responses via local Ollama LLMs |
 | Per-user Memory | Conversation summaries stored and retrieved from ChromaDB |
 | Document RAG | Query local Word/PDF documents with `/lore`, or by asking: yours alone, unless you share them |
-| Web Integration | Live web search (DuckDuckGo) and website scraping |
+| Web Integration | Live web search (DuckDuckGo), and he reads the page at an address: pages of the public web alone, never one on his own PC or a home network, whoever asks |
 | Image Generation | Text-to-image via Stable Diffusion XL (GPU-accelerated, long-prompt capable) |
 | Voice Synthesis | Speaks on Discord as he can at your desk (Kokoro, on the processor), or with Coqui XTTS v2: in a voice channel, or as a voice message, with which he answers a voice note too |
 | Vision Analysis | Looks at the images you attach, with Gemma 4 itself (LLaVA where he thinks with another model) |
@@ -775,7 +775,7 @@ The test suite covers:
 - `deck_of_cards` — Card logic, Deck, draw/reload/remaining
 - `file_tools` — all 6 tools, authorization, path traversal prevention, `execute_command` allowlist + sandbox rejections
 - `observability` — counters, latency rolling window, error tracking, health text
-- `agent_tools` — `get_current_time`, `format_prompt`, `scrape_web` (mocked httpx), `search_web` (mocked), `roll_dice`
+- `agent_tools` — `get_current_time`, `format_prompt`, `scrape_web` (its pages mocked; `web_page` has its own, against a small server), `search_web` (mocked), `roll_dice`
 - `discord_commands` — `split_into_chunks`, `StreamingMessageHandler` rate limiting
 - `bot_commands` — ROOT_USER gating on `schedule_add` / `schedule_remove`, open access on `schedule_list`
 - `mister_fritz` — history window trimming, executor inputs, token-delta streaming, off-path summarisation, memory-key slugs
@@ -1187,6 +1187,9 @@ The bot now pre-warms the models every message needs in a background thread at s
 
 **Hung requests / bot stops responding**
 Phase 1 added an Ollama request timeout (default 120s of silence). If it trips, you'll see the agent return an error instead of hanging. A model that goes on and on is ended by `ANSWER_MAX_TOKENS` instead; the log says `An answer of …'s ended at its limit`. Lower it (`OLLAMA_TIMEOUT=30`) to fail faster while you debug, or raise it for slow CPU inference. Check `:8000/health` for the bot's error rate and p99 latency snapshot.
+
+**He won't read a page on my own network**
+He reads pages of the public web only, for anybody, you too: an address can come from whoever talks to him, or from a page he read, and at home it could be your router's page or another program's on his PC. So he also refuses an address with a password in it, and a name that leads to a home network. He goes straight to a page, not through a proxy set on the PC. A page has 20 seconds to come, and of a very long one he reads the first 2 MB; pictures, sounds and PDFs at an address he doesn't read.
 
 **`execute_command` rejects a command**
 The file-tools shell sandbox uses an allowlist. Allowed programs are listed in `EXEC_ALLOWED_COMMANDS` (see `.env.example`). Three other rules can reject a command: the program name must be bare (`python`, not `./python` or `C:\...\python.exe`); arguments may not contain `..` or absolute paths outside the workspace; and while `EXEC_REQUIRE_ADMIN=true` (the default) only admins may run programs at all — the other five file tools stay open to every workspace holder. Shell features (pipes, `&&`, redirects) are not interpreted — the agent must run separate commands instead. Commands run with a scrubbed environment: only `PATH` plus a few platform basics (`EXEC_ENV_PASSTHROUGH`) are passed through, so a script cannot read the bot's tokens out of `os.environ`. If a command works from a terminal but fails through the bot with a "not found" or TLS error, the fix is to add the variable it needs to `EXEC_ENV_PASSTHROUGH`.

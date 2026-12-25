@@ -21,7 +21,7 @@ from unittest.mock import MagicMock, patch
 # require a live Ollama instance or the heavy optional stacks.
 # (chroma_store, langchain_ollama, and langchain.agents are real packages in
 # the venv; they don't connect to Ollama at import / __init__ time.)
-import agent_tools  # noqa: E402  — also needed for patching _HTTP_CLIENT
+import agent_tools  # noqa: E402
 from agent_tools import (  # noqa: E402  (import after sys.modules setup)
     get_current_time_internal,
     scrape_web,
@@ -168,53 +168,57 @@ class TestFormatPromptAndSource(unittest.TestCase):
 
 
 class TestScrapeWebTool(unittest.TestCase):
-    def _mock_response(self, html: str):
-        resp = MagicMock()
-        resp.text = html
-        resp.raise_for_status = MagicMock()
-        return resp
+    """What web_page fetches and reads is in test_web_page."""
+
+    def _page(self, html: str):
+        return patch.object(agent_tools.web_page, "fetch", return_value=("text/html", html))
 
     def test_extracts_visible_text(self):
         html = "<html><body><p>Hello world</p></body></html>"
-        with patch.object(agent_tools._HTTP_CLIENT, "get", return_value=self._mock_response(html)):
+        with self._page(html):
             result = scrape_web.invoke({"url": "http://example.com"})
         self.assertIn("Hello world", result)
 
     def test_strips_script_tags(self):
         html = "<html><body><script>alert('xss')</script><p>Clean</p></body></html>"
-        with patch.object(agent_tools._HTTP_CLIENT, "get", return_value=self._mock_response(html)):
+        with self._page(html):
             result = scrape_web.invoke({"url": "http://example.com"})
         self.assertNotIn("alert", result)
         self.assertIn("Clean", result)
 
     def test_returns_error_string_on_exception(self):
-        with patch.object(agent_tools._HTTP_CLIENT, "get", side_effect=ConnectionError("failed")):
+        with patch.object(agent_tools.web_page, "fetch", side_effect=ConnectionError("failed")):
             result = scrape_web.invoke({"url": "http://bad-host.invalid"})
         self.assertIn("Error", result)
+
+    def test_nothing_on_this_pc_is_read_for_anybody(self):
+        for url in ("http://127.0.0.1:11434/api/tags", "http://localhost:8001/", "http://192.168.1.1/", "http://[::1]/"):
+            with self.subTest(url=url), patch("socket.create_connection", side_effect=AssertionError("connected")):
+                self.assertEqual(scrape_web.invoke({"url": url}), f"FAILED: {agent_tools.web_page.NOT_PUBLIC}")
+
+    def test_what_he_wont_read_he_says_on_a_turn_with_a_strangers_words_too(self):
+        """An error there is its kind alone, as a library's words may hold the
+        address. These are his own."""
+        config = {"metadata": {"turn_flags": types.SimpleNamespace(quoted="somebody's words")}}
+        self.assertEqual(scrape_web.invoke({"url": "http://127.0.0.1/secret"}, config=config),
+                         f"FAILED: {agent_tools.web_page.NOT_PUBLIC}")
+        with patch.object(agent_tools.web_page, "fetch", side_effect=OSError("http://x.example/?q=secret")):
+            self.assertEqual(scrape_web.invoke({"url": "http://x.example/?q=secret"}, config=config), "Error: OSError")
 
     def test_output_is_capped(self):
         # Uncapped, one long article lands whole in the executor's input and can
         # evict the conversation window from num_ctx. browser_tools.py had this
         # cap and the live scraper did not; the module is gone, the cap is not.
         html = "<html><body><p>" + ("word " * 20000) + "</p></body></html>"
-        with patch.object(agent_tools._HTTP_CLIENT, "get",
-                          return_value=self._mock_response(html)):
+        with self._page(html):
             result = scrape_web.invoke({"url": "http://example.com"})
         self.assertLessEqual(len(result), agent_tools.SCRAPE_MAX_CHARS)
 
     def test_short_pages_are_not_truncated(self):
         html = "<html><body><p>Short and sweet</p></body></html>"
-        with patch.object(agent_tools._HTTP_CLIENT, "get",
-                          return_value=self._mock_response(html)):
+        with self._page(html):
             result = scrape_web.invoke({"url": "http://example.com"})
         self.assertEqual(result, "Short and sweet")
-
-    def test_http_client_has_timeout_configured(self):
-        # Timeout is configured on the shared client, not per-call. Sanity-check
-        # the client was built with a non-default timeout.
-        self.assertIsNotNone(agent_tools._HTTP_CLIENT.timeout)
-        self.assertGreater(agent_tools._HTTP_CLIENT.timeout.connect, 0)
-        self.assertGreater(agent_tools._HTTP_CLIENT.timeout.read, 0)
 
 
 class TestSearchWebTool(unittest.TestCase):

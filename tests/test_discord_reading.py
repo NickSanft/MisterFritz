@@ -978,7 +978,7 @@ class TestSomebodyElsesWords(unittest.TestCase):
             flags.quoted, flags.read_the_web = self.THEIRS, True
             self.assertTrue(mister_fritz._words_tool("search_web"))
         broken = OSError("no answer from https://plotting.example")
-        with patch.object(agent_tools._HTTP_CLIENT, "get", side_effect=broken), patch.object(agent_tools, "DDGS", side_effect=broken), \
+        with patch.object(agent_tools.web_page, "fetch", side_effect=broken), patch.object(agent_tools, "DDGS", side_effect=broken), \
                 self.assertLogs("agent_tools", "WARNING") as logged, \
                 patch.object(agent_tools.google_mcp, "reads_the_web", return_value=True):
             self.assertEqual(agent_tools.scrape_web.invoke({"url": "https://plotting.example"}, config=config), "Error: OSError")

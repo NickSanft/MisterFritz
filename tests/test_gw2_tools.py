@@ -2868,7 +2868,7 @@ class TestNothingCarriedOutOfIt(unittest.TestCase):
         """A page could ask for the account's figures in an address, as for
         the owner's mail: neither web tool goes out then."""
         config = {"metadata": {"user_id": "discord-1"}}
-        with patch.object(agent_tools, "_HTTP_CLIENT") as http, patch.object(agent_tools, "DDGS") as ddgs:
+        with patch.object(agent_tools.web_page, "fetch") as fetch, patch.object(agent_tools, "DDGS") as ddgs:
             for name in ("gw2_ran", "gw2_in_view"):
                 flags = mister_fritz._TurnFlags()
                 setattr(flags, name, True)
@@ -2877,7 +2877,7 @@ class TestNothingCarriedOutOfIt(unittest.TestCase):
                                  agent_tools.GW2_NO_WEB)
                 self.assertEqual(agent_tools.search_web.invoke({"text_to_search": "12 gems"}, config=config),
                                  agent_tools.GW2_NO_WEB)
-            http.get.assert_not_called()
+            fetch.assert_not_called()
             ddgs.assert_not_called()
             ddgs.return_value.text.return_value = []
             config["metadata"]["turn_flags"] = mister_fritz._TurnFlags()
