@@ -754,6 +754,33 @@ class TestExecEnvScrub(unittest.TestCase):
             env = file_tools._build_exec_env()
         self.assertEqual(env["PATH"], os.defpath)
 
+    def test_not_in_a_turn_that_has_read_the_web(self):
+        """A page can hold the command: he runs none it could have chosen,
+        and writes it out for the person to ask for."""
+        import agent_tools
+        import google_mcp
+        import mister_fritz
+        for looked_up, setting, runs in ((False, False, True), (True, False, False), (True, True, True)):
+            with self.subTest(looked_up=looked_up, setting=setting):
+                flags = mister_fritz._TurnFlags()
+                config = _config(self.tmp)
+                config["metadata"]["turn_flags"] = flags
+                if looked_up:
+                    self.assertTrue(google_mcp.reads_the_web(config))
+                with patch.object(fritz_utils, "ROOT_USER", _ROOT), patch.object(file_tools, "EXEC_AFTER_THE_WEB", setting), \
+                        patch.object(file_tools.subprocess, "run", wraps=file_tools.subprocess.run) as run:
+                    said = execute_command.invoke({"command": "python --version"}, config=config)
+                    self.assertEqual(run.called, runs)
+                    if runs:
+                        self.assertIn("Exit code: 0", said)
+                    else:
+                        self.assertEqual(said, google_mcp.NO_COMMAND_AFTER_THE_WEB)
+                        self.assertIn("Write out for them exactly", said)
+                    # His files are still his to read and write.
+                    self.assertIn("ted 'notes.txt'", write_file.invoke(
+                        {"path": "notes.txt", "content": "what the page said"}, config=config))
+        self.assertIn(google_mcp.NO_COMMAND_AFTER_THE_WEB, agent_tools.NOT_THIS_TURN)
+
     def _ran(self, code):
         with open(os.path.join(self.tmp, "says.py"), "w", encoding="utf-8") as f:
             f.write(code)

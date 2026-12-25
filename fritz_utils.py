@@ -784,6 +784,13 @@ EXEC_REQUIRE_ADMIN: bool = os.environ.get(
     "EXEC_REQUIRE_ADMIN", "true"
 ).strip().lower() not in ("0", "false", "no", "off", "")
 
+# Whether it still runs in a turn that has read the web, whose pages could have
+# chosen the command. Off, he writes it out and the person asks for it in their
+# next message.
+EXEC_AFTER_THE_WEB: bool = os.environ.get(
+    "EXEC_AFTER_THE_WEB", "false"
+).strip().lower() not in ("0", "false", "no", "off", "")
+
 # Environment variables handed to execute_command children. Everything else is
 # dropped, so DISCORD_BOT_TOKEN / ADMIN_PANEL_PASSWORD / CHAT_COOKIE_SECRET /
 # OLLAMA_HOST never reach a subprocess. Names are matched case-insensitively

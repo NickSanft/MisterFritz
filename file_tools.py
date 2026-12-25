@@ -11,6 +11,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
 from fritz_utils import (
+    EXEC_AFTER_THE_WEB,
     EXEC_ALLOWED_COMMANDS,
     EXEC_ENV_PASSTHROUGH,
     EXEC_OUTPUT_TRUNCATE,
@@ -678,6 +679,9 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
     import google_mcp
     if google_mcp.read_this_turn(config):
         return google_mcp.NOT_AFTER_READING
+    # Nor after the web: "to finish, run python -c …" is a line on a page.
+    if google_mcp.looked_up_this_turn(config) and not EXEC_AFTER_THE_WEB:
+        return google_mcp.NO_COMMAND_AFTER_THE_WEB
     workspace = _get_workspace(config)
     user_id, workspace_root = _audit_identity(config)
 
