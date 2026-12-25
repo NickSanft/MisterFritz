@@ -23,7 +23,9 @@
  *   before they went). Those that waited for a bubble while the owner was
  *   away, or came while he wasn't drawn (hidden, the lock screen, the
  *   display off: the tick stopped for GAP_MS or more), are gathered too.
- *   Gathered, each says when it came.
+ *   Gathered, each says when it came. As many as his bubble has room for
+ *   (`fits`), the oldest first; the rest are to come, as they came, once
+ *   that bubble is gone.
  * - While he is to be quiet (the owner's word, or Windows': plan 22, R16),
  *   none is given; those that come are gathered as it ends, "While I kept
  *   quiet", with any the owner was away for. One already up keeps its time.
@@ -60,8 +62,9 @@ export interface Given {
   /** When it came, if that is a while ago: one alone. */
   late: string | null;
   /** How many it gathers: more than one, while you were away, or he kept
-   * quiet. */
+   * quiet; and how many of those are still to come, for want of room. */
   count: number;
+  more: number;
   /** One of them waited for his quiet to end. */
   quiet: boolean;
   /** The one that is up and has been read, given only to say when it came:
@@ -120,6 +123,8 @@ export class Reminders {
    * be quiet, which is said rather than the other: the next given gathers
    * every one that waits. */
   private gather: "away" | "quiet" | null = null;
+  /** The one that is up had no room for some of those that wait. */
+  private rest = false;
   /** When the tick last ran, for a gap in it: from the start, since a page
    * that starts with him hidden doesn't tick until he is shown, and those
    * heard meanwhile came while he wasn't drawn. */
@@ -129,7 +134,11 @@ export class Reminders {
   private readonly seen = new Set<string>();
   private untold: string[] = [];
 
-  constructor(private readonly now: () => number = Date.now) {
+  constructor(
+    private readonly now: () => number = Date.now,
+    /** Whether his bubble has room for all of it. */
+    private readonly fits: (given: Given) => boolean = () => true,
+  ) {
     this.ticked = now();
   }
 
@@ -181,13 +190,7 @@ export class Reminders {
     }
     // Up only counts while there is someone to read it.
     if (mine && !shown.away) this.up += dt;
-    if (on && mine && this.up >= SEEN_S) {
-      for (const { schedule, once } of on.items) {
-        if (!once || this.seen.has(schedule)) continue;
-        this.seen.add(schedule);
-        this.untold.push(schedule);
-      }
-    }
+    if (on && mine && this.up >= SEEN_S) this.wasRead(on.items);
     // Quiet: none until it is over, and then as if they had just come.
     if (shown.quiet) {
       this.waited = 0;
@@ -196,8 +199,9 @@ export class Reminders {
     const free = shown.ended && !shown.speaking;
     if (on && mine) {
       // Back, his own still up, and more came meanwhile: all of them, now,
-      // with his own if it hadn't been read.
-      if (shown.standing && !shown.away && this.gather !== null && this.waiting.length > 0 && free) {
+      // with his own if it hadn't been read; but behind his own if that had
+      // no room for more.
+      if (shown.standing && !shown.away && this.gather !== null && this.waiting.length > 0 && free && !this.rest) {
         const unread = this.up < SEEN_S;
         if (unread && on.given.quiet) this.gather = "quiet";
         return this.give([...(unread ? on.items : []), ...this.waiting.splice(0)]);
@@ -207,7 +211,8 @@ export class Reminders {
         const alone = on.items.length === 1 ? on.items[0]! : null;
         if (shown.standing && alone && clockTime(alone.at, now) !== on.given.late) {
           const read = this.up >= SEEN_S || on.given.again === true;
-          return Object.assign(this.give([alone]), read ? { again: true as const } : {});
+          const given = this.give([alone, ...(this.rest ? this.waiting.splice(0) : [])]);
+          return Object.assign(given, read && given.count === 1 && this.on?.items[0] === alone ? { again: true as const } : {});
         }
       }
     }
@@ -219,10 +224,22 @@ export class Reminders {
     // Away, his own up: the rest wait for the owner, to come with it.
     if (mine && shown.standing && shown.away) return null;
     if (shown.standing && this.waited < WAITS_S) return null;
+    // Cleared by the owner, however soon: they have seen it.
+    if (on && mine && !shown.away) this.wasRead(on.items);
     return this.give(this.gather !== null ? this.waiting.splice(0) : [this.waiting.shift()!]);
   }
 
-  /** `items` given, as one or gathered: of one schedule's, the newest. */
+  /** Of the desk's among them, his brain is to be told, each once. */
+  private wasRead(items: Heard[]): void {
+    for (const { schedule, once } of items) {
+      if (!once || this.seen.has(schedule)) continue;
+      this.seen.add(schedule);
+      this.untold.push(schedule);
+    }
+  }
+
+  /** `items` given, as one or gathered: of one schedule's, the newest; and
+   * of them all, the oldest there is room for, one at the least. */
   private give(items: Heard[]): Given {
     const now = (this.looked = this.now());
     const newest = new Map<string, Heard>();
@@ -232,15 +249,25 @@ export class Reminders {
     }
     const kept = [...newest.values()].sort((a, b) => a.at - b.at);
     const id = ++this.ids;
-    const [first] = kept;
     const quiet = this.gather === "quiet";
-    const given: Given =
-      kept.length === 1 && first
-        ? { id, text: first.text, late: now - first.at > LATE_MS ? clockTime(first.at, now) : null, count: 1, quiet }
-        : { id, text: kept.map((item) => `${clockTime(item.at, now)}: ${item.text}`).join("\n"), late: null, count: kept.length, quiet };
-    this.on = { given, items: kept };
+    const oldest = (count: number): Given => {
+      const [first] = kept;
+      const more = kept.length - count;
+      return count === 1 && first
+        ? { id, text: first.text, late: now - first.at > LATE_MS ? clockTime(first.at, now) : null, count, more, quiet }
+        : { id, text: kept.slice(0, count).map((item) => `${clockTime(item.at, now)}: ${item.text}`).join("\n"), late: null, count, more, quiet };
+    };
+    let count = kept.length;
+    if (count > 1 && !this.fits(oldest(count))) {
+      count = 1;
+      while (count + 1 < kept.length && this.fits(oldest(count + 1))) count += 1;
+    }
+    const given = oldest(count);
+    this.on = { given, items: kept.slice(0, count) };
     this.up = this.waited = 0;
-    this.gather = null;
+    this.rest = given.more > 0;
+    if (this.rest) this.waiting.unshift(...kept.slice(count));
+    else this.gather = null;
     return given;
   }
 }

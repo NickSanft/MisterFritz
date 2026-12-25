@@ -4,10 +4,10 @@
  * written (and measured) only when something changed.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { EDGE, GAP, HIDDEN, type Envelope } from "./bubble";
+import { EDGE, GAP, HIDDEN, layout, type Envelope } from "./bubble";
 import {
   ASKED_MAX, askedShort,
-  COUNT_AFTER_S, FULL, LISTENING, NOTHING_TO_SAY, TOO_QUIET, lasting, SIGN_GAP, SIGN_SIZE, THINKING, bubbleText, counting, createBubble, picturesNote, signAt, thinkingFor,
+  COUNT_AFTER_S, FULL, LISTENING, NOTHING_TO_SAY, TOO_QUIET, lasting, SIGN_GAP, SIGN_SIZE, THINKING, bubbleText, counting, createBubble, picturesNote, signAt, THE_REST, thinkingFor,
 } from "./BubbleView";
 import { INITIAL, type TurnView } from "./state";
 
@@ -109,6 +109,9 @@ describe("what the bubble shows of a turn", () => {
     // Plan 22, R16: those that waited for his quiet to end.
     expect(bubbleText(turn({ ...reminder, gathered: 3, quieted: true })).note).toBe("While I kept quiet");
     expect(bubbleText(turn({ ...reminder, gathered: 1, quieted: true })).note).toBeNull();
+    // Those there was no room for are to come, of one alone too (no. 36).
+    expect(bubbleText(turn({ ...reminder, gathered: 3, more: 2 })).note).toBe("While you were away · 2 more to come");
+    expect(bubbleText(turn({ ...reminder, gathered: 1, more: 1, late: "3:00 PM", quieted: true })).note).toBe("While I kept quiet · A reminder from 3:00 PM · 1 more to come");
     // Plan 22, R28: where the note he left is, when it can't be seen.
     expect(bubbleText(turn({ reply: "Noted, sir.", behind: true }))).toMatchObject({
       body: "Noted, sir.", note: "I've left a note on my desk card, behind your windows",
@@ -245,6 +248,100 @@ describe("the bubble in the page", () => {
     contentHeight = 40;
     hearing({ line: "I can hardly hear you", left: 5 });
     expect(q(".bubble-clip").classList.contains("clipped")).toBe(false);
+  });
+
+  /** How tall the column and its room are, in jsdom, which lays nothing out:
+   * 20 px a line, the note's too, and 100 px of room, less the line under. */
+  function lines(under = 20) {
+    const shown = (e: Element | null) => e !== null && (e as HTMLElement).style.display !== "none";
+    const count = (e: Element | null) => (shown(e) ? (e!.textContent ?? "").split("\n").length : 0);
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return 20 * (count(this.querySelector(".bubble-text")) + count(this.querySelector(".bubble-note")));
+    });
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+      return shown(this.parentElement!.querySelector(".bubble-rest")) ? 100 - under : 100;
+    });
+  }
+  const reminder = (n: number, more: Partial<TurnView> = {}) =>
+    turn({ turnId: "reminder-1", ended: true, reply: Array.from({ length: n }, (_, i) => `R${i}`).join("\n"), ...more });
+
+  it("keeps the beginning of a reminder there is no room for, and says where the rest is", () => {
+    const { b, q } = mount();
+    lines();
+    const now = () => [q(".bubble-clip").className, q(".bubble-rest").style.display, q(".bubble-rest").textContent];
+    b.paint(reminder(5), SHOWN, HEAD, VIEW);
+    expect(now()).toEqual(["bubble-clip", "none", ""]);
+    b.paint(reminder(6, { revision: 2 }), SHOWN, HEAD, VIEW);
+    expect(now()).toEqual(["bubble-clip clipped from-top", "block", THE_REST]);
+    // Its note would be cut with the end of it.
+    b.paint(reminder(6, { revision: 3, late: "3:00 PM" }), SHOWN, HEAD, VIEW);
+    expect(now()).toEqual(["bubble-clip clipped from-top", "block", `A reminder from 3:00 PM · ${THE_REST}`]);
+    // Looked at again, the line that is there isn't what takes the room.
+    b.paint(reminder(5, { revision: 4 }), SHOWN, HEAD, VIEW);
+    expect(now().slice(0, 2)).toEqual(["bubble-clip", "none"]);
+    // An answer keeps its end, as ever.
+    b.paint(turn({ reply: "1\n2\n3\n4\n5\n6", revision: 5 }), SHOWN, HEAD, VIEW);
+    expect(now().slice(0, 2)).toEqual(["bubble-clip clipped", "none"]);
+  });
+
+  it("is placed by its width with that line and without, never by another's", () => {
+    const { b, root, q } = mount();
+    lines();
+    // The line under it is the widest thing there is.
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(() => (q(".bubble-rest").style.display === "block" ? 300 : 100));
+    const left = () => parseFloat(root.style.left);
+    b.paint(reminder(6), SHOWN, HEAD, VIEW);
+    expect(left()).toBe(HEAD.x - 150);
+    b.paint(reminder(1, { revision: 2 }), SHOWN, HEAD, VIEW);
+    expect(left()).toBe(HEAD.x - 50);
+    // More room, and it isn't needed: the same turn, narrower again.
+    b.paint(reminder(6, { revision: 3 }), SHOWN, HEAD, VIEW);
+    expect(left()).toBe(HEAD.x - 150);
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(200);
+    b.paint(reminder(6, { revision: 3 }), SHOWN, { ...HEAD, y: HEAD.y + 100 }, VIEW);
+    expect([left(), q(".bubble-rest").style.display]).toEqual([HEAD.x - 50, "none"]);
+  });
+
+  it("gives its words what little room there is, before the line under them", () => {
+    const { b, q } = mount();
+    lines(41);
+    b.paint(reminder(6), SHOWN, HEAD, VIEW);
+    expect([q(".bubble-clip").className, q(".bubble-rest").style.display]).toEqual(["bubble-clip clipped from-top", "none"]);
+    lines(40);
+    b.paint(reminder(6, { revision: 2 }), SHOWN, HEAD, VIEW);
+    expect(q(".bubble-rest").style.display).toBe("block");
+    // At a larger text size three lines take more.
+    b.setText(1.5);
+    b.paint(reminder(6, { revision: 3 }), SHOWN, HEAD, VIEW);
+    expect(q(".bubble-rest").style.display).toBe("none");
+  });
+
+  it("says whether it has room for a reminder, whatever shows meanwhile, and leaves nothing behind", () => {
+    const { b, root, q } = mount();
+    lines();
+    const page = () => document.body.innerHTML;
+    const [hidden] = [page()];
+    expect([b.fits(reminder(5), HEAD, VIEW), b.fits(reminder(6), HEAD, VIEW)]).toEqual([true, false]);
+    expect(b.fits(reminder(5, { gathered: 5 }), HEAD, VIEW), "with its note").toBe(false);
+    expect(page()).toBe(hidden);
+    b.paint(turn({ heard: "What now?", reply: "Eight o'clock.", progress: "Looking", apology: "Forgive me." }), SHOWN, HEAD, VIEW);
+    const shown = page();
+    expect([b.fits(reminder(5), HEAD, VIEW), b.fits(reminder(6), HEAD, VIEW)]).toEqual([true, false]);
+    expect([page(), root.isConnected, q(".bubble-text").textContent]).toEqual([shown, true, "Eight o'clock."]);
+  });
+
+  it("asks after the room with the bubble's own widest and tallest, out of sight, its text as large", () => {
+    const { b } = mount();
+    b.setText(1.5);
+    let seen: CSSStyleDeclaration | null = null;
+    vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+      seen = (this.closest(".bubble") as HTMLElement).style;
+      return 0;
+    });
+    b.fits(reminder(1), HEAD, VIEW);
+    const at = layout(HEAD, VIEW, Infinity, 1.5);
+    expect([seen!.visibility, seen!.display, seen!.maxWidth, seen!.maxHeight, seen!.getPropertyValue("--text-scale")])
+      .toEqual(["hidden", "flex", `${at.maxWidth}px`, `${at.maxHeight}px`, "1.5"]);
   });
 
   it("takes a larger text size, its width and what fits measured anew, and its widest with it", () => {

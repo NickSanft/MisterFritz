@@ -735,12 +735,21 @@ describe("the bubble's colours", () => {
   /** One clipped column holds all it says, so nothing spills past the
    * panel; the top fade never takes more than a third of what shows. */
   it("keep everything it says inside the panel", () => {
+    // Measured in the font it is drawn in, the first bubble too.
+    const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8");
+    expect(main).toContain("void document.fonts.load(getComputedStyle(bubble.element).font);");
     const rules = CSS.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(rules).toMatch(/\.bubble-clip \{[^}]*overflow:\s*hidden/);
     expect(rules).toMatch(/\.bubble-clip \{[^}]*min-height:\s*0/);
     expect(rules).toMatch(/\.bubble-clip \{[^}]*justify-content:\s*flex-end/);
     expect(rules).toMatch(/\.bubble-content \{[^}]*flex:\s*none/);
     expect(rules).toMatch(/\.bubble-clip\.clipped \{[^}]*#000 min\(2\.2em, 33%\)/);
+    // A reminder keeps its beginning, and fades at its foot.
+    expect(rules).toMatch(/\.bubble-clip\.from-top \{[^}]*justify-content:\s*flex-start/);
+    expect(rules).toMatch(/\.bubble-clip\.from-top\.clipped \{[^}]*linear-gradient\(to top, transparent 0, #000 min\(2\.2em, 33%\)\)/);
+    expect(rules).toMatch(/\.bubble-clip\.from-top \.bubble-note \{[^}]*visibility:\s*hidden/);
+    expect(rules).toMatch(/\.bubble-rest \{[^}]*flex:\s*none/);
+    expect(VIEW_TS).toMatch(/"bubble-note bubble-rest", root\)/);
     expect(VIEW_TS).toMatch(/"bubble-content", clip\)/);
     for (const row of ["bubble-progress", "bubble-text", "bubble-apology", "bubble-note"]) {
       expect(VIEW_TS, row).toMatch(new RegExp(`"${row}", content\\)`));

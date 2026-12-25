@@ -74,6 +74,17 @@
 .bubble-clip.clipped {
   mask-image: linear-gradient(to bottom, transparent 0, #000 min(2.2em, 33%));
 }
+/* A reminder's begins at its beginning, and fades at its foot; its note is
+   in the line under it, that says where the rest is. */
+.bubble-clip.from-top {
+  justify-content: flex-start;
+}
+.bubble-clip.from-top.clipped {
+  mask-image: linear-gradient(to top, transparent 0, #000 min(2.2em, 33%));
+}
+.bubble-clip.from-top .bubble-note {
+  visibility: hidden;
+}
 .bubble-content {
   flex: none;
   display: flex;
@@ -254,4 +265,9 @@ body.arranging .arrange-hint {
   display: none;
   font: 500 calc(var(--t-xs) * var(--text-scale)) / 1.4 var(--font-ui);
   color: var(--text-mid);
+}
+/* Under the column, not in it: that is cut, and this says so. */
+.bubble-rest {
+  flex: none;
+  margin-top: var(--s1);
 }

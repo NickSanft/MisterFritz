@@ -307,8 +307,11 @@ const adrift = new Adrift(performance.now());
 const meter = new LevelMeter();
 const hearing = new Hearing();
 const bubble = createBubble(document);
+// Its font now, and not with the first words in it, which were measured in
+// another then, and cut.
+void document.fonts.load(getComputedStyle(bubble.element).font);
 const bubbleClock = new BubbleClock();
-const reminders = new Reminders();
+const reminders = new Reminders(Date.now, (given) => bubble.fits(reduce(INITIAL, { kind: "reminder", ...given }), ...overHead()));
 /** A screen reader told what he says (R34). */
 const teller = new Teller(announce);
 /** His voice: the brain's sentences, spoken by the shell, played here. */
@@ -641,6 +644,12 @@ function lookFor(c: CursorFrame, a: VrmActor): Gaze {
   return gaze(c, view, a.headScreen(camera, view.width, view.height), view.height * (1 - HEADROOM));
 }
 
+/** Where the bubble points, and the window's size (CSS pixels). */
+function overHead(): [{ x: number; y: number }, { width: number; height: number }] {
+  const view = { width: window.innerWidth, height: window.innerHeight };
+  return [actor ? actor.headScreen(camera, view.width, view.height, anchorAbove(actor.crownAboveHead)) : { x: view.width / 2, y: view.height * HEADROOM }, view];
+}
+
 /** The bubble this frame: its clock moved on by the frame's time (held
  * while the cursor is over his window, while he speaks, or, for a reminder,
  * while the owner is away), drawn over his head. */
@@ -650,10 +659,7 @@ function paintBubble(dt: number): void {
   const stay = touring(turn.turnId) ? "briefly" : theme?.wordsStay;
   const held = hovered || speech.busy || tour.holding || (away && isReminder(turn.turnId));
   const env = bubbleClock.tick(dt * 1000, held, motionFactor, stay);
-  const view = { width: window.innerWidth, height: window.innerHeight };
-  const anchor = actor
-    ? actor.headScreen(camera, view.width, view.height, anchorAbove(actor.crownAboveHead))
-    : { x: view.width / 2, y: view.height * HEADROOM };
+  const [anchor, view] = overHead();
   const press = listening() ? pressOf(turn.turnId) : null;
   const now = performance.now();
   // The tour needs no brain: it doesn't show that he hasn't his, nor as he

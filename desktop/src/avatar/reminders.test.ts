@@ -12,13 +12,16 @@ import { GAP_MS, LATE_MS, REMINDER_HOLD_MS, REMINDER_PREFIX, Reminders, SEEN_S, 
 const FRAME = 1 / 15;
 const IDLE: Shown = { turnId: null, ended: true, speaking: false, standing: false, away: false, quiet: false };
 
-/** A page that shows what it is given, its bubble up for `holds` seconds. */
-function page(holds = 5) {
+/** A page that shows what it is given, its bubble up for `holds` seconds,
+ * with room for `room` lines. */
+function page(holds = 5, room = Infinity) {
   let wall = Date.parse("2026-12-17T15:00:00");
-  const reminders = new Reminders(() => wall);
+  let measured = 0;
+  const reminders = new Reminders(() => wall, ({ text }) => (measured++, text.split("\n").length <= room));
   let view: Shown = IDLE, up = 0;
   const given: string[] = [];
   const counts: number[] = [];
+  const mores: number[] = [];
   const quieted: boolean[] = [];
   const agains: boolean[] = [];
   const run = (seconds: number, now: Partial<Shown> = {}) => {
@@ -32,6 +35,7 @@ function page(holds = 5) {
       up = holds;
       given.push(due.late === null ? due.text : `${due.text} (${due.late})`);
       counts.push(due.count);
+      mores.push(due.more);
       quieted.push(due.quiet);
       agains.push(due.again ?? false);
     }
@@ -41,6 +45,9 @@ function page(holds = 5) {
     run,
     /** How many each given since last asked gathered. */
     counts: () => counts.splice(0),
+    /** How many each had no room for; and how often the room was asked for. */
+    mores: () => mores.splice(0),
+    measured: () => measured,
     /** Each from a schedule of its own, unless told. */
     hear: (text: string, schedule = text) => reminders.hear(schedule, text),
     /** One set at the desk; and those read since last asked. */
@@ -129,9 +136,9 @@ describe("a reminder", () => {
   it("is a turn of its own each time it is given", () => {
     const reminders = new Reminders(() => 0);
     reminders.hear("a", "Tea.");
-    expect(reminders.tick(FRAME, IDLE)).toEqual({ id: 1, text: "Tea.", late: null, count: 1, quiet: false });
+    expect(reminders.tick(FRAME, IDLE)).toEqual({ id: 1, text: "Tea.", late: null, count: 1, more: 0, quiet: false });
     expect(reminders.tick(FRAME, { ...IDLE, turnId: "reminder-1", standing: true })).toBeNull();
-    expect(reminders.tick(FRAME, { ...IDLE, turnId: "t1" })).toEqual({ id: 2, text: "Tea.", late: null, count: 1, quiet: false });
+    expect(reminders.tick(FRAME, { ...IDLE, turnId: "t1" })).toEqual({ id: 2, text: "Tea.", late: null, count: 1, more: 0, quiet: false });
   });
 
   it("says when it came if its bubble was up while he was away, and stays up again", () => {
@@ -504,6 +511,109 @@ describe("a reminder", () => {
     const later = clockTime(at, new Date(2026, 11, 17, 0, 1).getTime());
     expect(later).toContain(new Date(at).toLocaleString([], { weekday: "long" }));
     expect(today).not.toContain(new Date(at).toLocaleString([], { weekday: "long" }));
+  });
+});
+
+/** Gathered in one bubble, all but the last few ran off its top (no. 36). */
+describe("gathered, more than his bubble has room for", () => {
+  /** `n` that came while the owner was away, a second apart. */
+  const missed = (n: number, room: number, holds = 5) => {
+    const p = page(holds, room);
+    for (let i = 1; i <= n; i++) {
+      p.hearOnce(`R${i}.`);
+      p.run(1, { away: true, turnId: "t1", ended: false, standing: true });
+    }
+    return p;
+  };
+  const words = (given: string[]) => given.map((text) => text.split("\n").map((line) => line.replace(/^.+?M: /, "")));
+
+  it("the oldest come first, and the rest once that bubble is gone, gathered still", () => {
+    const { run, counts, mores, quieted } = missed(7, 3);
+    expect(words(run(FRAME))).toEqual([["R1.", "R2.", "R3."]]);
+    expect(run(4), "one bubble at a time").toEqual([]);
+    expect(words(run(1.1))).toEqual([["R4.", "R5.", "R6."]]);
+    // The last by itself says when it came as one alone does.
+    expect(run(60)).toEqual(["R7."]);
+    expect([counts(), mores(), quieted()]).toEqual([[3, 3, 1], [4, 1, 0], [false, false, false]]);
+  });
+
+  it("one at the least, however little room there is", () => {
+    const { run, mores } = missed(3, 0);
+    expect(run(20)).toEqual(["R1.", "R2.", "R3."]);
+    expect(mores()).toEqual([2, 1, 0]);
+  });
+
+  it("only those shown count as read", () => {
+    const { run, read } = missed(4, 3);
+    run(4);
+    expect(read()).toEqual(["R1.", "R2.", "R3."]);
+    run(10);
+    expect(read()).toEqual(["R4."]);
+  });
+
+  it("taken away before they could be read, they come again, before the rest", () => {
+    const { run, asks } = missed(5, 3);
+    run(1);
+    asks("t2");
+    expect(words(run(5))).toEqual([["R1.", "R2.", "R3."]]);
+    expect(words(run(5))).toEqual([["R4.", "R5."]]);
+  });
+
+  it("those that come meanwhile are behind the rest, and none takes the place of the one that is up", () => {
+    const { run, hearOnce } = missed(5, 3, 30);
+    expect(run(5)).toHaveLength(1);
+    hearOnce("New.");
+    expect(run(5, { away: true })).toEqual([]);
+    expect(run(20), "back, his own still up").toEqual([]);
+    expect(words(run(10))).toEqual([["R4.", "R5.", "New."]]);
+  });
+
+  it("says why they waited, of each bubble", () => {
+    const { run, hearsQuiet, quieted } = page(5, 2);
+    for (const text of ["R1.", "R2.", "R3.", "R4."]) hearsQuiet(text);
+    expect(words(run(12))).toEqual([["R1.", "R2."], ["R3.", "R4."]]);
+    expect(quieted()).toEqual([true, true]);
+  });
+
+  it("one held up alone while the owner was away again says when it came, the rest behind it still", () => {
+    const { run, counts, mores, agains } = missed(3, 0, 60);
+    expect(run(5)).toEqual(["R1."]);
+    expect(run(LATE_MS / 1000 + 5, { away: true })).toEqual([]);
+    expect(run(FRAME)).toEqual([expect.stringMatching(/^R1\. \(3:00\sPM\)$/)]);
+    expect([counts(), mores(), agains()]).toEqual([[1, 1], [2, 2], [false, true]]);
+    expect(run(61)).toEqual([expect.stringMatching(/^R2\. \(/)]);
+  });
+
+  it("those cleared before they had been up long count as read, the rest come at once", () => {
+    const { run, read, mores } = missed(5, 3);
+    run(2);
+    expect(read()).toEqual([]);
+    // Never mind, or Esc: his bubble goes.
+    expect(words(run(FRAME, { standing: false }))).toEqual([["R4.", "R5."]]);
+    expect(read()).toEqual(["R1.", "R2.", "R3."]);
+    run(4);
+    expect([read(), mores()]).toEqual([["R4.", "R5."], [2, 0]]);
+  });
+
+  it("another in the place of the one held up isn't one said again", () => {
+    const { run, hear, agains } = page(60, 0);
+    for (const [text, schedule] of [["Stand up, 1.", "stand"], ["Pills.", "pills"]] as const) {
+      hear(text, schedule);
+      run(1, { away: true, turnId: "t1", ended: false, standing: true });
+    }
+    expect(run(5)).toEqual(["Stand up, 1."]);
+    hear("Stand up, 2.", "stand");
+    expect(run(LATE_MS / 1000 + 5, { away: true })).toEqual([]);
+    expect(run(FRAME)).toEqual([expect.stringMatching(/^Pills\. \(/)]);
+    expect(agains()).toEqual([false, false]);
+  });
+
+  it("asks for the room only as they are given, and no more than it has to", () => {
+    const { run, measured } = missed(40, 3);
+    expect(measured()).toBe(0);
+    run(4);
+    // All of them, then two, three and four.
+    expect(measured()).toBe(4);
   });
 });
 

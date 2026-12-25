@@ -5,8 +5,8 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi } from "vitest";
-import { ANNOUNCE_CMD, announce, announceArgs, announcementFor, Teller, THE_REST, TOLD_MAX, type Announcement, type Told } from "./announce";
-import { BEHIND, FULL, NOTHING_TO_SAY, TOO_QUIET } from "./BubbleView";
+import { ANNOUNCE_CMD, announce, announceArgs, announcementFor, Teller, TOLD_MAX, type Announcement, type Told } from "./announce";
+import { BEHIND, FULL, NOTHING_TO_SAY, THE_REST, TOO_QUIET } from "./BubbleView";
 import { reportsFor } from "./said";
 import { INITIAL, LOST_APOLOGY, reduce, type TurnEvent, type TurnView } from "./state";
 import type { ServerFrame } from "../shared/protocol";
@@ -94,7 +94,7 @@ describe("what a screen reader is told", () => {
   });
 
   it("is a reminder as it is shown; one given late, or with others, was in What he said before", () => {
-    const given = (more: object): TurnEvent => ({ kind: "reminder", id: 1, text: "Tea, sir.", late: null, count: 1, quiet: false, ...more });
+    const given = (more: object): TurnEvent => ({ kind: "reminder", id: 1, text: "Tea, sir.", late: null, count: 1, more: 0, quiet: false, ...more });
     expect(play([given({})]).told).toEqual([{ words: "A reminder from Fritz: Tea, sir.", logged: true }]);
     expect(play([given({ late: "3:05 PM" })]).told).toEqual([{ words: "Fritz: A reminder from 3:05 PM. Tea, sir.", logged: false }]);
     expect(play([given({ count: 2, text: "3:05 PM: Tea.\n3:35 PM: Stretch." })]).told)
@@ -104,7 +104,7 @@ describe("what a screen reader is told", () => {
   });
 
   it("isn't a reminder again as its bubble, still up, says when it came", () => {
-    const given = (more: object): TurnEvent => ({ kind: "reminder", id: 1, text: "Tea, sir.", late: null, count: 1, quiet: false, ...more });
+    const given = (more: object): TurnEvent => ({ kind: "reminder", id: 1, text: "Tea, sir.", late: null, count: 1, more: 0, quiet: false, ...more });
     expect(words([given({}), given({ id: 2, late: "3:05 PM", again: true })])).toEqual(["A reminder from Fritz: Tea, sir."]);
   });
 

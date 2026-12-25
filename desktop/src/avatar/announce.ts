@@ -19,7 +19,7 @@
  * a second press is refused while he listens, into the microphone.
  */
 import { invoke } from "@tauri-apps/api/core";
-import { BEHIND, bubbleText } from "./BubbleView";
+import { BEHIND, THE_REST, bubbleText } from "./BubbleView";
 import { plainText } from "./bubble";
 import { isLocal, isReminder, type TurnEvent, type TurnView } from "./state";
 
@@ -29,7 +29,6 @@ export const announceArgs = (words: string, logged: boolean) => ({ words, logged
 
 /** The most of an answer told, in characters: some two minutes of it. */
 export const TOLD_MAX = 2_000;
-export const THE_REST = "The rest is in What he said.";
 
 /** Told as Arrange begins, as its card (avatar.html) says it: he has the
  * keyboard then, and Esc gives it back. */

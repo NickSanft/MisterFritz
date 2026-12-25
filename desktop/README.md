@@ -233,7 +233,10 @@ were away*, oldest first, each with when it came, and with the one that was
 up unless you had read it before you went. One that stayed up alone says
 again when it came, if that was two minutes or more before. Those that
 waited for a bubble while you were away, or fired while he wasn't drawn
-(hidden, the lock screen, the display off), are gathered too. If Windows
+(hidden, the lock screen, the display off), are gathered too. When his bubble
+hasn't room for all of them the oldest come first, its note says how many are
+to come, and those follow once it is gone. One too long for it by itself shows
+its beginning, and says that the rest is in *What he said*. If Windows
 won't give the last-input time, you count as there. The desktop app
 reads only whether a key or the mouse has been used, from Windows' last-input
 time, once a second, and tells only his window; after five minutes the

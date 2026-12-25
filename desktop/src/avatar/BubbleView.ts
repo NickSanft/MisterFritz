@@ -6,7 +6,9 @@
  *   model's output, never trusted as markup.
  * - Everything it says sits in one clipped column, anchored at the bottom:
  *   when there is more than fits over his head, the oldest lines go off the
- *   top, inside the panel, and the newest (the apology, the note) stay.
+ *   top, inside the panel, and the newest (the apology, the note) stay. A
+ *   reminder keeps its beginning instead, and its note is in a line under
+ *   it that says where the rest is, unless that would leave hardly any of it.
  * - A style is written only when its value changed, and the text only when
  *   the turn's `revision` did; the bubble is measured only then (or when the
  *   window's width changes), so a held bubble costs the page nothing.
@@ -41,7 +43,7 @@ import { EDGE, GAP, layout, plainText, type Envelope } from "./bubble";
 import type { Heard, Hears } from "./hearing";
 import type { MeterView } from "./meter";
 import { PICTURES_PLACE } from "./pictures";
-import type { TurnView } from "./state";
+import { isReminder, type TurnView } from "./state";
 
 /** What the bubble shows, worked out from the turn (pure, for the tests). */
 export interface BubbleText {
@@ -72,6 +74,13 @@ export function thinkingFor(v: TurnView, waitedMs: number | null): number | null
   const s = Math.floor(waitedMs / 1000);
   return s >= COUNT_AFTER_S ? s : null;
 }
+
+/** Under a reminder there is no room for all of; and at the end of an answer
+ * a screen reader isn't told all of. */
+export const THE_REST = "The rest is in What he said.";
+/** That line shows only where it leaves this much for the words: three lines
+ * at their first size (CSS pixels). */
+export const WORDS_ROOM = 60;
 
 /** That the note he left is where it can't be seen (plan 22, R28). */
 export const BEHIND = "I've left a note on my desk card, behind your windows";
@@ -126,8 +135,9 @@ export function askedShort(text: string): string {
 export function bubbleText(v: TurnView, count: number | null = null, hears: Hears | null = null): BubbleText {
   const reply = plainText(v.reply);
   const notes: string[] = [];
-  if (v.gathered > 1) notes.push(v.quieted ? "While I kept quiet" : "While you were away");
+  if (v.gathered + v.more > 1) notes.push(v.quieted ? "While I kept quiet" : "While you were away");
   if (v.late !== null) notes.push(`A reminder from ${v.late}`);
+  if (v.more > 0) notes.push(`${v.more} more to come`);
   if (v.interrupted) notes.push("Interrupted");
   if (v.pictures > 0) notes.push(picturesNote(v.pictures, v.kept));
   if (v.behind) notes.push(BEHIND);
@@ -163,6 +173,9 @@ export interface Bubble {
   readonly signs: HTMLElement;
   /** Its text `scale` times larger than at first, from its next paint. */
   setText(scale: number): void;
+  /** Whether all of the reminder `v` would show, over his head at `anchor` in
+   * a window `view` big: laid out out of sight, so to be asked seldom. */
+  fits(v: TurnView, anchor: { x: number; y: number }, view: { width: number; height: number }): boolean;
   /** Draw `v` as `env` says, over his head at `anchor`, in a window `view`
    * big (CSS pixels), with the `signs` that show, `meter` on the
    * meter while he listens (empty without it) and what he can say of it,
@@ -285,6 +298,7 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
   el("span", "orb warn", apology);
   const apologyText = el("span", "bubble-apology-text", apology);
   const note = el("div", "bubble-note", content);
+  const rest = el("div", "bubble-note bubble-rest", root);
   /** The signs' row, each on its plate. */
   const plates = (into: HTMLElement, size: number): [keyof Signs, HTMLElement][] =>
     SIGNS.map(([name, drawn]) => {
@@ -325,10 +339,13 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
   let measuredFor = -1;
   let width = 0;
   let clipFor = "";
+  /** The line under a cut reminder shows. */
+  let under = false;
   /** How much larger its text is (Settings › Appearance › Text size). */
   let textSize = 1;
   style(root, "root", "display", "none");
   style(corner, "corner", "display", "none");
+  style(rest, "rest", "display", "none");
   style(signs, "signs", "display", "none");
   /** Show the signs that are on in `e`, or none; how many are. */
   const showSigns = (e: HTMLElement, name: string, row: [keyof Signs, HTMLElement][], on: Signs): number => {
@@ -342,9 +359,28 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
     return count;
   };
 
+  /** Whether there is more than its room shows. */
+  const over = (all: HTMLElement, shown: HTMLElement): boolean => all.offsetHeight > shown.clientHeight + 1;
+
   return {
     element: root,
     signs,
+    fits(v, anchor, view) {
+      const probe = root.cloneNode(true) as HTMLElement;
+      const part = (cls: string) => probe.querySelector(`.${cls}`) as HTMLElement;
+      const { body, note: under } = bubbleText(v);
+      for (const cls of ["bubble-heard", "bubble-progress", "bubble-meter", "bubble-apology", "bubble-rest"]) part(cls).style.display = "none";
+      for (const [cls, value] of [["bubble-text", body], ["bubble-note", under]] as const) {
+        part(cls).style.display = value ? "block" : "none";
+        part(cls).textContent = value;
+      }
+      const room = layout(anchor, view, Number.POSITIVE_INFINITY, textSize);
+      Object.assign(probe.style, { display: "flex", visibility: "hidden", maxWidth: `${round(room.maxWidth)}px`, maxHeight: `${round(room.maxHeight)}px` });
+      parent.appendChild(probe);
+      const fit = !over(part("bubble-content"), part("bubble-clip"));
+      probe.remove();
+      return fit;
+    },
     setText(scale) {
       if (scale === textSize) return;
       textSize = scale;
@@ -395,16 +431,38 @@ export function createBubble(doc: Document, parent: HTMLElement = doc.body): Bub
       style(root, "root", "max-height", `${round(room.maxHeight)}px`);
       if (fresh || measuredFor !== view.width) {
         measuredFor = view.width;
+        // Without the line that was under the last.
+        under = false;
+        style(rest, "rest", "display", "none");
         width = root.offsetWidth;
       }
-      const at = layout(anchor, view, width, textSize);
+      let at = layout(anchor, view, width, textSize);
       // The oldest lines fade out at the top only when there are more than
       // fit: looked at again when the text (a revision, the thinking line's
       // count, or what he hears), the room or the width changes.
       const clipKey = `${revision}:${counted}:${heardLast.left}:${heardLast.line}:${round(at.maxHeight)}:${view.width}`;
       if (clipKey !== clipFor) {
         clipFor = clipKey;
-        toggle(clip, "clip", "clipped", content.offsetHeight > clip.clientHeight + 1);
+        // The line under it takes some of its room: without it first.
+        style(rest, "rest", "display", "none");
+        const clipped = over(content, clip);
+        const fromTop = clipped && isReminder(v.turnId);
+        toggle(clip, "clip", "clipped", clipped);
+        toggle(clip, "clip", "from-top", fromTop);
+        const had = under;
+        under = fromTop;
+        if (fromTop) {
+          row(rest, "rest", "block", rest, [bubbleText(v).note, THE_REST].filter((s) => s !== null).join(" · "));
+          if (clip.clientHeight < WORDS_ROOM * textSize) {
+            under = false;
+            style(rest, "rest", "display", "none");
+          }
+        }
+        // That line may be the widest there is.
+        if (under || had) {
+          width = root.offsetWidth;
+          at = layout(anchor, view, width, textSize);
+        }
       }
       toggle(root, "root", "no-tail", at.fallback);
       style(root, "root", "left", `${round(at.left)}px`);
