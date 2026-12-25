@@ -5,6 +5,13 @@
 
 {% block body %}
 <p><a href="/users">← back to users</a></p>
+{% if kept %}
+<div class="card" role="alert">
+    <h2>Not everything was deleted</h2>
+    <p>Still kept: {{ kept | join(", ") }}. The store refused, and his log says why. Everything else of theirs is gone;
+    <em>Forget everything</em> can be pressed again.</p>
+</div>
+{% endif %}
 
 {% if linked_to %}
 {# IDENTITY_LINKS treats this identity as another. Every read and every delete

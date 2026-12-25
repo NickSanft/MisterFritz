@@ -464,6 +464,15 @@ async def users_list(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(request, "users.html", {"users": rows})
 
 
+# What a forget that a store refused has left (privacy.forget_all's `failed`),
+# as their page says it.
+_KEPT = {
+    "forget_memories": "their memories", "forget_conversation": "their conversation", "forget_schedules": "their schedules",
+    "forget_workspace": "their workspace", "forget_alias": "their name", "forget_relay": "their relayed messages",
+    "forget_gw2": "their Guild Wars 2 key",
+}
+
+
 async def user_detail(request: Request) -> HTMLResponse:
     user_id = request.path_params["user_id"]
     schedule_manager = _schedule_manager_from_request(request)
@@ -487,6 +496,8 @@ async def user_detail(request: Request) -> HTMLResponse:
         "display_name": identity_store.display_name(user_id, default=""),
         "linked_to": None,
         "linked_from": linked_from,
+        # Only what is in the table: the address is whatever was typed.
+        "kept": [_KEPT[what] for what in request.query_params.get("kept", "").split(",") if what in _KEPT],
     })
 
 
@@ -568,6 +579,9 @@ async def forget_user_action(request: Request) -> Response:
         "admin_forget_all", admin=_admin(request),
         target_user=user_id, result=result,
     )
+    if kept := result.get("failed"):
+        # Back to their page, which says what is still there.
+        return RedirectResponse(url=f"/users/{quote(user_id, safe='')}?kept={','.join(kept)}", status_code=303)
     return RedirectResponse(url="/users", status_code=303)
 
 
@@ -1289,10 +1303,14 @@ async def chat_history(request: Request) -> JSONResponse:
 
 async def chat_forget(request: Request) -> Response:
     """Clear the LangGraph checkpoint for the current user — the next message
-    starts a fresh conversation. Doesn't touch memories or schedules."""
+    starts a fresh conversation. Doesn't touch memories or schedules.
+
+    Back to /chat once it is gone, and only then: the page follows that with
+    its fetch and says it has been burned, which it used to say of a refusal
+    and of a sign-in that had run out, both sent back the same way."""
     identity, _display = _chat_identity(request)
     if not identity:
-        return RedirectResponse(url="/chat", status_code=303)
+        return Response(status_code=401, content="You are not signed in, so nothing was deleted.")
     try:
         # "Burn the correspondence" aborts the reply in flight and posts here
         # at once. forget_conversation waits for that turn to commit before it
@@ -1304,7 +1322,7 @@ async def chat_forget(request: Request) -> Response:
     except privacy.PrivacyOperationFailed as e:
         logger.error("chat forget conversation failed for %s: %s", identity, e)
         audit_log("chat_forget_conversation", user_id=identity, error=str(e))
-        return RedirectResponse(url="/chat", status_code=303)
+        return Response(status_code=500, content="The conversation could not be deleted: it is all still there.")
     audit_log("chat_forget_conversation", user_id=identity, removed=removed)
     return RedirectResponse(url="/chat", status_code=303)
 

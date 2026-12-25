@@ -1284,7 +1284,9 @@
             if (abortController) abortController.abort();
             clearStreamState();
             fetch("/chat/forget", { method: "POST", credentials: "same-origin" })
-                .then(function() {
+                .then(function(r) {
+                    if (r.status === 401) throw new Error("you are no longer signed in, so nothing was deleted.");
+                    if (!r.ok) throw new Error("nothing was deleted. Do try again.");
                     renderEmptyState();
                     setStatus("The conversation was cleared.", false);
                     notice("info",

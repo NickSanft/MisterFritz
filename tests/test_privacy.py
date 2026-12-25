@@ -595,18 +595,57 @@ class TestNothingStoredIsNotTheSameAsTheStoreFailing(PrivacyCase):
     def test_an_absent_checkpoint_table_is_still_a_legitimate_zero(self):
         """The one case that must NOT become a failure: a fresh deployment has
         no checkpoint tables, and "nothing stored" is the honest answer."""
-        with patch.object(self.privacy.sqlite3, "connect",
-                          side_effect=sqlite3.OperationalError("no such table: checkpoints")):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(self.privacy, "CHAT_DB_NAME", os.path.join(tmp, "new.db")):
             self.assertEqual(self.privacy.forget_conversation("discord-1"), 0)
             self.assertEqual(self.privacy.count_conversation_checkpoints("discord-1"), 0)
+            # One alone of the two: what there is goes.
+            with contextlib.closing(sqlite3.connect(self.privacy.CHAT_DB_NAME)) as conn, conn:
+                conn.execute("CREATE TABLE writes (thread_id TEXT)")
+                conn.execute("INSERT INTO writes VALUES ('discord-1')")
+            self.assertEqual(self.privacy.forget_conversation("discord-1"), 1)
 
     def test_a_broken_checkpoint_database_is_not_a_zero(self):
-        with patch.object(self.privacy.sqlite3, "connect",
-                          side_effect=RuntimeError("disk I/O error")):
-            for operation in ("forget_conversation", "count_conversation_checkpoints"):
-                with self.subTest(operation=operation):
-                    with self.assertRaises(self.privacy.PrivacyOperationFailed):
-                        getattr(self.privacy, operation)("discord-1")
+        for broken in (sqlite3.OperationalError("unable to open database file"), sqlite3.DatabaseError("malformed"),
+                       RuntimeError("disk I/O error")):
+            with patch.object(self.privacy.sqlite3, "connect", side_effect=broken):
+                for operation in ("forget_conversation", "count_conversation_checkpoints"):
+                    with self.subTest(operation=operation, broken=broken):
+                        with self.assertRaises(self.privacy.PrivacyOperationFailed):
+                            getattr(self.privacy, operation)("discord-1")
+
+    def test_a_locked_or_read_only_database_is_not_a_zero(self):
+        """Both are sqlite3.OperationalError, as a missing table is, and were
+        reported as a conversation cleared."""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "chat.db")
+            with contextlib.closing(sqlite3.connect(path)) as conn, conn:
+                for table in ("checkpoints", "writes"):
+                    conn.execute(f"CREATE TABLE {table} (thread_id TEXT)")
+                    conn.execute(f"INSERT INTO {table} VALUES ('discord-1')")
+            real = sqlite3.connect
+            for state in ("locked", "read-only"):
+                with self.subTest(state=state), contextlib.closing(real(path)) as other, \
+                        patch.object(self.privacy, "CHAT_DB_NAME", path):
+                    if state == "locked":
+                        other.execute("BEGIN IMMEDIATE")
+
+                    def connect(name):
+                        if state == "locked":
+                            return real(name, timeout=0.1)
+                        return real(f"file:{Path(name).as_posix()}?mode=ro", uri=True)
+
+                    with patch.object(self.privacy.sqlite3, "connect", side_effect=connect), \
+                            self.assertRaises(self.privacy.PrivacyOperationFailed):
+                        self.privacy.forget_conversation("discord-1")
+                    other.rollback()
+                    self.assertEqual(other.execute("SELECT COUNT(*) FROM checkpoints").fetchone(), (1,))
+
+    def test_a_name_that_couldnt_be_forgotten_is_said(self):
+        import identity_store
+        with patch.object(identity_store, "_init_db"), \
+                patch.object(identity_store.sqlite3, "connect", side_effect=sqlite3.OperationalError("database is locked")):
+            with self.assertRaises(self.privacy.PrivacyOperationFailed):
+                self.privacy.forget_alias("discord-1")
 
     def test_an_empty_store_still_answers_zero(self):
         """The other half of the contract: 0 must still mean 0, or this has

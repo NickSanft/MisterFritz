@@ -15,6 +15,7 @@ the caller can say so instead of reporting zeros.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import sqlite3
 from contextlib import ExitStack
@@ -155,6 +156,24 @@ def _sweep_where(thread_id: str) -> tuple[str, tuple]:
             (thread_id, len(prefix), prefix))
 
 
+@contextlib.contextmanager
+def _chat_db():
+    """The database the conversations are in, for one piece of work: kept
+    whole if it goes well, undone if not, and closed."""
+    with contextlib.closing(sqlite3.connect(CHAT_DB_NAME)) as conn, conn:
+        yield conn
+
+
+def _tables(conn: sqlite3.Connection) -> list[str]:
+    """Those of the checkpointer's tables there are: none on a fresh
+    deployment, where "nothing stored" is the honest answer. Asked for, and
+    not told from an error: SQLite's OperationalError is a missing table, and
+    also a locked file, a full disk and one that can't be written, and each of
+    those was reported as a conversation cleared."""
+    return [name for (name,) in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('checkpoints', 'writes')")]
+
+
 def forget_conversation(user_id: str, thread_id: str | None = None) -> int:
     """Drop the LangGraph SqliteSaver state for a thread.
 
@@ -227,21 +246,12 @@ def forget_conversation(user_id: str, thread_id: str | None = None) -> int:
                 import gw2_tools
                 for identity in identities:
                     gw2_tools.forget_asked(identity)
-            with sqlite3.connect(CHAT_DB_NAME) as conn:
+            with _chat_db() as conn:
                 removed = 0
-                for _thread, _sweep, where, params in targets:
-                    removed += conn.execute(
-                        f"DELETE FROM checkpoints WHERE {where}", params,
-                    ).rowcount
-                    removed += conn.execute(
-                        f"DELETE FROM writes WHERE {where}", params,
-                    ).rowcount
-                conn.commit()
+                for table in _tables(conn):
+                    for _thread, _sweep, where, params in targets:
+                        removed += conn.execute(f"DELETE FROM {table} WHERE {where}", params).rowcount
                 return removed
-    except sqlite3.OperationalError as e:
-        # Tables may not exist yet on a fresh deployment — that's fine.
-        logger.debug("forget_conversation: no checkpoint tables yet (%s)", e)
-        return 0
     except Exception as e:
         raise _failed("forget_conversation", ", ".join(identities) or user_id, e) from e
 
@@ -256,12 +266,10 @@ def _threads_to_forget(thread_id: str, sweep_channels: bool, where: str, params:
     """
     threads = {thread_id}
     if sweep_channels:
-        try:
-            with sqlite3.connect(CHAT_DB_NAME) as conn:
+        with _chat_db() as conn:
+            for table in _tables(conn):
                 threads.update(row[0] for row in conn.execute(
-                    f"SELECT DISTINCT thread_id FROM checkpoints WHERE {where}", params))
-        except sqlite3.OperationalError:
-            pass        # no checkpoint table yet, so no rows to protect
+                    f"SELECT DISTINCT thread_id FROM {table} WHERE {where}", params))
         threads.update(t for t in _brain_threads_in_flight() if t.startswith(thread_id + "#"))
     return sorted(threads)
 
@@ -303,22 +311,19 @@ def count_conversation_checkpoints(user_id: str) -> int:
     if not thread_id:
         return 0
     try:
-        with sqlite3.connect(CHAT_DB_NAME) as conn:
+        with _chat_db() as conn:
             # The same sweep as forget_conversation, so /export's count
             # matches what /forget conversation would actually remove, for
             # the identity this resolves to. For a linked account /forget
             # also sweeps the account's own threads (_reached_by), and this
             # does not count those.
             where, params = _sweep_where(thread_id)
+            if "checkpoints" not in _tables(conn):
+                return 0
             (count,) = conn.execute(
                 f"SELECT COUNT(*) FROM checkpoints WHERE {where}", params,
             ).fetchone()
             return count
-    except sqlite3.OperationalError as e:
-        # No checkpoint tables yet on a fresh deployment, the same case
-        # forget_conversation treats as a legitimate zero.
-        logger.debug("count_conversation_checkpoints: no tables yet (%s)", e)
-        return 0
     except Exception as e:
         raise _failed("count_conversation_checkpoints", user_id, e) from e
 

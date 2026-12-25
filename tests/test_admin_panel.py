@@ -8,6 +8,7 @@ import base64
 import contextlib
 import datetime
 import importlib
+import inspect
 import os
 import re
 import sys
@@ -800,6 +801,20 @@ class TestALinkedIdentityIsNotItsOwnPerson(unittest.TestCase):
             r = self.post(f"/users/{self.DESK}/forget")
         forget.assert_called_once_with(self.DESK, self.manager)
         self.assertEqual(r.headers["location"], "/users")
+
+    def test_what_could_not_be_deleted_is_said(self):
+        with patch.object(privacy, "forget_all", return_value={"failed": ["forget_memories", "forget_gw2"]}), \
+             patch.object(admin_panel, "audit_log"):
+            r = self.post(f"/users/{self.DESK}/forget")
+        self.assertEqual(r.headers["location"], f"/users/{self.DESK}?kept=forget_memories,forget_gw2")
+        page = self.get(r.headers["location"])
+        self.assertIn("Still kept: their memories, their Guild Wars 2 key.", page)
+        self.assertNotIn("Still kept", self.get(f"/users/{self.DESK}?kept=%3Cb%3E,nonsense"))
+
+    def test_every_refusal_has_a_name_there(self):
+        source = inspect.getsource(privacy.forget_all)
+        operations = set(re.findall(r"lambda: (forget_\w+)\(", source))
+        self.assertEqual(operations, set(admin_panel._KEPT))
 
     def test_a_refusal_goes_back_to_a_page_that_exists(self):
         """A legacy id may carry anything; the address it is sent back to is quoted."""
@@ -1953,12 +1968,28 @@ class TestChatForget(unittest.TestCase):
         self.assertEqual(calls[0].kwargs["user_id"], "web-alice")
         self.assertEqual(calls[0].kwargs["removed"], 3)
 
-    def test_unauthed_redirects_without_touching_privacy(self):
+    def test_what_wasnt_deleted_is_never_answered_as_what_was(self):
+        """The page's fetch follows a redirect, so a refusal sent back to /chat
+        was an answer of 200 to it, and it said the conversation was burned."""
         client = _build_client()
         with patch.object(privacy, "forget_conversation") as fc:
-            r = client.post("/chat/forget", follow_redirects=False)
-        self.assertEqual(r.status_code, 303)
+            r = client.post("/chat/forget")
+        self.assertEqual(r.status_code, 401)
         fc.assert_not_called()
+        _login(client)
+        refused = privacy.PrivacyOperationFailed("forget_conversation", RuntimeError("locked"))
+        with patch.object(privacy, "forget_conversation", side_effect=refused), patch.object(admin_panel, "audit_log"):
+            r = client.post("/chat/forget")
+        self.assertEqual(r.status_code, 500)
+        self.assertNotIn("locked", r.text)
+
+    def test_the_page_empties_only_once_it_is_deleted(self):
+        client = _build_client()
+        _login(client)
+        code = client.get("/chat").text
+        burning = code[code.index('fetch("/chat/forget"'):]
+        burning = burning[:burning.index(".catch(")]
+        self.assertLess(burning.index("if (!r.ok) throw"), burning.index("renderEmptyState();"))
 
 
 class TestChatThreadId(unittest.TestCase):

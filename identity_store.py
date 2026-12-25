@@ -110,20 +110,17 @@ def display_name(user_id: str, default: str | None = None) -> str:
 
 def forget(user_id: str) -> bool:
     """Drop the alias row for an identity. Called by /forget all — the display
-    name is personal data like any other."""
+    name is personal data like any other. Whether there was one. Raises when
+    the store refuses, unlike the rest here: "none held" would be a lie."""
     if not user_id:
         return False
     with _NAME_CACHE_LOCK:
         _NAME_CACHE.pop(user_id, None)
-    try:
-        _init_db()
-        with sqlite3.connect(SCHEDULE_DB) as conn:
-            cur = conn.execute("DELETE FROM user_aliases WHERE user_id = ?", (user_id,))
-            conn.commit()
-            return cur.rowcount > 0
-    except Exception as e:
-        logger.debug("identity_store.forget failed for %s (non-fatal): %s", user_id, e)
-        return False
+    _init_db()
+    with sqlite3.connect(SCHEDULE_DB) as conn:
+        cur = conn.execute("DELETE FROM user_aliases WHERE user_id = ?", (user_id,))
+        conn.commit()
+        return cur.rowcount > 0
 
 
 def list_all() -> list[dict]:
