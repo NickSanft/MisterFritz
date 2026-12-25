@@ -43,7 +43,7 @@ describe("what Settings says of how he is set up", () => {
   });
 
   it("says what he thinks with, and what is coming", () => {
-    const said = (mind: Mind | null, running = false) => modelsLine({ ...STATUS, mind }, { ...STATUS.models, running });
+    const said = (mind: Mind | null, running = false) => modelsLine({ ...STATUS, mind }, { ...STATUS.models, running }, null);
     expect(said("gemma")).toBe("He thinks with Gemma 4.");
     expect(said("large")).toBe("He thinks with gpt-oss.");
     expect(said("both")).toBe("He thinks with gpt-oss, and llama3.2 does what is quick.");
@@ -51,12 +51,26 @@ describe("what Settings says of how he is set up", () => {
     expect(said("small", true)).toBe("He thinks with llama3.2. More are coming.");
     expect(said(null)).toMatch(/^None were fetched.*can't answer\.$/);
     expect(said(null, true)).toMatch(/can't answer\. Some are coming\.$/);
-    expect(modelsLine({ ...STATUS, mind: "large" }, null)).toBe("He thinks with gpt-oss.");
+    expect(modelsLine({ ...STATUS, mind: "large" }, null, null)).toBe("He thinks with gpt-oss.");
+    // Named by the owner, by hand: he isn't without any.
+    const own = { ...STATUS, mind: null, own: "qwen3:30b" };
+    expect(modelsLine(own, null, null)).toBe("He thinks with qwen3:30b, as his settings say.");
+    expect(modelsLine(own, { ...STATUS.models, running: true }, null)).toBe("He thinks with qwen3:30b, as his settings say. More are coming.");
     // Named once for everybody, llava looks where Gemma 4 could.
-    expect(modelsLine({ ...STATUS, mind: "gemma", eyes: "llava" }, null))
+    expect(modelsLine({ ...STATUS, mind: "gemma", eyes: "llava" }, null, null))
       .toBe("He thinks with Gemma 4. llava still looks at his pictures: Change has Gemma 4 do it.");
-    expect(modelsLine({ ...STATUS, mind: "large", eyes: "llava" }, null)).toBe("He thinks with gpt-oss.");
-    expect(modelsLine({ ...STATUS, mind: "gemma", eyes: "qwen3-vl" }, null)).toBe("He thinks with Gemma 4.");
+    expect(modelsLine({ ...STATUS, mind: "large", eyes: "llava" }, null, null)).toBe("He thinks with gpt-oss.");
+    expect(modelsLine({ ...STATUS, mind: "gemma", eyes: "qwen3-vl" }, null, null)).toBe("He thinks with Gemma 4.");
+    // He takes it where his settings name none, and Ollama had it already.
+    const unnamed = { ...STATUS, mind: null, own: null };
+    const both = ready("gemma4-fritz", "mxbai-embed-large");
+    expect(modelsLine(unnamed, null, both)).toBe("He thinks with Gemma 4.");
+    expect(modelsLine(unnamed, { ...STATUS.models, running: true }, both)).toBe("He thinks with Gemma 4. More are coming.");
+    for (const some of [ready("gemma4-fritz"), ready("mxbai-embed-large", "gpt-oss"), EMPTY]) {
+      expect(modelsLine(unnamed, null, some)).toMatch(/can't answer\.$/);
+    }
+    expect(modelsLine(own, null, both)).toMatch(/with qwen3:30b,/);
+    expect(modelsLine({ ...STATUS, mind: "small" }, null, both)).toBe("He thinks with llama3.2.");
   });
 
   it("says whether he is on Discord", () => {
@@ -253,6 +267,15 @@ describe("the row his models are got by", () => {
     // Gemma 4 sees for itself: llava isn't among what it takes.
     expect(row({}, EMPTY, FRESH, "gemma", true).detail).toBe("8.7 GB to download.");
     expect(row({}, null).detail).toBe("");
+  });
+
+  it("says that a choice takes the place of a model of the owner's own", () => {
+    const own = { ...FRESH, own: "qwen3:30b" };
+    const instead = "He would think with gpt-oss then, not with qwen3:30b.";
+    expect(row({}, EMPTY, own).detail).toMatch(new RegExp(`GB to download\\. ${instead}$`));
+    expect(row({}, null, own).detail).toBe(instead);
+    expect(row({}, ready(...needs("large", false)), own).detail).toBe(`Nothing to download: he only has to be told. ${instead}`);
+    expect(row({}, EMPTY).detail).toMatch(/GB to download\.$/);
   });
 
   it("isn't done while llava is left to look for a mind that sees", () => {

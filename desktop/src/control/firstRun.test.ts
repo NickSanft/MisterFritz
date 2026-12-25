@@ -86,13 +86,14 @@ describe("the first run's steps, when Fritz runs his brain", () => {
 
   it("say at the last what he has to think with, and whether he's on Discord", () => {
     const said = (more: Partial<typeof STATUS>, running = false) =>
-      hereLines({ ...STATUS, mind: null, token: "no", bot: null, ...more }, { ...STATUS.models, running });
-    expect(hereLines(null, null)).toEqual([]);
+      hereLines({ ...STATUS, mind: null, token: "no", bot: null, ...more }, { ...STATUS.models, running }, null);
+    expect(hereLines(null, null, null)).toEqual([]);
     expect(said({})).toEqual([
       { text: "No models were fetched for him here. Without any, he can't answer.", tone: "warn", step: "models" },
       { text: "He isn't on Discord. He can be, if you want him to.", tone: "quiet", step: "discord" },
     ]);
     expect(said({ mind: "large" })[0]).toEqual({ text: "He has his models.", tone: "ok" });
+    expect(said({ own: "qwen3:30b" })[0]).toEqual({ text: "He has his models.", tone: "ok" });
     expect(said({}, true)[0]).toEqual({ text: expect.stringMatching(/still coming/), tone: "warn", step: "models" });
     // With some to think with already, he needn't wait for his eyes.
     expect(said({ mind: "large" }, true)[0]).toEqual({ text: "He has his models, and more are coming.", tone: "ok" });

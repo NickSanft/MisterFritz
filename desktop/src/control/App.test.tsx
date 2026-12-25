@@ -1748,6 +1748,88 @@ describe("the first run in the control window", () => {
       expect(view.queryByRole("group", { name: SETUP })).toBeNull();
     });
 
+    /** Of the brain he runs: they go on coming with Settings put away, and
+     * what comes of them was said to nobody. */
+    describe("summoned while his models are still coming", () => {
+      const { fresh, done, downloading, failed } = fixture.setupSamples;
+      const summoned = async (): Promise<View> => {
+        kept.firstRun = at("ready");
+        answers.brain_host_status = () => fixture.brainHostSamples.running;
+        answers.set_parked = () => fixture.statusSamples.arranging;
+        answers["plugin:window|hide"] = () => null;
+        const view = render(() => <App />);
+        await waitFor(() => expect(view.getByText("His models are still coming: he can answer once they're here.")).toBeInTheDocument());
+        fireEvent.click(view.getByRole("button", { name: "Summon Fritz" }));
+        await waitFor(() => expect(wizard(view)).toBeNull());
+        return view;
+      };
+
+      it("isn't done until they are here", async () => {
+        answers.setup_status = () => ({ ...fresh, models: downloading });
+        const view = await summoned();
+        // Settings has it from then on, and doesn't open for it by itself.
+        expect(kept.firstRun).toEqual(at("ready", true));
+        const group = view.getByRole("group", { name: SETUP });
+        expect(group).toHaveTextContent("His models are still coming: he can answer once they're here. What you've set so far is kept.");
+        answers.setup_status = () => ({ ...fresh, models: failed });
+        emit("setup:models", failed);
+        await waitFor(() => expect(group).toHaveTextContent("No models were fetched for him here. Without any, he can't answer."));
+        expect(kept.firstRun).toEqual(at("ready", true));
+        answers.setup_status = () => done;
+        emit("setup:models", done.models);
+        await waitFor(() => expect(view.queryByRole("group", { name: SETUP })).toBeNull());
+        expect(kept.firstRun).toEqual(at(null));
+      });
+
+      it("is done at the next start, if they came while nobody looked, or are the owner's own", async () => {
+        for (const status of [done, { ...fresh, own: "qwen3:30b" }]) {
+          answers.setup_status = () => ({ ...fresh, models: downloading });
+          (await summoned()).unmount();
+          answers.setup_status = () => status;
+          answers.control_opening = () => null;
+          const view = render(() => <App />);
+          await waitFor(() => expect(kept.firstRun).toEqual(at(null)));
+          await waitFor(() => expect(view.queryByRole("group", { name: SETUP })).toBeNull());
+          view.unmount();
+          answers.control_opening = () => "wizard";
+        }
+      });
+
+      it("is done at once with what Ollama had already, and his brain takes by itself", async () => {
+        kept.firstRun = at("models");
+        answers.brain_host_status = () => fixture.brainHostSamples.running;
+        answers.setup_status = () => fresh;
+        const his = (ready: boolean) => ["mxbai-embed-large", "gemma4-fritz"].map((name) => ({ name, ready, download: 0 }));
+        answers.setup_ollama = () => ({ ...fixture.setupSamples.ollama, models: his(true) });
+        answers.set_parked = () => fixture.statusSamples.arranging;
+        answers["plugin:window|hide"] = () => null;
+        const view = render(() => <App />);
+        // His models' step looks, and is passed by with nothing pressed.
+        await waitFor(() => expect(asked("setup_ollama").length).toBeGreaterThan(0));
+        while (!view.queryByRole("button", { name: "Summon Fritz" })) {
+          fireEvent.click(await view.findByRole("button", { name: /^(Continue|Skip)/ }));
+          await new Promise((r) => setTimeout(r, 0));
+        }
+        await waitFor(() => expect(view.getByText("He has his models.")).toBeInTheDocument());
+        fireEvent.click(view.getByRole("button", { name: "Summon Fritz" }));
+        await waitFor(() => expect(wizard(view)).toBeNull());
+        expect(kept.firstRun).toEqual(at(null));
+        expect(view.queryByRole("group", { name: SETUP })).toBeNull();
+      });
+
+      it("asks nothing of a step before the last, though they are here", async () => {
+        answers.brain_host_status = () => fixture.brainHostSamples.running;
+        answers.setup_status = () => done;
+        answers.control_opening = () => null;
+        kept.firstRun = at("you", true);
+        const view = render(() => <App />);
+        await waitFor(() => expect(asked("setup_status").length).toBeGreaterThan(0));
+        await new Promise((r) => setTimeout(r, 0));
+        expect(setup(view).getByText(/goes on from “Tell him about you”/)).toBeInTheDocument();
+        expect(kept.firstRun).toEqual(at("you", true));
+      });
+    });
+
     /** Plan 22, R22. */
     it("put off, waits at the top of Settings and goes on from there", async () => {
       const view = render(() => <App />);

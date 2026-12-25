@@ -1256,6 +1256,7 @@
       "card": null,
       "advised": "small",
       "mind": null,
+      "own": null,
       "eyes": null,
       "models": {
         "running": false,
@@ -1279,6 +1280,7 @@
       },
       "advised": "large",
       "mind": "large",
+      "own": null,
       "eyes": "llava",
       "models": {
         "running": false,

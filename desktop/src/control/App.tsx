@@ -53,10 +53,10 @@ import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Unfinished } from "./sections/Unfinished";
 import { Voice, type FetchProps, type SoundProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
-import { openPage } from "./setup";
+import { hasMind, openPage } from "./setup";
 import { createSetup } from "./setupStore";
 import { CHANGES, CLICKS_DESC, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, clicksAlert, hookLine, onScreenForTour, orPress, standing, tourRow, type Change } from "./view";
-import { leftAt, stepIn, stepsWith, type WizardStep } from "./firstRun";
+import { hereLines, leftAt, stepIn, stepsWith, type WizardStep } from "./firstRun";
 import { Wizard, type TourOffer, type WizardProps } from "./Wizard";
 import { wornTheme, type Theme } from "../shared/settings";
 import { hideSecrets } from "./Secret";
@@ -420,6 +420,14 @@ function Page(props: { failures: Failures }): JSX.Element {
   const unfinished = createMemo((): WizardStep | null => {
     const at = settings()?.firstRun.at;
     return at == null ? null : ((tokenPresent() && leftAt(at)) || "brain");
+  });
+  /** The brain he runs has nothing to think with yet, for all that is
+   * known. */
+  const mindless = () => hostsHim() && !hasMind(setup.status(), setup.ollama());
+  // Summoned while his models were still to come (`summon`), he was all but
+  // set up: once they are here, he is.
+  createEffect(() => {
+    if (wizard() === false && unfinished() === "ready" && hostsHim() && hasMind(setup.status(), setup.ollama())) void keepPlace(null).catch(() => {});
   });
   /** Where the page is, and the way to its places. */
   const going = createGoing();
@@ -811,8 +819,10 @@ function Page(props: { failures: Failures }): JSX.Element {
     });
     if (!shown) return false;
     failures.clearAll();
-    // Done, by a replay too: nothing is left to go on with.
-    if (unfinished()) void keepPlace(null).catch(() => {});
+    // Done, by a replay too: nothing is left to go on with, but for models
+    // still to come. Those may fail while nobody looks, and Settings says so.
+    const waits = mindless();
+    if (unfinished()) void keepPlace(waits ? "ready" : null, waits).catch(() => {});
     showSections("#fritz h2");
     await shut();
     return true;
@@ -942,6 +952,7 @@ function Page(props: { failures: Failures }): JSX.Element {
                 <Unfinished
                   // As the first run finds it: where his brain runs may have changed since.
                   at={host() ? stepIn(at(), stepsWith(hostsHim(), setup.status()?.choices.gw2 !== false)) : at()}
+                  waits={at() === "ready" && mindless() ? hereLines(setup.status(), setup.models(), setup.ollama())[0]?.text : null}
                   hasBrain={tokenPresent() !== false}
                   resume={openFirst}
                   skip={async () => {

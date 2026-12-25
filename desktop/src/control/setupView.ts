@@ -5,8 +5,8 @@
  * HisSetup.tsx draw it): pure, so it is tested without a window.
  */
 import {
-  EYES, MINDS, MIND_NEEDS, MIND_SEES, needs, type Bot, type BringStatus, type Found, type Mind, type OllamaMemory, type Place, type SetupModels,
-  type SetupOllama, type SetupStatus,
+  EYES, MINDS, MIND_NEEDS, MIND_SEES, hasMind, mindNow, needs, type Bot, type BringStatus, type Found, type Mind, type OllamaMemory, type Place,
+  type SetupModels, type SetupOllama, type SetupStatus,
 } from "./setup";
 import type { ConnectionLines } from "./view";
 
@@ -131,8 +131,10 @@ export function fetchRow(status: SetupStatus, models: SetupModels, ollama: Setup
   if (same && models.names.length > 0 && !models.finished) {
     return row("Stopped", `${size} It goes on from what it has, unless Ollama restarts first.`.trim(), "warn", "get", "Go on");
   }
-  if (get && get.bytes === 0) return row("They are here already", "Nothing to download: he only has to be told.", "quiet", "get", "Use these");
-  return row("Fetch them", size, "quiet", "get", "Download");
+  // His settings name others, which these would take the place of.
+  const instead = status.own ? ` He would think with ${MIND_LABEL[mind]} then, not with ${status.own}.` : "";
+  if (get && get.bytes === 0) return row("They are here already", `Nothing to download: he only has to be told.${instead}`, "quiet", "get", "Use these");
+  return row("Fetch them", `${size}${instead}`.trim(), "quiet", "get", "Download");
 }
 
 /** What Ollama may hold of this PC's memory (plan 26, E1). The figures are
@@ -227,16 +229,18 @@ export function bringingLine(s: BringStatus): { title: string; detail: string; s
 }
 
 /** In Settings › Brain, before it is opened: what he thinks with. */
-export function modelsLine(status: SetupStatus, models: SetupModels | null): string {
+export function modelsLine(status: SetupStatus, models: SetupModels | null, ollama: SetupOllama | null): string {
   const now = {
     gemma: "He thinks with Gemma 4.",
     large: "He thinks with gpt-oss.",
     both: "He thinks with gpt-oss, and llama3.2 does what is quick.",
     small: "He thinks with llama3.2.",
   };
-  const mind = status.mind ? now[status.mind] : "None were fetched for him here. Without any, he can't answer.";
+  const none = status.own ? `He thinks with ${status.own}, as his settings say.` : "None were fetched for him here. Without any, he can't answer.";
+  const its = mindNow(status, ollama);
+  const mind = its ? now[its] : none;
   const his = status.mind && oldEyes(status, status.mind) ? `${mind} llava still looks at his pictures: Change has ${MIND_LABEL[status.mind]} do it.` : mind;
-  return models?.running ? `${his} ${status.mind ? "More" : "Some"} are coming.` : his;
+  return models?.running ? `${his} ${hasMind(status, ollama) ? "More" : "Some"} are coming.` : his;
 }
 
 /** And whether he is on Discord. */

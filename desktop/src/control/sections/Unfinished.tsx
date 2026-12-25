@@ -12,6 +12,8 @@ import { Act, Confirm, Row } from "../layout";
 export interface UnfinishedProps {
   /** The step it goes on from. */
   at: WizardStep;
+  /** What it waits for, where that is known: said in the step's place. */
+  waits?: string | null;
   /** He has a brain to connect to: without one the first run shows at each
    * start, skipped or not. */
   hasBrain: boolean;
@@ -37,7 +39,7 @@ export function Unfinished(props: UnfinishedProps): JSX.Element {
       <Show
         when={asking()}
         fallback={
-          <Row title="Setup isn't finished" desc={`It goes on from “${STEP_TITLES[props.at]}”. What you've set so far is kept.`} act="setup">
+          <Row title="Setup isn't finished" desc={`${props.waits ?? `It goes on from “${STEP_TITLES[props.at]}”.`} What you've set so far is kept.`} act="setup">
             <div class="row-line">
               <Act ref={skip} class="btn btn-ghost" onClick={() => setAsking(true)}>
                 Skip the rest

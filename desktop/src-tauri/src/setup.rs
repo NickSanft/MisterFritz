@@ -415,6 +415,9 @@ pub struct Status {
     /// What he is set to think with; null until it is chosen, and for
     /// models of the owner's own.
     pub mind: Option<Mind>,
+    /// The model his settings name to think with, where they name some of
+    /// the owner's own.
+    pub own: Option<String>,
     /// What his settings name to look at his pictures. Null when that goes
     /// with what he thinks with.
     pub eyes: Option<String>,
@@ -602,6 +605,9 @@ pub struct Setup {
     steps: Arc<dyn Steps>,
     /// Have him read his settings again, if Fritz runs him.
     restart: Arc<dyn Fn() + Send + Sync>,
+    /// The same for what nobody pressed anything for just now: once he is
+    /// done with what he is saying here. Waits.
+    restart_after: Arc<dyn Fn() + Send + Sync>,
     asked: Mutex<Asked>,
     getting: Arc<Mutex<Getting>>,
 }
@@ -619,7 +625,12 @@ pub fn get() -> Result<&'static Setup, String> {
             // One he leaves to the owner has nothing to start anew.
             let _ = brain_host::restart();
         };
-        Setup::new(brain_host::home(), || settings::peek(|s| s.brain.client_id.clone()), Arc::new(Packed("setup_steps.py")), Arc::new(restart))
+        let restart_after = move || {
+            crate::once_he_is_done();
+            restart();
+        };
+        let client_id = || settings::peek(|s| s.brain.client_id.clone());
+        Setup::new(brain_host::home(), client_id, Arc::new(Packed("setup_steps.py")), Arc::new(restart), Arc::new(restart_after))
     }))
 }
 
@@ -643,8 +654,14 @@ fn ollama_host(pc: impl IntoIterator<Item = (OsString, OsString)>, env: &str) ->
 }
 
 impl Setup {
-    fn new(home: PathBuf, client_id: fn() -> String, steps: Arc<dyn Steps>, restart: Arc<dyn Fn() + Send + Sync>) -> Self {
-        Self { home, client_id, steps, restart, asked: Mutex::default(), getting: Arc::default() }
+    fn new(
+        home: PathBuf,
+        client_id: fn() -> String,
+        steps: Arc<dyn Steps>,
+        restart: Arc<dyn Fn() + Send + Sync>,
+        restart_after: Arc<dyn Fn() + Send + Sync>,
+    ) -> Self {
+        Self { home, client_id, steps, restart, restart_after, asked: Mutex::default(), getting: Arc::default() }
     }
 
     fn env(&self) -> String {
@@ -658,11 +675,12 @@ impl Setup {
 
     pub fn status(&self) -> Status {
         let (env, card, token) = (self.env(), card(), secrets::discord(&self.home));
-        let bot = self.his_bot(&token);
+        let (bot, mind) = (self.his_bot(&token), Mind::of(&env));
         Status {
             advised: Mind::for_card(card.as_ref().map_or(0, |c| c.memory)),
             card,
-            mind: Mind::of(&env),
+            mind,
+            own: env_file::get(&env, THINKING).filter(|name| mind.is_none() && !name.is_empty()),
             eyes: env_file::get(&env, VISION).filter(|name| !name.is_empty()),
             models: self.models(),
             token: match token {
@@ -726,7 +744,8 @@ impl Setup {
 
     /// Get ready what `mind` takes, with his eyes or not, and then set him to
     /// think with it: how that stands as it begins. `told` hears how it goes
-    /// on, on a thread of its own; he is started anew at the end.
+    /// on, on a thread of its own; he is started anew at the end, once he is
+    /// done with what he is saying.
     pub fn get_models(
         &self,
         mind: Mind,
@@ -743,7 +762,7 @@ impl Setup {
             *g = Getting { models: models.clone(), ..Getting::default() };
             models
         };
-        let (getting, steps, restart) = (self.getting.clone(), self.steps.clone(), self.restart.clone());
+        let (getting, steps, restart_after) = (self.getting.clone(), self.steps.clone(), self.restart_after.clone());
         let (home, client_id) = (self.home.clone(), self.client_id);
         let asked = json!({ "host": self.ollama_host(), "models": names });
         thread::Builder::new()
@@ -781,7 +800,6 @@ impl Setup {
                         }
                         Ok(his)
                     })?;
-                    restart();
                     Ok(())
                 });
                 change(&|g| {
@@ -794,6 +812,10 @@ impl Setup {
                     };
                     g.job = None;
                 });
+                // Said first: they are here, however long he goes on.
+                if came_to.is_ok() {
+                    restart_after();
+                }
             })
             .map_err(|e| {
                 *lock(&self.getting) = Getting::default();
@@ -1036,15 +1058,20 @@ mod tests {
     struct Set {
         setup: Setup,
         steps: Arc<Told>,
+        /// How often he was started anew: at once, and once he was done.
         restarts: Arc<Mutex<u32>>,
+        after: Arc<Mutex<u32>>,
     }
 
     impl Set {
         fn new(name: &str, steps: Told) -> Self {
-            let (steps, restarts) = (Arc::new(steps), Arc::new(Mutex::new(0)));
-            let its = restarts.clone();
-            let restart = Arc::new(move || *lock(&its) += 1);
-            Self { setup: Setup::new(folder(name), || "nick-pc".to_owned(), steps.clone(), restart), steps, restarts }
+            let (steps, restarts, after) = (Arc::new(steps), Arc::new(Mutex::new(0)), Arc::new(Mutex::new(0)));
+            let count = |its: &Arc<Mutex<u32>>| {
+                let its = its.clone();
+                Arc::new(move || *lock(&its) += 1)
+            };
+            let setup = Setup::new(folder(name), || "nick-pc".to_owned(), steps.clone(), count(&restarts), count(&after));
+            Self { setup, steps, restarts, after }
         }
 
         fn answer(&self, with: Result<Value, Failed>) -> &Self {
@@ -1065,8 +1092,20 @@ mod tests {
             }
         }
 
+        /// How often he was started anew, by a press alone.
         fn restarted(&self) -> u32 {
             *lock(&self.restarts)
+        }
+
+        /// The same once his models had come, which is said first: `times`,
+        /// and not at once.
+        fn restarts_after(&self, times: u32) {
+            let began = std::time::Instant::now();
+            while *lock(&self.after) < times {
+                assert!(began.elapsed() < Duration::from_secs(10), "he is started anew");
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert_eq!((*lock(&self.after), self.restarted()), (times, 0));
         }
     }
 
@@ -1163,11 +1202,13 @@ mod tests {
         assert_eq!(told.recv().unwrap(), at);
         assert_eq!(s.setup.status().models, at);
         assert!(s.setup.get_models(Mind::Small, true, |_| {}).is_err(), "one at a time");
-        assert_eq!((s.env(THINKING), s.restarted()), (None, 0), "not before they are there");
+        assert_eq!(s.env(THINKING), None, "not before they are there");
+        s.restarts_after(0);
         go_on.send(()).unwrap();
         let end = Models { names: names.clone(), finished: true, ..Models::default() };
         assert_eq!(told.recv().unwrap(), end);
-        assert_eq!((s.setup.models(), s.setup.status().mind, s.restarted()), (end, Some(Mind::Large), 1));
+        assert_eq!((s.setup.models(), s.setup.status().mind), (end, Some(Mind::Large)));
+        s.restarts_after(1);
         assert_eq!((s.env(THINKING), s.env(FAST)), (Some(LARGE.into()), Some(LARGE.into())));
         assert_eq!(s.env(ROOT_USER).as_deref(), Some("desktop-nick-pc"), "a file he can start with");
         let (step, asked, limited) = lock(&s.steps.asked)[0].clone();
@@ -1184,11 +1225,14 @@ mod tests {
         s.setup.get_models(Mind::Small, false, move |m| tell.send(m.clone()).unwrap()).unwrap();
         let end = told.recv().unwrap();
         assert_eq!((end.running, end.finished, end.failed), (false, false, Some(why)));
-        assert_eq!((s.env(THINKING), s.restarted()), (None, 0), "he has those he had");
+        assert_eq!(s.env(THINKING), None, "he has those he had");
+        assert!(told.recv().is_err(), "that was all");
+        s.restarts_after(0);
         s.answer(Ok(json!({ "event": "done" })));
         let (tell, told) = mpsc::channel();
         s.setup.get_models(Mind::Small, false, move |m| tell.send(m.clone()).unwrap()).unwrap();
         assert!(told.recv().unwrap().finished);
+        s.restarts_after(1);
         // There, but not his: he can't be told of them.
         std::fs::remove_file(s.setup.home.join(env_file::FILE)).unwrap();
         std::fs::create_dir(s.setup.home.join(env_file::FILE)).unwrap();
@@ -1197,7 +1241,51 @@ mod tests {
         s.setup.get_models(Mind::Large, false, move |m| tell.send(m.clone()).unwrap()).unwrap();
         let end = told.recv().unwrap();
         assert!(!end.finished && end.failed.unwrap().say.contains("settings file"));
-        assert_eq!(s.restarted(), 1, "the second time's alone");
+        assert!(told.recv().is_err(), "that was all");
+        s.restarts_after(1);
+    }
+
+    /// They may take an hour to come, and he goes on answering: he isn't cut
+    /// off as they do. That they are here is said without waiting for him.
+    #[test]
+    fn a_download_that_ends_waits_until_he_has_finished() {
+        let (go_on, going) = mpsc::channel::<()>();
+        let going = Mutex::new(going);
+        let waits = Arc::new(move || lock(&going).recv().unwrap());
+        let steps = Arc::new(Told::default());
+        lock(&steps.answers).push_back(Ok(json!({ "event": "done" })));
+        let setup = Setup::new(folder("waits"), || "nick-pc".to_owned(), steps, Arc::new(|| panic!("cut off")), waits);
+        let (tell, told) = mpsc::channel();
+        setup.get_models(Mind::Small, false, move |m| tell.send(m.clone()).unwrap()).unwrap();
+        assert!(told.recv_timeout(Duration::from_secs(10)).unwrap().finished, "said while he is still speaking");
+        assert_eq!((setup.models().finished, setup.status().mind), (true, Some(Mind::Small)));
+        go_on.send(()).unwrap();
+        let src = include_str!("setup.rs").replace("\r\n", "\n");
+        let his = &src[src.find("\npub fn get() ").unwrap()..];
+        let his = &his[..his.find("\n}\n").unwrap()];
+        let after = ["let restart_after = move || {", "crate::once_he_is_done();", "restart();\n        };", "Arc::new(restart), Arc::new(restart_after)"];
+        let mut at = 0;
+        for step in after {
+            at += his[at..].find(step).expect(step);
+        }
+    }
+
+    /// Models of the owner's own, by name; his own choices, and none, by none.
+    #[test]
+    fn models_of_the_owners_own_are_told_from_none_at_all() {
+        let s = Set::new("own", Told::default());
+        for (thinking, fast, mind, own) in [
+            (None, None, None, None),
+            (Some("qwen3:30b"), Some("llama3.2"), None, Some("qwen3:30b")),
+            (Some("gpt-oss:20b"), None, None, Some("gpt-oss:20b")),
+            (Some(GEMMA), Some(GEMMA), Some(Mind::Gemma), None),
+            (Some(""), Some("llama3.2"), None, None),
+        ] {
+            let his = [(THINKING, thinking), (FAST, fast)].into_iter().filter_map(|(n, v)| Some((n, v?.to_owned()))).collect();
+            write(&s.setup.home, "nick-pc", |_| Ok(his)).unwrap();
+            let status = s.setup.status();
+            assert_eq!((status.mind, status.own.as_deref()), (mind, own), "{thinking:?}, {fast:?}");
+        }
     }
 
     /// llava by name, as it was once written down for everybody, gives way
@@ -1665,7 +1753,7 @@ mod tests {
                 heard(step("slow"), asked, most, began, progress)
             }
         }
-        let setup = Setup::new(folder("stop"), || "nick-pc".to_owned(), Arc::new(Slow), Arc::new(|| panic!("not started anew")));
+        let setup = Setup::new(folder("stop"), || "nick-pc".to_owned(), Arc::new(Slow), Arc::new(|| panic!("not started anew")), Arc::new(|| panic!("nor after")));
         setup.stop_models();
         let began = std::time::Instant::now();
         for at_once in [false, true] {
@@ -1765,6 +1853,7 @@ mod tests {
             card: None,
             advised: Mind::Small,
             mind: None,
+            own: None,
             eyes: None,
             models: Models::default(),
             token: Kept::No,
@@ -1777,6 +1866,7 @@ mod tests {
             card: Some(Card { name: "A card".into(), memory: 16 * GIB }),
             advised: Mind::Large,
             mind: Some(Mind::Large),
+            own: None,
             eyes: Some(EYES.into()),
             models: Models { names: vec![MEMORY.into(), LARGE.into()], finished: true, ..Models::default() },
             token: Kept::Yes,

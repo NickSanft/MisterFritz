@@ -445,13 +445,13 @@ describe("the first run", () => {
     });
 
     it("is over at its last step, unless he has nothing to think with", async () => {
-      for (const [mind, last] of [[null, "ready"], ["large", null]] as const) {
+      for (const [mind, last, own] of [[null, "ready", null], ["large", null, null], [null, null, "qwen3:30b"]] as const) {
         const reached = vi.fn();
-        const { view, button, heading } = offer({ host: HIS, status: { ...STATUS, mind }, props: { from: "keys", reached } });
+        const { view, button, heading } = offer({ host: HIS, status: { ...STATUS, mind, own }, props: { from: "keys", reached } });
         fireEvent.click(button("Continue"));
         await settle();
         expect(heading()).toHaveTextContent("Summon him");
-        expect(reached.mock.calls, String(mind)).toEqual([[last]]);
+        expect(reached.mock.calls, `${mind}, ${own}`).toEqual([[last]]);
         view.unmount();
       }
     });

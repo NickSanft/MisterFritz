@@ -63,6 +63,7 @@ describe("setting him up, by the shell's contract", () => {
       { ...short, extra: 1 },
       { ...samples.done, advised: null },
       { ...samples.done, mind: "huge" },
+      { ...samples.done, own: 3 },
       { ...samples.done, token: true },
       { ...samples.done, card: { name: "A card" } },
       { ...samples.done, card: { name: "A card", memory: -1 } },

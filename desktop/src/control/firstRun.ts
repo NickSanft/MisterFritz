@@ -4,7 +4,7 @@
  */
 import type { LinkStatus } from "../shared/companion";
 import type { HotkeysBound, ModelInfo } from "./api";
-import type { SetupModels, SetupStatus } from "./setup";
+import { hasMind, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
 import { winNamed } from "../shared/keys";
 
 /** The steps when Fritz runs his brain, in order: it has to have models,
@@ -124,9 +124,9 @@ export function readyLines(
 
 /** What the last step says besides of a brain Fritz runs: whether he has
  * anything to think with, and whether he is on Discord. */
-export function hereLines(status: SetupStatus | null, models: SetupModels | null): ReadyLine[] {
+export function hereLines(status: SetupStatus | null, models: SetupModels | null, ollama: SetupOllama | null): ReadyLine[] {
   if (!status) return [];
-  const mind: ReadyLine = status.mind
+  const mind: ReadyLine = hasMind(status, ollama)
     ? { text: models?.running ? "He has his models, and more are coming." : "He has his models.", tone: "ok" }
     : models?.running
       ? { text: "His models are still coming: he can answer once they're here.", tone: "warn", step: "models" }

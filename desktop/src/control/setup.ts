@@ -153,6 +153,9 @@ export interface SetupStatus {
   /** What he is set to think with; null until it is chosen, and for models
    * of the owner's own. */
   mind: Mind | null;
+  /** The model his settings name to think with, where they name some of the
+   * owner's own. */
+  own: string | null;
   /** What his settings name to look at his pictures; null when that goes
    * with what he thinks with. */
   eyes: string | null;
@@ -164,6 +167,17 @@ export interface SetupStatus {
   owner: string | null;
   choices: Choices;
 }
+
+/** Which of the choices he thinks with. His brain takes Gemma 4 where his
+ * settings name nothing, so that is his too if Ollama has it already. */
+export function mindNow(s: SetupStatus, ollama: SetupOllama | null): Mind | null {
+  const ready = (name: string) => ollama?.models.find((m) => m.name === name)?.ready === true;
+  return s.mind ?? (s.own === null && MIND_NEEDS.gemma.every(ready) ? "gemma" : null);
+}
+/** Whether he has something to think with: one of the choices here, or
+ * models of the owner's own. Not before the shell has said. */
+export const hasMind = (s: SetupStatus | null, ollama: SetupOllama | null): boolean =>
+  s !== null && (s.own !== null || mindNow(s, ollama) !== null);
 
 /** What is in the folder the owner ran him from before (the shell's
  * bring::Found). */
@@ -231,7 +245,7 @@ const place = only<Place>({ name: text, latitude: within(90), longitude: within(
 const choices = only<Choices>({ timeZone: orNull(text), place: orNull(place), unit: orNull(oneOf(UNITS)), gw2: flag, documents: flag });
 const status = only<SetupStatus>({
   card: orNull(only<{ name: string; memory: number }>({ name: text, memory: count })),
-  advised: oneOf(MINDS), mind: orNull(oneOf(MINDS)), eyes: orNull(text), models, token: oneOf(TOKENS), bot: orNull(bot), owner: orNull(text),
+  advised: oneOf(MINDS), mind: orNull(oneOf(MINDS)), own: orNull(text), eyes: orNull(text), models, token: oneOf(TOKENS), bot: orNull(bot), owner: orNull(text),
   choices,
 });
 

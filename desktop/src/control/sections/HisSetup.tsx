@@ -70,7 +70,7 @@ export function HisModels(props: { setup: SetupStore }): JSX.Element {
         <Opens
           setup={props.setup}
           title="His models"
-          desc={(s) => modelsLine(s, props.setup.models())}
+          desc={(s) => modelsLine(s, props.setup.models(), props.setup.ollama())}
           label="Change his models"
           open={open()}
           set={setOpen}

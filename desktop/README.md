@@ -542,7 +542,9 @@ were fetched), and what the last one says isn't ready has a button to the step
 that sees to it. Left in the middle, its window closed or Fritz quit,
 it opens again at the next start, at the step it was left at (`firstRun.at` in
 `settings.json`), until its last step is reached; with his brain run by Fritz,
-that also takes having his models. *Finish later*, at every step until then,
+that also takes having his models. Summoned while they are still coming, he
+comes, and Settings goes on saying that setup isn't finished until they are
+here. *Finish later*, at every step until then,
 leaves it for Settings, where *Setup isn't finished* comes before everything
 else with *Continue setup*, from that step, and *Skip the rest*, asked about
 once; it doesn't open by itself then (`firstRun.later`), but for a Fritz with

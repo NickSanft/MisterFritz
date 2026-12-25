@@ -43,6 +43,7 @@ import {
   SPOKEN_DESC, SPOKEN_LABEL, STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON, TOUR_ASK,
   TOUR_ASK_DESC, TOUR_LATER,
 } from "./view";
+import { hasMind } from "./setup";
 import type { SetupStore } from "./setupStore";
 import {
   beenTo, hereLines, leftAt, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, stepsWith, type WizardStep,
@@ -204,7 +205,7 @@ export function Wizard(props: WizardProps): JSX.Element {
   const free = () => !busy() && !leaving() && !hosting();
   /** The end of it, unless he has nothing to think with yet, or to connect
    * to. */
-  const over = (s: WizardStep) => s === "ready" && (here() ? props.setup.status()?.mind != null : props.tokenPresent !== false);
+  const over = (s: WizardStep) => s === "ready" && (here() ? hasMind(props.setup.status(), props.setup.ollama()) : props.tokenPresent !== false);
   /** What is kept of it, said once: the step, or null at the end of it. */
   let told: WizardStep | null | undefined;
   const tell = (at: WizardStep | null): void => {
@@ -325,7 +326,7 @@ export function Wizard(props: WizardProps): JSX.Element {
   /** In the steps' order: what a brain Fritz runs needs after the brain. */
   const lines = () => {
     const [brain, ...rest] = readyLines(props.link, props.modelInfo, props.bound, props.tokenPresent, props.clicks);
-    return [brain, ...(here() ? hereLines(props.setup.status(), props.setup.models()) : []), ...rest];
+    return [brain, ...(here() ? hereLines(props.setup.status(), props.setup.models(), props.setup.ollama()) : []), ...rest];
   };
   const nextLabel = () => {
     if (!stepAfter(step(), steps())) return "Summon Fritz";
