@@ -48,6 +48,20 @@ def _bounded(op, left, right) -> None:
         raise TooLarge()
 
 
+def _work_out(op, left, right):
+    _bounded(op, left, right)
+    return _OPS[op](left, right)
+
+
+def _remainder(a, b, m):
+    """`a ** b % m`. Of whole numbers it goes by way of small ones: the power
+    may be too large to work out where what is left of it isn't."""
+    if (all(isinstance(n, int) for n in (a, b, m)) and b >= 0 and m
+            and b.bit_length() * m.bit_length() ** 2 <= 10 ** 9):    # some 10 ms
+        return pow(a, b, m)
+    return _work_out(ast.Mod, _work_out(ast.Pow, a, b), m)
+
+
 def _eval(node):
     if isinstance(node, ast.Constant):
         if not isinstance(node.value, (int, float)):
@@ -57,9 +71,9 @@ def _eval(node):
         op = type(node.op)
         if op not in _OPS:
             raise ValueError(f"Unsupported operator: {op.__name__}")
-        left, right = _eval(node.left), _eval(node.right)
-        _bounded(op, left, right)
-        return _OPS[op](left, right)
+        if op is ast.Mod and isinstance(node.left, ast.BinOp) and isinstance(node.left.op, ast.Pow):
+            return _remainder(_eval(node.left.left), _eval(node.left.right), _eval(node.right))
+        return _work_out(op, _eval(node.left), _eval(node.right))
     elif isinstance(node, ast.UnaryOp):
         op = type(node.op)
         if op not in _OPS:

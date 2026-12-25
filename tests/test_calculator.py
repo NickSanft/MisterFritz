@@ -48,7 +48,8 @@ class LargeOnes(unittest.TestCase):
         self._too_large("10**5000")
 
     def test_large_steps_on_the_way_to_a_small_answer_are_worked_out(self):
-        for sum_, answer in (("2**20000 % 7", "4"), ("7**5100 % 13", str(pow(7, 5100, 13))), ("10**4000 // 10**3999", "10")):
+        for sum_, answer in (("2**20000 % 7", "4"), ("7**5100 % 13", str(pow(7, 5100, 13))), ("10**4000 // 10**3999", "10"),
+                             ("7**100000 % 13", "9"), ("2**(10**12) % -7", str(pow(2, 10 ** 12, -7)))):
             with self.subTest(sum_):
                 self.assertEqual(_asked(sum_), f"{sum_} = {answer}")
 
@@ -56,6 +57,16 @@ class LargeOnes(unittest.TestCase):
         for sum_, answer in (("1**(10**12)", "1"), ("0**(10**12)", "0"), ("(-1)**(10**12+1)", "-1")):
             with self.subTest(sum_):
                 self.assertEqual(_asked(sum_), f"{sum_} = {answer}")
+
+    def test_a_remainder_is_worked_out_once_however_deep(self):
+        deep = "2.0"
+        for _ in range(60):
+            deep = f"({deep}**1%3)"
+        began = time.perf_counter()
+        self.assertTrue(_asked(deep).endswith(" = 2"))
+        self.assertLess(time.perf_counter() - began, 2.0)
+        self._too_large("3**(2**90000) % (2**2000+1)")
+        self.assertIn("division by zero", _asked("7**5 % 0"))
 
     def test_one_with_a_fraction_ends_by_itself(self):
         self.assertIn("Error evaluating", _asked("9.5**9**9"))
