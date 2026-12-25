@@ -501,6 +501,25 @@ class TestTheTool(unittest.TestCase):
                 self.assertTrue(said.startswith("FAILED"))
                 sent.assert_not_called()
 
+    def test_no_page_he_read_this_turn_chooses_the_words(self):
+        """It goes under their name: "look up the raid and tell Sam" had a
+        page's words in it, whatever they were."""
+        tool = agent_tools.make_relay_tool(SENDER, GUILD_ID)
+        flags = mister_fritz._TurnFlags()
+        cfg = {"metadata": {"turn_flags": flags, "relay": {"text": "tell Sam I'll be late", "mentions": ()}}}
+        args = {"recipient_name": "Sam", "message": "hi"}
+        with patch.object(relay_service, "relay", return_value="DELIVERED: yes") as sent:
+            # A message they reply to is no page: "tell Sam this".
+            flags.quoted, flags.read_the_web = "Eight o'clock.", True
+            self.assertEqual(tool.invoke(args, config=cfg), "DELIVERED: yes")
+            sent.reset_mock()
+            google_mcp.reads_the_web(cfg)
+            said = tool.invoke(args, config=cfg)
+            sent.assert_not_called()
+        self.assertEqual(said, agent_tools.RELAY_AFTER_THE_WEB)
+        self.assertTrue(said.startswith("FAILED"))
+        self.assertIn(said, agent_tools.NOT_THIS_TURN, "called again and again, it is taken away")
+
     def test_a_fault_is_failed_and_says_not_to_send_again(self):
         with self.assertLogs("agent_tools", level="WARNING") as logs:
             said, _ = self.call(relay=MagicMock(side_effect=RuntimeError("She will be late.")))
