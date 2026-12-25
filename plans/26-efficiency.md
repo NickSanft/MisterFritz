@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 08 — the latency tax](08-latency-tax.md) · [plan 14 — the desktop companion](14-desktop-companion.md) · [plan 18 — Fritz's own body](18-fritz-model.md) · [decisions](DECISIONS.md)
 
-_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, all are built: E4's second half on 23 December, and on the 24th E0, E1, E2, E3, E5, E6, E7 and E4's first half. The measuring of E3, E5 and E6 in the app is left. Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
+_Written 22 December 2026, from the tree at `afc2206`. The owner asked for research into the brain's and the app's efficiency: memory leaks, and whether Fritz's CPU, GPU and memory use can come down, with a new phase for the high and medium items. Brought up to the tree at `726c0f0` on 24 December, 53 commits later. Of the slices, E0–E7, all are built: E4's second half on 23 December, and on the 24th E0, E1, E2, E3, E5, E6, E7 and E4's first half. E3, E5 and E6 were measured in the app that evening. What it turned up is left to fix: the closed Settings page piles up time formatters (*Found along the way*). Plan 14's build conventions hold (build plan § 0): one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
 _How it was checked: Ollama's own logs from 18 to 22 December, the brain's real code run against a stand-in for Ollama, the desk's built pages in a headless Edge on this PC's Intel GPU, three audits of the code, whose 20 high and medium findings another reader then tried to refute (none fell, 12 were corrected), and one of the web, which nobody tried to refute. **Neither the brain nor the desk was run live**, so the desk's figures are for its pages one at a time, not for the app. The desk was, for E0, on 24 December._
 
@@ -236,6 +236,16 @@ None was read from the start, the first one included. Run again after the fix be
    - While it is hidden, dragging him no longer draws the scene (today each move draws all of it).
    - The scene can be seen through a see-through taskbar: it holds still there, and doesn't vanish.
    - _As built: the walk over windows that his hop to a card uses (`visit::work_hidden`), at the shell's 600 ms ticks alone; 0.02 ms a monitor on the owner's PC. Overlays, tools' windows and anything Windows calls see-through are passed over. An invisible maximised window made for the test had just the work area for its frame. Under a cover his circle is put in place once he has stood still for 0.3 s. And a canvas cleared under a cover (a new screen size, a graphics reset) is now drawn again there, or the study would have been blank for a moment as the window went._
+- _In the app, 24 December, on the owner's PC, with the owner's say that the study looks right:_
+
+  | The study scene on, he is idle | The Intel GPU busy | Its power |
+  |---|---|---|
+  | In view (56 readings of 5 s) | 8.2% (6.0 to 10.0) | 0.10 W |
+  | In view, just after the PC was unlocked | 12.9 to 14.0% | 0.15 W |
+  | Under a maximised window | 4.4 and 4.9% | 0.03 W |
+
+  - _Under a maximised window it now saves about half, and two thirds of the power, where it saved nothing before. He wasn't sent away by it. What is left there is he himself and Windows' own drawing._
+  - _In view the saving is less sure: 8 to 14% against 11 to 15% before. The chip slows its clock when it has little to do, so a percentage says less there; no power was noted before E3 to compare with._
 
 ### E4. One model for words and pictures (S; done)
 
@@ -261,6 +271,7 @@ _The trial, 23 December 2026, on the owner's say: nine pictures made for it, 26 
    - His canvas must be a new one each time: closing him ends its graphics context for good, so reusing the old one would show "He can't be shown here".
    - The pose and the turn he was left at are kept. ✔
    - _As built: the shell says when Settings is shown (`control:shown`), as it says when it is put away: a tour shows it again without giving it the keyboard, so focus alone wouldn't tell. In Edge, let go and brought back seven times: the graphics process 276 MB to some 190 to 220 each time, the page's own back once Chromium cleans up (6.4 MB of its heap after the fourth and the seventh), and he is there again in 0.24 s._
+- _In the app, 24 December: one line of 3.7 s took the app's own process from 16 MB to 170, his voice loaded, with 269 for a second while he made it. Ten minutes later it was let go, and the process was at 32 MB. The second Fritz was let go a minute after Settings closed (the graphics process's shared memory 547 MB to 479), and stood as he was left, seen from the side, when it was opened again. His hearing wasn't tried._
 
 ### E6. Quieter on battery, and when nobody is there (S)
 
@@ -270,7 +281,8 @@ _The trial, 23 December 2026, on the owner's say: nine pictures made for it, 26 
 - _As built: one word for both, `power:easy` (`easy.rs`), to his page and the study's alone, and without the reason: `avatar:away`, at one minute, is still for his window alone. Windows has an older notice (battery saver) and one that took its place in Windows 11 24H2 (energy saver). A Windows before that has the older alone, so either counts. Both answered at once on the owner's PC, with "off"._
 - _The study isn't left halfway: while his circle is on its way after him, or a ring flares, it runs, and then it rests again. Otherwise the tour, and a card he has put something on, would have had no ring on energy saver._
 - _At 7.5 frames a second one takes 133 ms, and the loop told him of 100 at the most: he would have breathed and swayed a quarter slower. It is now one and a half frames, where that is more: at the study's ten a second too, where a frame a little late was cut short._
-- _In Edge on the Intel GPU: the study 3.6% to 0.0, and he 2.6% to 1.4, at 8.5 frames a second with his blinks. In all 6.2 points became 1.4, more than the 1 to 2 expected below. Still to be seen in the app._
+- _In Edge on the Intel GPU: the study 3.6% to 0.0, and he 2.6% to 1.4, at 8.5 frames a second with his blinks. In all 6.2 points became 1.4, more than the 1 to 2 expected below._
+- _In the app, 24 December: energy saver took the Intel GPU from 8.2% to 3.2% and from 0.10 W to 0.02, and he said so in his log as it went on and off. Nobody at the PC did the same, 3.3% and 0.02 W, within five seconds of the five minutes. The app's processor time went from 12% of one core to 7% and 4%. The owner saw nothing odd in the look of him on energy saver._
 
 After E3 this saves 1 to 2 points of the Intel GPU, so it comes after it. What the owner reads of it must not say *quiet*: Quiet mode is a setting of its own since plan 22 (R16), and means reminders that wait.
 
@@ -341,6 +353,10 @@ Looked at and left, with why:
 - `relay_store.py`'s comment calls an unclosed database connection "harmless on CPython". In Python 3.12 they wait for the garbage collector: 400 in a row went from 142 handles to 304, and all came back. No growth, so only the comment is wrong.
 - Chroma 1.5.9's search now and then doesn't find what was written after a new store's first search, until the brain is started again, though it is stored: 7 times in some 470. In a store opened again, as at every start but the first, it didn't happen in 235. Not Fritz's, and not chased further.
 - Two clips arriving first, together, could load Whisper twice. E5's lock ends that.
+- **The closed Settings page piles up time formatters** (seen in the app on 24 December, not fixed). It went from 137 MB to 409 in 17 minutes, some 18 MB a minute at the end, and then back to 97 by itself. So it isn't a leak, but up to 300 MB are taken for nothing, again and again.
+  - Settings › Layout draws the study's cards on its small copy whether Settings is open or not. Each word of a card's news asks for a time formatter 647 times (counted in a test with all five cards), and `text.ts` makes a new one for each. One holds about 100 KB outside the script's own heap, so Chromium doesn't see a reason to clean up.
+  - With the formatters kept and used again, none is made after the first. The study's own page, which uses the same code, held level at some 50 MB.
+  - So the figures above with Settings in them, E0's too, can be a few hundred MB out either way.
 
 ## Decisions to record (proposed for `DECISIONS.md`, continuing from 73)
 
