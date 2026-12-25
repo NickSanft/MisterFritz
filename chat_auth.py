@@ -28,6 +28,15 @@ import hmac
 import time
 from typing import Optional
 
+
+def signing_key(secret: str, password: str) -> str:
+    """What the chat's cookies are signed with: of the host's secret and of
+    the chat's password as it is now, so that changing the password signs
+    everybody out. Signed with the secret alone, whoever once knew the
+    password stayed in for good, as the cookie is renewed on every visit."""
+    return hmac.new(secret.encode("utf-8"), b"chat password\0" + password.encode("utf-8"), hashlib.sha256).hexdigest()
+
+
 # Cookie name used for the chat identity cookie.
 COOKIE_NAME = "fritz_chat_id"
 

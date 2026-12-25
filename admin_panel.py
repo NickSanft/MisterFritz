@@ -675,9 +675,19 @@ def _chat_user(request: Request) -> str | None:
 
     Kept as-is because the cookie stores what the human typed. Anything that
     reaches a store must go through _chat_identity instead.
+
+    What let them in is looked at on every request, not only as they signed
+    in: the password as it is now (chat_auth.signing_key), whether there is
+    one at all, and CHAT_ALLOWED_USERS.
     """
-    token = request.cookies.get(chat_auth.COOKIE_NAME)
-    return chat_auth.verify_cookie(token, CHAT_COOKIE_SECRET)
+    password = getattr(request.app.state, "chat_password", None)
+    if not password:
+        return None
+    name = chat_auth.verify_cookie(request.cookies.get(chat_auth.COOKIE_NAME),
+                                   chat_auth.signing_key(CHAT_COOKIE_SECRET, password))
+    if name and CHAT_ALLOWED_USERS and name not in CHAT_ALLOWED_USERS:
+        return None
+    return name
 
 
 def _chat_identity(request: Request) -> tuple[str | None, str | None]:
@@ -919,8 +929,8 @@ def _load_chat_history(user_id: str, limit: int = 40) -> list[dict]:
     return out
 
 
-def _set_chat_cookie(response: Response, username: str) -> None:
-    token = chat_auth.make_cookie(username, CHAT_COOKIE_SECRET)
+def _set_chat_cookie(request: Request, response: Response, username: str) -> None:
+    token = chat_auth.make_cookie(username, chat_auth.signing_key(CHAT_COOKIE_SECRET, request.app.state.chat_password))
     response.set_cookie(
         chat_auth.COOKIE_NAME, token,
         max_age=chat_auth.COOKIE_MAX_AGE_SECONDS,
@@ -944,7 +954,7 @@ async def chat_page(request: Request) -> HTMLResponse:
         "messages": history,
         "message_max": CHAT_MESSAGE_MAX_CHARS,
     })
-    _set_chat_cookie(response, display)
+    _set_chat_cookie(request, response, display)
     return response
 
 
@@ -995,7 +1005,7 @@ async def chat_login(request: Request) -> Response:
         }, status_code=403)
 
     response = RedirectResponse(url="/chat", status_code=303)
-    _set_chat_cookie(response, safe)
+    _set_chat_cookie(request, response, safe)
     # The cookie still carries the human-readable name; the canonical id is
     # derived from it on every request. Recording the alias here means the
     # admin panel can show a name for a web user who has never sent a message.

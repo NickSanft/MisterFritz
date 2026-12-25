@@ -1060,7 +1060,8 @@ class TestChatLogin(unittest.TestCase):
         import chat_auth
         from fritz_utils import CHAT_COOKIE_SECRET
         token = r.cookies.get("fritz_chat_id")
-        self.assertEqual(chat_auth.verify_cookie(token, CHAT_COOKIE_SECRET), "badname")
+        key = chat_auth.signing_key(CHAT_COOKIE_SECRET, CHAT_PASSWORD)
+        self.assertEqual(chat_auth.verify_cookie(token, key), "badname")
 
 
 class TestChatPasswordGate(unittest.TestCase):
@@ -1126,6 +1127,41 @@ class TestChatPasswordGate(unittest.TestCase):
         with patch.object(admin_panel, "CHAT_ALLOWED_USERS", frozenset({"alice"})):
             r = _login(client, username="alice", follow_redirects=False)
         self.assertEqual(r.status_code, 303)
+
+    def _signed_in(self, client):
+        """By the page, and by a route that takes a message."""
+        page = 'id="chat-textarea"' in client.get("/chat").text
+        with patch("mister_fritz.ask_stuff", return_value={"text": "ok", "image_paths": []}):
+            sent = client.post("/chat/stream", data={"message": "hi"}).status_code
+        self.assertIn((page, sent), ((True, 200), (False, 401)))
+        return page
+
+    def test_a_new_password_signs_everybody_out(self):
+        """The cookie lasts 30 days, and every visit renews it: whoever once
+        knew the password was in for good, whatever it was changed to."""
+        client = _build_client()
+        _login(client)
+        self.assertTrue(self._signed_in(client))
+        for password in ("another", None, ""):
+            with self.subTest(password=password):
+                client.app.state.chat_password = password    # as he is started with it
+                self.assertFalse(self._signed_in(client))
+        client.app.state.chat_password = CHAT_PASSWORD
+        self.assertTrue(self._signed_in(client), "it was not the cookie that went")
+
+    def test_a_cookie_of_the_secret_alone_is_not_one(self):
+        """As they were signed before."""
+        import chat_auth
+        client = _build_client()
+        client.cookies.set("fritz_chat_id", chat_auth.make_cookie("alice", admin_panel.CHAT_COOKIE_SECRET))
+        self.assertFalse(self._signed_in(client))
+
+    def test_a_name_taken_off_the_list_is_out(self):
+        client = _build_client()
+        _login(client)
+        for allowed, inside in (({"alice"}, True), ({"bob"}, False), (set(), True)):
+            with self.subTest(allowed=allowed), patch.object(admin_panel, "CHAT_ALLOWED_USERS", frozenset(allowed)):
+                self.assertIs(self._signed_in(client), inside)
 
     def test_login_page_no_longer_claims_there_is_no_password(self):
         client = _build_client()

@@ -937,7 +937,7 @@ That links the whole identity, not just the thread: the browser shares your memo
 
 > **Trust model.** `CHAT_PASSWORD` is the perimeter ("may you be here at all"); the username is only namespacing ("whose memories and conversation"). Anyone holding the password can still claim any name and read that person's chat history — set `CHAT_ALLOWED_USERS` to narrow it. It's meant for "you and your friends on a port-forwarded local network," not the public internet. If you need real per-user auth, keep the port bound to localhost (the default) and tunnel over SSH.
 
-The identity cookie is HMAC-signed (so it can't be tampered to impersonate another user mid-session), `httponly`, `SameSite=Lax`, and rolls forward a 30-day expiry on every visit. The signing secret comes from `CHAT_COOKIE_SECRET`; if unset, one is generated and saved to `.chat_cookie_secret` (gitignored) on first boot.
+The identity cookie is HMAC-signed (so it can't be tampered to impersonate another user mid-session), `httponly`, `SameSite=Lax`, and rolls forward a 30-day expiry on every visit. Changing `CHAT_PASSWORD` signs everybody out, taking it away closes the chat to everybody, and a name taken off `CHAT_ALLOWED_USERS` is out at once: each counts from his next start. The signing secret comes from `CHAT_COOKIE_SECRET`; if unset, one is generated and saved to `.chat_cookie_secret` (gitignored) on first boot.
 
 ### What it does
 
@@ -962,7 +962,7 @@ The chat requires JavaScript. The old synchronous `POST /chat/send` fallback was
 | `CHAT_ALLOWED_USERS` | empty (any) | Comma-separated allowlist of usernames that may be claimed at login. The password decides *whether* you may be here; the username decides *whose* memories and thread you get, so anyone past the password can still type someone else's name. Set this to narrow that. |
 | `CHAT_COOKIE_SECURE` | `false` | Mark the identity cookie `Secure`. Leave off when reaching the panel over plain http through an SSH tunnel — `Secure` would silently break login there. |
 | `CHAT_CODE_HIGHLIGHT` | `true` | Syntax-highlight fenced code blocks via Pygments. Degrades to plain `<pre><code>` if Pygments is unavailable. |
-| `CHAT_COOKIE_SECRET` | auto-generated | HMAC secret for the identity cookie. Set this explicitly if you run multiple instances or want stable cookies across redeploys. |
+| `CHAT_COOKIE_SECRET` | auto-generated | HMAC secret for the identity cookie, which is signed with it and `CHAT_PASSWORD` together. Set this explicitly if you run multiple instances or want stable cookies across redeploys. |
 | `CHAT_IMAGE_UPLOAD_MAX_BYTES` | `10485760` (10 MB) | Max size for an uploaded image. |
 | `CHAT_DOC_UPLOAD_MAX_BYTES` | `10485760` (10 MB) | Max size for an admin document upload (on the admin panel, not here). |
 
