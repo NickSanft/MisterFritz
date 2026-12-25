@@ -17,6 +17,7 @@ import discord_status
 import discord_turns
 import main_discord
 from discord_turns import NOT_THEIRS, NOTHING_TO_STOP, STOPPING, StopButton
+from ollama_recovery import OllamaAway
 from tests import test_discord_commands
 
 ASKED, SHOWN, ASKER, OTHER = 700, 701, 4242, 5151
@@ -395,6 +396,15 @@ class TestATurnThatFails(TurnCase):
         doubt.assert_called_once_with()
         main_discord._say_it_too.assert_not_awaited()
         self.assertEqual(discord_status.LINE.says(), discord_status.READY)
+
+    async def test_without_a_model_he_says_no_more_than_that_he_cannot_think(self):
+        """Anybody may be asking: what is wrong at home is his owner's."""
+        with patch.object(main_discord, "ask_stuff", side_effect=OllamaAway("refused")), \
+                self.assertLogs("bot_adapters", "ERROR"), patch.object(discord_status.LINE, "doubt") as doubt:
+            await main_discord.on_message(self.ctx)
+        self.assertIn("I cannot think just now", self.shown[-1])
+        self.assertNotIn("Ollama", self.shown[-1])
+        doubt.assert_called_once_with()
 
     async def test_his_status_says_he_is_at_it(self):
         async with self.answering():

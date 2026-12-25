@@ -134,7 +134,7 @@ import fritz_utils
 import gw2_client
 import gw2_store
 import identity_store
-from bot_adapters import fritz_error, run_blocking
+from bot_adapters import fritz_error, run_blocking, why_not
 import widgets
 from companion_protocol import (CLOSE_BAD_FRAME, CLOSE_BAD_TOKEN, CLOSE_FULL, CLOSE_GONE_QUIET,
                                 CLOSE_NO_HELLO, CLOSE_UNSUPPORTED, PROTOCOL_VERSION, AudioEnd, BadFrame,
@@ -831,7 +831,7 @@ async def _run_turn(session: _Session, turn: _Turn, text: str, source: MessageSo
         reply, images, interrupted = await run_blocking(_ask, session, turn, text, source)
     except Exception as e:
         session.send(Error(turn_id=turn.turn_id, code="turn_failed",
-                           text=fritz_error("companion_turn", e)))
+                           text=fritz_error("companion_turn", e, note=why_not(e, owner=True))))
     else:
         # After every token: the pool thread queued those with
         # call_soon_threadsafe before it returned, so they are ahead of this.

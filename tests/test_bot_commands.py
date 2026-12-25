@@ -30,6 +30,7 @@ import gw2_client  # noqa: E402
 import gw2_store  # noqa: E402
 import httpx  # noqa: E402
 import numpy as np  # noqa: E402
+import ollama_recovery  # noqa: E402
 import privacy  # noqa: E402  - for PrivacyOperationFailed
 import bot_commands  # noqa: E402
 from bot_commands import FritzCommands, _require_admin  # noqa: E402
@@ -647,6 +648,16 @@ class TestBlockingWorkIsOffloaded(unittest.IsolatedAsyncioTestCase):
         # Butler copy plus a log ref — the exception itself stays in the log.
         self.assertNotIn("ollama down", sent)
         self.assertIn("did not go to plan", sent)
+
+    async def test_voice_says_that_he_cannot_think_and_no_more(self):
+        # Asked by /voice as by a message, with nothing of the owner's PC.
+        cog, interaction = _make_cog(), _fake_interaction("someone")
+        away = ollama_recovery.OllamaAway("refused")
+        with unittest.mock.patch("bot_commands.ask_stuff", side_effect=away), _voice():
+            await cog.voice_slash.callback(cog, interaction, message="say this")
+        [sent] = interaction.said.await_args.args
+        self.assertIn("cannot think just now", sent)
+        self.assertNotIn("Ollama", sent)
 
 
 class TestVoice(unittest.IsolatedAsyncioTestCase):

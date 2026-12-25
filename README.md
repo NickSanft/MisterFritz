@@ -1190,8 +1190,8 @@ filled in.
 
 ## Troubleshooting
 
-**"Ollama connection refused"**
-Make sure Ollama is running: `ollama serve`. Check models with `ollama list`. Confirm `OLLAMA_HOST` matches the URL Ollama is listening on (`http://127.0.0.1:11434` for a local native install, `http://host.docker.internal:11434` when the bot runs in Docker on Mac/Windows, `http://172.17.0.1:11434` on Linux Docker). Quick connectivity check: `curl $OLLAMA_HOST/api/tags`.
+**He says "I can't reach Ollama" or "Ollama hasn't the model I think with", or the log has `OllamaAway` or `ModelMissing`**
+His models run in Ollama, and it isn't running, or it hasn't got the one he is set to. On Discord, in the web chat and for a scheduled task he says only that he cannot think just now, since anybody may be asking; at the desk he says which it is. Make sure Ollama is running: `ollama serve`. Check models with `ollama list`. Confirm `OLLAMA_HOST` matches the URL Ollama is listening on (`http://127.0.0.1:11434` for a local native install, `http://host.docker.internal:11434` when the bot runs in Docker on Mac/Windows, `http://172.17.0.1:11434` on Linux Docker). Quick connectivity check: `curl $OLLAMA_HOST/api/tags`.
 
 **Ollama out-of-memory / model fails to load**
 Symptoms: Ollama logs show `model requires more memory than available` or your machine swaps to disk. Use a smaller model — switch `THINKING_OLLAMA_MODEL` to `llama3.2` (or a 7B variant), or close other GPU consumers. With multiple models in play, Ollama keeps the most-recently-used one resident; set `OLLAMA_KEEP_ALIVE=0` to evict immediately after each request and trade latency for memory headroom.

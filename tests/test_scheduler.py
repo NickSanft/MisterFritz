@@ -12,6 +12,8 @@ from zoneinfo import ZoneInfo
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
+from ollama_recovery import OllamaAway
+
 
 def _make_manager(db_path: str):
     """Return a ScheduleManager pointed at db_path with a mock bot and scheduler."""
@@ -624,6 +626,12 @@ class TestAReminderFiresIntoWhateverTheChannelIsNow(RunTaskCase):
         ref = re.search(r"\(ref `(\w+)`\)", said).group(1)
         self.assertIn("ollama is down", "\n".join(logs.output))
         self.assertIn(f"[{ref}] scheduled_task failed", "\n".join(logs.output))
+        channel.send.reset_mock()
+        with self.assertLogs(level="ERROR"):
+            await self._run(manager, module, raises=OllamaAway("refused"))
+        [said] = self._said(channel)
+        self.assertRegex(said, r"`sid1`, did not go to plan, I'm afraid\. .*cannot think just now.*\(ref `\w+`\)$")
+        self.assertNotIn("Ollama", said)
 
     async def test_he_is_told_that_it_is_what_he_was_to_do(self):
         """Not that somebody sits at a terminal, waiting for him."""

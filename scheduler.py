@@ -64,7 +64,7 @@ from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 import fritz_utils
-from bot_adapters import fritz_error, split_into_chunks
+from bot_adapters import fritz_error, split_into_chunks, why_not
 from fritz_utils import MAX_SCHEDULES_PER_USER, SCHEDULE_DB, MessageSource, resolve_identity
 import identity_store
 import traces
@@ -665,8 +665,8 @@ class ScheduleManager:
                         or f"I find I have nothing to say this time for the task you scheduled, `{schedule_id}`.")
             except Exception as e:
                 logger.error("Schedule %s: its turn failed", schedule_id)
-                text = fritz_error("scheduled_task", e, note=(
-                    f"The task you scheduled, `{schedule_id}`, did not go to plan, I'm afraid."))
+                text = fritz_error("scheduled_task", e, note=" ".join(filter(None, (
+                    f"The task you scheduled, `{schedule_id}`, did not go to plan, I'm afraid.", why_not(e)))))
 
         async def one(sink) -> bool:
             if sink in away and not await sink.ready(identity, schedule_id):

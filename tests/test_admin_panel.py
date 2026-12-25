@@ -53,6 +53,7 @@ import uploads  # noqa: E402
 importlib.reload(privacy)
 import admin_panel  # noqa: E402
 importlib.reload(admin_panel)
+from ollama_recovery import OllamaAway  # noqa: E402
 
 
 PASSWORD = "secret"
@@ -1742,13 +1743,20 @@ class TestChatStreamError(unittest.TestCase):
         _login(client)
 
         def fake_ask_stuff(message, source, user, **_):
-            raise RuntimeError("ollama down")
+            raise wrong
 
         fake_module = MagicMock()
         fake_module.ask_stuff = fake_ask_stuff
+        # Whoever has the chat's password may be asking: no more than that he can't.
+        wrong = OllamaAway("refused")
         with patch.dict(sys.modules, {"mister_fritz": fake_module}), \
              patch.object(admin_panel, "audit_log"):
             r = client.post("/chat/stream", data={"message": "hello"})
+            [away] = [d for ev, d in _parse_sse(r.text) if ev == "error"]
+            wrong = RuntimeError("ollama down")
+            r = client.post("/chat/stream", data={"message": "hello"})
+        self.assertIn("I cannot think just now", away)
+        self.assertNotIn("Ollama", away)
 
         self.assertEqual(r.status_code, 200)
         events = _parse_sse(r.text)

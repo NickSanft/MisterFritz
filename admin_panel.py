@@ -51,7 +51,7 @@ try:
 except ImportError:  # pragma: no cover — Pillow ships with the image extra
     _PILImage = None
 
-from bot_adapters import fritz_error
+from bot_adapters import fritz_error, why_not
 
 import chat_auth
 import fritz_utils
@@ -1155,7 +1155,7 @@ async def chat_stream(request: Request) -> Response:
             # had the same leak the Discord one did — a WinError or a stack
             # frame in the chat bubble is both poor and needlessly revealing.
             # The real exception is already in the log and the audit entry.
-            event_queue.put(("error", fritz_error("chat_stream", e)))
+            event_queue.put(("error", fritz_error("chat_stream", e, note=why_not(e))))
         finally:
             uploads.drop(pending_images)
             event_queue.put(_CHAT_STREAM_DONE)

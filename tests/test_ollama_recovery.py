@@ -4,15 +4,23 @@ No Ollama is needed: the crash is Ollama's own ResponseError, raised by fakes
 standing in for the client, and the model list is a fake `ps()`.
 """
 import asyncio
+import re
+import socket
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import httpx
 import ollama
 from langchain_core.messages import HumanMessage
 
 import ollama_recovery
+from bot_adapters import why_not
 from ollama_recovery import (
+    CannotThink,
+    ModelMissing,
+    OllamaAway,
     RecoveringChatOllama,
     call_with_recovery,
     is_runner_crash,
@@ -250,6 +258,115 @@ class TheChatModelRecovers(unittest.TestCase):
             reply = asyncio.run(self.llm.ainvoke([HumanMessage("hello")]))
         self.assertEqual(reply.content, "Good evening.")
         self.assertEqual(self.fake.unloaded, ["mxbai-embed-large:latest"])
+
+
+MISSING = "model 'gemma4-fritz' not found"
+
+
+class WhyHeCannotThink(unittest.TestCase):
+    """Ollama away, or without the model: neither was told from any other
+    failure, and every question had "that did not go to plan" for an answer."""
+
+    def _raised(self, wrong: Exception, model: str = "gemma4-fritz") -> Exception:
+        """What `wrong`, of the client's making, comes to where the model is
+        asked: the same whole, streamed and async."""
+        def chat(**params):
+            raise wrong
+
+        async def achat(**params):
+            raise wrong
+
+        llm = RecoveringChatOllama(model=model)
+        llm._client, llm._async_client = types.SimpleNamespace(chat=chat), types.SimpleNamespace(chat=achat)
+        raised = []
+        for ask in (lambda: llm.invoke([HumanMessage("hello")]), lambda: list(llm.stream([HumanMessage("hello")])),
+                    lambda: asyncio.run(llm.ainvoke([HumanMessage("hello")]))):
+            with self.assertRaises(Exception) as caught:
+                ask()
+            raised.append(caught.exception)
+        self.assertEqual(len({(type(e), str(e)) for e in raised}), 1, raised)
+        return raised[0]
+
+    def test_nothing_answers_where_ollama_should_be(self):
+        # httpx's own of a streamed request, Python's of a whole one, and one
+        # of a PC that is off.
+        for wrong in (httpx.ConnectError("refused"), ConnectionError("Failed to connect to Ollama."), httpx.ConnectTimeout("")):
+            with self.subTest(type(wrong).__name__):
+                raised = self._raised(wrong)
+                self.assertIsInstance(raised, OllamaAway)
+                self.assertIsInstance(raised, httpx.TransportError, "of the kind it was")
+                self.assertIs(raised.__cause__, wrong)
+                self.assertIn(str(wrong) or "ConnectTimeout", str(raised))
+                self.assertIn("I can't reach Ollama", why_not(raised, owner=True))
+
+    def test_nobody_is_there_in_earnest(self):
+        with socket.socket() as taken:
+            taken.bind(("127.0.0.1", 0))        # and never listens
+            llm = RecoveringChatOllama(model="gemma4-fritz", base_url=f"http://127.0.0.1:{taken.getsockname()[1]}")
+            with self.assertRaises(OllamaAway):
+                llm.invoke([HumanMessage("hello")])
+
+    def test_ollama_has_not_got_the_model(self):
+        raised = self._raised(ollama.ResponseError(MISSING, 404))
+        self.assertIsInstance(raised, ModelMissing)
+        self.assertIsInstance(raised, ollama.ResponseError, "of the kind it was")
+        self.assertEqual((raised.status_code, raised.error), (404, MISSING))
+        self.assertIn("`gemma4-fritz`", why_not(raised, owner=True))
+
+    def test_who_runs_him_says_where_the_model_is_to_be_had(self):
+        for desk, where in (("true", "Settings \u203a Brain"), ("false", "Prerequisites")):
+            with patch.dict("os.environ", {"FRITZ_STOP_WITH_STDIN": desk}):
+                said = why_not(self._raised(ollama.ResponseError(MISSING, 404)), owner=True)
+            self.assertIn(where, said)
+
+    def test_the_desk_is_said_to_fetch_only_what_it_does(self):
+        """Settings counts a model named by hand as his, and has no button
+        that gets it."""
+        with patch.dict("os.environ", {"FRITZ_STOP_WITH_STDIN": "true"}):
+            for model in ("gemma4-fritz", "gemma4-fritz:latest", "gpt-oss", "llama3.2", "qwen3:30b", "gpt-oss:120b"):
+                said = why_not(self._raised(ollama.ResponseError(MISSING, 404), model), owner=True)
+                self.assertIn(f"`{model}`", said)
+                its = model in ollama_recovery.THE_DESKS or model.endswith(":latest")
+                self.assertEqual("Brain fetches it" in said, its, said)
+                self.assertEqual("Have Ollama fetch it" in said, not its, said)
+        setup = (Path(ollama_recovery.__file__).parent / "desktop" / "src-tauri" / "src" / "setup.rs").read_text(encoding="utf-8")
+        self.assertEqual(ollama_recovery.THE_DESKS, tuple(re.findall(r'(?m)^const (?:GEMMA|LARGE|SMALL): &str = "(.+)";', setup)))
+
+    def test_the_readme_says_how_under_that_name(self):
+        readme = (Path(ollama_recovery.__file__).parent / "README.md").read_text(encoding="utf-8")
+        self.assertRegex(readme, r"(?m)^#+ Prerequisites$")
+
+    def test_anybody_else_hears_only_that_he_cannot(self):
+        for wrong in (httpx.ConnectError("refused"), ollama.ResponseError(MISSING, 404)):
+            said = why_not(self._raised(wrong))
+            self.assertIn("cannot think just now", said)
+            for his in ("Ollama", "gemma4", "Settings", "README"):
+                self.assertNotIn(his, said)
+
+    def test_any_other_failure_is_what_it_was(self):
+        # A 404 that names no model is of something else at that address; an
+        # answer cut off was begun.
+        for wrong in (ollama.ResponseError("404 page not found", 404), ollama.ResponseError(MISSING, 500),
+                      httpx.ReadTimeout("slow"), httpx.RemoteProtocolError("cut off"), RuntimeError("x")):
+            with self.subTest(str(wrong)):
+                raised = self._raised(wrong)
+                self.assertNotIsInstance(raised, CannotThink)
+                self.assertIs(type(raised), type(wrong))
+                self.assertIsNone(why_not(raised))
+                self.assertIsNone(why_not(raised, owner=True))
+
+    def test_after_a_crash_too(self):
+        # Ollama itself went, as its runner did.
+        answers = [crash(), httpx.ConnectError("refused")]
+
+        def chat(**params):
+            raise answers.pop(0)
+
+        llm = RecoveringChatOllama(model="gemma4-fritz")
+        llm._client = types.SimpleNamespace(chat=chat)
+        with patch.object(ollama_recovery, "make_room", return_value=[]), \
+                self.assertLogs("ollama_recovery", "WARNING"), self.assertRaises(OllamaAway):
+            llm.invoke([HumanMessage("hello")])
 
 
 UNREAD = ("error parsing tool call: raw='{\"note\":\"He said \"ring Dr Patel re the biopsy\"\"}', "

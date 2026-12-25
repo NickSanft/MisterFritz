@@ -22,7 +22,7 @@ from apscheduler.triggers.cron import CronTrigger
 from discord.ext import commands
 
 from admin_panel import start_admin_panel
-from bot_adapters import fritz_error, run_blocking, split_into_chunks  # noqa: F401 — split_into_chunks re-exported for tests
+from bot_adapters import fritz_error, run_blocking, split_into_chunks, why_not  # noqa: F401 — split_into_chunks re-exported for tests
 import bot_commands
 from bot_commands import FritzCommands, GW2Commands, handle_tree_error
 import brain_lock
@@ -955,7 +955,7 @@ async def _write(streaming_handler: StreamingMessageHandler, read: discord_readi
         METRICS.record_latency("ask_stuff", time.time() - start_time)
     except Exception as e:
         discord_status.LINE.doubt()
-        response_data = {"text": fritz_error("ask_stuff", e)}
+        response_data = {"text": fritz_error("ask_stuff", e, note=why_not(e))}
         aloud = False
 
     logger.debug("Response data for %s: %s", request_id, response_data)

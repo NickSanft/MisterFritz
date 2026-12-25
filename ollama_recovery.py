@@ -21,18 +21,24 @@ The crash comes before the first token, so the request can safely be made
 again. What makes the second try work is the finding above: unload every other
 model first, so the one asked for loads alone. One retry only: if it fails
 again, the error is the caller's, as before.
+
+And saying why he can't think at all (CannotThink): Ollama isn't there, or it
+hasn't the model.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import time
 from typing import Any, Callable, TypeVar
 
+import httpx
 import ollama
 from langchain_ollama import ChatOllama, OllamaEmbeddings
 
 import fritz_utils
+import lifeline
 from observability import METRICS
 
 logger = logging.getLogger(__name__)
@@ -140,6 +146,62 @@ _RAW = "raw="
 _ERR = ", err="
 
 
+class CannotThink:
+    """His model wasn't asked at all, and would not be a second time either.
+    What there is to say of it (bot_adapters.why_not): `to_owner`, how to put
+    it right; `to_anyone`, for where whoever asks may be anybody, no more than
+    that he can't."""
+
+    to_owner: str
+    to_anyone = "I'm afraid I cannot think just now. Do ask me again in a while."
+
+
+class OllamaAway(CannotThink, httpx.ConnectError):
+    """Nothing answers where Ollama should be."""
+
+    to_owner = "I can't reach Ollama, sir, which runs my models. See that it is running, then ask me again."
+
+
+# The models to think with that the desk's Settings fetches (its setup.rs).
+THE_DESKS = ("gemma4-fritz", "gpt-oss", "llama3.2")
+
+
+class ModelMissing(CannotThink, ollama.ResponseError):
+    """Ollama hasn't got the model."""
+
+    def __init__(self, model: str, said: str) -> None:
+        super().__init__(said, 404)
+        if not lifeline.asked():
+            where = "Make it, or name one it has: the README says how, under Prerequisites."
+        # Where the desk runs him, it fetches his models as well, but not one
+        # that the owner named by hand.
+        elif _base_name(model) in THE_DESKS:
+            where = "If it is still on its way, ask me again once it's here. If not, Settings \u203a Brain fetches it."
+        else:
+            where = "Have Ollama fetch it, or choose another for me in Settings \u203a Brain."
+        self.to_owner = f"Ollama hasn't the model I think with, sir: `{model}`. {where}"
+
+
+# Ollama not there. A streamed request's error is httpx's own; of a whole
+# one's, the ollama client makes Python's.
+_NOT_THERE = (httpx.ConnectError, httpx.ConnectTimeout, ConnectionError)
+
+
+@contextlib.contextmanager
+def _saying_why(model: str):
+    """Around a request to `model`: what kept it from being asked is raised as
+    a CannotThink, which is still an error of httpx's or of Ollama's."""
+    try:
+        yield
+    except _NOT_THERE as e:
+        raise OllamaAway(str(e) or type(e).__name__) from e
+    except ollama.ResponseError as e:
+        # A 404 that names no model is of something else that answers there.
+        if e.status_code != 404 or "model" not in str(e.error).lower():
+            raise
+        raise ModelMissing(model, str(e.error)) from e
+
+
 class CutToolCall(ollama.ResponseError):
     """An answer reached its limit inside a tool call. The call isn't to be
     run: of a Gemma 4's, Ollama closes the string and the brace left open and
@@ -210,6 +272,15 @@ class RecoveringChatOllama(ChatOllama):
         return part
 
     def _create_chat_stream(self, messages, stop=None, **kwargs):
+        with _saying_why(self.model):
+            yield from self._asked(messages, stop, **kwargs)
+
+    async def _acreate_chat_stream(self, messages, stop=None, **kwargs):
+        with _saying_why(self.model):
+            async for part in self._aasked(messages, stop, **kwargs):
+                yield part
+
+    def _asked(self, messages, stop, **kwargs):
         started = False
         try:
             for part in super()._create_chat_stream(messages, stop, **kwargs):
@@ -227,7 +298,7 @@ class RecoveringChatOllama(ChatOllama):
         except ollama.ResponseError as e:
             _raise_without_the_call(e)
 
-    async def _acreate_chat_stream(self, messages, stop=None, **kwargs):
+    async def _aasked(self, messages, stop, **kwargs):
         import asyncio
 
         started = False

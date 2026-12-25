@@ -50,6 +50,7 @@ import stt
 import widgets
 from companion_protocol import InboxPayload, WeatherPayload
 from fritz_utils import MessageSource
+from ollama_recovery import ModelMissing, OllamaAway
 
 # Before any test patches it.
 REAL_ASK_STUFF = mister_fritz.ask_stuff
@@ -747,6 +748,21 @@ class TestTurns(CompanionTest):
         ws.send_json({"type": "cancel", "turn_id": "t1"})
         ws.send_json({"type": "ping", "t": 3})
         self.assertEqual(receive(ws), {"type": "pong", "t": 3})
+
+    def test_a_turn_with_no_model_to_ask_says_what_to_do(self):
+        """The likeliest failure of a new install, or of a day Ollama didn't
+        start: the desk is its owner's, who can put it right."""
+        for wrong, says in ((OllamaAway("refused"), "I can't reach Ollama"),
+                            (ModelMissing("gemma4-fritz", "model 'gemma4-fritz' not found"), "`gemma4-fritz`")):
+            with self.subTest(says):
+                self.use(FakeAskStuff(fail=wrong))
+                ws, _ = self.desk()
+                with self.assertLogs("bot_adapters", level="ERROR"):
+                    error = self.turn(ws, "t1")[1]
+                self.assertEqual((error["type"], error["code"]), ("error", "turn_failed"))
+                self.assertIn(says, error["text"])
+                self.assertNotIn("go to plan", error["text"])
+                self.assertRegex(error["text"], r"\(ref `\w+`\)$")
 
     def test_a_failed_turn_is_an_error_in_fritz_s_words(self):
         self.use(FakeAskStuff(fail=RuntimeError(r"secret detail at C:\private\path")))

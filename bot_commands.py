@@ -17,7 +17,7 @@ import httpx
 from discord import app_commands
 from discord.ext import commands
 
-from bot_adapters import fritz_error, run_blocking, split_into_chunks
+from bot_adapters import fritz_error, run_blocking, split_into_chunks, why_not
 from cards import draw_cards, get_remaining_card_number, reload_deck
 from document_engine import query_documents
 import discord_answers
@@ -1738,7 +1738,7 @@ class FritzCommands(commands.Cog):
             # until Discord timed it out.
             # record=False — see the note in gen_slash.
             discord_status.LINE.doubt()
-            await _reply_error(interaction, "discord_commands.voice", e, record=False)
+            await _reply_error(interaction, "discord_commands.voice", e, note=why_not(e), record=False)
             await coming
             return
         try:
@@ -1748,12 +1748,12 @@ class FritzCommands(commands.Cog):
                     await say(interaction, chunk, ephemeral=False)
                 await coming
                 return
-            why_not = await coming
-            if why_not is None or isinstance(why_not, discord_voice.NotNow):
+            kept_out = await coming
+            if kept_out is None or isinstance(kept_out, discord_voice.NotNow):
                 sound = await run_blocking(speech.for_a_channel, said)
                 # They, or he, may be somewhere else by now.
-                why_not = await self._come(interaction)
-            if why_not is None:
+                kept_out = await self._come(interaction)
+            if kept_out is None:
                 before, begun = interaction.guild.voice_client.say(sound)
                 in_turn = f", after the {'one' if before == 1 else before} before it" if before else ""
                 answer = await say(interaction, f"Playing voice for: '{_echo(message)}'{in_turn}", ephemeral=False)
@@ -1762,7 +1762,7 @@ class FritzCommands(commands.Cog):
                 with contextlib.suppress(discord.HTTPException):
                     await answer.edit(content="I could not say it in the channel after all, so I send it instead, sir.")
             else:
-                answer = await say(interaction, f"{why_not} I send it instead.", ephemeral=False)
+                answer = await say(interaction, f"{kept_out} I send it instead.", ephemeral=False)
             sound = await run_blocking(voice_message.ogg_opus, said)
             # In reply to that, and not as it: this command was put off.
             if not (sound and interaction.channel

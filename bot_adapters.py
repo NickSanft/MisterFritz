@@ -133,6 +133,15 @@ _ERROR_COPY = (
 )
 
 
+def why_not(exc: BaseException, *, owner: bool = False) -> str | None:
+    """What to say of a turn that `exc` ended, as fritz_error's `note`, where
+    his model couldn't be asked at all (ollama_recovery.CannotThink): to his
+    `owner`, how to put it right; to anybody else, only that he can't think
+    just now. None for any other failure, which has the usual words. By name,
+    so that this module needs neither Ollama nor LangChain."""
+    return getattr(exc, "to_owner" if owner else "to_anyone", None)
+
+
 def fritz_error(operation: str, exc: BaseException | None = None, *,
                 note: str | None = None, record: bool = True) -> str:
     """Record `exc` and return user-facing copy in Mister Fritz's voice.

@@ -185,7 +185,7 @@ class TestARepliedAnswer(Asked):
         """Whatever came of it: he had stopped, was done, or failed."""
         self.takes, self.stopped = 31, True
         for answer in ({**self.answer, "interrupted": True}, self.answer, ConnectionError("no model")):
-            with self.subTest(answer=answer), patch.object(main_discord, "fritz_error", lambda *_: "Alas."):
+            with self.subTest(answer=answer), patch.object(main_discord, "fritz_error", lambda *_, **__: "Alas."):
                 self.answer = answer
                 self.assertEqual(await self.ask(), ["send", "edit"])
 
