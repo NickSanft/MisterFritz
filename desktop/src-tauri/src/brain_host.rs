@@ -1116,10 +1116,47 @@ impl Desk {
 
 static DESK: OnceLock<Desk> = OnceLock::new();
 
-/// At start, before a window can ask what to connect with: find the brain
-/// beside him, and run it if the owner has him do so. `heard` hears each
-/// change of how it stands, on a thread of its own.
+/// Opened once, for whoever waits at it and whoever comes after.
+struct Gate {
+    open: Mutex<bool>,
+    opened: Condvar,
+}
+
+impl Gate {
+    const fn new() -> Self {
+        Self { open: Mutex::new(false), opened: Condvar::new() }
+    }
+
+    fn pass(&self) {
+        drop(self.opened.wait_while(lock(&self.open), |open| !*open));
+    }
+}
+
+/// Opens it when dropped, whichever way that comes about.
+struct Opens<'a>(&'a Gate);
+
+impl Drop for Opens<'_> {
+    fn drop(&mut self) {
+        *lock(&self.0.open) = true;
+        self.0.opened.notify_all();
+    }
+}
+
+/// Open once [`init`] is over, whatever it found.
+static LOOKED: Gate = Gate::new();
+
+/// Waits until it is known whether there is a brain beside him to run.
+/// Tauri makes his windows before it has the app set up, so their pages may
+/// ask what turns on that (`hosting`) before `init` has run. Never on the
+/// main thread, which runs it.
+pub fn once_looked_for() {
+    LOOKED.pass();
+}
+
+/// At start: find the brain beside him, and run it if the owner has him do
+/// so. `heard` hears each change of how it stands, on a thread of its own.
 pub fn init(version: String, heard: impl Fn(&Status) + Send + 'static) {
+    let _looked = Opens(&LOOKED);
     let exe = std::env::current_exe().ok();
     let Some(pack) = Pack::find(exe.as_deref(), cfg!(debug_assertions), std::env::var_os(PACK_ENV)) else {
         tracing::info!("his brain: none beside him to run");
@@ -2105,6 +2142,37 @@ mod tests {
         assert_eq!(set_hosted(true), Err(NO_PACK.to_owned()));
         assert_eq!(restart(), Err(NO_PACK.to_owned()));
         assert!(!wanted(), "a refusal changes nothing");
+    }
+
+    /// Somebody there before it opens waits, and nobody after; a start that
+    /// goes wrong opens it too, or Settings would never show anything.
+    #[test]
+    fn a_page_that_asks_too_soon_waits_until_he_was_looked_for() {
+        let gate = Gate::new();
+        let passed = std::sync::atomic::AtomicUsize::new(0);
+        let count = || passed.load(std::sync::atomic::Ordering::SeqCst);
+        std::thread::scope(|s| {
+            for _ in 0..2 {
+                s.spawn(|| {
+                    gate.pass();
+                    passed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                });
+            }
+            std::thread::sleep(Duration::from_millis(50));
+            assert_eq!(count(), 0);
+            let went_wrong = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                let _looked = Opens(&gate);
+                assert_eq!(count(), 0, "not before it is over");
+                std::panic::resume_unwind(Box::new(()));
+            }));
+            assert!(went_wrong.is_err());
+        });
+        assert_eq!(count(), 2);
+        gate.pass();
+        // Before the first way out of it.
+        let all = include_str!("brain_host.rs").replace("\r\n", "\n");
+        let init = &all[all.find("\npub fn init(").unwrap()..];
+        assert_eq!(init.lines().nth(2).unwrap().trim(), "let _looked = Opens(&LOOKED);");
     }
 
     /// A live check, by hand, with a real pack:

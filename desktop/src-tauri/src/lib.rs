@@ -1191,7 +1191,7 @@ async fn avatar_stoppable(app: AppHandle, webview: tauri::Webview, on: bool) -> 
 #[tauri::command]
 async fn brain_host_status(webview: tauri::Webview) -> Result<brain_host::Status, String> {
     from_the_control(webview.label())?;
-    Ok(brain_host::status())
+    once_looked_for(brain_host::status).await
 }
 
 /// Settings › Brain's *Where his brain runs*: on this PC, run by Fritz, or
@@ -1224,6 +1224,17 @@ async fn waiting<T: Send + 'static, E: From<String> + Send + 'static>(
     tauri::async_runtime::spawn_blocking(work)
         .await
         .unwrap_or_else(|e| Err(format!("That didn't come to an end: {e}").into()))
+}
+
+/// What turns on whether Fritz runs his brain, for a page: his windows are
+/// made before the app is set up, so it may ask before that is known, and
+/// would be told that he doesn't. Settings showed the first run for it.
+async fn once_looked_for<T: Send + 'static>(ask: impl FnOnce() -> T + Send + 'static) -> Result<T, String> {
+    waiting(move || {
+        brain_host::once_looked_for();
+        Ok(ask())
+    })
+    .await
 }
 
 /// Settings › Brain's *Bring over what he knows* (bring.rs): how it stands.
@@ -1977,8 +1988,8 @@ fn halfway(first_run: &settings::FirstRun) -> bool {
 
 /// Where the control window's page scrolls to once it has loaded.
 #[tauri::command]
-async fn control_opening() -> Option<&'static str> {
-    opening(std::env::var(SHOW_SETTINGS_ENV).ok().as_deref(), token_present(), left_halfway())
+async fn control_opening() -> Result<Option<&'static str>, String> {
+    once_looked_for(|| opening(std::env::var(SHOW_SETTINGS_ENV).ok().as_deref(), token_present(), left_halfway())).await
 }
 
 /// Show the control window and give it the keyboard (it is an ordinary
@@ -2372,8 +2383,8 @@ fn from_the_avatar(label: &str) -> Result<(), String> {
 
 /// Whether there is a token, for the control window (never the token).
 #[tauri::command]
-async fn get_token_present() -> bool {
-    token_present()
+async fn get_token_present() -> Result<bool, String> {
+    once_looked_for(token_present).await
 }
 
 /// Save the token the owner pasted (checked: `companion::token_from`), and
@@ -3001,8 +3012,8 @@ async fn prompt_ready(app: AppHandle, webview: tauri::Webview) -> Result<(), Str
 
 /// The link now, for a window that opens after the last report.
 #[tauri::command]
-async fn companion_status() -> companion::CompanionStatus {
-    link_here()
+async fn companion_status() -> Result<companion::CompanionStatus, String> {
+    once_looked_for(link_here).await
 }
 
 /// The owner's Reconnect: the avatar's page asks for its config again and
@@ -3192,8 +3203,9 @@ pub fn run() {
             {
                 tracing::warn!(error = %e, "couldn't start the look at the Startup folder");
             }
-            // Before any window asks what to connect with. Once his brain
-            // answers, his page is told to connect now: its own tries may
+            // Before the avatar's window, which asks what to connect with;
+            // the windows made already wait for it (once_looked_for). Once
+            // his brain answers, his page is told to connect now: its own tries may
             // have come to a long wait, and the port is new at every start.
             let h = handle.clone();
             hearing::clear_unfinished(&brain_host::home());
@@ -3615,6 +3627,29 @@ mod tests {
         let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
         assert_eq!(body.lines().count(), 3, "{body}");
         assert!(body.contains("    from_the_control(webview.label())?;\n    tour_host::start(&app, carry_on)"), "{body}");
+    }
+
+    /// Settings' page is made before the app is set up, and asks as it
+    /// loads: told before it was known that Fritz runs his brain, it opened
+    /// at the first run, for somebody long past it.
+    #[test]
+    fn what_turns_on_who_runs_his_brain_is_told_once_that_is_known() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let body = |of: &str| {
+            let at = all.find(&format!("\n{of}(")).unwrap_or_else(|| panic!("{of}"));
+            &all[at..at + all[at..].find("\n}\n").unwrap()]
+        };
+        for command in ["control_opening", "get_token_present", "brain_host_status", "companion_status"] {
+            assert!(body(&format!("async fn {command}")).contains("    once_looked_for("), "{command}");
+        }
+        let waits = ["waiting(move || {", "brain_host::once_looked_for();", "Ok(ask())"];
+        assert!(waits.map(|step| body("async fn once_looked_for<T: Send + 'static>").find(step).expect(step)).is_sorted());
+        // The avatar's window asks for its config, which isn't held up: it
+        // is made after.
+        assert!(all.find("            brain_host::init(").unwrap() < all.find("            overlay_windows::init(app);").unwrap());
+        let config: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let made: Vec<_> = config["app"]["windows"].as_array().unwrap().iter().map(|w| w["label"].as_str().unwrap()).collect();
+        assert!(!made.contains(&crate::OVERLAY_LABEL), "{made:?}");
     }
 
     /// The show at start goes through the wait, never straight to the
@@ -4570,7 +4605,7 @@ mod tests {
         let report = body("async fn companion_report(");
         assert!(report.contains("let _ = app.emit(COMPANION_STATUS_EVENT, link_now(s.clone()));\n    tray::retip(&app);"), "{report}");
         assert!(body("fn companion_page_gone(").contains("tell_link(app);"));
-        assert!(body("async fn companion_status(").contains("link_here()"));
+        assert!(body("async fn companion_status(").contains("(link_here)"));
         // Never the bare report: every emit of the link goes through link_now.
         assert_eq!(code.matches("emit(COMPANION_STATUS_EVENT, link_now(s.clone()))").count(), 1);
         assert_eq!(code.matches("emit(COMPANION_STATUS_EVENT, link_here())").count(), 1);
