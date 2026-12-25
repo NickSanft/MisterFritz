@@ -28,7 +28,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 |---|---|
 | Conversational AI | Witty butler-like responses via local Ollama LLMs |
 | Per-user Memory | Conversation summaries stored and retrieved from ChromaDB |
-| Document RAG | Query local Word/PDF documents with `/lore` |
+| Document RAG | Query local Word/PDF documents with `/lore`, or by asking: yours alone, unless you share them |
 | Web Integration | Live web search (DuckDuckGo) and website scraping |
 | Image Generation | Text-to-image via Stable Diffusion XL (GPU-accelerated, long-prompt capable) |
 | Voice Synthesis | Speaks on Discord as he can at your desk (Kokoro, on the processor), or with Coqui XTTS v2: in a voice channel, or as a voice message, with which he answers a voice note too |
@@ -51,7 +51,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 |---|---|
 | `/ask <prompt>` | Ask him anything, wherever you are: only you see the answer, unless you turn `private` off. `file` takes a picture, a recording or a small text file |
 | `/hello` | Greet the bot |
-| `/lore <query>` | Search local RAG documents |
+| `/lore <query>` | Search the documents in `input/`: yours alone, unless you share them (`DOCUMENTS_SHARED`) |
 | `/gen <prompt>` | Generate an image from a text description. A plainly adult one he declines |
 | `/voice <message>` | He answers aloud: in the voice channel you are in, which he joins for it, or else in a voice message |
 | `/join` / `/leave` | Join the voice channel you are in, or leave it. When he can't, he says why. While he is there, what you ask him in that channel's own chat, by a mention or a reply, he answers aloud in the channel as well. He leaves by himself once only bots are left there, or after five minutes with nothing to say (ten seconds, where he came for `/voice` alone) |
@@ -484,6 +484,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 |---|---|---|
 | `DOC_STORAGE_DESCRIPTION` | `anything you don't know about.` | Hint for when the agent queries documents |
 | `DOC_FOLDER` | `./input` | Directory watched for RAG documents |
+| `DOCUMENTS_SHARED` | `false` | Whether everybody who can talk to him may have those documents searched, or you alone (`ROOT_USER`, by any account linked to it). Shared, whoever asks may be told what is in them, on Discord too. Not shared, `/lore` in a server is answered for your eyes only, and refuses everybody else; what you ask him yourself in a channel he still answers there. |
 | `DOC_MAX_FILE_MB` | `100` | Largest file the watched folder will hand to a document parser. The parsers are the only place Fritz reads a format he did not write, and pypdf's advisory history is almost entirely malformed-input denial of service — so this bounds what an unknown document can make one allocate. An over-sized file is skipped and logged, and is **not** recorded as indexed, so shrinking it is enough to have it picked up. It does not stop a small crafted file from sending a parser into a loop. |
 | `AUTO_DOWNLOAD_NLTK` | unset (`unstructured` treats that as true) | Read by `unstructured`, not by Fritz. Importing its tokenizer downloads two nltk corpora, so ingesting one `.docx` reaches the network. The Docker image bakes the corpora and sets this to `false`. Set it `false` natively only if you already have `punkt_tab` and `averaged_perceptron_tagger_eng` — without them, ingesting a `.docx` or `.xlsx` raises `LookupError`. |
 | `CHROMA_DB_PATH` | `./chroma_store` | ChromaDB persistence path. Treat it as code rather than data: Chroma builds an embedding function named in a collection's own schema and calls it on every write, so a store from somewhere else can decide where your text is sent. Fritz refuses one that names an embedder. |
@@ -948,7 +949,7 @@ The identity cookie is HMAC-signed (so it can't be tampered to impersonate anoth
 | **New conversation** | A header button resets just this thread's context (calls `forget_conversation`). Your memories and schedules are untouched. |
 | **Image analysis** | Drag an image anywhere onto the chat, or click 📎, then send a message — Fritz analyses it with the vision model. |
 | **Inline images** | Images Fritz generates render directly in his reply bubble. |
-| **Document upload** | **Not on this surface.** It lives on the admin panel's Documents page (`POST /documents/upload`) behind `ADMIN_PANEL_PASSWORD` — `DOC_FOLDER` is the shared corpus every user's RAG answers come from, so a privilege decision cannot be made from a name the user chose for themselves at the chat login. |
+| **Document upload** | **Not on this surface.** It lives on the admin panel's Documents page (`POST /documents/upload`) behind `ADMIN_PANEL_PASSWORD` — `DOC_FOLDER` holds the owner's documents, and everybody's RAG answers once they are shared, so a privilege decision cannot be made from a name the user chose for themselves at the chat login. |
 
 The chat requires JavaScript. The old synchronous `POST /chat/send` fallback was removed: it was a second copy of the render wiring that had already drifted from the streaming path, and nothing proved a real no-JS browser worked through it.
 
@@ -1209,7 +1210,7 @@ While *Public Bot* is on, under *Bot* on his page in the [Discord Developer Port
 He says nothing for the first five seconds, as he may not be heard before that. `/join` says what is in the way, and `/health` whether a part is missing: *Voice channels* there, and in the log at every start. Discord takes only voice calls encrypted from end to end since 1 March 2026, which need discord.py 2.7.1 and `davey`, so after an update run `pip install -r requirements.txt` (or `pip install .`) again. `davey` has to stay below 0.2: with a later one he joins, and all he plays is silence. His role needs *Connect* and *Speak*, and *Send Voice Messages* to send one, which a server that invited him before has to grant by hand. On Linux he also needs the system's Opus (`apt install libopus0`); on Windows it comes with discord.py. `python scripts/try_discord_voice.py` lists the channels he could join; with a channel's number after it, and you in that channel, he joins it, waits a few seconds, plays some notes and says whether they were encrypted. With `--message` before the number of any channel he can write in, he sends the notes there as a voice message under a line of words, and says whether Discord took it for one. Neither needs his voice.
 
 **No documents found by `/lore`**
-Add supported files (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`) to the `input/` folder. The engine watches for changes and indexes automatically.
+Add supported files (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`) to the `input/` folder. The engine watches for changes and indexes automatically. If he says they are his owner's own, or in the web chat finds nothing, he doesn't know you for the owner there: link that account to yours with `IDENTITY_LINKS`, or share them (`DOCUMENTS_SHARED`).
 
 **Chroma DB "database is locked" or "could not acquire lock"**
 Another process is holding the Chroma store — usually a previous bot instance that didn't exit cleanly. Stop all `python main_discord.py` processes, then restart. If it persists, delete `chroma_store/chroma.sqlite3-wal` and `chroma.sqlite3-shm` (the WAL files) — the main DB is safe.

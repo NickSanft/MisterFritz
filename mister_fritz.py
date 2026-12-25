@@ -39,6 +39,7 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph import StateGraph, add_messages
 
 from agent_tools import (
+    DOCUMENTS_LINE,
     GW2_REFUSING,
     EVENT_LINE,
     NOT_THIS_TURN,
@@ -60,6 +61,7 @@ from agent_tools import (
     make_relay_tool,
     make_schedule_message_tool,
     propose_event,
+    search_documents,
     search_memories_internal,
     update_user_profile,
 )
@@ -1561,6 +1563,9 @@ def _per_user_tools(user_id: str, *, surface: str | None = None,
     them: the agent cache key's part, as a decision that changes the tools
     must change the key. The one place such tools are given.
 
+    The documents are the owner's, unless they share them
+    (fritz_utils.may_search_documents).
+
     desk_note is the owner's alone, and only from a brain set to serve
     desks (the companion on, with its token, and the admin panel it is
     served by, which starts only with its password): with none, a note
@@ -1582,6 +1587,8 @@ def _per_user_tools(user_id: str, *, surface: str | None = None,
     takes a new rev. Closed, it adds nothing, so the key is the one a person
     without GW2 has. In a try of its own: a fault costs GW2 alone."""
     tools: dict[str, tuple[BaseTool, str]] = {}
+    if fritz_utils.may_search_documents(user_id):
+        tools["search_documents"] = (search_documents, DOCUMENTS_LINE)
     owner = bool(user_id) and user_id == fritz_utils.ROOT_USER
     serves_desks = (fritz_utils.COMPANION_ENABLED and bool(fritz_utils.COMPANION_TOKEN)
                     and bool(fritz_utils.ADMIN_PANEL_PASSWORD))

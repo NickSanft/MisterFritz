@@ -5,7 +5,8 @@ import fixture from "../../avatar/wire.fixture.json";
 import type { BrainHost } from "../api";
 import type { Choices, Failed, Place } from "../setup";
 import { DONE, fakeSetup, PARIS, STATUS } from "../setupFake";
-import { BACK_MS, You, ZONE_REST_MS } from "./You";
+import { BACK_MS } from "../choosing";
+import { You, ZONE_REST_MS } from "./You";
 import { waits } from "../waits";
 
 const settle = () => new Promise((r) => setTimeout(r, 0));

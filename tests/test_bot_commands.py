@@ -268,6 +268,7 @@ class TestWhatIsTypedArrivesWhole(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(said.startswith("✅") and said.endswith("x…"))
         self.assertEqual(len(manager.add_schedule.call_args.kwargs["prompt"]), 4000, "only what is said back is cut")
 
+    @patch.object(fritz_utils, "DOCUMENTS_SHARED", True)
     async def test_lore_and_gen(self):
         cog = _make_cog()
         with unittest.mock.patch("bot_commands.query_documents", return_value="found") as asked:
@@ -568,6 +569,7 @@ class TestBlockingWorkIsOffloaded(unittest.IsolatedAsyncioTestCase):
         [sent] = interaction.said.await_args_list
         self.assertEqual((sent.args, sent.kwargs["file"].filename), (("Here is your file!",), "test_bot_commands.py"))
 
+    @patch.object(fritz_utils, "DOCUMENTS_SHARED", True)
     async def test_lore_runs_query_documents_off_the_loop(self):
         loop_thread = threading.get_ident()
         seen = {}
@@ -1039,6 +1041,7 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
             with self.subTest():
                 self.assertLessEqual(len(call.args[0]), 2000)
 
+    @patch.object(fritz_utils, "DOCUMENTS_SHARED", True)
     async def test_lore_continuations_do_not_go_to_the_channel(self):
         # channel.send posts detached messages that interleave with other
         # traffic; a follow-up keeps them attached to the interaction.
@@ -1050,6 +1053,7 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
         self.assertGreater(interaction.said.await_count, 1)
         interaction.channel.send.assert_not_awaited()
 
+    @patch.object(fritz_utils, "DOCUMENTS_SHARED", True)
     async def test_lore_drops_the_over_2000_header(self):
         cog = _make_cog()
         interaction = _fake_interaction("someone")
@@ -1107,6 +1111,38 @@ class TestIdentityFromSnowflake(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(":", bot_commands._identity(_fake_interaction("Nick")))
 
 
+class TestTheDocumentsAreTheOwners(unittest.IsolatedAsyncioTestCase):
+    """What the owner keeps in input/ was searched for whoever asked, in any
+    server he is in, and read out to the channel."""
+
+    async def lore(self, *, owner, shared, dm=False):
+        interaction = _fake_interaction("someone")
+        if dm:
+            interaction.guild_id = None
+        with patch.object(fritz_utils, "ROOT_USER", FAKE_IDENTITY if owner else "discord-1"), \
+                patch.object(fritz_utils, "DOCUMENTS_SHARED", shared), \
+                patch("bot_commands.query_documents", return_value="the will") as asked:
+            cog = _make_cog()
+            await cog.lore_slash.callback(cog, interaction, query="q")
+        return asked.called, interaction
+
+    async def test_nobody_elses_question_reaches_them(self):
+        asked, interaction = await self.lore(owner=False, shared=False)
+        self.assertFalse(asked)
+        interaction.response.defer.assert_not_awaited()
+        [refused] = interaction.response.send_message.await_args_list
+        self.assertTrue(refused.kwargs["ephemeral"])
+
+    async def test_the_owners_is_answered_where_nobody_else_reads_it(self):
+        for owner, shared, dm, alone in ((True, False, False, True), (True, False, True, False),
+                                         (True, True, False, False), (False, True, False, False)):
+            with self.subTest(owner=owner, shared=shared, dm=dm):
+                asked, interaction = await self.lore(owner=owner, shared=shared, dm=dm)
+                self.assertTrue(asked)
+                interaction.response.defer.assert_awaited_once_with(thinking=True, ephemeral=alone)
+                interaction.said.assert_awaited_once_with("the will", ephemeral=alone)
+
+
 class TestDeferredCommandsAlwaysAnswer(unittest.IsolatedAsyncioTestCase):
     """A deferred interaction that is never answered leaves the user
     staring at "thinking…" until Discord expires it.
@@ -1117,6 +1153,7 @@ class TestDeferredCommandsAlwaysAnswer(unittest.IsolatedAsyncioTestCase):
     `... or [text]` does not work either: Discord takes no empty message.
     """
 
+    @patch.object(fritz_utils, "DOCUMENTS_SHARED", True)
     async def test_lore_with_an_empty_result_still_sends_something(self):
         cog = _make_cog()
         interaction = _fake_interaction("someone")

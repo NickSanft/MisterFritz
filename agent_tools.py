@@ -1145,6 +1145,10 @@ def make_desk_note_tool(user_id: str) -> BaseTool:
     return desk_note
 
 
+# search_documents, for whom it is for (mister_fritz._per_user_tools).
+DOCUMENTS_LINE = f"Search local documents. Use this for questions about: {DOC_STORAGE_DESCRIPTION}"
+
+
 def get_conversation_tools_description(
     include_file_tools: bool = False,
     extra_tools: dict[str, tuple[BaseTool, str]] | None = None,
@@ -1161,7 +1165,6 @@ def get_conversation_tools_description(
         "roll_dice": (roll_dice, "Roll different types of dice."),
         "search_memories": (search_memories, "Returns a JSON payload of stored memories you have had with a user based on a search term."),
         "save_memory": (save_memory, "Proactively save a fact, preference, or personal detail about the user for future conversations."),
-        "search_documents": (search_documents, f"Search local documents. Use this for questions about: {DOC_STORAGE_DESCRIPTION}"),
         "generate_image": (generate_image, "Generates an image based on a given prompt."),
         "analyze_image": (analyze_image, "Looks once more at the images that came with this message. You are told what is in them with it: "
                                          "use this for a question that doesn't answer. It knows where they are."),

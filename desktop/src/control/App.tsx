@@ -1076,7 +1076,7 @@ function Page(props: { failures: Failures }): JSX.Element {
             <Show when={hostsHim()}>
               <HisData
                 setup={setup}
-                up={host()?.state === "running"}
+                host={host()}
                 openDocuments={() => void attempt("documents", "open his documents", () => openFolder("documents"))}
               />
             </Show>

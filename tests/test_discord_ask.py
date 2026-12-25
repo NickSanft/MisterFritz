@@ -464,7 +464,7 @@ class TestTheCommand(AskCase):
 
     async def test_help_begins_with_it(self):
         discord_answers.learn(as_synced(self.bot))
-        first, *_ = bot_commands._help_commands(self.bot.tree, admin=False, in_dm=False)
+        first, *_ = bot_commands._help_commands(self.bot.tree, admin=False, in_dm=False, documents=True)
         self.assertRegex(first, r"^• </ask:\d+> — ")
         await self.cog.help_slash.callback(self.cog, self.interaction())
         self.assertRegex(self.sent["data"]["embeds"][0]["fields"][0]["value"], r"\n• </ask:\d+> — ")

@@ -140,6 +140,10 @@ def _find_binary(name: str, fallback: str) -> str:
 # ---------------------------------------------------------------------------
 
 DOC_FOLDER = os.environ.get("DOC_FOLDER", "./input")
+# Whether everybody who can talk to him may have those documents searched, or
+# ROOT_USER alone (may_search_documents): put there by them, read out to
+# whoever asked in a server.
+DOCUMENTS_SHARED: bool = os.environ.get("DOCUMENTS_SHARED", "false").lower() in ("1", "true", "yes")
 CHROMA_DB_PATH = os.environ.get("CHROMA_DB_PATH", "./chroma_store")
 # Parent directory for per-user sandboxed workspaces created via /workspace enable.
 # Each enabled user gets their own subdirectory WORKSPACES_ROOT/<user_id>/.
@@ -1287,6 +1291,12 @@ def thread_id_for(user_id: str, channel_key: str | None = None) -> str:
     if not THREADS_PER_CHANNEL or not channel_key:
         return user_id
     return f"{user_id}#{safe_user_token(str(channel_key))}"
+
+
+def may_search_documents(user_id: str | None) -> bool:
+    """Whether `user_id` may have what is in DOC_FOLDER searched: ROOT_USER,
+    by any account linked to them, and everybody else once it is shared."""
+    return DOCUMENTS_SHARED or (bool(user_id) and resolve_identity(user_id) == ROOT_USER)
 
 
 def is_admin(user_id: str | None, display_name: str | None = None) -> bool:

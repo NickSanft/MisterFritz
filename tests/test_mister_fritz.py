@@ -1512,8 +1512,8 @@ class TestTheOwnersDeskNote(unittest.TestCase):
 
     def test_only_the_owner_is_offered_it(self):
         tools, decided = mister_fritz._per_user_tools("discord-1")
-        self.assertEqual(set(tools), {"desk_note"})
-        self.assertEqual(decided, ("desk_note",))
+        self.assertEqual(set(tools), {"search_documents", "desk_note"})
+        self.assertEqual(decided, ("search_documents", "desk_note"))
         self.assertEqual(tools["desk_note"][1], mister_fritz.DESK_NOTE_LINE)
         for other in ("discord-2", "web-discord-1", ""):
             self.assertEqual(mister_fritz._per_user_tools(other), ({}, ()), other)
@@ -1531,7 +1531,19 @@ class TestTheOwnersDeskNote(unittest.TestCase):
             with patch.object(fritz_utils, "COMPANION_ENABLED", enabled), \
                     patch.object(fritz_utils, "COMPANION_TOKEN", token), \
                     patch.object(fritz_utils, "ADMIN_PANEL_PASSWORD", password):
-                self.assertEqual(mister_fritz._per_user_tools("discord-1"), ({}, ()), (enabled, token, password))
+                self.assertNotIn("desk_note", mister_fritz._per_user_tools("discord-1")[1], (enabled, token, password))
+
+    def test_the_documents_are_the_owners_unless_shared(self):
+        """By whichever account of theirs is linked. Anybody else's turn has
+        no tool that looks in them, and once they are shared, has."""
+        with patch.object(fritz_utils, "IDENTITY_LINKS", {"desktop-nick-pc": "discord-1"}):
+            for shared in (False, True):
+                with patch.object(fritz_utils, "DOCUMENTS_SHARED", shared):
+                    offered = {who: "search_documents" in mister_fritz._offered_to({"user_id": who}).tools
+                               for who in ("discord-1", "desktop-nick-pc", "discord-2", "web-discord-1", "")}
+                self.assertEqual(offered, {"discord-1": True, "desktop-nick-pc": True, "discord-2": shared,
+                                           "web-discord-1": shared, "": shared})
+        self.assertNotIn("search_documents", mister_fritz.get_conversation_tools_description(), "nor by the way")
 
     def _turn(self, user_id):
         built = []

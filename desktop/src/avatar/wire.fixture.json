@@ -1228,7 +1228,8 @@
     { "place": { "name": "Paris, Île-de-France, France", "latitude": 48.85, "longitude": 2.35 } },
     { "place": null },
     { "unit": "celsius" },
-    { "gw2": true }
+    { "gw2": true },
+    { "documents": true }
   ],
   "gw2Permissions": ["account", "characters", "inventories", "builds", "progression", "unlocks", "wallet", "tradingpost"],
   "bringSamples": {
@@ -1269,7 +1270,7 @@
       "token": "no",
       "bot": null,
       "owner": null,
-      "choices": { "timeZone": null, "place": null, "unit": "fahrenheit", "gw2": false }
+      "choices": { "timeZone": null, "place": null, "unit": "fahrenheit", "gw2": false, "documents": false }
     },
     "done": {
       "card": {
@@ -1307,7 +1308,8 @@
         "timeZone": "Europe/Paris",
         "place": { "name": "Paris, Île-de-France, France", "latitude": 48.85, "longitude": 2.35 },
         "unit": "celsius",
-        "gw2": true
+        "gw2": true,
+        "documents": true
       }
     },
     "downloading": {

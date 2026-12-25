@@ -2,8 +2,7 @@
  * A few of his settings, for a brain Fritz runs (plan 19, I5): the time zone
  * he keeps, where his weather is for, the units, and whether the owner plays
  * Guild Wars 2: rows, for the first run's step and for Settings › About you
- * (AboutYou.tsx) to put in a panel. Each is kept as it is chosen, and he starts anew to read it; given
- * his brain, a row under them says so, and when he is back (plan 22, R9).
+ * (AboutYou.tsx) to put in a panel, each kept as it is chosen (choosing.tsx).
  * A time zone arrowed to on the closed list is kept once the keys rest, on
  * Enter or on leaving it, so he isn't started again for each zone passed.
  *
@@ -11,20 +10,18 @@
  * weather from: the shell asks, on a press, and which of the towns it is is
  * the owner's to say.
  */
-import { createEffect, createMemo, createSignal, For, on, onCleanup, Show, type JSX } from "solid-js";
+import { createEffect, createMemo, createSignal, For, onCleanup, Show, type JSX } from "solid-js";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Toggle } from "../../divora/components/Toggle";
 import type { BrainHost } from "../api";
-import { Act, createRefusals, Row } from "../layout";
-import type { Choice, Choices, Place, Unit } from "../setup";
+import { createChoosing } from "../choosing";
+import { Act, Row } from "../layout";
+import type { Choice, Place, Unit } from "../setup";
 import type { SetupStore } from "../setupStore";
 import { placeName, zonesByRegion } from "../setupView";
-import { hostLines } from "../view";
 
 /** How long the keys rest on the time zone list before the zone is kept. */
 export const ZONE_REST_MS = 1500;
-/** How long "He's back" stays under the rows. */
-export const BACK_MS = 10_000;
 /** The keys that move a closed list's choice, a change for each. A zone
  * picked from the opened list (Alt+Down, F4, Space) is none of them: its
  * keys and clicks go to the list, not here, and it is kept at once. */
@@ -47,61 +44,7 @@ export function You(props: {
   host?: BrainHost | null;
 }): JSX.Element {
   const { setup } = props;
-  /** Why what was chosen on a row isn't so. */
-  const refused = createRefusals<keyof Choices>();
-  /** Where his restart for what was chosen here is: sent (not yet
-   * answered, so a refusal shows nothing of it), kept (he is to go),
-   * under way, or done (he is back). Null before anything is chosen, a
-   * while after he is back, and once something else stops him then: it is
-   * no restart of this row's. */
-  const [restart, setRestart] = createSignal<"sent" | "kept" | "under way" | "done" | null>(null);
-  /** Each choice counted: only the newest one's answer moves the row. */
-  let chosen = 0;
-  let back: ReturnType<typeof setTimeout> | undefined;
-  const choose = async (row: keyof Choices, choice: Choice): Promise<boolean> => {
-    refused.say(row, null);
-    clearTimeout(back);
-    const mine = (chosen += 1);
-    const before = restart() === "done" ? null : restart();
-    setRestart("sent");
-    const no = await setup.choose(choice);
-    refused.say(row, no);
-    if (mine === chosen && restart() === "sent") {
-      // Refused, nothing was kept, and he isn't started again for it. Kept,
-      // he is to go; gone already, or going, the next he is up is the end.
-      setRestart(no ? before : props.host?.state === "running" ? "kept" : "under way");
-    }
-    return no === null;
-  };
-  createEffect(
-    on(
-      () => props.host?.state,
-      (state) => {
-        const now = restart();
-        if (now === null || state === undefined) return;
-        if (now === "done") {
-          if (state !== "running") setRestart(null);
-          return;
-        }
-        if (state !== "running") setRestart("under way");
-        else if (now === "under way") {
-          setRestart("done");
-          back = setTimeout(() => setRestart(null), BACK_MS);
-        }
-      },
-      { defer: true },
-    ),
-  );
-  onCleanup(() => clearTimeout(back));
-  const restartLine = (): { title: string; desc: string } | null => {
-    const [now, host] = [restart(), props.host];
-    if (now === null || now === "sent" || !host?.hosted || host.state === "off") return null;
-    if (now === "done") return { title: "He's back", desc: "With what you chose." };
-    // Stopped or failed, his own words say so.
-    const said = hostLines(host);
-    if (said && (host.state === "waiting" || host.state === "failed")) return { title: said.title, desc: said.detail };
-    return { title: "Starting his brain again…", desc: "With what you chose. It takes a few seconds." };
-  };
+  const { choose, refused, Restarting } = createChoosing(props);
   const choices = () => setup.status()?.choices ?? null;
 
   // ── The time zone ──
@@ -314,10 +257,7 @@ export function You(props: {
           >
             <Toggle ariaLabel="You play Guild Wars 2" on={his().gw2} onChange={(gw2) => void choose("gw2", { gw2 })} />
           </Row>
-          {/* Always there, so its first words are read out too. */}
-          <div class="row-said" aria-live="polite">
-            <Show when={restartLine()}>{(line) => <Row title={line().title} desc={line().desc} />}</Show>
-          </div>
+          <Restarting />
         </>
       )}
     </Show>

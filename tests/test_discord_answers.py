@@ -199,6 +199,7 @@ class TestHisFirstWordsGoWhereHeWasThinking(DiscordCase):
             self.screen, self.requests = [], []
             with self.subTest(found), patch.object(bot_commands, found, return_value=answer), \
                     patch.object(bot_commands, "_EXPORT_MAX_BYTES", 0), \
+                    patch.object(fritz_utils, "DOCUMENTS_SHARED", True), \
                     patch.object(bot_commands.privacy, "export_user_data", return_value={}):
                 await command.callback(him, self.interaction(), **given)
                 self.assertEqual(self.requests, ["POST callback", "PATCH @original"])
@@ -559,7 +560,15 @@ class TestHelp(DiscordCase):
 
     async def test_an_admins_commands_are_told_to_admins(self):
         self.assertEqual(set(self.names(await self.help(admin=True))) - set(self.names(await self.help())),
-                         {"schedule list_all", "workspace set"})
+                         {"schedule list_all", "workspace set", "lore"}, "the documents are the owner's")
+
+    async def test_the_documents_are_told_of_to_whom_they_are_for(self):
+        for shared in (False, True):
+            with patch.object(fritz_utils, "DOCUMENTS_SHARED", shared):
+                said = await self.help()
+            self.assertEqual("lore" in self.names(said), shared)
+            self.assertEqual("documents" in "".join(f.value for f in said.fields), shared)
+            self.assertNotIn("input/", "".join(f.value for f in said.fields))
 
     async def test_guild_wars_2_to_those_with_a_key(self):
         """The owner's decision (plan 15): nobody else hears of it."""

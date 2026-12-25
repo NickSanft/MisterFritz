@@ -2160,7 +2160,7 @@ class TestTheGateInTheExecutor(_ExecutorCase):
                 patch.object(fritz_utils, "COMPANION_TOKEN", "a-test-token"), \
                 patch.object(fritz_utils, "ADMIN_PANEL_PASSWORD", "a-test-password"):
             self.assertEqual(set(mister_fritz._per_user_tools("discord-1", surface="desk", private=True)[0]),
-                             {"desk_note", "gw2_account", "gw2_wallet", "gw2_prices", "gw2_trading_post"})
+                             {"search_documents", "desk_note", "gw2_account", "gw2_wallet", "gw2_prices", "gw2_trading_post"})
             for broken in ((gw2_store, "status"), (gw2_store, "usable"), (gw2_tools, "make_gw2_tools"),
                            (gw2_tools, "gate")):
                 with self.subTest(broken=broken[1]), \
@@ -2168,7 +2168,7 @@ class TestTheGateInTheExecutor(_ExecutorCase):
                         patch.object(mister_fritz.METRICS, "increment") as counted, \
                         self.assertLogs("mister_fritz", "WARNING") as logs:
                     tools, decided = mister_fritz._per_user_tools("discord-1", surface="desk", private=True)
-                self.assertEqual((set(tools), decided), ({"desk_note"}, ("desk_note",)))
+                self.assertEqual((set(tools), decided), ({"search_documents", "desk_note"}, ("search_documents", "desk_note")))
                 counted.assert_called_once_with("gw2.gate_failed")
                 self.assertEqual(logs.output, ["WARNING:mister_fritz:gw2: the gate failed (OperationalError); "
                                                "no Guild Wars 2 this turn"])

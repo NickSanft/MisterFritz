@@ -320,12 +320,20 @@ pub struct Choices {
     pub unit: Option<Unit>,
     /// He may look at a Guild Wars 2 account.
     pub gw2: bool,
+    /// He looks in the owner's documents for anyone who asks.
+    pub documents: bool,
 }
 
 impl Choices {
     fn of(env: &str) -> Self {
-        let gw2 = env_file::get(env, GW2).is_some_and(|on| ["1", "true", "yes"].contains(&on.to_lowercase().as_str()));
-        Self { time_zone: env_file::get(env, ZONE).filter(|z| !z.is_empty()), place: Place::of(env), unit: Unit::of(env), gw2 }
+        let on = |name| env_file::get(env, name).is_some_and(|on| ["1", "true", "yes"].contains(&on.to_lowercase().as_str()));
+        Self {
+            time_zone: env_file::get(env, ZONE).filter(|z| !z.is_empty()),
+            place: Place::of(env),
+            unit: Unit::of(env),
+            gw2: on(GW2),
+            documents: on(DOCUMENTS),
+        }
     }
 }
 
@@ -337,6 +345,7 @@ pub enum Choice {
     Place(Option<Place>),
     Unit(Unit),
     Gw2(bool),
+    Documents(bool),
 }
 
 impl Choice {
@@ -362,6 +371,7 @@ impl Choice {
             }
             Self::Unit(unit) => vec![(UNIT, unit.name().to_owned())],
             Self::Gw2(on) => vec![(GW2, on.to_string())],
+            Self::Documents(on) => vec![(DOCUMENTS, on.to_string())],
         })
     }
 }
@@ -371,6 +381,7 @@ const LATITUDE: &str = "WEATHER_LATITUDE";
 const LONGITUDE: &str = "WEATHER_LONGITUDE";
 const UNIT: &str = "WEATHER_UNIT";
 const GW2: &str = "GW2_ENABLED";
+const DOCUMENTS: &str = "DOCUMENTS_SHARED";
 /// What the place is called, after where it is: `48.85,2.35 Paris, …`. For
 /// the pages, and for the brain to send with the weather, its card to name
 /// the town (fritz_utils.weather_place_name, which reads it as Place::of).
@@ -1109,7 +1120,7 @@ mod tests {
             assert!(steps.contains(&format!("    \"{step}\": lambda asked, say: ")), "{step}");
         }
         let utils = include_str!("../../../fritz_utils.py");
-        for name in [THINKING, FAST, VISION, LINKS, ROOT_USER, ZONE, GW2, "DOC_FOLDER"] {
+        for name in [THINKING, FAST, VISION, LINKS, ROOT_USER, ZONE, GW2, DOCUMENTS, "DOC_FOLDER"] {
             assert!(utils.contains(&format!("\"{name}\"")), "{name}");
         }
         for (name, default) in [(LATITUDE, UNSAID.0), (LONGITUDE, UNSAID.1), (UNIT, "fahrenheit")] {
@@ -1268,18 +1279,20 @@ mod tests {
     fn what_is_chosen_is_his_at_his_next_start() {
         let s = Set::new("choices", Told::default());
         s.setup.choose(Choice::TimeZone(None)).unwrap();
-        let first = Choices { time_zone: None, place: None, unit: Some(Unit::here()), gw2: false };
+        let first = Choices { time_zone: None, place: None, unit: Some(Unit::here()), gw2: false, documents: false };
         assert_eq!(s.setup.status().choices, first, "nowhere, until it is chosen");
         s.setup.choose(Choice::TimeZone(Some("America/Argentina/Buenos_Aires".into()))).unwrap();
         s.setup.choose(Choice::Place(Some(paris()))).unwrap();
         s.setup.choose(Choice::Unit(Unit::Celsius)).unwrap();
         s.setup.choose(Choice::Gw2(true)).unwrap();
+        s.setup.choose(Choice::Documents(true)).unwrap();
         for (name, want) in [
             (ZONE, "America/Argentina/Buenos_Aires"),
             (LATITUDE, "48.85"),
             (LONGITUDE, "2.35"),
             (UNIT, "celsius"),
             (GW2, "true"),
+            (DOCUMENTS, "true"),
         ] {
             assert_eq!(s.env(name).as_deref(), Some(want), "{name}");
         }
@@ -1288,12 +1301,14 @@ mod tests {
             place: Some(Place { latitude: 48.85, ..paris() }),
             unit: Some(Unit::Celsius),
             gw2: true,
+            documents: true,
         };
         assert_eq!(s.setup.status().choices, want);
-        assert_eq!(s.restarted(), 5);
+        assert_eq!(s.restarted(), 6);
         s.setup.choose(Choice::Place(None)).unwrap();
         s.setup.choose(Choice::Unit(Unit::Fahrenheit)).unwrap();
         s.setup.choose(Choice::Gw2(false)).unwrap();
+        s.setup.choose(Choice::Documents(false)).unwrap();
         s.setup.choose(Choice::TimeZone(None)).unwrap();
         assert_eq!(s.setup.status().choices, Choices { unit: Some(Unit::Fahrenheit), ..first });
         assert_eq!((s.env(LATITUDE), s.env(LONGITUDE)), (Some(String::new()), Some(String::new())), "both, or he won't start");
@@ -1339,9 +1354,11 @@ mod tests {
         assert_eq!([u16::from(b'0'), u16::from(b'1'), 0].map(Unit::measured), [Unit::Celsius, Unit::Fahrenheit, Unit::Fahrenheit]);
         let unit = |env: &str| Unit::of(env);
         assert_eq!((unit(""), unit("WEATHER_UNIT=Celsius"), unit("WEATHER_UNIT=kelvin")), (Some(Unit::Fahrenheit), Some(Unit::Celsius), None));
-        for (on, env) in [(true, "GW2_ENABLED=Yes"), (true, "GW2_ENABLED=1"), (false, "GW2_ENABLED=on"), (false, "")] {
-            assert_eq!(Choices::of(env).gw2, on, "{env}");
+        for (on, said) in [(true, "=Yes"), (true, "=1"), (false, "=on"), (false, "=")] {
+            assert_eq!(Choices::of(&format!("{GW2}{said}")).gw2, on, "{said}");
+            assert_eq!(Choices::of(&format!("{DOCUMENTS}{said}")).documents, on, "{said}");
         }
+        assert!(!Choices::of("").gw2 && !Choices::of("").documents);
         assert_eq!(Choices::of("SCHEDULE_TIMEZONE=").time_zone, None);
     }
 
@@ -1753,7 +1770,7 @@ mod tests {
             token: Kept::No,
             bot: None,
             owner: None,
-            choices: Choices { time_zone: None, place: None, unit: Some(Unit::Fahrenheit), gw2: false },
+            choices: Choices { time_zone: None, place: None, unit: Some(Unit::Fahrenheit), gw2: false, documents: false },
         };
         assert_eq!(of(&fresh), samples["fresh"]);
         let done = Status {
@@ -1770,6 +1787,7 @@ mod tests {
                 place: Some(Place { latitude: 48.85, ..paris() }),
                 unit: Some(Unit::Celsius),
                 gw2: true,
+                documents: true,
             },
         };
         assert_eq!(of(&done), samples["done"]);
@@ -1806,6 +1824,7 @@ mod tests {
             Choice::Place(None),
             Choice::Unit(Unit::Celsius),
             Choice::Gw2(true),
+            Choice::Documents(true),
         ];
         assert_eq!(chosen, want);
         assert_eq!(of(&[Unit::Fahrenheit, Unit::Celsius]), fixture["setupUnits"]);

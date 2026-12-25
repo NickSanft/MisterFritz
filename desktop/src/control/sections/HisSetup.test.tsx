@@ -39,7 +39,7 @@ function mount(first: typeof HIS | null = HIS, more: Parameters<typeof fakeSetup
     return (
       <Goes.Provider value={go}>
         <HisModels setup={setup.store} />
-        <HisData setup={setup.store} up={host()?.state === "running"} openDocuments={openDocuments} />
+        <HisData setup={setup.store} host={host()} openDocuments={openDocuments} />
         <HisDiscord setup={setup.store} brain={brain} />
       </Goes.Provider>
     );
@@ -142,6 +142,27 @@ describe("Settings › Documents & data", () => {
     await settle();
     expect(alerts()).toEqual([file]);
     expect([store.openSettings.mock.calls.length, store.openPanel.mock.calls.length]).toEqual([1, 2]);
+  });
+
+  it("keeps his documents for the owner until they are shared, and says he starts again for it", async () => {
+    const his = (documents: boolean) => ({ ...STATUS, choices: { ...STATUS.choices, documents } });
+    const { view, store, setStatus, setHost } = mount(HIS, { status: his(false) });
+    const box = () => view.getByRole("switch", { name: "Others may ask about them" });
+    expect(box()).not.toBeChecked();
+    expect(view.getByText(/for you alone\. On, whoever can talk to him may be told what is in them, on Discord too\.$/)).toBeInTheDocument();
+    fireEvent.click(box());
+    expect(store.choose.mock.calls).toEqual([[{ documents: true }]]);
+    setStatus(his(true));
+    await settle();
+    expect(box()).toBeChecked();
+    setHost(DOWN);
+    setHost(HIS);
+    expect(view.getByText("He's back").closest("section")).toHaveAttribute("id", "data");
+    store.choose.mockResolvedValueOnce("His settings can't be written.");
+    fireEvent.click(box());
+    await settle();
+    expect(store.choose).toHaveBeenLastCalledWith({ documents: false });
+    expect(view.getByRole("alert").closest(".row")!.querySelector(".row-title")).toHaveTextContent("Others may ask about them");
   });
 
   it("has a way to the Restart that has him read his settings file", () => {

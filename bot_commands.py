@@ -636,10 +636,11 @@ def _help_line(names, what: str) -> str:
     return "\u2022 " + " \u00b7 ".join(linked(f"`/{name}`") for name in names) + f" \u2014 {what}"
 
 
-def _help_commands(tree: app_commands.CommandTree, *, admin: bool, in_dm: bool) -> list[str]:
+def _help_commands(tree: app_commands.CommandTree, *, admin: bool, in_dm: bool, documents: bool) -> list[str]:
     """A line for each command he has, made from them, so that none is
-    missing. Not Guild Wars 2's, which is for some alone (_gw2_registered)."""
-    left_out = {"help", "gw2"} | (set() if fritz_utils.RELAY_ENABLED else {"tell"})
+    missing. Not Guild Wars 2's, which is for some alone (_gw2_registered),
+    nor the documents' for whom they aren't."""
+    left_out = {"help", "gw2"} | (set() if fritz_utils.RELAY_ENABLED else {"tell"}) | (set() if documents else {"lore"})
     commands_ = [c for c in tree.get_commands(type=discord.AppCommandType.chat_input) if c.name not in left_out]
     commands_.sort(key=lambda c: _HELP_FIRST.index(c.name) if c.name in _HELP_FIRST else len(_HELP_FIRST))
     lines = []
@@ -1574,9 +1575,10 @@ class FritzCommands(commands.Cog):
             "• Attach an image and I shall analyse it\n"
             "• Send a voice message and I shall transcribe it"
         ), inline=False)
+        documents = fritz_utils.may_search_documents(_identity(interaction))
         embed.add_field(name="Tools at my disposal", value=(
             "• Web search and page scraping\n"
-            "• Local document RAG (drop files in `input/`)\n"
+            + ("• A search of the documents kept on this host\n" if documents else "") +
             "• Per-user memory of past conversations\n"
             "• Image generation and analysis\n"
             "• Dice, the time, and scheduled reminders"
@@ -1584,7 +1586,7 @@ class FritzCommands(commands.Cog):
         admin = fritz_utils.is_admin(canonical_user_id("discord", interaction.user.id),
                                      display_name=interaction.user.name)
         _add_lines(embed, "Slash commands",
-                   _help_commands(self.bot.tree, admin=admin, in_dm=interaction.guild_id is None))
+                   _help_commands(self.bot.tree, admin=admin, in_dm=interaction.guild_id is None, documents=documents))
         gw2 = self.bot.tree.get_command("gw2")
         if gw2 is not None and await _gw2_registered(interaction):
             _add_lines(embed, "Guild Wars 2", _gw2_help(gw2))
@@ -1799,7 +1801,13 @@ class FritzCommands(commands.Cog):
     @app_commands.command(name="lore", description="Search the documents kept on this host")
     @app_commands.describe(query="What to look for in them")
     async def lore_slash(self, interaction: discord.Interaction, query: app_commands.Range[str, 1, 1000]):
-        await interaction.response.defer(thinking=True)
+        if not fritz_utils.may_search_documents(_identity(interaction)):
+            await interaction.response.send_message(
+                "Those are my owner's own papers, and I open them for nobody else.", ephemeral=True)
+            return
+        # Theirs alone to ask about, and to read: not a whole channel's.
+        private = not fritz_utils.DOCUMENTS_SHARED and interaction.guild_id is not None
+        await interaction.response.defer(thinking=True, ephemeral=private)
         logger.info("Lore request: %s", query)
         # The first call also triggers document_engine.initialize_vectorstore(),
         # which walks DOC_FOLDER and ingests the whole corpus — unbounded
@@ -1817,7 +1825,7 @@ class FritzCommands(commands.Cog):
         for chunk in split_into_chunks(original_response) or [
             "The library holds nothing on that, sir."
         ]:
-            await say(interaction, chunk, ephemeral=False)
+            await say(interaction, chunk, ephemeral=private)
 
     # ── Voice channel ─────────────────────────────────────────────────────────
 

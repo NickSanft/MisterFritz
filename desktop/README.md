@@ -685,7 +685,10 @@ runs his brain, as one you run has those in its `.env` and its own folder;
   only read), and takes the key as Settings › About you does.
 
 Settings › Documents & data has three buttons more. *His documents* opens
-the folder he indexes (`DOC_FOLDER`, `input\` beside his `.env`). *His
+the folder he indexes (`DOC_FOLDER`, `input\` beside his `.env`). He looks in
+them for you alone, by whichever account you are linked to him with, until
+*Others may ask about them* is on (`DOCUMENTS_SHARED`): then whoever can talk
+to him may be told what is in them, on Discord too. *His
 settings file*, under *Advanced*, opens his `.env` in Notepad, for the rest of
 what the repository README's table names; *Restart* in Settings › Brain has
 him read it. *His panel*, while he runs, opens his admin panel in your browser

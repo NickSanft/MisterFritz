@@ -1107,7 +1107,7 @@ class TheOwnerAlone(_Loaded):
         self.load()
         with patch.object(fritz_utils, "COMPANION_ENABLED", False):
             tools, decided = mister_fritz._per_user_tools(OWNER)
-            self.assertEqual(set(tools), {*self.NAMES, google_mcp.GLANCE_TOOL},
+            self.assertEqual(set(tools), {"search_documents", *self.NAMES, google_mcp.GLANCE_TOOL},
                              "with no desk served, Google is still the owner's")
             self.assertEqual(decided, tuple(tools))
             for other in ("discord-999", "web-discord-1", ""):
@@ -1118,7 +1118,7 @@ class TheOwnerAlone(_Loaded):
             before = mister_fritz._per_user_tools(OWNER)[1]
             self.load()
             after = mister_fritz._per_user_tools(OWNER)[1]
-        self.assertEqual(before, ())
+        self.assertEqual(before, ("search_documents",))
         self.assertNotEqual(before, after)
 
     def test_replies_to_the_owner_alone_go_without_link_previews_while_google_is_on(self):

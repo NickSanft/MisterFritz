@@ -38,7 +38,7 @@ describe("setting him up, by the shell's contract", () => {
   it("chooses a setting as the shell takes it", () => {
     // One of each the shell reads in its own test of the same list.
     const place = { name: "Paris, Île-de-France, France", latitude: 48.85, longitude: 2.35 };
-    const all: Choice[] = [{ timeZone: "Europe/Paris" }, { timeZone: null }, { place }, { place: null }, { unit: "celsius" }, { gw2: true }];
+    const all: Choice[] = [{ timeZone: "Europe/Paris" }, { timeZone: null }, { place }, { place: null }, { unit: "celsius" }, { gw2: true }, { documents: true }];
     expect(all).toEqual(fixture.setupChoices);
   });
 

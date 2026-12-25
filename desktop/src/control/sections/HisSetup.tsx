@@ -7,7 +7,9 @@
  * his panel are the owner's to look into.
  */
 import { createEffect, createMemo, createSignal, on, Show, type JSX } from "solid-js";
+import { Toggle } from "../../divora/components/Toggle";
 import type { BrainHost } from "../api";
+import { createChoosing } from "../choosing";
 import { Act, Advanced, createRefusals, Row, Section } from "../layout";
 import type { SetupStatus } from "../setup";
 import type { SetupStore } from "../setupStore";
@@ -103,11 +105,13 @@ export function HisDiscord(props: { setup: SetupStore; brain: BrainProps }): JSX
 /** Settings › Documents & data. */
 export function HisData(props: {
   setup: SetupStore;
-  /** He is running: his panel is only there then. */
-  up: boolean;
+  host: BrainHost | null;
   /** Open the folder he looks for documents in. */
   openDocuments(): void;
 }): JSX.Element {
+  const { choose, refused: unkept, Restarting } = createChoosing(props);
+  /** He is running: his panel is only there then. */
+  const up = () => props.host?.state === "running";
   /** Why his file or his panel didn't open. */
   const refused = createRefusals<"file" | "panel">();
   const open = async (what: "file" | "panel"): Promise<void> => {
@@ -118,7 +122,7 @@ export function HisData(props: {
     <Section
       id="data"
       line="What he reads, and what he keeps"
-      desc="All of it stays on this PC."
+      desc="All of it is kept on this PC."
       more={
         <>
           <h3 class="part">If you ran him yourself before</h3>
@@ -131,10 +135,26 @@ export function HisData(props: {
           Open
         </Act>
       </Row>
+      <Show when={props.setup.status()?.choices}>
+        {(his) => (
+          <Row
+            title="Others may ask about them"
+            desc="Off, he looks in his documents for you alone. On, whoever can talk to him may be told what is in them, on Discord too."
+            failed={unkept.said("documents")}
+          >
+            <Toggle
+              ariaLabel="Others may ask about them"
+              on={his().documents}
+              onChange={(documents) => void choose("documents", { documents })}
+            />
+          </Row>
+        )}
+      </Show>
+      <Restarting />
       <Row
         title="His panel"
         desc={
-          props.up
+          up()
             ? "His documents, his schedules and the people he knows, in your browser. It asks for a password: Fritz copies it, so paste it there. Any name will do."
             : "Once his brain is running: his documents, his schedules and the people he knows, in your browser."
         }
@@ -143,7 +163,7 @@ export function HisData(props: {
         <Act
           class="btn btn-secondary"
           aria-label="Open his panel"
-          can={props.up}
+          can={up()}
           onClick={() => void open("panel")}
         >
           Open

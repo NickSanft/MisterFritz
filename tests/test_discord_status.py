@@ -7,6 +7,7 @@ import discord
 import ollama
 
 import discord_status
+import fritz_utils
 from discord_status import BUSY, GAP_SEC, LOOK_UNWELL_SEC, LOOK_WELL_SEC, READY, UNWELL, WAKING
 from tests.test_bot_commands import _fake_interaction, _make_cog, _voice
 
@@ -165,6 +166,7 @@ class TestWhetherOllamaIsThere(StatusCase):
 
 
 class TestWhoHeAttendsTo(StatusCase):
+    @patch.object(fritz_utils, "DOCUMENTS_SHARED", True)
     async def test_the_commands_he_takes_his_time_over(self):
         cog, seen = _make_cog(), []
 

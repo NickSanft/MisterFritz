@@ -85,6 +85,8 @@ export interface Choices {
   unit: Unit | null;
   /** He may look at a Guild Wars 2 account. */
   gw2: boolean;
+  /** He looks in the owner's documents for anyone who asks. */
+  documents: boolean;
 }
 
 /** One of them, as it is to be. */
@@ -226,7 +228,7 @@ const bot = only<Bot>({
   owner: orNull(only<{ id: string; name: string }>({ id: text, name: text })), public: flag,
 });
 const place = only<Place>({ name: text, latitude: within(90), longitude: within(180) });
-const choices = only<Choices>({ timeZone: orNull(text), place: orNull(place), unit: orNull(oneOf(UNITS)), gw2: flag });
+const choices = only<Choices>({ timeZone: orNull(text), place: orNull(place), unit: orNull(oneOf(UNITS)), gw2: flag, documents: flag });
 const status = only<SetupStatus>({
   card: orNull(only<{ name: string; memory: number }>({ name: text, memory: count })),
   advised: oneOf(MINDS), mind: orNull(oneOf(MINDS)), eyes: orNull(text), models, token: oneOf(TOKENS), bot: orNull(bot), owner: orNull(text),
