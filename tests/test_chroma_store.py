@@ -293,13 +293,16 @@ class TestTheProductionCallPathsWork(ChromaStoreCase):
         import agent_tools
         config = {"metadata": {"user_id": "discord-1"}}
         far = {"mxbai-embed-large": 99.0}
-        with self._use_this_store(), unittest.mock.patch.object(agent_tools, "EMBEDDING_MODEL", "mxbai-embed-large:latest"):
-            # All written before anything is looked for: what is written after
-            # a new store's first search, Chroma 1.5.9 at times doesn't find.
+        with self._use_this_store():
             for i in range(12):
                 agent_tools.add_memory("discord-1", f"m{i}", f"thing {i}")
                 agent_tools.add_memory("discord-2", f"m{i}", f"thing {i}")
             agent_tools.update_user_profile("discord-1", {"interests": ["clocks"]})
+        # Opened again before anything is looked for, as at each start but his
+        # first: in a store just made, Chroma 1.5.9 at times doesn't find what
+        # was written last, whether before its first search or after.
+        self.store = self.reopen()
+        with self._use_this_store(), unittest.mock.patch.object(agent_tools, "EMBEDDING_MODEL", "mxbai-embed-large:latest"):
             with unittest.mock.patch.object(agent_tools, "NEAR_ENOUGH", far):
                 unknown = {"metadata": {"user_id": "discord-2"}}
                 self.assertEqual(len(json.loads(agent_tools.search_memories_internal(unknown, "thing", nearest=8))), 8, "with no profile")
