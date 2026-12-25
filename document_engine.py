@@ -109,10 +109,10 @@ def get_ocr_reader():
 
 # --- DOCUMENT LOADING FUNCTIONS ---
 
-def load_pdf_with_ocr_fallback(file_path: str) -> List[Document]:
+def load_pdf_with_ocr_fallback(file_path: str) -> Optional[List[Document]]:
     """
     Loads a PDF file. First tries PyPDFLoader for embedded text.
-    If text is empty or too short, falls back to OCR.
+    If text is empty or too short, falls back to OCR. None if it can't be read.
     """
     try:
         # Try standard PDF loading first
@@ -165,27 +165,31 @@ def load_pdf_with_ocr_fallback(file_path: str) -> List[Document]:
     except Exception as e:
         METRICS.record_error("document_engine.pdf", e)
         logger.warning("Error processing PDF %s: %s", file_path, e)
-        return []
+        return None
 
 
-def load_document_by_extension(file_path: str) -> List[Document]:
+def load_document_by_extension(file_path: str) -> Optional[List[Document]]:
     """
     Selects the appropriate loader based on file extension.
     Top-level function for pickling support in multiprocessing.
+
+    None if it couldn't be read, which leaves what was read of it before; an
+    empty list if there is nothing in it, or it is too large to take anything
+    from, which doesn't: he went on answering from a spreadsheet's rows after
+    they were deleted.
     """
     # Safety check for watcher race conditions
     if not os.path.exists(file_path):
-        return []
+        return None
 
     # Bound what the parsers are handed. This is the only place in the app that
     # reads a file format it did not write, and pypdf's advisory history is
-    # almost entirely malformed-input denial of service. Skipping leaves the
-    # file out of the manifest, so it is retried if it shrinks rather than being
-    # quietly treated as ingested.
+    # almost entirely malformed-input denial of service. One skipped isn't
+    # written down as read (_keep), so it is looked at again at each start.
     try:
         size = os.path.getsize(file_path)
     except OSError:
-        return []
+        return None
     if size > DOC_MAX_FILE_MB * 1024 * 1024:
         METRICS.increment("document_engine.skipped_too_large")
         logger.warning(
@@ -216,7 +220,7 @@ def load_document_by_extension(file_path: str) -> List[Document]:
     except Exception as e:
         METRICS.record_error("document_engine.load", e)
         logger.warning("Error loading %s: %s", file_path, e)
-        return []
+        return None
 
 
 # --- LIVE SYNC INFRASTRUCTURE ---
@@ -286,34 +290,41 @@ def _write_index_manifest(manifest: dict) -> None:
         logger.warning("Error writing index manifest: %s", e)
 
 
-def _update_manifest(action: str, file_path: str) -> None:
+def _update_manifest(action: str, file_path: str, seen: Optional[dict] = None) -> None:
+    """Write `file_path` down as read when it was as `seen` (a signature from
+    before it was read), or take it out."""
     with MANIFEST_LOCK:
         manifest = _load_index_manifest()
         if action == "delete":
             manifest.pop(file_path, None)
-            _write_index_manifest(manifest)
-            return
-        if os.path.exists(file_path):
-            manifest[file_path] = _get_file_signature(file_path)
-            _write_index_manifest(manifest)
+        else:
+            manifest[file_path] = seen or {}
+        _write_index_manifest(manifest)
 
 
 def _text_splitter() -> RecursiveCharacterTextSplitter:
     return RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200, add_start_index=True)
 
 
-def _keep(vectorstore, file_path: str, docs: List[Document], text_splitter) -> int:
+def _keep(vectorstore, file_path: str, docs: List[Document], text_splitter, seen: dict) -> int:
     """Store what `file_path` was read as, in place of what was stored of it,
-    and write it down as read. That goes last, so a file that fails halfway is
-    read again at the next start, and its old text is there until its new is.
-    Returns how many pieces it came to."""
+    and write it down as read, as it was `seen` before it was: changed since,
+    it is read again at the next start. That goes last, so one that fails
+    halfway is too, and its old text is there until its new is. Returns how
+    many pieces it came to."""
     splits = filter_complex_metadata(text_splitter.split_documents(docs))
     before = vectorstore.get(where={"source": file_path}, include=[])["ids"]
+    if len(splits) > PIECES_AT_ONCE:
+        # Known of from its first pieces on: gone by the next start, with the
+        # rest never stored, those would be nobody's to take out.
+        _update_manifest("add", file_path)
     for i in range(0, len(splits), PIECES_AT_ONCE):
         vectorstore.add_documents(splits[i:i + PIECES_AT_ONCE])
     if before:
         vectorstore.delete(ids=before)
-    _update_manifest("add", file_path)
+    # Not one that was too large to read: the limit may be raised.
+    if seen["size"] <= DOC_MAX_FILE_MB * 1024 * 1024:
+        _update_manifest("add", file_path, seen)
     return len(splits)
 
 
@@ -337,9 +348,10 @@ def _process_one_ingestion(vectorstore, action: str, file_path: str, text_splitt
 
     if action in ("add", "update"):
         try:
+            seen = _get_file_signature(file_path)
             docs = load_document_by_extension(file_path)
-            if docs:
-                kept = _keep(vectorstore, file_path, docs, text_splitter)
+            if docs is not None:
+                kept = _keep(vectorstore, file_path, docs, text_splitter, seen)
                 logger.info("   - Added %d chunks for %s", kept, os.path.basename(file_path))
         except Exception as e:
             METRICS.record_error("document_engine.ingest", e)
@@ -415,8 +427,9 @@ def ingestion_worker():
 
 # --- PART 1: OPTIMIZED INGESTION ENGINE ---
 
-def _ingest(vectorstore, files: List[str]) -> None:
-    """Read `files`, several at once, and store each as it is read. Only what
+def _ingest(vectorstore, files: dict[str, dict]) -> None:
+    """Read `files`, several at once, and store each as it is read: each path
+    with its signature, from before it is read (_keep's `seen`). Only what
     was stored is written down: the rest is tried again at the next start,
     when what it needed may be there."""
     text_splitter = _text_splitter()
@@ -427,11 +440,11 @@ def _ingest(vectorstore, files: List[str]) -> None:
             fp = future_to_file.pop(future)
             try:
                 docs = future.result()
-                if not docs:
-                    # It couldn't be read, and its own warning says why.
-                    logger.info("   [%d/%d] Nothing from: %s", i, len(files), os.path.basename(fp))
+                if docs is None:
+                    # Its own warning says why.
+                    logger.info("   [%d/%d] Couldn't be read: %s", i, len(files), os.path.basename(fp))
                     continue
-                kept = _keep(vectorstore, fp, docs, text_splitter)
+                kept = _keep(vectorstore, fp, docs, text_splitter, files[fp])
                 logger.info("   [%d/%d] Added %d chunks for %s", i, len(files), kept, os.path.basename(fp))
             except Exception as exc:
                 METRICS.record_error("document_engine.load", exc)
@@ -510,7 +523,7 @@ def initialize_vectorstore():
             logger.info("--- DETECTED %d UPDATED DOCUMENTS ---", len(updated_files))
 
         try:
-            _ingest(vectorstore, files_to_ingest)
+            _ingest(vectorstore, {path: current_files[path] for path in files_to_ingest})
         except Exception as e:
             # The readers couldn't be started, say. What is stored is still
             # searched, and the folder watched.

@@ -209,6 +209,7 @@ class TestProcessOneIngestion(unittest.TestCase):
         self.text_splitter.split_documents.return_value = [fake_doc]
         with patch.object(document_engine, "load_document_by_extension", return_value=[fake_doc]), \
              patch.object(document_engine, "filter_complex_metadata", side_effect=lambda x: x), \
+             patch.object(document_engine, "_get_file_signature", return_value={"mtime": 1, "size": 2}), \
              patch.object(document_engine, "_update_manifest"):
             document_engine._process_one_ingestion(vs, "update", "/x/foo.txt", self.text_splitter)
         self.assertEqual([c[0] for c in vs.method_calls], ["get", "add_documents", "delete"])
@@ -217,7 +218,8 @@ class TestProcessOneIngestion(unittest.TestCase):
     def test_what_cant_be_read_leaves_what_was_stored(self):
         for action in ("add", "update"):
             vs = MagicMock()
-            with patch.object(document_engine, "load_document_by_extension", return_value=[]), \
+            with patch.object(document_engine, "load_document_by_extension", return_value=None), \
+                 patch.object(document_engine, "_get_file_signature", return_value={"mtime": 1, "size": 2}), \
                  patch.object(document_engine, "_update_manifest") as written:
                 document_engine._process_one_ingestion(vs, action, "/x/foo.txt", self.text_splitter)
             vs.delete.assert_not_called()
@@ -243,9 +245,11 @@ class TestAFolderOfAnySizeIsStored(unittest.TestCase):
         with open(self.path, "w") as f:
             f.write("x")
 
+    SEEN = {"mtime": 1.0, "size": 1}
+
     def _keep(self, pieces, words="old"):
         docs = [document_engine.Document(page_content=f"{words} {n}", metadata={"source": self.path}) for n in range(pieces)]
-        return document_engine._keep(self.store, self.path, docs, document_engine._text_splitter())
+        return document_engine._keep(self.store, self.path, docs, document_engine._text_splitter(), self.SEEN)
 
     def _stored(self):
         return self.store.get(include=["documents"])["documents"]
@@ -255,7 +259,8 @@ class TestAFolderOfAnySizeIsStored(unittest.TestCase):
         self.assertLess(document_engine.PIECES_AT_ONCE, most)
         self.assertEqual(self._keep(most + 200), most + 200)
         self.assertEqual(self.store._collection.count(), most + 200)
-        self.assertIn(self.path, document_engine._load_index_manifest())
+        self.assertEqual(document_engine._load_index_manifest(), {self.path: self.SEEN},
+                         "as it was before it was read: changed meanwhile, it is read again")
 
     def test_a_changed_one_takes_the_place_of_what_was_there(self):
         self._keep(3)
@@ -263,8 +268,34 @@ class TestAFolderOfAnySizeIsStored(unittest.TestCase):
         self.assertEqual(sorted(self._stored()), ["new 0", "new 1"])
         # Emptied, it is no longer found by what it said.
         emptied = [document_engine.Document(page_content="", metadata={"source": self.path})]
-        self.assertEqual(document_engine._keep(self.store, self.path, emptied, document_engine._text_splitter()), 0)
+        self.assertEqual(document_engine._keep(self.store, self.path, emptied, document_engine._text_splitter(), self.SEEN), 0)
         self.assertEqual(self._stored(), [])
+
+    def test_one_emptied_is_forgotten_and_one_that_cant_be_read_is_not(self):
+        """A sheet with its rows deleted gives its reader nothing at all, as
+        one that can't be read did: it was answered from for good."""
+        sheet = os.path.join(self.tmp, "rent.csv")
+
+        def saved(words):
+            with open(sheet, "w") as f:
+                f.write(words)
+            document_engine._process_one_ingestion(self.store, "update", sheet, document_engine._text_splitter())
+
+        saved("what,much\nrent,900\n")
+        self.assertIn("900", "".join(self._stored()))
+        with patch.object(document_engine, "CSVLoader", side_effect=PermissionError("open in Excel")), \
+                self.assertLogs("document_engine", "WARNING"):
+            saved("what,much\nrent,950\n")
+        self.assertIn("900", "".join(self._stored()))
+        saved("what,much\n")
+        self.assertEqual(self._stored(), [])
+        self.assertIn(sheet, document_engine._load_index_manifest(), "read, with nothing in it")
+        # Nor from one grown past what he reads, which he looks at again.
+        saved("what,much\nrent,900\n")
+        document_engine._update_manifest("delete", sheet)
+        with patch.object(document_engine, "DOC_MAX_FILE_MB", 0), self.assertLogs("document_engine", "WARNING"):
+            saved("what,much\nrent,900\nfood,300\n")
+        self.assertEqual((self._stored(), document_engine._load_index_manifest()), ([], {}))
 
     def test_one_that_fails_halfway_keeps_the_old_and_is_read_again(self):
         self._keep(3)
@@ -281,7 +312,9 @@ class TestAFolderOfAnySizeIsStored(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 self._keep(4, "new")
         self.assertEqual(sorted(self._stored()), ["new 0", "new 1", "old 0", "old 1", "old 2"])
-        self.assertEqual(document_engine._load_index_manifest(), {})
+        # Known of, though not as read: deleted before the next start, its
+        # pieces are taken out then.
+        self.assertEqual(document_engine._load_index_manifest(), {self.path: {}})
         self._keep(4, "new")
         self.assertEqual(sorted(self._stored()), ["new 0", "new 1", "new 2", "new 3"])
 
@@ -408,9 +441,8 @@ class TestTheParsersAreNotHandedUnboundedInput(unittest.TestCase):
                         ["a document"])
 
     def test_a_skipped_file_is_not_recorded_as_indexed(self):
-        """So shrinking it is enough to have it picked up:
-        _process_one_ingestion only updates the manifest when the load produced
-        something."""
+        """So shrinking it, or raising the limit, is enough to have it picked
+        up at the next start."""
         big = self._file("huge.pdf", 1.5)
         vectorstore = unittest.mock.MagicMock()
         with unittest.mock.patch.object(document_engine, "DOC_MAX_FILE_MB", 1):
@@ -423,7 +455,7 @@ class TestTheParsersAreNotHandedUnboundedInput(unittest.TestCase):
 
     def test_a_vanished_file_is_still_handled_before_the_size_check(self):
         gone = str(self.tmp / "never-existed.pdf")
-        self.assertEqual(document_engine.load_document_by_extension(gone), [])
+        self.assertIsNone(document_engine.load_document_by_extension(gone))
 
     def test_the_default_is_generous_enough_for_real_paperwork(self):
         """A cap that rejected somebody's actual scanned documents would be
@@ -458,13 +490,14 @@ class TestAFileThatWasntReadIsTriedAgain(unittest.TestCase):
                                side_effect=document_engine.concurrent.futures.ThreadPoolExecutor)
         self.readers = patcher.start()
         self.addCleanup(patcher.stop)
-        self.unreadable = {"sums.xlsx": []}
+        self.unreadable = {"sums.xlsx": None}
 
     def load(self, path):
-        answer = self.unreadable.get(os.path.basename(path))
+        answer = self.unreadable.get(os.path.basename(path),
+                                     [document_engine.Document(page_content="words", metadata={"source": path})])
         if isinstance(answer, Exception):
             raise answer
-        return [document_engine.Document(page_content="words", metadata={"source": path})] if answer is None else answer
+        return answer
 
     def start(self, *names):
         for name in names:
@@ -508,10 +541,38 @@ class TestAFileThatWasntReadIsTriedAgain(unittest.TestCase):
         self.unreadable["sums.xlsx"] = RuntimeError("the process was ended")
         self.assertEqual(self.start("notes.txt", "sums.xlsx"), {"notes.txt"})
 
+    def test_one_with_nothing_in_it_is_not(self):
+        self.unreadable["sums.xlsx"] = []
+        self.assertEqual(self.start("sums.xlsx"), {"sums.xlsx"})
+
+    def test_one_changed_while_it_is_read_is_read_again(self):
+        self.unreadable.clear()
+
+        def load(path):
+            pathlib.Path(path).write_text("changed as he read it")
+            return self.load(path)
+
+        with patch.object(document_engine, "load_document_by_extension", load):
+            self.start("notes.txt")
+        self.store.add_documents.reset_mock()
+        self.start()
+        self.assertEqual(self.added(), {"notes.txt"})
+
+    def test_one_deleted_while_it_is_read_is_taken_out_at_the_next_start(self):
+        def load(path):
+            pathlib.Path(path).unlink()
+            return self.load(path)
+
+        with patch.object(document_engine, "load_document_by_extension", load):
+            self.assertEqual(self.start("notes.txt"), {"notes.txt"})
+        self.store.delete.reset_mock()
+        self.assertEqual(self.start(), set())
+        self.store.delete.assert_called_once_with(where={"source": str(self.tmp / "input" / "notes.txt")})
+
     def test_one_changed_into_something_unreadable_is_tried_again_too(self):
         self.unreadable.clear()
         self.start("notes.txt", "sums.xlsx")
-        self.unreadable["sums.xlsx"] = []
+        self.unreadable["sums.xlsx"] = None
         (self.tmp / "input" / "sums.xlsx").write_text("changed, and longer")
         self.start("more.txt")
         self.unreadable.clear()
