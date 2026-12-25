@@ -1359,11 +1359,35 @@ _GW2_KEY_LOGGED = _gw2_key_pattern(r"(?:\s|\\[nrtfv]|\\x[0-9A-Fa-f]{2}|\\u[0-9A-
 # begins "eyJ" ('{"'). ArenaNet's subtokens are these, and their payload holds
 # the key's `permissions`. Log lines mask every one of them (mask_secrets);
 # a chat refuses only ArenaNet's, since others are routine in coding help.
-# No left edge, as the key has none: one glued to a word is still refused.
-# The signature stops where another token starts, so one pasted twice is two
-# matches, never one that swallows the second's header and leaves the rest.
-_JWT = re.compile(r"eyJ[A-Za-z0-9_-]*[.](eyJ[A-Za-z0-9_-]*)[.]"
-                  r"[A-Za-z0-9_-]*?(?=eyJ[A-Za-z0-9_-]*[.]eyJ|[^A-Za-z0-9_-]|$)")
+_JWT_RUN = re.compile(r"[A-Za-z0-9_-]*")
+
+
+def _jwts(text: str):
+    """Where each JSON Web Token in `text` begins and ends, and its payload.
+
+    No left edge, as the key has none: one glued to a word is still refused.
+    The signature stops where another token starts, so one pasted twice is
+    two, never one that swallows the second's header and leaves the rest.
+
+    Not one pattern: that went to the end of a run of these letters from every
+    "eyJ" in it, and a file of nothing but "eyJ" kept him from everybody for
+    as long as it took. Here a run that isn't a token's is passed over whole.
+    """
+    at = 0
+    while (begins := text.find("eyJ", at)) >= 0:
+        at = header = _JWT_RUN.match(text, begins).end()
+        if not text.startswith(".eyJ", header):
+            continue
+        payload = _JWT_RUN.match(text, header + 1).end()
+        if not text.startswith(".", payload):
+            at = payload
+            continue
+        ends = _JWT_RUN.match(text, payload + 1).end()
+        if text.startswith(".eyJ", ends) and (another := text.find("eyJ", payload + 1, ends)) >= 0:
+            ends = another
+        yield begins, ends, text[header + 1:payload]
+        at = ends
+
 
 # Every scope an ArenaNet key or subtoken can carry.
 GW2_SCOPES = frozenset({
@@ -1421,7 +1445,7 @@ def secret_shaped(text, *, whole: bool = False) -> bool:
         return False
     if (GW2_KEY_WHOLE if whole else GW2_KEY_PATTERN).search(text):
         return True
-    return any(_gw2_subtoken(m.group(1)) for m in _JWT.finditer(text))
+    return any(_gw2_subtoken(payload) for _, _, payload in _jwts(text))
 
 
 _MASKED = "[redacted]"
@@ -1433,7 +1457,12 @@ def mask_secrets(text: str) -> str:
     For log lines (observability.init_logging): a false positive there costs
     nothing, so it masks more than secret_shaped refuses.
     """
-    return _JWT.sub(_MASKED, _GW2_KEY_LOGGED.sub(_MASKED, text))
+    text = _GW2_KEY_LOGGED.sub(_MASKED, text)
+    out, at = [], 0
+    for begins, ends, _ in _jwts(text):
+        out += (text[at:begins], _MASKED)
+        at = ends
+    return "".join(out) + text[at:]
 
 # ---------------------------------------------------------------------------
 # FFmpeg — prefer system install; fall back to bundled Windows executables

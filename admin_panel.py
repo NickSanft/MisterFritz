@@ -666,6 +666,10 @@ async def reindex_document_action(request: Request) -> Response:
 # my friends"; per-user separation needs the invite tokens costed in
 # DECISIONS.md #2, not this.
 
+# The longest message he takes here, as at the desk (companion_protocol).
+CHAT_MESSAGE_MAX_CHARS = 8000
+
+
 def _chat_user(request: Request) -> str | None:
     """Return the verified chat *display name* from the cookie, or None.
 
@@ -938,6 +942,7 @@ async def chat_page(request: Request) -> HTMLResponse:
     response = templates.TemplateResponse(request, "chat.html", {
         "username": display,
         "messages": history,
+        "message_max": CHAT_MESSAGE_MAX_CHARS,
     })
     _set_chat_cookie(response, display)
     return response
@@ -1041,9 +1046,13 @@ async def chat_stream(request: Request) -> Response:
         return Response(status_code=401, content="Not signed in.")
 
     form = await request.form()
-    message = (form.get("message") or "").strip()
+    # A form's line ends are two characters each, whatever was typed.
+    message = (form.get("message") or "").replace("\r\n", "\n").strip()
     if not message:
         return Response(status_code=400, content="Empty message.")
+    if len(message) > CHAT_MESSAGE_MAX_CHARS:
+        # The page doesn't send one (chat.html).
+        return Response(status_code=413, content=f"Message longer than {CHAT_MESSAGE_MAX_CHARS} characters.")
 
     schedule_manager = _schedule_manager_from_request(request)
     pending_images = _drain_pending_images(identity)

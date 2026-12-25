@@ -975,6 +975,15 @@
                 "“Enough” if you must.");
             return;
         }
+        // Said before it is sent, so that nothing of it is lost: the server
+        // refuses one this long.
+        const length = Array.from(message).length;    // an emoji is one, as there
+        if (length > {{ message_max }}) {
+            notice("error",
+                "That is " + length + " characters, sir, and I read at most " +
+                "{{ message_max }} at once. Shorten it, or send it in parts.");
+            return;
+        }
 
         dismissNotice();
         clearEmptyState();

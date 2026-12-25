@@ -8,6 +8,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest.mock import MagicMock, mock_open, patch
 
@@ -1216,6 +1217,26 @@ class TestMaskSecrets(unittest.TestCase):
         deep = base64.urlsafe_b64encode(b"[" * 100_000).decode().rstrip("=")
         self.assertFalse(fu._gw2_subtoken(deep))
         self.assertFalse(fu.secret_shaped(f"eyJhbGciOiJIUzI1NiJ9.eyJ{deep}.sig"))
+
+    def test_the_signature_stops_where_another_token_starts(self):
+        cases = {
+            "eyJa.eyJb.c": "#", "eyJa.eyJb.": "#", "x eyJa.eyJb.c, y": "x #, y", "eyJa.eyJb": "eyJa.eyJb",
+            "eyJa.eyJb.ceyJa.eyJb.c": "##", "eyJa.eyJb.eyJa.eyJb.c": "##", "eyJa.eyJb.c.eyJd.eyJe.f": "#.#",
+            "eyJa.b.eyJc.eyJd.e": "eyJa.b.#", "eyJeyJ.eyJ.": "#", "eyJa.eyJb.ceyJd": "#", "eyJa.eyJb,eyJc.eyJd.": "eyJa.eyJb,#",
+        }
+        for text, masked in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(fu.mask_secrets(text), masked.replace("#", "[redacted]"))
+
+    def test_text_made_to_keep_him_busy_doesnt(self):
+        """A pattern read each of these over and over: a file of them on
+        Discord held up everybody for as long as that took."""
+        for text in ("eyJ" * 400_000, "eyJ.eyJ." + "eyJ" * 400_000, "eyJa." * 200_000, "eyJ.eyJ" * 100_000):
+            with self.subTest(text=text[:12]):
+                began = time.monotonic()
+                fu.secret_shaped(text)
+                fu.mask_secrets(text)
+                self.assertLess(time.monotonic() - began, 5)
 
     def test_leaves_the_rest(self):
         text = f"uuid {_UUID} and 1234 and eyJ alone"

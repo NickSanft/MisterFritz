@@ -1721,6 +1721,34 @@ class TestChatStreamEmptyMessage(unittest.TestCase):
         self.assertEqual(r.status_code, 400)
 
 
+class TestChatMessageLength(unittest.TestCase):
+    """As at the desk: however long, one was read by everything that looks at
+    a message, and by the model."""
+
+    def test_one_too_long_is_refused_and_one_as_long_as_may_be_is_not(self):
+        client = _build_client()
+        _login(client)
+        with patch("mister_fritz.ask_stuff", return_value={"text": "ok", "image_paths": []}) as ask:
+            self.assertEqual(client.post("/chat/stream", data={"message": "x" * 8001}).status_code, 413)
+            ask.assert_not_called()
+            # A browser sends a line's end as two characters.
+            lines = "x\n" * 4000
+            self.assertEqual(client.post("/chat/stream", data={"message": lines.replace("\n", "\r\n")}).status_code, 200)
+            self.assertEqual(ask.call_args.args[0], lines.strip())
+
+    def test_the_page_says_so_before_it_sends_one(self):
+        client = _build_client()
+        _login(client)
+        self.assertIn("if (length > 8000)", client.get("/chat").text)
+
+    def test_it_is_the_desks_limit(self):
+        import companion_protocol
+        most = admin_panel.CHAT_MESSAGE_MAX_CHARS
+        self.assertEqual(len(companion_protocol.Say(turn_id="c-1", text="x" * most).text), most)
+        with self.assertRaises(ValueError):
+            companion_protocol.Say(turn_id="c-1", text="x" * (most + 1))
+
+
 # ── Phase web-chat-3 polish: markdown, progress, forget, history, assets ───
 
 class TestRenderMarkdown(unittest.TestCase):
