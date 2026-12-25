@@ -257,6 +257,15 @@ class TestRollDiceTool(unittest.TestCase):
             self.assertGreaterEqual(int(n), 1)
             self.assertLessEqual(int(n), 6)
 
+    def test_no_more_than_anybody_rolls(self):
+        """A million filled the context of whoever asked, and held up the rest."""
+        self.assertEqual(len(re.findall(r"\d+", self._invoke(100, 1_000_000).split("[")[-1])), 100)
+        for dice, sides in ((101, 6), (10**12, 6), (1, 1_000_001), (1, 10**30)):
+            with self.subTest(dice=dice), patch.object(agent_tools.random, "randint") as rolled, \
+                    self.assertRaisesRegex(ValueError, "at most 100 dice at once, of at most 1,000,000 sides"):
+                self._invoke(dice, sides)
+            rolled.assert_not_called()
+
     def test_multiple_dice_produces_multiple_values(self):
         result = self._invoke(3, 6)
         # The list portion should contain 3 numbers

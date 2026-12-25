@@ -395,13 +395,19 @@ def search_web(config: RunnableConfig, text_to_search: str):
         return results
 
 
+# As many as anybody rolls: a million took a quarter of a second, and their
+# numbers filled the context of whoever asked.
+DICE_MAX = 100
+SIDES_MAX = 1_000_000
+
+
 @tool(parse_docstring=True)
 def roll_dice(num_dice: int, num_sides: int, config: RunnableConfig):
     """
     Rolls a specified number of dice, each with a specified number of sides.
 
     Args:
-    num_dice: The number of dice to roll.
+    num_dice: The number of dice to roll, at most 100.
     num_sides: The number of sides on each die.
     config: The RunnableConfig.
 
@@ -412,6 +418,8 @@ def roll_dice(num_dice: int, num_sides: int, config: RunnableConfig):
         user_id = config.get("metadata").get("user_id")
         if num_dice <= 0 or num_sides <= 0:
             raise ValueError("Both number of dice and number of sides must be positive integers.")
+        if num_dice > DICE_MAX or num_sides > SIDES_MAX:
+            raise ValueError(f"I roll at most {DICE_MAX} dice at once, of at most {SIDES_MAX:,} sides each.")
         rolls = [random.randint(1, num_sides) for _ in range(num_dice)]
         return f"Here are the results: {user_id}. {rolls}"
 
