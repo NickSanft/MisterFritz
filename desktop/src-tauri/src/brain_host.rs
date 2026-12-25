@@ -331,7 +331,10 @@ pub(crate) fn furnish(home: &Path, client_id: &str) -> io::Result<()> {
 pub(crate) const DATABASE: &str = "fritz.db";
 /// The version that last ran him, so the next one knows it is new.
 const VERSION_FILE: &str = "version.txt";
-const BACKUPS_KEPT: usize = 3;
+/// Enough that the one from before a version that went wrong outlasts going
+/// back from it, and the update or two that mend it. (0.11.0 and older keep
+/// three, so going back to one of those twice can still cost it.)
+const BACKUPS_KEPT: usize = 5;
 /// And for how long, which people are told (COPIES_DAYS in traces.py).
 const BACKUPS_MOST: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
@@ -347,10 +350,38 @@ fn copy(mut from: &fs::File, to: &Path) -> io::Result<()> {
     to.sync_all()
 }
 
+/// Whether both files are there, and hold the same.
+fn same(a: &Path, b: &Path) -> bool {
+    let compared = || -> io::Result<bool> {
+        let (mut a, mut b) = (fs::File::open(a)?, fs::File::open(b)?);
+        if a.metadata()?.len() != b.metadata()?.len() {
+            return Ok(false);
+        }
+        let (mut x, mut y) = (vec![0; 1 << 16], vec![0; 1 << 16]);
+        loop {
+            let n = a.read(&mut x)?;
+            if n == 0 {
+                return Ok(true);
+            }
+            b.read_exact(&mut y[..n])?;
+            if x[..n] != y[..n] {
+                return Ok(false);
+            }
+        }
+    };
+    compared().unwrap_or(false)
+}
+
 /// Keep his database as it is, before `version` first opens it. He isn't
 /// running, so a copy of the file and of its write-ahead log is whole; a
 /// brain someone else runs on the same folder is found by asking Windows
 /// for the database alone, which it then refuses.
+///
+/// A copy is named by the version that ran last, and that one may have run
+/// before: after a version that went wrong, the old one is put back, and
+/// then the mended one runs. The copy that has the name then is the only one
+/// from before it went wrong. So none is written over: the next gets a
+/// number.
 fn back_up(home: &Path, version: &str) -> io::Result<()> {
     let marker = home.join(VERSION_FILE);
     let last = fs::read_to_string(&marker).unwrap_or_default();
@@ -367,7 +398,7 @@ fn back_up(home: &Path, version: &str) -> io::Result<()> {
         fs::create_dir_all(&folder)?;
         // The name comes from a file: only what a version is made of.
         let from: String = last.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-')).take(40).collect();
-        let kept = folder.join(format!("fritz-{}.db", if from.is_empty() { "before" } else { &from }));
+        let from = if from.is_empty() { "before" } else { &from };
         let alone = fs::File::options().read(true).share_mode(0).open(&database)?;
         // Both are copied before either takes its name, so no copy is half
         // one; and an older copy's log is never left beside this one.
@@ -377,13 +408,31 @@ fn back_up(home: &Path, version: &str) -> io::Result<()> {
         if logged {
             copy(&fs::File::open(log_of(&database))?, &part_log)?;
         }
-        match fs::remove_file(log_of(&kept)) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-            _ => {}
+        // One that holds just this is from a start that got no further than
+        // here, and is tried again: not another each time.
+        let is_this = |kept: &Path| {
+            let log = log_of(kept);
+            same(&part, kept) && if logged { same(&part_log, &log) } else { !log.exists() }
+        };
+        let mut kept = folder.join(format!("fritz-{from}.db"));
+        let mut n = 1;
+        while kept.exists() && !is_this(&kept) {
+            n += 1;
+            kept = folder.join(format!("fritz-{from}-{n}.db"));
         }
-        fs::rename(&part, &kept)?;
-        if logged {
-            fs::rename(&part_log, log_of(&kept))?;
+        if kept.exists() {
+            let _ = fs::remove_file(&part);
+            let _ = fs::remove_file(&part_log);
+        } else {
+            match fs::remove_file(log_of(&kept)) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+                _ => {}
+            }
+            // The log first: a database there is one that is whole.
+            if logged {
+                fs::rename(&part_log, log_of(&kept))?;
+            }
+            fs::rename(&part, &kept)?;
         }
         prune(&folder, SystemTime::now());
     }
@@ -1573,22 +1622,31 @@ mod tests {
         assert_eq!((kept("fritz-0.1.0.db"), kept("fritz-0.1.0.db-wal")), ("one".into(), "one, going on".into()));
         back_up(&home, "0.2.0").unwrap();
         assert_eq!(backups(&home).len(), 2, "once for each version");
-        // Back to the old version and on again: that copy is replaced, and
-        // the log that went with it goes.
+        // Back to the old version, and on again: the copy from before 0.2.0
+        // ever ran is still what it was, its log with it.
         back_up(&home, "0.1.0").unwrap();
         put(&db, "two");
         fs::remove_file(&wal).unwrap();
         back_up(&home, "0.2.0").unwrap();
-        assert_eq!(backups(&home), ["fritz-0.1.0.db", "fritz-0.2.0.db", "fritz-0.2.0.db-wal"]);
-        assert_eq!(kept("fritz-0.1.0.db"), "two");
-        // The last three, whatever order their names come in; a log goes
+        let both = ["fritz-0.1.0-2.db", "fritz-0.1.0.db", "fritz-0.1.0.db-wal", "fritz-0.2.0.db", "fritz-0.2.0.db-wal"];
+        assert_eq!(backups(&home), both);
+        assert_eq!((kept("fritz-0.1.0.db"), kept("fritz-0.1.0.db-wal")), ("one".into(), "one, going on".into()));
+        assert_eq!(kept("fritz-0.1.0-2.db"), "two");
+        // And once more.
+        thread::sleep(Duration::from_millis(20));
+        back_up(&home, "0.1.0").unwrap();
+        put(&db, "three");
+        back_up(&home, "0.2.1").unwrap();
+        assert_eq!((kept("fritz-0.1.0.db"), kept("fritz-0.1.0-2.db")), ("one".into(), "two".into()));
+        assert_eq!((kept("fritz-0.1.0-3.db"), kept("fritz-0.2.0-2.db")), ("three".into(), "two".into()));
+        // The last five, whatever order their names come in; a log goes
         // with its copy.
-        put(&home.join(r"backups\fritz-0.1.0.db-wal"), "its log");
         for next in ["0.10.0", "0.9.0", "1.0.0"] {
             thread::sleep(Duration::from_millis(20));
             back_up(&home, next).unwrap();
         }
-        assert_eq!(backups(&home), ["fritz-0.10.0.db", "fritz-0.2.0.db", "fritz-0.9.0.db"]);
+        let last = ["fritz-0.1.0-3.db", "fritz-0.10.0.db", "fritz-0.2.0-2.db", "fritz-0.2.1.db", "fritz-0.9.0.db"];
+        assert_eq!(backups(&home), last);
         // What the marker holds can't name a file elsewhere.
         put(&home.join(VERSION_FILE), r"..\..\evil");
         back_up(&home, "1.1.0").unwrap();
@@ -1646,6 +1704,37 @@ mod tests {
         put(&home.join("backups"), "a file where the folder goes");
         assert!(back_up(&home, "0.1.0").is_err());
         assert!(!home.join(VERSION_FILE).exists());
+    }
+
+    /// A start that got as far as the copy, and no further, is tried again:
+    /// the same copy does for it, and doesn't push the others out.
+    #[test]
+    fn a_start_tried_again_keeps_no_second_copy() {
+        let home = folder("again");
+        put(&home.join(DATABASE), "one");
+        put(&home.join("fritz.db-wal"), "its log");
+        // Nothing can be written where the marker goes.
+        fs::create_dir_all(home.join(VERSION_FILE)).unwrap();
+        for _ in 0..2 {
+            assert!(back_up(&home, "0.2.0").is_err());
+            assert_eq!(backups(&home), ["fritz-before.db", "fritz-before.db-wal"]);
+        }
+        // A copy without the log that goes with it isn't the same, nor is
+        // one with another; nor one of the same length.
+        fs::remove_file(home.join(r"backups\fritz-before.db-wal")).unwrap();
+        put(&home.join(r"backups\fritz-before-2.db"), "one");
+        put(&home.join(r"backups\fritz-before-2.db-wal"), "not its");
+        put(&home.join(r"backups\fritz-before-3.db"), "two");
+        put(&home.join(r"backups\fritz-before-3.db-wal"), "its log");
+        // One that can't be looked into keeps him from nothing.
+        put(&home.join(r"backups\fritz-before-4.db"), "one");
+        let held = fs::File::options().read(true).share_mode(0).open(home.join(r"backups\fritz-before-4.db")).unwrap();
+        fs::remove_dir(home.join(VERSION_FILE)).unwrap();
+        back_up(&home, "0.2.0").unwrap();
+        drop(held);
+        let kept = |name: &str| fs::read_to_string(home.join("backups").join(name)).unwrap();
+        assert_eq!((kept("fritz-before-5.db"), kept("fritz-before-5.db-wal")), ("one".into(), "its log".into()));
+        assert!(!home.join(r"backups\part").exists() && !home.join(r"backups\part-wal").exists());
     }
 
     /// Nor is one made while another brain has the database open: it could
