@@ -78,6 +78,7 @@ CORE = [
     "speech",
     "voice_message",
     "web_page",
+    "traces",
     "uploads",
     "workspace_search",
     "storage",

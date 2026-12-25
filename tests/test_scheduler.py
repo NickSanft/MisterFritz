@@ -1721,10 +1721,11 @@ class TestTheInternalUpkeepJob(unittest.TestCase):
         (job,) = [c for c in self.manager.scheduler.add_job.call_args_list if c.kwargs.get("id") == "_internal_wal_checkpoint"]
         self.assertEqual((job.args[0], job.kwargs["misfire_grace_time"]), (self.manager._nightly, None))
         with patch.object(self.manager, "_wal_checkpoint") as checkpoint, \
+                patch.object(self.sched_mod.traces, "tidy") as tidy, \
                 patch.object(self.sched_mod.uploads, "sweep") as sweep:
             self.manager._nightly()
-        checkpoint.assert_called_once_with()
-        sweep.assert_called_once_with()
+        for done in (checkpoint, tidy, sweep):
+            done.assert_called_once_with()
 
     def test_a_checkpoint_failure_is_logged_not_raised(self):
         """It runs from inside APScheduler; raising would only land in its job

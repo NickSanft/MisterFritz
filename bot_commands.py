@@ -56,6 +56,7 @@ import relay_format
 import relay_router
 import relay_store
 import speech
+import traces
 import voice_message
 import workspace_store
 
@@ -208,6 +209,25 @@ _RELAY_KEPT = ("Also kept: the audit log's line for each relayed message, which 
                "from it.")
 
 
+# What was deleted is gone from what he reads at once, and from the files
+# themselves a little later (traces.py).
+_TRACES = ("What I delete may be read in my database files for up to a day more, by somebody who has them: "
+           "then I write them afresh.")
+
+
+def _copies_kept() -> str:
+    """The copies of his files that a forget doesn't reach, when there are
+    any. Not where: that is a path on somebody's PC, and the admin panel
+    tells the owner."""
+    copies = traces.copies()
+    lines = []
+    if copies.updates:
+        lines.append(f"the copies of my database made before an update, until I next start after {traces.COPIES_DAYS} days")
+    if copies.moves:
+        lines.append("the copy of all I knew made before I was moved or linked to a desk, until my owner deletes it")
+    return f"Kept as well: {'; and '.join(lines)}.\n" if lines else ""
+
+
 class _ForgetConfirmView(discord.ui.View):
     """30-second confirmation view for /forget all.
 
@@ -358,7 +378,8 @@ def _forget_all_report(result: dict) -> str:
     header = ("\u2705 Removed:\n" if not refused else
               "\u26a0\ufe0f Partly removed. One or more stores refused, and I "
               "will not pretend otherwise:\n")
-    return header + "".join(lines) + "\n" + linked(_BLOCKS_KEPT) + "\n" + _RELAY_KEPT
+    return (header + "".join(lines) + "\n" + linked(_BLOCKS_KEPT) + "\n" + _RELAY_KEPT + "\n"
+            + _copies_kept() + _TRACES)
 
 
 _EXPORT_MAX_BYTES = 8 * 1024 * 1024
@@ -1459,6 +1480,7 @@ class FritzCommands(commands.Cog):
             + gw2 +
             "\n" + _RELAY_KEPT + "\n"
             "\n" + linked(_BLOCKS_KEPT) + "\n"
+            "\n" + _copies_kept() + _TRACES + "\n"
             "\nClick **Confirm** within 30 seconds to proceed.",
             view=view, ephemeral=True,
         )

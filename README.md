@@ -661,6 +661,20 @@ Off by default, because **turning it on branches every existing conversation**: 
 
 ---
 
+## What forgetting does
+
+`/forget all`, and *Forget everything* in the admin panel, delete a person's memories and profile, conversations, schedules, workspace registration, name, relayed messages, web chat pictures and Guild Wars 2 key; `/forget memories`, `conversation` and `schedules` one of them. What is worth knowing:
+
+- **What couldn't be deleted is named.** A store that is locked or can't be written is a refusal, never "0 deleted".
+- **It stays forgotten.** He notes what is worth remembering of a message after he has answered it. What he was still noting when you asked is dropped, a summary he was writing included. `/forget memories` leaves the conversation, though, and he may sum that up later: `/forget all` is for both.
+- **The files follow within a day.** Deleted rows leave their words standing in a database file until something needs the room. So each database that somebody was forgotten from is written afresh at night, or at his next start, and until then somebody who has the files could still read them. Two things that hold none of your words stay longer: numbers worked out from a memory, in Chroma's index, and Chroma's note that an entry was deleted, which for a profile names whose it was.
+- **Copies are not reached.** The desktop app copies `fritz.db` before each new version runs, and those keep what they held, until his first start after 30 days. The copies made before he was moved (`before-bringing-1`, `before-link-1`) hold his memories too, and stay until you delete them. The panel names the folders. So do your own backups.
+- **On purpose, he keeps** the relay blocks you placed ([below](#direct-message-relay)), files in a workspace, and the audit log. Its line for a relayed message holds none of the words; the one for a command run in a workspace is the command.
+
+A picture sent in the web chat is deleted once he has answered, without anybody asking.
+
+---
+
 ## Direct-message relay
 
 `/tell @user <message>` has Fritz carry your exact words to another member of the server by DM, attributed to you. It is the one feature that makes Fritz message somebody who has not spoken to him, which is why it has a master switch. It is **on by default**; set `RELAY_ENABLED=false` if you do not want it on your server.

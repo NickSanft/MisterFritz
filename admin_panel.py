@@ -56,6 +56,7 @@ from bot_adapters import fritz_error
 import chat_auth
 import fritz_utils
 import privacy
+import traces
 import uploads
 import workspace_store
 from fritz_utils import (
@@ -497,6 +498,7 @@ async def user_detail(request: Request) -> HTMLResponse:
         "linked_to": None,
         "linked_from": linked_from,
         # Only what is in the table: the address is whatever was typed.
+        "copies": traces.copies(), "copies_days": traces.COPIES_DAYS,
         "kept": [_KEPT[what] for what in request.query_params.get("kept", "").split(",") if what in _KEPT],
     })
 

@@ -1610,6 +1610,22 @@ class TestForgetAllAndGuildWars2(unittest.IsolatedAsyncioTestCase):
         self.assertLess(said.index("Guild Wars 2"), said.index("Click **Confirm**"))
         self.assertNotIn("Guild Wars", await self.prompt(lambda user_id: False))
 
+    async def test_all_of_it_fits_in_one_message(self):
+        """At its longest: a key, copies of both kinds, and everything refused.
+        Discord refuses one over 2000 characters, and nothing would be said."""
+        both = bot_commands.traces.Copies([r"C:\x"], [r"C:\y"])
+        # A command he names is longer once it can be pressed (</relay forget-blocks:id>).
+        room = 60
+        with patch.object(bot_commands.traces, "copies", return_value=both):
+            said = await self.prompt(lambda user_id: 1 / 0)
+            told = bot_commands._forget_all_report(dict(self.RESULT, gw2_key_dropped=True, gw2_key_trace=True, pictures=12345,
+                                                        failed=[f"forget_{x}" for x in ("memories", "conversation", "schedules",
+                                                                                        "workspace", "alias", "relay", "pictures")]))
+        for text in (said, told):
+            self.assertIn("for up to a day more", text)
+            self.assertIn("Kept as well: the copies of my database", text)
+            self.assertLess(len(text), 2000 - room)
+
     async def test_a_warning_that_cannot_look_names_it_as_a_maybe(self):
         def broken(user_id):
             raise OSError("disk")

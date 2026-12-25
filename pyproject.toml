@@ -230,6 +230,7 @@ py-modules = [
     "discord_voice",
     "voice_message",
     "web_page",
+    "traces",
     "uploads",
     "workspace_search",
     "document_engine",

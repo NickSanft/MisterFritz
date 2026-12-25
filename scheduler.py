@@ -68,6 +68,7 @@ import fritz_utils
 from bot_adapters import fritz_error, split_into_chunks
 from fritz_utils import MAX_SCHEDULES_PER_USER, SCHEDULE_DB, SCHEDULE_MIN_DELAY_MIN, MessageSource, resolve_identity
 import identity_store
+import traces
 import uploads
 
 logger = logging.getLogger(__name__)
@@ -1002,6 +1003,7 @@ class ScheduleManager:
         """What is done while nobody is about. Called daily by an internal
         APScheduler job."""
         self._wal_checkpoint()
+        traces.tidy()
         uploads.sweep()
 
     def _wal_checkpoint(self) -> None:

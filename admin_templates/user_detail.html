@@ -152,6 +152,11 @@
           data-confirm="Permanently delete ALL data for {{ who }} (memories, conversation, schedules, workspace{% if data.gw2 and data.gw2.registered %}, Guild Wars 2 key{% endif %})? This cannot be undone.">
         <button type="submit" class="danger">Forget everything about {{ who }}</button>
     </form>
+    <p class="muted">What is deleted may be read in his database files for up to a day more, until he writes them afresh.
+    {% if copies and copies.updates %}The copies of his database made before an update keep it until he next starts after {{ copies_days }} days:
+    <code>{{ copies.updates[0] }}</code>.{% endif %}
+    {% if copies and copies.moves %}The copies made before he was moved, or linked to a desk, keep it until you delete them, which you
+    can once you know you won't go back:{% for folder in copies.moves %} <code>{{ folder }}</code>{% endfor %}.{% endif %}</p>
 </div>
 
 <div class="card">

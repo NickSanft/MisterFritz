@@ -186,8 +186,9 @@ class TestSweptUp(_InAFolderOfItsOwn):
         for main in ("main_discord", "main_local", "main_telegram"):
             source = (Path(admin_panel.__file__).parent / f"{main}.py").read_text(encoding="utf-8")
             with self.subTest(main=main):
-                self.assertEqual(source.count("uploads.sweep()"), 1)
-                self.assertLess(source.index("brain_lock.hold("), source.index("uploads.sweep()"))
+                for what in ("traces.tidy()", "uploads.sweep()"):
+                    self.assertEqual(source.count(what), 1)
+                    self.assertLess(source.index("brain_lock.hold("), source.index(what))
 
     def test_nothing_there_yet(self):
         uploads.sweep()

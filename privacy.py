@@ -21,6 +21,8 @@ import sqlite3
 from contextlib import ExitStack
 from typing import Any, Optional
 
+import fritz_utils
+import traces
 from fritz_utils import CHAT_DB_NAME, resolve_identity, thread_id_for
 
 logger = logging.getLogger(__name__)
@@ -253,7 +255,8 @@ def forget_conversation(user_id: str, thread_id: str | None = None) -> int:
                 import gw2_tools
                 for identity in identities:
                     gw2_tools.forget_asked(identity)
-            with _chat_db() as conn:
+            with traces.left_in(CHAT_DB_NAME), _chat_db() as conn:
+                conn.execute("PRAGMA secure_delete = ON")
                 removed = 0
                 for table in _tables(conn):
                     for _thread, _sweep, where, params in targets:
@@ -352,7 +355,8 @@ def forget_schedules(user_id: str, schedule_manager: Any) -> int:
     if not identities or schedule_manager is None:
         return 0
     try:
-        return sum(schedule_manager.remove_all_for_user(identity) for identity in identities)
+        with traces.left_in(fritz_utils.SCHEDULE_DB):
+            return sum(schedule_manager.remove_all_for_user(identity) for identity in identities)
     except Exception as e:
         raise _failed("forget_schedules", ", ".join(identities), e) from e
 
@@ -393,7 +397,8 @@ def forget_workspace(user_id: str) -> bool:
     try:
         # A list, not any() over a generator: every one is removed, not
         # only those up to the first that had a row.
-        return any([workspace_store.remove(identity) for identity in identities])
+        with traces.left_in(fritz_utils.SCHEDULE_DB):
+            return any([workspace_store.remove(identity) for identity in identities])
     except Exception as e:
         raise _failed("forget_workspace", ", ".join(identities), e) from e
 
@@ -447,7 +452,8 @@ def forget_relay(user_id: str) -> int:
         return 0
     import relay_store
     try:
-        return relay_store.forget_relay(user_id)
+        with traces.left_in(fritz_utils.SCHEDULE_DB):
+            return relay_store.forget_relay(user_id)
     except Exception as e:
         raise _failed("forget_relay", user_id, e) from e
 
@@ -567,7 +573,8 @@ def forget_alias(user_id: str) -> bool:
     import identity_store
     try:
         # A list, as in forget_workspace: every name goes.
-        return any([identity_store.forget(identity) for identity in identities])
+        with traces.left_in(fritz_utils.SCHEDULE_DB):
+            return any([identity_store.forget(identity) for identity in identities])
     except Exception as e:
         raise _failed("forget_alias", ", ".join(identities), e) from e
 

@@ -2840,6 +2840,9 @@ CACHED_SYSTEM_PROMPT = get_system_description(_conversation_tools_desc)
 
 exit_stack = ExitStack()
 checkpointer = exit_stack.enter_context(SqliteSaver.from_conn_string(CHAT_DB_NAME))
+# A turn waits its turn: at night the whole file may be written afresh
+# (traces.tidy), some seconds when it is large, and SQLite gives up after five.
+checkpointer.conn.execute("PRAGMA busy_timeout = 60000")
 # Recovering: on some GPUs Ollama's runner crashes loading gpt-oss beside
 # another model, and these ask once more after unloading the others.
 ollama_instance = chat_model(THINKING_OLLAMA_MODEL)

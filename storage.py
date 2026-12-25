@@ -9,6 +9,7 @@ from langchain_core.documents import Document
 from langchain_core.stores import BaseStore
 from typing_extensions import Literal
 
+import traces
 from fritz_utils import CHROMA_DB_PATH, refuse_stored_embedders
 from ollama_recovery import embedder
 
@@ -209,7 +210,13 @@ class ChromaStore(BaseStore[str, Union[str, bytes]]):
             where={"namespace": namespace_str}, include=[]
         )
         ids = existing.get("ids", []) if existing else []
-        if ids:
+        if ids and self.persist_directory:
+            with traces.left_in_chroma(self.persist_directory):
+                self.vectorstore.delete(ids=ids)
+            # Their words are in Chroma's queue as well. After the delete, and
+            # not before it: _drop_cancelled says why.
+            traces.drop_queued(self.persist_directory)
+        elif ids:
             self.vectorstore.delete(ids=ids)
         return len(ids)
 
