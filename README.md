@@ -532,7 +532,7 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 | `MAX_READ_LINES` | `500` | Lines returned by `read_file` per call. |
 | `MAX_FILE_SIZE_BYTES` | `1048576` | Largest file the file tools will read or search. |
 | `EXEC_ALLOWED_COMMANDS` | see `.env.example` | Allowlist of program names `execute_command` may invoke, matched on the bare `argv[0]` basename. The default list keeps interpreters, which means `execute_command` **is** arbitrary code execution for whoever can reach it — contained by the admin gate below rather than by argument parsing. |
-| `EXEC_REQUIRE_ADMIN` | `true` | Restricts `execute_command`, and only that tool, to admins. The other five file tools stay open to every workspace holder, confined by path resolution. |
+| `EXEC_REQUIRE_ADMIN` | `true` | Restricts `execute_command`, and only that tool, to admins. The other five file tools stay open to every workspace holder, confined by path resolution. Only `false`, `0`, `no` or `off` turns it off, not an empty value, and he then warns of it each time he starts. |
 | `EXEC_AFTER_THE_WEB` | `false` | Whether he may still run a command in a turn in which he has read a web page or searched the web. A page can be written to have him run one, so without it he writes the command out, and runs it if you ask for it in your next message. |
 | `EXEC_ENV_PASSTHROUGH` | platform-specific | Environment variables passed to child processes. Everything else — the bot token, panel password, cookie secret — is dropped. Think twice about proxy and index URLs, which often carry credentials. |
 | `EXEC_OUTPUT_TRUNCATE` | `10000` | Truncation length for `execute_command` output passed back to the model. |

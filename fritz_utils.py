@@ -783,10 +783,12 @@ EXEC_ALLOWED_COMMANDS: frozenset[str] = frozenset(
 # execute_command only. The other five file tools stay open to any workspace
 # holder (Phase 7b) — they are confined by _resolve_safe_path. Running programs
 # is not confined by anything the bot controls, so it needs an identity check.
-# Falsy values: 0/false/no/off/empty.
-EXEC_REQUIRE_ADMIN: bool = os.environ.get(
-    "EXEC_REQUIRE_ADMIN", "true"
-).strip().lower() not in ("0", "false", "no", "off", "")
+# Falsy values: 0/false/no/off. Left empty it is on, as when it isn't there: a
+# line with its value rubbed out was once the way to give everybody the PC.
+# validate_config says so while it is off.
+EXEC_REQUIRE_ADMIN: bool = (
+    os.environ.get("EXEC_REQUIRE_ADMIN", "").strip().lower() or "true"
+) not in ("0", "false", "no", "off")
 
 # Whether it still runs in a turn that has read the web, whose pages could have
 # chosen the command. Off, he writes it out and the person asks for it in their
@@ -1734,6 +1736,12 @@ def validate_config(*, require_discord: bool = True) -> None:
         logging.getLogger(__name__).warning(
             "FRITZ_HOME is set in a .env, where it does nothing: it says which .env to read, so it is read "
             "before any. Set it in the environment he is started in.")
+
+    if not EXEC_REQUIRE_ADMIN and EXEC_ALLOWED_COMMANDS:
+        logging.getLogger(__name__).warning(
+            "EXEC_REQUIRE_ADMIN is off: anybody with a workspace, which anybody on Discord may ask for, can have him "
+            "run programs on this PC, as the user he runs as. Unless that is what you want, take the line out of "
+            ".env, or set it to true.")
 
     # The tool carries through the relay, so with the relay off it is never
     # offered. An operator who set it deliberately is told why nothing happens.

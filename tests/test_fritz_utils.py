@@ -475,6 +475,37 @@ class TestConcurrencyKnobsCannotDeadlock(unittest.TestCase):
                     with self.assertNoLogs("fritz_utils", level="WARNING"):
                         fu.validate_config()
 
+    def test_only_a_plain_no_lets_everybody_run_programs(self):
+        """A line in .env with its value rubbed out did, and nothing said so."""
+        probe = ("import importlib, json, os, sys\nimport fritz_utils\nout = {}\n"
+                 "for said in json.loads(sys.argv[1]):\n"
+                 "    os.environ['EXEC_REQUIRE_ADMIN'] = said\n"
+                 "    out[said] = importlib.reload(fritz_utils).EXEC_REQUIRE_ADMIN\n"
+                 "del os.environ['EXEC_REQUIRE_ADMIN']\n"
+                 "out['unset'] = importlib.reload(fritz_utils).EXEC_REQUIRE_ADMIN\n"
+                 "print(json.dumps(out))")
+        on, off = ("", "  ", "true", "1", "yes", "nonsense"), ("false", "0", "no", " OFF ")
+        with tempfile.TemporaryDirectory() as home:
+            done = subprocess.run([sys.executable, "-X", "utf8", "-c", probe, json.dumps([*on, *off])],
+                                  cwd=pathlib.Path(__file__).resolve().parent.parent,
+                                  env={**os.environ, "FRITZ_HOME": os.path.realpath(home)},
+                                  stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        self.assertEqual(json.loads(done.stdout.strip().splitlines()[-1]),
+                         {**dict.fromkeys(on, True), **dict.fromkeys(off, False), "unset": True})
+
+    def test_he_warns_while_everybody_may_run_programs(self):
+        def said(**knobs):
+            with patch.multiple(fu, DISCORD_BOT_TOKEN="x", ROOT_USER="discord-1", _CLAMPED_KNOBS=[], **knobs), \
+                    self.assertLogs("fritz_utils", level="WARNING") as logs:
+                fu.logging.getLogger("fritz_utils").warning("so that there is one")
+                fu.validate_config()
+            return any("EXEC_REQUIRE_ADMIN is off" in line for line in logs.output)
+
+        self.assertTrue(said(EXEC_REQUIRE_ADMIN=False))
+        self.assertFalse(said(EXEC_REQUIRE_ADMIN=True))
+        self.assertFalse(said(EXEC_REQUIRE_ADMIN=False, EXEC_ALLOWED_COMMANDS=frozenset()), "there is nothing to run")
+
     def test_validate_config_warns_about_a_clamped_knob(self):
         fu._CLAMPED_KNOBS.append(("IMAGE_GEN_MAX_CONCURRENCY", "0"))
         with patch.object(fu, "DISCORD_BOT_TOKEN", "x"), \

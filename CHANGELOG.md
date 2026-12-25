@@ -117,6 +117,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   - `chat_upload_image` returns `width`, `height` and `format` alongside the URL, read off the sniffed bytes rather than anything the client asserted, and sent images render as the framed card with a `1440×900 · PNG` caption.
 
 ### Fixed
+- **An empty `EXEC_REQUIRE_ADMIN` no longer lets everybody run programs.** The setting keeps the running of programs to his admins, and a line in `.env` with nothing after the `=` turned it off without a word. Empty is on now, as when the line isn't there; only `false` turns it off, and he warns of that each time he starts.
 - **Text made to keep him busy doesn't.** Every message and text file he is given is looked through for a Guild Wars 2 key, and a file of a certain few letters repeated, anybody's on Discord, kept him from everybody for as long as that took. It is looked through once now, however long.
 - **A search of a workspace can't hold him up.** What he searches your files for is a pattern, and some patterns take longer than anyone has over a single line, during which he answered nobody, on Discord or at the desk. Now a search has 15 seconds, everybody else is answered meanwhile, and if it wasn't done he says so with what it had found.
 - **He rolls at most 100 dice at once.** Asked for a million, he rolled them all, and the numbers filled what he can keep in mind of a conversation. Past 100 dice, or a million sides, he says what the most is.
