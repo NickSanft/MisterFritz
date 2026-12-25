@@ -111,6 +111,11 @@ class TestDisplayName(_TempDBTestCase):
 
 
 class TestListAllAndForget(_TempDBTestCase):
+    def test_a_database_without_names_holds_nobodys(self):
+        """The table was made in another: a new database, or one put in its place."""
+        with patch.object(self.store, "_INITIALISED", True):
+            self.assertIs(self.store.forget("discord-1"), False)
+
     def test_list_all_is_sorted_case_insensitively(self):
         self.store.record("discord-1", "zoe", "discord")
         self.store.record("discord-2", "Adam", "discord")

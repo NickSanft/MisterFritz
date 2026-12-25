@@ -116,8 +116,10 @@ def forget(user_id: str) -> bool:
         return False
     with _NAME_CACHE_LOCK:
         _NAME_CACHE.pop(user_id, None)
-    _init_db()
     with sqlite3.connect(SCHEDULE_DB) as conn:
+        # Asked for, not made: a database without it holds nobody's name.
+        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'user_aliases'").fetchone():
+            return False
         cur = conn.execute("DELETE FROM user_aliases WHERE user_id = ?", (user_id,))
         conn.commit()
         return cur.rowcount > 0
