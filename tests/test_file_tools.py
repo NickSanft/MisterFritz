@@ -9,10 +9,13 @@ import os
 import shlex
 import shutil
 import tempfile
+import threading
+import time
 import unittest
 from unittest.mock import patch
 
 import fritz_utils
+import workspace_search
 import file_tools  # noqa: F401  — needed so its module-level state is available for tests
 from file_tools import (
     list_directory, read_file, write_file,
@@ -255,6 +258,105 @@ class TestSearchFiles(unittest.TestCase):
         self.assertIn("Error", result)
 
 
+class TestSearchFilesTime(unittest.TestCase):
+    """The pattern is the model's, so anybody's: one can be written that would
+    take longer than anyone has over a single line."""
+
+    SLOW = r"(a|aa)+$"
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        with open(os.path.join(self.tmp, "a.txt"), "w") as f:
+            f.write("aa\n" + "a" * 60 + "b\n")
+
+    def _search(self, pattern, file_glob="*", seconds=3):
+        began = time.monotonic()
+        with patch.object(file_tools, "SEARCH_SECONDS", seconds):
+            said = search_files.invoke({"pattern": pattern, "path": ".", "file_glob": file_glob}, config=_config(self.tmp))
+        self.assertLess(time.monotonic() - began, 15)
+        return said
+
+    def test_a_search_is_stopped_and_says_what_it_found(self):
+        said = self._search(self.SLOW)
+        self.assertIn("Found 1 match(es) across 1 files: (stopped after 3 seconds with more to search: try a simpler "
+                      "pattern, or a smaller folder)", said)
+        self.assertIn("a.txt:1: aa", said)
+
+    def test_one_that_found_nothing_is_no_answer_that_there_is_nothing(self):
+        said = self._search("x?" + self.SLOW + "b")
+        self.assertTrue(said.startswith("Error: nothing found in 1 files, and stopped after"), said)
+
+    def test_everything_else_goes_on_meanwhile(self):
+        """Held up by a pattern, a brain answers nobody: not Discord, nor the desk."""
+        ticks, going = [], threading.Event()
+
+        def tick():
+            while not going.wait(0.01):
+                ticks.append(time.monotonic())
+
+        other = threading.Thread(target=tick)
+        other.start()
+        try:
+            self._search(self.SLOW)
+        finally:
+            going.set()
+            other.join()
+        self.assertGreater(len(ticks), 20, "3 seconds of it, one each hundredth")
+
+    def test_many_folders_of_any_depth_in_a_glob(self):
+        deep = os.path.join(self.tmp, *["a"] * 24)
+        os.makedirs(deep)
+        with open(os.path.join(deep, "b.txt"), "w") as f:
+            f.write("aa\n")
+        self.assertIn("b.txt:1", self._search("^aa$", "**/a/" * 10 + "*.txt", 15))
+        self.assertIn("No file matching", self._search("^aa$", "**/a/" * 10 + "no.txt", 15))
+
+    def test_a_pattern_nested_past_reading_is_an_error(self):
+        self.assertIn("Error", self._search("(?:" * 3000 + "a" + ")" * 3000, seconds=15))
+
+    def test_nothing_of_it_is_left_running(self):
+        ended = []
+        real = workspace_search.subprocess.Popen
+
+        def start(*args, **kwargs):
+            ended.append(real(*args, **kwargs))
+            return ended[-1]
+
+        with patch.object(workspace_search.subprocess, "Popen", side_effect=start):
+            self._search(self.SLOW)
+        self.assertIsNotNone(ended[0].returncode)
+
+    def test_one_that_broke_off_says_so(self):
+        """Out of memory, say: what it had found, and that it isn't all."""
+        with patch.object(workspace_search, "run", return_value=([True, ["a.txt", 1, "aa"]], False)):
+            self.assertIn("across 1 files: (it ended before it was done)", self._search("aa"))
+        with patch.object(workspace_search, "run", return_value=([], False)):
+            self.assertTrue(self._search("aa").startswith("Error: "))
+
+
+class TestWhatAPatternMeans(unittest.TestCase):
+    """What it means to Python's own `re`, which is what the model writes."""
+
+    def _search(self, pattern, *lines):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "a.txt"), "w", encoding="utf-8") as f:
+                f.write("\n".join(lines))
+            return search_files.invoke({"pattern": pattern, "path": "."}, config=_config(tmp))
+
+    def test_a_brace_that_counts_nothing_is_a_brace(self):
+        for pattern in ("/users/{id}", "/api/{d}/x", "failed: {e}", "{self.x}"):
+            with self.subTest(pattern=pattern):
+                said = self._search(pattern, 'log("failed: no")', "/api/3/x", pattern)
+                self.assertIn(f"Found 1 match(es) across 1 files:\n  a.txt:3: {pattern}", said)
+
+    def test_letters_of_any_kind_come_through(self):
+        self.assertIn("a.txt:1: caf\u00e9 \u732b \U0001f600", self._search("CAF\u00c9 \u732b", "caf\u00e9 \u732b \U0001f600"))
+
+    def test_one_that_is_none_is_told_why(self):
+        self.assertIn("Error: Invalid regex pattern: unterminated character set", self._search("[", "a"))
+        self.assertIn("Error: Invalid regex pattern: the repetition number is too large", self._search("a{99999999999}", "a"))
+
+
 class TestSearchFilesPathGlob(unittest.TestCase):
     """A glob with a slash is matched against the file's path (plan 18, M9:
     "**/*.py" matched nothing at all, and gpt-oss took the files for missing)."""
@@ -337,13 +439,13 @@ class TestSearchFilesPathGlob(unittest.TestCase):
 
 class TestPathMatches(unittest.TestCase):
     def test_pieces(self):
-        g = file_tools._glob_parts
+        g = workspace_search._glob_parts
         self.assertEqual(g("./src//**/**/*.py"), ["src", "**", "*.py"])
         self.assertEqual(g("src\\a\\"), ["src", "a"])
         self.assertEqual(g("**"), ["**"])
 
     def test_matches(self):
-        m = file_tools._path_matches
+        m = workspace_search._path_matches
         self.assertTrue(m(["a.py"], ["**", "*.py"]))
         self.assertTrue(m(["x", "y", "a.py"], ["**", "*.py"]))
         self.assertTrue(m(["x", "a.py"], ["x", "**", "a.py"]))

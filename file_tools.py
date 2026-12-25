@@ -1,4 +1,3 @@
-import fnmatch
 import functools
 import logging
 import os
@@ -10,6 +9,7 @@ from typing import Optional
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
+import workspace_search
 from fritz_utils import (
     EXEC_AFTER_THE_WEB,
     EXEC_ALLOWED_COMMANDS,
@@ -22,6 +22,7 @@ from fritz_utils import (
     is_admin,
 )
 from observability import METRICS, audit_log, time_tool
+from workspace_search import _is_link, _real, _within
 
 logger = logging.getLogger(__name__)
 
@@ -58,18 +59,6 @@ def _audit_identity(config: RunnableConfig) -> tuple[str, str]:
         str(metadata.get("user_id") or "(unknown)"),
         str(metadata.get("workspace_root") or "(no-workspace)"),
     )
-# File extensions to include in search by default
-TEXT_EXTENSIONS = {
-    '.py', '.js', '.ts', '.jsx', '.tsx', '.java', '.c', '.cpp', '.h', '.hpp',
-    '.cs', '.go', '.rs', '.rb', '.php', '.swift', '.kt', '.scala', '.sh',
-    '.bash', '.zsh', '.ps1', '.bat', '.cmd',
-    '.html', '.css', '.scss', '.sass', '.less',
-    '.json', '.yaml', '.yml', '.toml', '.ini', '.cfg', '.conf',
-    '.xml', '.csv', '.sql', '.graphql',
-    '.md', '.txt', '.rst', '.log',
-    '.env', '.gitignore', '.dockerignore',
-    '.dockerfile', '.makefile',
-}
 
 
 def _authorize(config: RunnableConfig) -> None:
@@ -103,29 +92,6 @@ def _get_workspace(config: RunnableConfig) -> str:
     return workspace
 
 
-def _real(path: str) -> str:
-    """`path` with each link in it followed, symlinks and Windows junctions
-    alike, as far as it exists (os.path.realpath), in the case the file
-    system compares names in."""
-    try:
-        return os.path.normcase(os.path.realpath(path))
-    except (OSError, ValueError):
-        return os.path.normcase(os.path.normpath(path))
-
-
-def _within(root_real: str, path: str) -> bool:
-    """Whether `path`, each link in it followed, is `root_real` (a path as
-    _real gives it) or within it."""
-    real = _real(path)
-    return real == root_real or real.startswith(root_real.rstrip(os.sep) + os.sep)
-
-
-def _is_link(path: str) -> bool:
-    """A symlink, or a Windows junction: os.path.islink is not true of one,
-    and os.walk goes into it."""
-    return os.path.islink(path) or os.path.isjunction(path)
-
-
 def _resolve_safe_path(workspace: str, relative_path: str) -> str:
     """Resolve a relative path within the workspace, preventing traversal attacks."""
     # Normalize and join
@@ -141,16 +107,6 @@ def _resolve_safe_path(workspace: str, relative_path: str) -> str:
     if not _within(_real(workspace), joined):
         raise ValueError(f"Path '{relative_path}' leads outside the workspace through a link. Access denied.")
     return joined
-
-
-def _is_text_file(file_path: str) -> bool:
-    """Check if a file is likely a text file based on extension."""
-    _, ext = os.path.splitext(file_path)
-    if ext.lower() in TEXT_EXTENSIONS:
-        return True
-    # Files without extensions (Makefile, Dockerfile, etc.)
-    basename = os.path.basename(file_path).lower()
-    return basename in {'makefile', 'dockerfile', 'vagrantfile', 'gemfile', 'rakefile', 'procfile'}
 
 
 @tool(parse_docstring=True)
@@ -365,43 +321,8 @@ def edit_file(config: RunnableConfig, path: str, old_text: str, new_text: str) -
     return info
 
 
-def _glob_parts(glob: str) -> list[str]:
-    """A glob, piece by piece between its slashes (either kind), without
-    empty pieces or '.', and a run of '**' as one."""
-    parts: list[str] = []
-    for piece in re.split(r"[\\/]+", glob):
-        if piece in ("", ".") or (piece == "**" and parts and parts[-1] == "**"):
-            continue
-        parts.append(piece)
-    return parts
-
-
-def _path_matches(parts: list[str], pat: list[str]) -> bool:
-    """A file's path, folder by folder, against a glob's pieces: '**' is any
-    number of folders, none included; any other piece matches one name, as
-    fnmatch matches it, never across a folder."""
-    if not pat:
-        return not parts
-    if pat[0] == "**":
-        return _path_matches(parts, pat[1:]) or (bool(parts) and _path_matches(parts[1:], pat))
-    return bool(parts) and fnmatch.fnmatch(parts[0], pat[0]) and _path_matches(parts[1:], pat[1:])
-
-
-def _glob_matches(file_glob: str, full_path: str, target: str, workspace: str) -> bool:
-    """Whether search_files looks in the file at full_path.
-
-    A glob with no slash ("*.py") is matched against the file's own name, at
-    any depth. One with a slash ("**/*.py", "src/*.ts") is matched against
-    its path, from the folder searched or from the workspace's root, either.
-    Matched against the bare name, as it once was, such a glob could never
-    match; told "0 files", gpt-oss took the files for missing (plan 18, M9's
-    coding bench).
-    """
-    if not re.search(r"[\\/]", file_glob):
-        return fnmatch.fnmatch(os.path.basename(full_path), file_glob)
-    pat = _glob_parts(file_glob)
-    return any(_path_matches(re.split(r"[\\/]+", os.path.relpath(full_path, base)), pat)
-               for base in (target, workspace))
+# How long one search of the workspace may take: see workspace_search.
+SEARCH_SECONDS = 15.0
 
 
 @tool(parse_docstring=True)
@@ -424,59 +345,26 @@ def search_files(config: RunnableConfig, pattern: str, path: str = ".", file_glo
     if not os.path.isdir(target):
         return f"Error: '{path}' is not a directory."
 
-    try:
-        compiled = re.compile(pattern, re.IGNORECASE)
-    except re.error as e:
-        return f"Error: Invalid regex pattern: {e}"
-
-    matches = []
-    files_searched = 0
     max_matches = 100
-    # Every file, so only those that read as text, as for "*".
-    everything = file_glob == "*" or _glob_parts(file_glob) in (["**"], ["**", "*"])
+    said, ended = workspace_search.run(
+        SEARCH_SECONDS, pattern=pattern, target=target, workspace=workspace, file_glob=file_glob,
+        max_file_size=MAX_FILE_SIZE, max_matches=max_matches,
+    )
+    for why in said:
+        if isinstance(why, str):
+            return f"Error: Invalid regex pattern: {why}"
+    files_searched = said.count(True)
+    matches = [f"  {match[0]}:{match[1]}: {match[2]}" for match in said if isinstance(match, list)]
+    stopped = ""
+    if ended:
+        stopped = (f"stopped after {SEARCH_SECONDS:.0f} seconds with more to search: "
+                   "try a simpler pattern, or a smaller folder")
+    elif None not in said:
+        logger.warning("A search ended before it was done, having said %d things", len(said))
+        stopped = "it ended before it was done"
 
-    # Nor a link that leads outside the workspace, to a folder (os.walk goes
-    # into a Windows junction) or to a file.
-    root_real = _real(workspace)
-
-    def away(path: str) -> bool:
-        return _is_link(path) and not _within(root_real, path)
-
-    for root, dirs, files_list in os.walk(target):
-        # Skip hidden directories and common non-code directories
-        dirs[:] = [d for d in dirs if not d.startswith('.') and d not in {
-            'node_modules', '__pycache__', '.git', 'venv', '.venv', 'env',
-            'dist', 'build', '.idea', '.vscode'
-        } and not away(os.path.join(root, d))]
-
-        for filename in files_list:
-            full_path = os.path.join(root, filename)
-            if away(full_path):
-                continue
-            if not _glob_matches(file_glob, full_path, target, workspace):
-                continue
-            if not _is_text_file(full_path) and everything:
-                continue
-            if os.path.getsize(full_path) > MAX_FILE_SIZE:
-                continue
-
-            files_searched += 1
-            try:
-                with open(full_path, 'r', encoding='utf-8', errors='replace') as f:
-                    for line_num, line in enumerate(f, 1):
-                        if compiled.search(line):
-                            rel_path = os.path.relpath(full_path, workspace)
-                            matches.append(f"  {rel_path}:{line_num}: {line.rstrip()}")
-                            if len(matches) >= max_matches:
-                                break
-            except (PermissionError, OSError):
-                continue
-
-            if len(matches) >= max_matches:
-                break
-        if len(matches) >= max_matches:
-            break
-
+    if stopped and not matches:
+        return f"Error: nothing found in {files_searched} files, and {stopped}."
     if not matches:
         if not files_searched:
             return f"No file matching '{file_glob}' in '{path}' could be searched, so no matches."
@@ -485,6 +373,8 @@ def search_files(config: RunnableConfig, pattern: str, path: str = ".", file_glo
     header = f"Found {len(matches)} match(es) across {files_searched} files:"
     if len(matches) >= max_matches:
         header += f" (results truncated at {max_matches})"
+    elif stopped:
+        header += f" ({stopped})"
     return header + "\n" + "\n".join(matches)
 
 

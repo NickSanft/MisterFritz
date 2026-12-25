@@ -735,6 +735,7 @@ mister_fritz.py   ──  LangGraph state machine: START → executor → (summa
     │   ├─ analyze_image     →  Ollama, VISION_MODEL (a closer look: the first four pictures are looked at before the agent runs)
     │   ├─ desk_note (the owner's alone)  →  widgets.py  →  his desk
     │   └─ file tools (with a workspace; execute_command admin only) →  file_tools.py
+    │   │                    (a search runs in a process of its own, ended in time: workspace_search.py)
     └─ SUMMARIZE  ──  trims at 30+ messages; the summary itself is written to
                       Chroma on a background thread, off the critical path
 ```
