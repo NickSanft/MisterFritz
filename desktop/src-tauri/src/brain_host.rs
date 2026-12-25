@@ -37,7 +37,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde::Serialize;
 
@@ -332,6 +332,8 @@ pub(crate) const DATABASE: &str = "fritz.db";
 /// The version that last ran him, so the next one knows it is new.
 const VERSION_FILE: &str = "version.txt";
 const BACKUPS_KEPT: usize = 3;
+/// And for how long, which people are told (COPIES_DAYS in traces.py).
+const BACKUPS_MOST: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// The write-ahead log beside the database `db`, as SQLite names it.
 fn log_of(db: &Path) -> PathBuf {
@@ -353,12 +355,15 @@ fn back_up(home: &Path, version: &str) -> io::Result<()> {
     let marker = home.join(VERSION_FILE);
     let last = fs::read_to_string(&marker).unwrap_or_default();
     let last = last.trim();
+    let folder = home.join("backups");
     if last == version {
+        // At every start: the last of them would stay for as long as there
+        // is no newer version.
+        prune(&folder, SystemTime::now());
         return Ok(());
     }
     let database = home.join(DATABASE);
     if database.is_file() {
-        let folder = home.join("backups");
         fs::create_dir_all(&folder)?;
         // The name comes from a file: only what a version is made of.
         let from: String = last.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-')).take(40).collect();
@@ -380,26 +385,34 @@ fn back_up(home: &Path, version: &str) -> io::Result<()> {
         if logged {
             fs::rename(&part_log, log_of(&kept))?;
         }
-        prune(&folder)?;
+        prune(&folder, SystemTime::now());
     }
     crate::settings::write_atomic(&marker, version.as_bytes())
 }
 
-/// Leave the newest `BACKUPS_KEPT` copies.
-fn prune(folder: &Path) -> io::Result<()> {
-    let mut kept: Vec<_> = fs::read_dir(folder)?
+/// Leave the newest `BACKUPS_KEPT` copies, and none older than `BACKUPS_MOST`:
+/// what somebody has had him forget since is still in them. One that can't be
+/// deleted (another program has it open) is tried again at his next start,
+/// and keeps him from nothing.
+fn prune(folder: &Path, now: SystemTime) {
+    let Ok(files) = fs::read_dir(folder) else { return };
+    let mut kept: Vec<_> = files
         .flatten()
         .map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x == "db"))
         .filter_map(|p| Some((fs::metadata(&p).ok()?.modified().ok()?, p)))
         .collect();
     kept.sort();
-    let old = kept.len().saturating_sub(BACKUPS_KEPT);
-    for (_, db) in &kept[..old] {
-        let _ = fs::remove_file(log_of(db));
-        fs::remove_file(db)?;
+    let over = kept.len().saturating_sub(BACKUPS_KEPT);
+    for (n, (made, db)) in kept.iter().enumerate() {
+        // A clock put back since makes one of the future: that isn't old.
+        if n < over || now.duration_since(*made).is_ok_and(|age| age > BACKUPS_MOST) {
+            let _ = fs::remove_file(log_of(db));
+            if let Err(e) = fs::remove_file(db) {
+                tracing::warn!(error = %e, "an old copy of his database isn't deleted yet");
+            }
+        }
     }
-    Ok(())
 }
 
 /// Says that what he kept of this desk is to be moved to who it is linked to
@@ -1583,6 +1596,45 @@ mod tests {
         put(&home.join(VERSION_FILE), "\n");
         back_up(&home, "1.2.0").unwrap();
         assert!(backups(&home).contains(&"fritz-before.db".to_owned()));
+    }
+
+    /// Nor is one kept for ever because no newer version came: what somebody
+    /// has had him forget since is still in it.
+    #[test]
+    fn a_copy_goes_after_a_month_at_any_start() {
+        let home = folder("oldbackups");
+        put(&home.join(DATABASE), "now");
+        back_up(&home, "0.2.0").unwrap();
+        let dated = |name: &str, days: u64| {
+            let path = home.join("backups").join(name);
+            put(&path, "then");
+            let made = SystemTime::now() - Duration::from_secs(days * 24 * 60 * 60);
+            fs::File::options().write(true).open(&path).unwrap().set_modified(made).unwrap();
+        };
+        dated("fritz-0.1.0.db", 31);
+        dated("fritz-0.1.0.db-wal", 31);
+        dated("fritz-0.1.1.db", 29);
+        // Another's, set aside before his was brought over: its owner's.
+        put(&home.join(r"backups\before-bringing-1\fritz.db"), "another's");
+        back_up(&home, "0.2.0").unwrap();
+        assert_eq!(backups(&home), ["before-bringing-1", "fritz-0.1.1.db", "fritz-before.db"]);
+        // And at a new version, with the one it makes.
+        dated("fritz-0.1.1.db", 31);
+        back_up(&home, "0.3.0").unwrap();
+        assert_eq!(backups(&home), ["before-bringing-1", "fritz-0.2.0.db", "fritz-before.db"]);
+        // One that can't go yet keeps him from nothing, a new version included.
+        dated("fritz-0.1.1.db", 31);
+        let held = fs::File::options().read(true).share_mode(0).open(home.join(r"backups\fritz-0.1.1.db")).unwrap();
+        back_up(&home, "0.3.0").unwrap();
+        back_up(&home, "0.4.0").unwrap();
+        assert_eq!(fs::read_to_string(home.join(VERSION_FILE)).unwrap(), "0.4.0");
+        drop(held);
+        back_up(&home, "0.4.0").unwrap();
+        assert!(!backups(&home).contains(&"fritz-0.1.1.db".to_owned()));
+        // Nor does a folder that isn't there.
+        let new = folder("nobackups");
+        put(&new.join(VERSION_FILE), "0.3.0");
+        back_up(&new, "0.3.0").unwrap();
     }
 
     /// A copy that couldn't be made isn't taken for one: the next start

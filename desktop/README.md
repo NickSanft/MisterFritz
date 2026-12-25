@@ -602,7 +602,7 @@ and his hotkeys already gone.
 | `.env` | Its settings, by the names in the repository README's table, read as it starts. Made with `ROOT_USER`, no place for his weather and Windows' units, and yours from then on: setup changes only the lines it sets |
 | `secrets.bin` | His bot's Discord token, if he has one, sealed by Windows for your account on this PC. Another program you run could still have Windows open it |
 | `fritz.db`, `chroma_store\`, `workspaces\`, … | What it keeps, as any brain does |
-| `backups\` | `fritz.db` as it was before each new version first ran, the last three. A new version isn't started while another program has `fritz.db` open. And what he knew before another's was brought over (*Bringing over what he knows*), as `before-bringing-1` |
+| `backups\` | `fritz.db` as it was before each new version first ran, the last three, and none older than 30 days, looked at each time he starts: what somebody has had him forget since is still in them. A new version isn't started while another program has `fritz.db` open. And what he knew before another's was brought over (*Bringing over what he knows*), as `before-bringing-1`, which nothing deletes: do, once you know you won't go back |
 | `hearing\` | What it hears with, once you have had it fetched (*His ears*), about 620 MB |
 | `google\` | What it reads Google with (workspace-mcp), once that has been fetched for it, about 196 MB |
 | `google-tokens\` | What Google gave it at sign-in (Settings › Google), its client's secret among it, and workspace-mcp's logs, which name your address. Keep it yours |
@@ -656,7 +656,7 @@ runs his brain, as one you run has those in its `.env` and its own folder;
   `main_discord.py` and not `main_local.py`. Your Discord account becomes its
   `ROOT_USER`, and this desk is linked to it in `IDENTITY_LINKS`. What it had
   kept for the desk before is moved to you the next time it starts, after a
-  copy beside its folder (`before-link-1`), by `merge_identity.py`. If that
+  copy beside its folder (`before-link-1`, yours to delete), by `merge_identity.py`. If that
   fails, it starts all the same, and it is tried again at the next two
   starts. *Forget it*, on a row of its own, asks first, as leaving his
   brain does.
