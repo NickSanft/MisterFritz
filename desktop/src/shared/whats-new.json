@@ -1,10 +1,10 @@
 {
-  "version": "0.10.0",
+  "version": "0.11.0",
   "notes": [
-    "Gmail, Google Calendar and Drive are set up in Settings › Google, a step at a time.",
-    "Never mind, in his menu, stops what he is saying.",
-    "Settings asks before anything that is hard to undo.",
-    "Answers at your desk are shorter, and begin with the answer.",
-    "The weather card says which town it is for, and when it was read."
+    "Your documents are searched for you alone. To let friends ask about them: Settings › Documents & data, Others may ask about them.",
+    "Reminders work without Discord: ask him at your desk. One that comes while you are away waits until you are back.",
+    "In his menu: What he said, for his last twenty replies, and Quiet for an hour. Settings › Appearance has larger words.",
+    "On Discord: /ask, polls, server events, voice channels again. His role needs Connect, Speak, Send Voice Messages, Create Polls and Create Events.",
+    "He answers sooner, and he and his study ask less of your PC."
   ]
 }
