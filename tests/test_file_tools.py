@@ -747,12 +747,32 @@ class TestExecEnvScrub(unittest.TestCase):
         with patch.object(file_tools, "EXEC_ENV_PASSTHROUGH", frozenset({"PATH"})), \
              patch.dict(os.environ, {"SOME_JUNK_VAR": "junk"}):
             env = file_tools._build_exec_env()
-        self.assertEqual(set(env), {"PATH", "MISTERFRITZ_SANDBOX"})
+        self.assertEqual(set(env), {"PATH", "MISTERFRITZ_SANDBOX", "PYTHONUTF8"})
 
     def test_build_exec_env_forces_path_when_absent(self):
         with patch.object(file_tools, "EXEC_ENV_PASSTHROUGH", frozenset()):
             env = file_tools._build_exec_env()
         self.assertEqual(env["PATH"], os.defpath)
+
+    def _ran(self, code):
+        with open(os.path.join(self.tmp, "says.py"), "w", encoding="utf-8") as f:
+            f.write(code)
+        with patch.object(fritz_utils, "ROOT_USER", _ROOT):
+            return execute_command.invoke({"command": "python says.py", "timeout": 10}, config=_config(self.tmp))
+
+    def test_what_it_writes_comes_back_whatever_letters_are_in_it(self):
+        """A closing curly quote in UTF-8 holds a byte that is no letter in
+        Windows' own code page, and all of the output was lost with it."""
+        self.assertIn("a \u201cquoted\u201d caf\u00e9, \u65e5\u672c", self._ran("print('a \u201cquoted\u201d caf\u00e9, \u65e5\u672c')"))
+        said = self._ran("import sys; sys.stdout.buffer.write('\u201cbytes\u201d'.encode()); sys.stderr.buffer.write('\u00e9'.encode())")
+        self.assertIn("\u201cbytes\u201d", said)
+        self.assertIn("STDERR:\n\u00e9", said)
+
+    def test_what_is_no_text_doesnt_take_the_rest_with_it(self):
+        said = self._ran("import sys; sys.stdout.buffer.write(b'before \\xff\\x9d after')")
+        self.assertIn("before", said)
+        self.assertIn("after", said)
+        self.assertIn("Exit code: 0", said)
 
     def test_scrubbed_child_still_runs(self):
         # Proves PATH passthrough did not break program resolution.

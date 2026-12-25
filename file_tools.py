@@ -504,6 +504,9 @@ def _build_exec_env() -> dict[str, str]:
     # the *parent's* PATH, but children that spawn their own tools still need it.
     if not env.get("PATH"):
         env["PATH"] = os.defpath
+    # What it writes is read as UTF-8 (execute_command), and Python on Windows
+    # writes its own code page to a pipe unless told.
+    env["PYTHONUTF8"] = "1"
     # Lets a workspace script tell it is running under the bot sandbox.
     env["MISTERFRITZ_SANDBOX"] = "1"
     return env
@@ -721,7 +724,11 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
             shell=False,
             cwd=workspace,
             capture_output=True,
-            text=True,
+            # Not this PC's code page, text=True's own choice: a byte that has
+            # no letter in it (one of a curly quote's, in Windows') ends the
+            # thread that reads, and all of the output is lost without a word.
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             env=_build_exec_env(),
         )
