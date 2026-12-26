@@ -5,10 +5,13 @@ whole of it. Here is what must be right before it does: that it keeps off a PC
 he lives on, and that it would notice.
 """
 import contextlib
+import gc
 import importlib.util
 import io
+import json
 import pathlib
 import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -72,22 +75,137 @@ class TestTheTrial(OnAPc):
                 old.unlink(missing_ok=True)
             return done
         with contextlib.ExitStack() as patched:
-            for name in ("install", "needs_no_visual_c", "carries_his_voices_visual_c", "reads_only_his_own_settings", "start", "update", "uninstall"):
+            for name in ("install", "needs_no_visual_c", "carries_his_voices_visual_c", "reads_only_his_own_settings", "start", "update", "uninstall",
+                         "clear"):
                 patched.enter_context(patch.object(trying, name, step(name)))
             patched.enter_context(patch.object(trying.pack, "preflight"))
             old.parent.mkdir(parents=True)
             self.at.settings.parent.mkdir()
             trying.try_it(pathlib.Path("installer.exe"), self.built, self.at)
         self.assertEqual(did, ["install", "needs_no_visual_c", "carries_his_voices_visual_c", "reads_only_his_own_settings", "start",
-                               "install over an old one", "start", "update over an old one", "uninstall"])
+                               "install over an old one", "start", "update over an old one", "uninstall", "clear"])
+
+
+class TestUpgradingFromTheVersionPeopleHave(OnAPc):
+    """With his own tables, as his own code makes them: what is marked in
+    them is what he has."""
+    def setUp(self):
+        super().setUp()
+        self.did, self.runs, self.now = [], None, "0.12.0"
+        self.home = self.at.kept / "brain"
+        self.at.settings.parent.mkdir(parents=True)
+        self.goes_wrong = lambda: None
+        for patcher in (patch.object(trying.subprocess, "run", self.command), patch.object(trying, "start", self.desk),
+                        patch.object(trying, "is_up", self.desk), patch.object(trying.time, "sleep"),
+                        patch.object(trying.ctypes, "windll", unittest.mock.MagicMock(), create=True)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def command(self, command, **_):
+        """The installers, and the uninstaller where it lies or as it is run
+        from Installed apps."""
+        if isinstance(command, list) and command[0] == "tasklist":
+            stdout = "Un.exe" if self.did[-1] == "goes" else ""
+            self.did[-1:] = ["gone"]
+            return subprocess.CompletedProcess(command, 0, stdout=stdout)
+        uninstaller = str(self.at.program / "uninstall.exe")
+        if uninstaller in str(command[0] if isinstance(command, list) else command):
+            in_place = isinstance(command, str)
+            if in_place:
+                self.assertEqual(command, f'"{uninstaller}" /S _?={self.at.program}')
+            self.did.append("taken out by its own" if in_place else "goes")
+            shutil.rmtree(self.at.program)
+            for shortcut in self.at.shortcuts:
+                shortcut.unlink()
+            return subprocess.CompletedProcess(command, 0)
+        self.runs = "0.11.0" if "published.exe" in command else self.now
+        self.did.append(f"{self.runs} {command.split('" ')[1].split(' /D')[0]}")
+        return self.installed()
+
+    def desk(self, *_):
+        """The desk and its brain, as far as they touch what is kept."""
+        import scheduler
+        import storage
+        marker, database = self.home / "version.txt", self.home / "fritz.db"
+        was = marker.read_text() if marker.exists() else self.runs
+        if was != self.runs:
+            self.write(self.home / "backups" / "x")
+            for end in ("db", "db-wal"):
+                if (kept := self.home / f"fritz.{end}").exists():
+                    shutil.copy(kept, self.home / "backups" / f"fritz-{was}.{end}")
+        self.write(marker, self.runs)
+        self.write(self.at.settings / "logs" / "fritz.log", "his brain state=Running")
+        storage.SQLiteStore(str(database))
+        with patch.object(scheduler, "SCHEDULE_DB", str(database)):
+            scheduler.ScheduleManager(None)
+        # He has ended by the time his files are deleted.
+        gc.collect()
+        if self.runs == self.now:
+            self.goes_wrong()
+
+    def try_them(self):
+        trying.try_upgrades(pathlib.Path("published.exe"), pathlib.Path("new.exe"), self.built, self.at)
+
+    def test_each_way_starts_from_one_lived_in_and_leaves_nothing(self):
+        self.try_them()
+        self.assertEqual(self.did, ["0.11.0 /S", "0.12.0 /P /UPDATE /R", "gone",
+                                    "0.11.0 /S", "taken out by its own", "0.12.0 /S", "gone"])
+        self.assertEqual(self.at.lived_in(), [])
+        self.assertNotIn("ISN'T TRIED", self.said.getvalue())
+
+    def sql(self, statement, at="fritz.db"):
+        with contextlib.closing(sqlite3.connect(self.home / at)) as db, db:
+            db.execute(statement)
+
+    def test_what_is_lost_on_the_way_is_noticed(self):
+        settings = self.at.settings / "settings.json"
+        copy = "backups/fritz-0.11.0.db"
+        for lost, how in (("settings have hotkeys", lambda: self.write(settings, json.dumps({**trying.CHOSEN, "hotkeys": {"park": "Ctrl+Alt+H"}}))),
+                          ("settings have wallpaper", lambda: self.write(settings, json.dumps({**trying.CHOSEN, "wallpaper": {}}))),
+                          ("he keeps", lambda: self.sql("DELETE FROM store")),
+                          ("he keeps", lambda: self.sql("UPDATE store SET value = '{}'")),
+                          ("he keeps", lambda: self.sql("DELETE FROM schedules")),
+                          ("can't be read: no such table", lambda: self.sql("DROP TABLE schedules")),
+                          ("without a whole copy", lambda: (self.home / copy).unlink()),
+                          ("without a whole copy", lambda: self.sql("DELETE FROM store", copy))):
+            self.goes_wrong = how
+            with self.subTest(lost=lost), self.assertRaisesRegex(trying.Failed, lost):
+                self.try_them()
+            for folder in self.at.lived_in():
+                shutil.rmtree(folder)
+            self.did.clear()
+
+    def test_the_same_version_over_itself_says_what_that_leaves_out(self):
+        """Built by hand between two versions, he has the number of the last."""
+        self.now = "0.11.0"
+        self.try_them()
+        self.assertIn("copies his database first ISN'T TRIED", self.said.getvalue())
+
+    def test_an_installer_or_uninstaller_that_fails_is_the_published_ones(self):
+        with patch.object(trying.subprocess, "run", return_value=subprocess.CompletedProcess([], 2)):
+            with self.assertRaisesRegex(trying.Failed, "published installer failed"):
+                trying.live_in(pathlib.Path("published.exe"), self.at)
+            with self.assertRaisesRegex(trying.Failed, "uninstaller failed"):
+                trying.replace(pathlib.Path("new.exe"), self.built, self.at)
+        self.installed()
+        with patch.object(trying.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
+            with self.assertRaisesRegex(trying.Failed, "left him there"):
+                trying.replace(pathlib.Path("new.exe"), self.built, self.at)
+
+    def test_none_of_what_was_chosen_is_what_he_has_anyway(self):
+        """Or it would be there though it was lost."""
+        settings = (REPO / "desktop/src-tauri/src/settings.rs").read_text(encoding="utf-8")
+        self.assertIn('park: "Ctrl+Alt+H".to_owned()', settings)
+        self.assertIn("Self { on: true }", settings)
+        self.assertEqual(trying.CHOSEN, {"brain": {"hosted": True}, "hotkeys": {"park": "Ctrl+Alt+J"}, "wallpaper": {"on": False}})
 
 
 class TestItKeepsOffAPcHeLivesOn(OnAPc):
-    def run_main(self):
+    def run_main(self, argv=None):
         with (patch.object(trying.sys, "platform", "win32"), patch.dict(trying.os.environ, self.env),
-              patch.object(trying, "try_it") as tried):
+              patch.object(trying, "try_upgrades") as self.upgraded, patch.object(trying, "try_it") as tried):
             try:
-                return trying.main(["installer.exe", "pack"]), tried
+                return trying.main(argv or ["installer.exe", "pack"]), tried
             except SystemExit as e:
                 return e.code, tried
 
@@ -99,12 +217,28 @@ class TestItKeepsOffAPcHeLivesOn(OnAPc):
                 said, tried = self.run_main()
                 self.assertIn("has lived on this PC", said)
                 tried.assert_not_called()
+                said, _ = self.run_main(["installer.exe", "pack", "published.exe"])
+                self.assertIn("has lived on this PC", said)
+                self.upgraded.assert_not_called()
                 folder.rmdir()
 
     def test_a_pc_without_him_is_tried(self):
         said, tried = self.run_main()
         self.assertEqual(said, 0)
         tried.assert_called_once()
+        self.upgraded.assert_not_called()
+
+    def test_given_the_one_people_have_it_tries_the_upgrades_alone(self):
+        said, tried = self.run_main(["installer.exe", "pack", "published.exe"])
+        self.assertEqual(said, 0)
+        tried.assert_not_called()
+        self.upgraded.assert_called_once()
+        self.assertEqual([p.name for p in self.upgraded.call_args.args[:3]], ["published.exe", "installer.exe", "pack"])
+        # An empty name is a workflow that found none, not a try of nothing.
+        for argv in (["installer.exe"], ["installer.exe", "pack", ""], ["a", "b", "c", "d"]):
+            with self.subTest(argv=argv):
+                said, _ = self.run_main(argv)
+                self.assertIn("give the installer", said)
 
     def test_the_folders_are_the_ones_the_installer_and_he_use(self):
         self.assertEqual(self.at.program, self.tmp / "Local" / "Mister Fritz")

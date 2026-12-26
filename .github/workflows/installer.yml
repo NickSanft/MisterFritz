@@ -46,6 +46,26 @@ jobs:
             exit 1
           fi
 
+      # To put this one over, below: what those who have him upgrade from.
+      # Now, as a fault here would be found after the build otherwise.
+      - name: Fetch the version people have
+        id: published
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/published"
+          cd "$RUNNER_TEMP/published"
+          if ! tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name 2>said); then
+            cat said
+            grep -q "HTTP 404" said || exit 1
+            echo "::warning::no version is published yet, so upgrading from one isn't tried"
+            exit 0
+          fi
+          gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "*-setup.exe" --pattern SHA256SUMS.txt
+          sha256sum --check --strict SHA256SUMS.txt
+          echo "name=$(ls -- *-setup.exe)" >> "$GITHUB_OUTPUT"
+
       # Nothing here is cached, where ci.yml caches all it can: what is
       # published is made from what the locks pin, fetched for it and checked.
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
@@ -104,6 +124,13 @@ jobs:
         env:
           INSTALLER: ${{ steps.installer.outputs.name }}
         run: python scripts/try_installer.py "out\$env:INSTALLER" "$env:RUNNER_TEMP\brain"
+
+      - name: Upgrade him from the version people have
+        if: steps.published.outputs.name != ''
+        env:
+          INSTALLER: ${{ steps.installer.outputs.name }}
+          PUBLISHED: ${{ steps.published.outputs.name }}
+        run: python scripts/try_installer.py "out\$env:INSTALLER" "$env:RUNNER_TEMP\brain" "$env:RUNNER_TEMP\published\$env:PUBLISHED"
 
       # Google's parts as the desktop app fetches them for the brain it runs
       # (plan 25): checked by hash, unpacked into a folder of their own, and

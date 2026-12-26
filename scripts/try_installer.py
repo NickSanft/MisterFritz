@@ -1,21 +1,26 @@
 #!/usr/bin/env python3
 """Try an installer as the person who downloads it will (plan 19, I6).
 
-    python scripts/try_installer.py INSTALLER PACK
+    python scripts/try_installer.py INSTALLER PACK [PUBLISHED]
 
 INSTALLER is the .exe, and PACK the brain pack it was built with. For GitHub's
 machine, which is thrown away afterwards (.github/workflows/installer.yml): it
 installs Fritz for whoever runs it, runs him, installs him again while he
-runs, then as he updates himself, and uninstalls him. It won't start on a PC
-he is installed on, or has ever kept anything on.
+runs, then as he updates himself, and uninstalls him. Given PUBLISHED too, the
+installer people have, it puts the new one over that instead, in each way they
+do. It won't start on a PC he is installed on, or has ever kept anything on,
+and takes away what he kept there when it is done.
 
 Standard library only, Python 3.12 or later, Windows only.
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import json
 import os
+import shutil
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -35,6 +40,11 @@ AS_HE_UPDATES = "/P /UPDATE /R"
 UNINSTALLER = "Un.exe"
 # 32,000 small files, with a virus scanner reading each.
 LONG = 900
+# What somebody who lives with him has chosen, none of it the default.
+CHOSEN = {"brain": {"hosted": True}, "hotkeys": {"park": "Ctrl+Alt+J"}, "wallpaper": {"on": False}}
+# And what he keeps for them, in tables he has had from the first.
+REMEMBERED = ("trial", "kept", '{"said": "as it was"}')
+REMINDER = ("trial001", "desk-trial", 0, "water the plants", "0 9 1 1 *", "2026-01-01T09:00:00+00:00")
 
 
 class Failed(Exception):
@@ -186,6 +196,91 @@ def uninstall(at: Places) -> None:
         raise Failed("uninstalling took what he keeps, which nobody asked for.")
 
 
+def clear(at: Places) -> None:
+    """Take away what he kept, which uninstalling leaves. All of it was made
+    here: main() starts on no PC that has any. Windows lets go of the last
+    of it a moment after he has ended."""
+    for folder in (at.settings, at.kept):
+        def gone(folder: Path = folder) -> bool:
+            shutil.rmtree(folder, ignore_errors=True)
+            return not folder.exists()
+        until(f"{folder} can be deleted", gone, 60)
+
+
+def held_in(database: Path) -> tuple[list, list]:
+    """What live_in() had him keep, as it is in one of his databases."""
+    try:
+        with contextlib.closing(sqlite3.connect(database, timeout=30)) as db:
+            return (db.execute("SELECT namespace, key, value FROM store WHERE namespace = ?", REMEMBERED[:1]).fetchall(),
+                    db.execute("SELECT id, user_id, channel_id, prompt, schedule_expr, created_at FROM schedules WHERE id = ?",
+                               REMINDER[:1]).fetchall())
+    except sqlite3.Error as e:
+        raise Failed(f"{database} can't be read: {e}") from e
+
+
+def live_in(published: Path, at: Places) -> str:
+    """Install the version people have, and have him make his settings and
+    his databases himself, with something in them. Says which one he is."""
+    if status := subprocess.run(f'"{published}" /S', timeout=LONG).returncode:
+        raise Failed(f"the published installer failed (status {status}).")
+    at.settings.mkdir()
+    (at.settings / "settings.json").write_text(json.dumps({"version": 2, **CHOSEN}), encoding="utf-8")
+    start(at)
+    with contextlib.closing(sqlite3.connect(at.kept / "brain" / "fritz.db", timeout=30)) as db, db:
+        db.execute("INSERT INTO store (namespace, key, value) VALUES (?, ?, ?)", REMEMBERED)
+        db.execute("INSERT INTO schedules (id, user_id, channel_id, prompt, schedule_expr, created_at) "
+                   "VALUES (?, ?, ?, ?, ?, ?)", REMINDER)
+    return version(at)
+
+
+def version(at: Places) -> str:
+    """The one that ran last, by his own note of it (brain_host.rs)."""
+    return (at.kept / "brain" / "version.txt").read_text(encoding="utf-8").strip()
+
+
+def replace(installer: Path, built: Path, at: Places) -> None:
+    """What somebody does who runs a newer installer and presses Next: it runs
+    the uninstaller that is there, the old version's own, where it lies (that
+    is what `_?=` says, last and bare), and then puts the new one in."""
+    if status := subprocess.run(f'"{at.program / "uninstall.exe"}" /S _?={at.program}', timeout=LONG).returncode:
+        raise Failed(f"the published version's uninstaller failed (status {status}).")
+    if (at.program / EXE).exists():
+        raise Failed("the published version's uninstaller left him there.")
+    install(installer, built, at)
+    start(at)
+
+
+def kept_everything(at: Places, was: str) -> None:
+    """What was chosen and what was kept is as it was, in the new version."""
+    now = json.loads((at.settings / "settings.json").read_text(encoding="utf-8"))
+    for part, chosen in CHOSEN.items():
+        if lost := {name: now.get(part, {}).get(name) for name, value in chosen.items() if now.get(part, {}).get(name) != value}:
+            raise Failed(f"upgraded, his settings have {part} {lost}, not {chosen}.")
+    everything = ([REMEMBERED], [REMINDER])
+    if (held := held_in(at.kept / "brain" / "fritz.db")) != everything:
+        raise Failed(f"upgraded, he keeps {held}, not {everything}.")
+    if (runs := version(at)) == was:
+        print(f"  both are {was}, so that he copies his database first ISN'T TRIED")
+        return
+    copy = at.kept / "brain" / "backups" / f"fritz-{was}.db"
+    if not copy.is_file() or held_in(copy) != everything:
+        raise Failed(f"{runs} opened the database of {was} without a whole copy of it at {copy}.")
+
+
+def try_upgrades(published: Path, installer: Path, built: Path, at: Places) -> None:
+    """From the version people have, in each way they get the next one."""
+    for how, upgrade in (("as he does it himself", update), ("as somebody does who runs the new installer", replace)):
+        print(f"Living in {published.name}")
+        was = live_in(published, at)
+        print(f"Upgrading him from {was}, {how}")
+        upgrade(installer, built, at)
+        kept_everything(at, was)
+        print("Uninstalling him")
+        uninstall(at)
+        clear(at)
+    print("He upgrades from the version people have, and keeps what he had.")
+
+
 def try_it(installer: Path, built: Path, at: Places) -> None:
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
@@ -209,19 +304,24 @@ def try_it(installer: Path, built: Path, at: Places) -> None:
         update(installer, built, at)
         print("Uninstalling him while he runs")
         uninstall(at)
+        clear(at)
     print("He installs, runs, upgrades, updates and goes.")
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) != 2:
-        sys.exit("give the installer, and the brain pack it was built with")
+    if len(argv) not in (2, 3) or not all(argv):
+        sys.exit("give the installer, the brain pack it was built with and, to try upgrading to it, the installer people have")
     if sys.platform != "win32":
         sys.exit("the installer is for Windows")
     at = Places(dict(os.environ))
     if lived_in := at.lived_in():
         sys.exit(f"Fritz has lived on this PC ({lived_in[0]}), and this would uninstall him. It is for one that is thrown away.")
     try:
-        try_it(Path(argv[0]).resolve(), Path(argv[1]).resolve(), at)
+        installer, built, *published = (Path(a).resolve() for a in argv)
+        if published:
+            try_upgrades(published[0], installer, built, at)
+        else:
+            try_it(installer, built, at)
     except Failed as e:
         print(f"Not fit to publish: {e}", file=sys.stderr)
         return 1

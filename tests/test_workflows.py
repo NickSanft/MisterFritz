@@ -775,6 +775,12 @@ class TestTheInstallerIsBuiltTriedAndOnlyThenDrafted(unittest.TestCase):
         [index] = [i for i, step in enumerate(job["steps"]) if what in str(step.get("run", "")) + str(step.get("uses", ""))]
         return index
 
+    def trials(self) -> list[int]:
+        """Where the installer is tried, and then upgraded to."""
+        trials = [i for i, step in enumerate(self.build["steps"]) if "scripts/try_installer.py" in str(step.get("run", ""))]
+        self.assertEqual(len(trials), 2)
+        return trials
+
     def test_it_runs_on_a_tag_of_its_own_and_by_hand_alone(self):
         """Never for a pull request, whose code it would build; and no tag
         of one workflow starts the other."""
@@ -790,9 +796,9 @@ class TestTheInstallerIsBuiltTriedAndOnlyThenDrafted(unittest.TestCase):
         self.assertEqual(self.release["needs"], "build")
 
     def test_what_is_published_is_a_draft_and_was_tried(self):
-        tried = self._index(self.build, "scripts/try_installer.py")
+        tried, upgraded = self.trials()
         self.assertLess(self._index(self.build, "tauri build"), tried)
-        self.assertLess(tried, self._index(self.build, "actions/upload-artifact"))
+        self.assertLess(upgraded, self._index(self.build, "actions/upload-artifact"))
         for step in self.build["steps"]:
             self.assertNotIn("continue-on-error", step)
             self.assertNotIn("always()", str(step.get("if", "")))
@@ -840,10 +846,10 @@ class TestTheInstallerIsBuiltTriedAndOnlyThenDrafted(unittest.TestCase):
 
     def test_what_is_new_goes_with_the_installer_to_the_release(self):
         """And only the installer is tried, named and published."""
-        put = self._index(self.build, "whats-new.json")
+        put = self._index(self.build, "whats-new.json out/")
         self.assertEqual(self.build["steps"][put]["run"], "cp desktop/src/shared/whats-new.json out/")
         self.assertTrue(self.NEW.is_file())
-        self.assertLess(self._index(self.build, "GITHUB_OUTPUT"), put)
+        self.assertLess(self._index(self.build, "nsis/*-setup.exe out/"), put)
         self.assertLess(put, self._index(self.build, "actions/upload-artifact"))
 
     def test_the_job_that_may_write_runs_nothing_of_the_repositorys(self):
@@ -858,8 +864,9 @@ class TestTheInstallerIsBuiltTriedAndOnlyThenDrafted(unittest.TestCase):
         self.assertIn("-- --locked", carried["run"])
         # Where pnpm is a .ps1, PowerShell takes the -- for its own.
         self.assertEqual(carried["shell"], "bash")
-        tried = self.build["steps"][self._index(self.build, "scripts/try_installer.py")]["run"]
-        self.assertTrue(tried.endswith(r'"$env:RUNNER_TEMP\brain"'), tried)
+        tried, upgraded = (self.build["steps"][i]["run"] for i in self.trials())
+        self.assertTrue(tried.endswith(r'"out\$env:INSTALLER" "$env:RUNNER_TEMP\brain"'), tried)
+        self.assertEqual(upgraded, tried + r' "$env:RUNNER_TEMP\published\$env:PUBLISHED"')
         hooks = (self.DESKTOP / "src-tauri/windows/hooks.nsh").read_text(encoding="ascii")
         self.assertIn(r'File /r "$%FRITZ_BRAIN_PACK%\*.*"', hooks)
 
@@ -867,11 +874,46 @@ class TestTheInstallerIsBuiltTriedAndOnlyThenDrafted(unittest.TestCase):
         """Plan 25, W5: wherever the installer is tried, and once it has
         been, as running Python in the pack may write its caches there."""
         tried = self._index(self.build, "scripts/try_google_parts.py")
-        self.assertLess(self._index(self.build, "scripts/try_installer.py"), tried)
+        self.assertLess(self.trials()[-1], tried)
         self.assertLess(tried, self._index(self.build, "actions/upload-artifact"))
         step = self.build["steps"][tried]
         self.assertNotIn("if", step)
         self.assertTrue(step["run"].endswith(r'"$env:RUNNER_TEMP\brain"'), step["run"])
+
+    # On Windows `bash` may be WSL's, which sees other folders.
+    @unittest.skipUnless(shutil.which("bash") and (os.name == "posix" or "MSYSTEM" in os.environ), "needs a POSIX shell")
+    def test_it_is_put_over_the_version_people_have(self):
+        """Only that nobody has one yet is a reason not to; and what is run
+        is what was published, by its own list."""
+        [fetch] = [s for s in self.build["steps"] if s.get("id") == "published"]
+        upgrade = self.build["steps"][self.trials()[-1]]
+        self.assertEqual(upgrade["if"], "steps.published.outputs.name != ''")
+        self.assertEqual(upgrade["env"]["PUBLISHED"], "${{ steps.published.outputs.name }}")
+        name, his = "Mister-Fritz_0.11.0_x64-setup.exe", b"his installer"
+        right = hashlib.sha256(his).hexdigest()
+        for case, answers, listed, fine, found in (
+                ("published", "echo desktop-v0.11.0", right, True, name),
+                ("none is", "echo 'gh: Not Found (HTTP 404)' >&2; exit 1", right, True, None),
+                ("not answered", "echo 'gh: Bad Gateway (HTTP 502)' >&2; exit 1", right, False, None),
+                ("another file", "echo desktop-v0.11.0", "0" * 64, False, None)):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                tmp = Path(folder)
+                (tmp / "installer").write_bytes(his)
+                gh = tmp / "bin" / "gh"
+                gh.parent.mkdir()
+                gh.write_bytes(f"""#!/usr/bin/env bash
+if [ "$1" = api ]; then {answers}; exit; fi
+[ "$1 $2 $3 $4 $5" = "release download desktop-v0.11.0 --repo a/b" ] || exit 9
+cp ../installer {name}; echo "{listed}  {name}" > SHA256SUMS.txt
+""".encode())
+                gh.chmod(0o755)
+                ran = subprocess.run(["bash", "-eo", "pipefail", "-c", 'export PATH="$PWD/bin:$PATH" RUNNER_TEMP="$PWD"\n' + fetch["run"]],
+                                     cwd=tmp, capture_output=True, text=True, timeout=60,
+                                     env={**os.environ, "GITHUB_REPOSITORY": "a/b", "GITHUB_OUTPUT": "../output"})
+                self.assertEqual(ran.returncode == 0, fine, ran.stdout + ran.stderr)
+                output = tmp / "output"
+                self.assertEqual(output.read_text() if output.exists() else None, found and f"name={found}\n")
+                self.assertEqual("::warning::" in ran.stdout, case == "none is")
 
     def test_the_tag_must_be_the_version_it_builds(self):
         step = self.build["steps"][self._index(self.build, "desktop-v$version")]
