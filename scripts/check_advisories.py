@@ -42,15 +42,40 @@ LOOKED_AT = {
     "CVE-2026-45830": "chromadb: its server, which he doesn't run",
     "CVE-2026-45831": "chromadb: its server, which he doesn't run",
     "CVE-2026-45833": "chromadb: its server, which he doesn't run",
-    # The note at the langchain-classic pin there.
-    "CVE-2026-45134": "langsmith: pulling prompts from LangSmith, which nothing here does",
-    # The note at unstructured in pyproject.toml.
+    # The notes at unstructured in pyproject.toml.
     "CVE-2026-71428": "unstructured: its url= argument, which nothing here gives it",
+    "CVE-2026-104250": "unstructured: the HTML it makes of web pages, and he has it read Word and Excel files alone",
+    # In every release there is (the note at orjson in requirements.txt). What
+    # reads and writes with it here is discord.py. Langsmith would, if its
+    # tracing were on.
+    "CVE-2026-111182": "orjson: a name in JSON taken for another, and the names he reads with it are Discord's own",
+    "CVE-2026-111189": "orjson: a memoryview already let go of, which nothing here hands it",
+    "CVE-2026-120506": "orjson: arrays some thirty deep in what is written, and what goes to Discord has a few",
+    "CVE-2026-137940": "pillow: ImageMath, which nothing here uses",
+    # Only the full install has the rest of these. PyTorch and Transformers are
+    # mended in 2.13 and 5.25, which want another CUDA, another xformers and a
+    # look at his pictures and a listen to XTTS on a graphics card: take them
+    # together. Until then he loads no model but those his own code names.
+    "CVE-2025-3000": "torch: torch.jit.script, which nothing here gives anybody else's code",
+    "CVE-2025-3001": "torch: lstm_cell called with sizes that don't fit, which takes code of the attacker's",
+    "CVE-2026-24747": "torch: a hostile model file, and the models he loads are named in his code",
+    "CVE-2026-4538": "torch: .pt2 files, and none of his models is one",
+    "CVE-2025-14929": "transformers: its script that converts X-CLIP models, which nobody runs here",
+    "CVE-2026-145808": "transformers: its server, which he doesn't run",
+    "CVE-2026-1839": "transformers: its Trainer, and nothing is trained here",
+    "CVE-2026-4372": "transformers: a hostile model's settings, and the models he loads are named in his code",
+    "CVE-2026-5241": "transformers: LightGlue models, and none of his is one",
+    "CVE-2026-80047": "transformers: a hostile model's own code, and the models he loads are named in his code",
+    "CVE-2026-9856": "transformers: saving a hostile model, and he saves none",
+    "CVE-2026-59890": "setuptools: packing up source on a Mac, which isn't done with this one",
+    "GHSA-xmj3-9gf7-h52w": "setuptools: unpacking a wheel as an egg, which pip doesn't",
     # In Cargo.lock, which is for every system. `cargo tree --target
     # x86_64-pc-windows-msvc -i glib` says what is built for his.
     "GHSA-wrw7-89jp-8q8g": "glib: not built for Windows, which is all the desktop app is for",
     "GHSA-jh2m-fhpj-3vr7": "rustix: not built for Windows, which is all the desktop app is for",
     "RUSTSEC-2026-0717": "tao: its X11 half, which isn't built for Windows",
+    # In pnpm-lock.yaml, for what builds and tests the pages: none of it ships.
+    "CVE-2026-133245": "parse5: reads only his own pages, as they are built and tested",
 }
 
 
