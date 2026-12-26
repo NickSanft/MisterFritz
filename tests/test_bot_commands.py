@@ -41,6 +41,8 @@ from test_gw2_store import ArenaNetCase, _KEY, _account, _refused, _tokeninfo  #
 
 
 ROOT_NAME = "root_test_user"
+# As with the [image] extra, which few who run these have.
+_paints = patch.object(bot_commands.image_guard, "lacking", lambda: None)
 # Every fake interaction shares one snowflake unless a test says otherwise, so
 # the canonical id a command stores is predictable.
 FAKE_USER_ID = 424242
@@ -276,6 +278,7 @@ class TestWhatIsTypedArrivesWhole(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(manager.add_schedule.call_args.kwargs["prompt"]), 4000, "only what is said back is cut")
 
     @patch.object(fritz_utils, "DOCUMENTS_SHARED", True)
+    @_paints
     async def test_lore_and_gen(self):
         cog = _make_cog()
         with unittest.mock.patch("bot_commands.query_documents", return_value="found") as asked:
@@ -618,9 +621,22 @@ class TestWorkspaceSetAdminOnly(unittest.IsolatedAsyncioTestCase):
         set_mock.assert_not_called()
 
 
+@_paints
 class TestBlockingWorkIsOffloaded(unittest.IsolatedAsyncioTestCase):
     """The three commands that used to run multi-second work directly on the
     Discord event loop, freezing heartbeats and every other interaction."""
+
+    async def test_gen_without_what_it_takes_tells_the_asker_alone(self):
+        """No error, and no answer put off for the whole channel to see."""
+        cog, interaction = _make_cog(), _fake_interaction("someone")
+        with patch.object(bot_commands.image_guard, "lacking", return_value="I make none."), \
+                patch.object(bot_commands, "_render_image") as render, \
+                patch.object(bot_commands.METRICS, "record_error") as error:
+            await cog.gen_slash.callback(cog, interaction, prompt="a cat")
+        interaction.response.send_message.assert_awaited_once_with("I make none.", ephemeral=True)
+        interaction.response.defer.assert_not_awaited()
+        render.assert_not_called()
+        error.assert_not_called()
 
     async def test_gen_runs_image_generation_off_the_loop(self):
         loop_thread = threading.get_ident()
@@ -824,6 +840,7 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
         self.assertIn("did not go to plan", interaction.said.await_args.args[0])
 
 
+@_paints
 class TestGpuSerialisation(unittest.IsolatedAsyncioTestCase):
     """SDXL and XTTS are serialised so newly-possible concurrency cannot
     thrash or OOM the GPU."""
@@ -1055,6 +1072,18 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
         uptime = [f.value for f in embed.fields if f.name == "Uptime"][0]
         self.assertNotEqual(uptime, "0s")
         self.assertIn("1h", uptime)
+
+    async def test_help_offers_pictures_only_where_he_makes_them(self):
+        cog = (await with_his_commands()).get_cog("FritzCommands")
+        for lacks in (None, "I make none."):
+            interaction = _fake_interaction("someone")
+            with patch.object(bot_commands.image_guard, "lacking", return_value=lacks):
+                await cog.help_slash.callback(cog, interaction)
+            embed = interaction.response.send_message.await_args.kwargs["embed"]
+            told = "\n".join(field.value for field in embed.fields)
+            self.assertEqual("Image generation" in told, not lacks)
+            self.assertEqual("/gen`" in told, not lacks)
+            self.assertEqual("A look at the pictures you send" in told, bool(lacks))
 
     async def test_help_is_an_embed(self):
         cog = (await with_his_commands()).get_cog("FritzCommands")
@@ -1550,6 +1579,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
+@_paints
 class TestMetricsMeasureTheRightThing(unittest.IsolatedAsyncioTestCase):
     """These bugs produce plausible-but-wrong numbers, which is worse than no
     numbers: nothing fails, the dashboard just quietly lies."""

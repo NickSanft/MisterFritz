@@ -90,6 +90,7 @@ import gw2_store
 import gw2_tools
 import relay_service
 import identity_store
+import image_guard
 import mood_tags
 import storage
 import tokens
@@ -146,13 +147,21 @@ Relationship levels (adjust tone accordingly when a User profile is provided):
 """
 
 
+# Without the [image] extra (get_system_description).
+NO_PICTURES = ("You can't make pictures here, unless a tool above says that it makes them. "
+               "If you are asked for one, say so.")
+
+
 def get_system_description(tools: dict[str, tuple[BaseTool, str]]) -> str:
     """Build the system prompt, listing available tools, and Guild Wars 2's
-    rule once for anyone offered its tools."""
+    rule once for anyone offered its tools; and that he can't make pictures,
+    where he can't, or he might say that he had."""
     tool_descriptions = "".join(
         [f"    {name}: {tup[1]}\n" for name, tup in tools.items()]
     )
     rule = f"{gw2_tools.GAME_RULE}\n" if gw2_tools.NAMES & tools.keys() else ""
+    if "generate_image" not in tools:
+        rule = f"{NO_PICTURES}\n{rule}"
     return f"""
 {FRITZ_CHARACTER}
 Tools:
@@ -2303,6 +2312,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
                                         continue
                                     if turn_flags.gw2_perhaps and tool_name in QUOTED_REFUSING:
                                         continue
+                                    if tool_name == "generate_image" and image_guard.lacking():
+                                        continue        # not offered, and called all the same
                                     # A Google notice only for a tool this turn
                                     # was offered: never to anyone else. And an
                                     # act only with its notice.

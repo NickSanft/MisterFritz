@@ -41,6 +41,7 @@ import storage
 from storage import get_default_chroma_store
 import google_mcp
 import gw2_tools
+import image_guard
 import relay_service
 import web_page
 import widgets
@@ -1241,6 +1242,8 @@ def get_conversation_tools_description(
         "analyze_image": (analyze_image, "Looks once more at the images that came with this message. You are told what is in them with it: "
                                          "use this for a question that doesn't answer. It knows where they are."),
     }
+    if image_guard.lacking():
+        del tools["generate_image"]     # and he is told so (mister_fritz.get_system_description)
     if extra_tools:
         tools.update(extra_tools)
     for name, entry in _load_skills().items():

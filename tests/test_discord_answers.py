@@ -105,6 +105,11 @@ class DiscordCase(unittest.IsolatedAsyncioTestCase):
         return {"says": says, "alone": alone, "files": list(files)}
 
 
+# As with the [image] extra, which few who run these have.
+_paints = patch.object(bot_commands.image_guard, "lacking", lambda: None)
+
+
+@_paints
 class TestHisFirstWordsGoWhereHeWasThinking(DiscordCase):
     """R19."""
 
@@ -533,6 +538,7 @@ class TestHelp(DiscordCase):
         return {one.qualified_name for command in self.bot.tree.get_commands(type=discord.AppCommandType.chat_input)
                 for one in bot_commands._runs(command)}
 
+    @_paints
     async def test_none_is_missing(self):
         """It named /workspace <path>, which was gone, and not /tell, /relay,
         /forget or /export."""

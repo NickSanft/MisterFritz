@@ -706,6 +706,15 @@ class TestExecutorTokenStreaming(unittest.TestCase):
                          [("read", None), said["search_web"], ("place", "desk"), said["desk_note"],
                           ("snap", None), said["execute_command"]])
 
+    def test_a_picture_is_said_only_where_he_makes_them(self):
+        """Called all the same where he wasn't offered it, he was said to be
+        conjuring one."""
+        with patch.object(mister_fritz.image_guard, "lacking", return_value=None):
+            [act, said] = self._told("generate_image")
+        self.assertEqual(said, mister_fritz.TOOL_NOTICES["generate_image"])
+        with patch.object(mister_fritz.image_guard, "lacking", return_value="I make none."):
+            self.assertEqual(self._told("generate_image"), [])
+
     def test_a_tool_refusing_guild_wars_2_is_neither_said_nor_acted(self):
         """While Guild Wars 2 is in the turn, a note, a memory, a reminder
         and the web refuse (agent_tools.GW2_REFUSING): the desk was shown

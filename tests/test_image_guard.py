@@ -1,16 +1,22 @@
 """
 Tests for what he won't draw (image_guard), and that every picture passes it:
-image_generator is imported here over stand-ins for torch and diffusers.
+image_generator is imported here over stand-ins for torch and diffusers. And
+for what he offers where he can't draw at all, for want of those.
 """
 import importlib
+import importlib.util
 import os
+import re
 import sys
 import tempfile
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import agent_tools
 import image_guard
+import mister_fritz
 from mister_fritz import _tool_error_message
 
 
@@ -49,6 +55,67 @@ class TestWhatIsRefused(unittest.TestCase):
         self.assertEqual(image_guard.negative(), image_guard.NEGATIVE)
         self.assertEqual(image_guard.negative("  "), image_guard.NEGATIVE)
         self.assertEqual(image_guard.negative("blurry"), f"{image_guard.NEGATIVE}, blurry")
+
+
+class TestWhetherHeCanAtAll(unittest.TestCase):
+    """With the [image] extra he is offered the tool; without it he is told
+    that he can't, and offers nothing (plan 27)."""
+
+    def setUp(self):
+        self.there, self.looked = set(image_guard._NEEDS), []
+        p = patch.object(importlib.util, "find_spec", self.find_spec)
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(image_guard.lacking.cache_clear)
+        image_guard.lacking.cache_clear()
+
+    def find_spec(self, name, package=None):
+        self.looked.append(name)
+        return object() if name in self.there else None
+
+    def prompt(self) -> tuple[bool, str]:
+        described = agent_tools.get_conversation_tools_description()
+        return "generate_image" in described, mister_fritz.get_system_description(described)
+
+    def test_with_all_it_takes(self):
+        self.assertIsNone(image_guard.lacking())
+        offered, prompt = self.prompt()
+        self.assertTrue(offered)
+        self.assertIn("generate_image:", prompt)
+        self.assertNotIn(mister_fritz.NO_PICTURES, prompt)
+
+    def test_with_one_of_them_missing(self):
+        for module in image_guard._NEEDS:
+            with self.subTest(module):
+                self.there = set(image_guard._NEEDS) - {module}
+                image_guard.lacking.cache_clear()
+                self.assertIn('pip install ".[image]"', image_guard.lacking())
+                offered, prompt = self.prompt()
+                self.assertFalse(offered)
+                self.assertNotIn("generate_image", prompt)
+                self.assertIn(mister_fritz.NO_PICTURES, prompt)
+
+    def test_what_image_generator_imports_is_what_is_looked_for(self):
+        source = (Path(image_guard.__file__).parent / "image_generator.py").read_text(encoding="utf-8")
+        theirs = {name.split(".")[0] for name in re.findall(r"(?m)^(?:from|import) ([\w.]+)", source)}
+        self.assertEqual(set(image_guard._NEEDS), theirs - set(sys.stdlib_module_names) - {"image_guard"})
+
+    def test_in_the_desktop_app_he_says_that_it_comes_without(self):
+        self.there = set()
+        with patch.dict(os.environ, {"FRITZ_STOP_WITH_STDIN": "true"}):
+            self.assertIn("too large to come with the desktop app", image_guard.lacking())
+
+    def test_it_is_looked_for_once(self):
+        """One that changed as he runs would have every prompt read anew."""
+        image_guard.lacking()
+        self.there = set()
+        self.assertIsNone(image_guard.lacking())
+        self.assertEqual(len(self.looked), len(image_guard._NEEDS))
+
+    def test_one_imported_without_a_spec_is_there(self):
+        """As this suite's stand-ins are: Python's own find_spec raises then."""
+        with patch.object(importlib.util, "find_spec", side_effect=ValueError("torch.__spec__ is not set")):
+            self.assertIsNone(image_guard.lacking())
 
 
 class _Tokenizer:
@@ -112,6 +179,7 @@ class TestEveryPicture(unittest.TestCase):
         self.assertLess(3 * len(image_guard.NEGATIVE.replace(",", " ,").split()), 75)
 
 
+@patch.object(image_guard, "lacking", lambda: None)
 class TestTheCommand(unittest.IsolatedAsyncioTestCase):
     async def test_the_refusal_is_between_him_and_who_asked(self):
         import bot_commands

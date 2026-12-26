@@ -263,9 +263,9 @@ pip install ".[voice,image]"    # several
 pip install ".[all]"            # everything
 ```
 
-Without an extra its feature is unavailable, and nothing else is: `/gen`
-answers with an apology, the log names the package it lacks, and scanned-PDF
-OCR is skipped. `/voice` needs none: it speaks with
+Without an extra its feature is unavailable, and nothing else is: he offers no
+pictures, `/gen` tells whoever asks what it takes, and scanned-PDF OCR is
+skipped. `/voice` needs none: it speaks with
 [what the desk speaks with](#voice-and-transcription), once that is fetched.
 
 > Dependencies are declared in `pyproject.toml`'s `[project]` table;
@@ -1070,7 +1070,7 @@ What the link does, and what it does not:
 
 - **What he remembers of you follows you.** What Fritz remembers from Discord he knows at the desk, and what he learns at the desk he knows on Discord: the facts he keeps, summaries of past conversations, and what he knows of you as a person (your interests and dislikes, how you like to be spoken to). He calls you by the name last recorded for that identity, normally your Discord name; any other account linked to you that has a name of its own (a web login, a Telegram account, a second Discord account) can put its name there in its place, and the desk never does. With no name recorded (on a brain that has only ever run `main_local.py`, say, or after `/forget all`), he uses what follows the dash in your identity: for a Discord one, its number.
 - **The conversation does not.** The desk always has a thread of its own (`<identity>#desktop`), whatever `THREADS_PER_CHANNEL` says. What was said on one surface reaches the other only as what he remembered of it. Two desks linked to one identity share one desk conversation.
-- **No files or commands at the desk.** A desk turn has the tools every conversation has (the time, the web, the document store, his memories, pictures, dice, and any skills installed) and no others, but for reminders that show at the desk ([Reminders at the desk](#reminders-at-the-desk)), `desk_note` at a desk linked to you, the owner (see [Widgets](#widgets)), your Google's read-only tools once they are on ([Google, read-only, yours alone](#google-read-only-yours-alone)), and the Guild Wars 2 tools at a desk whose identity has a key ([Guild Wars 2 accounts](#guild-wars-2-accounts)): no workspace, no `execute_command`, no schedules that repeat, whoever the desk is linked to. Those you make on Discord do come to a desk linked to you (see [Widgets](#widgets)).
+- **No files or commands at the desk.** A desk turn has the tools every conversation has (the time, the web, the document store, his memories, pictures where he can make them, dice, and any skills installed) and no others, but for reminders that show at the desk ([Reminders at the desk](#reminders-at-the-desk)), `desk_note` at a desk linked to you, the owner (see [Widgets](#widgets)), your Google's read-only tools once they are on ([Google, read-only, yours alone](#google-read-only-yours-alone)), and the Guild Wars 2 tools at a desk whose identity has a key ([Guild Wars 2 accounts](#guild-wars-2-accounts)): no workspace, no `execute_command`, no schedules that repeat, whoever the desk is linked to. Those you make on Discord do come to a desk linked to you (see [Widgets](#widgets)).
 - **`/forget` covers it.** `/forget conversation` and `/forget all` from Discord, and *Forget everything about …* on your page in the admin panel, clear the desk's conversation with the rest. The desk has no way to forget or export by itself.
 - **What an unlinked desk learned stays behind.** A link changes where the desk reads and writes; it moves nothing. Memories and conversation from before the link stay under `desktop-<id>`, unread, and nothing reaches them while the link stands, until [`merge_identity.py`](#linking-an-identity-you-already-used) moves them. If you mean to link a desk, link it before you use it.
 

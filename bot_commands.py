@@ -680,8 +680,9 @@ def _help_line(names, what: str) -> str:
 def _help_commands(tree: app_commands.CommandTree, *, admin: bool, in_dm: bool, documents: bool) -> list[str]:
     """A line for each command he has, made from them, so that none is
     missing. Not Guild Wars 2's, which is for some alone (_gw2_registered),
-    nor the documents' for whom they aren't."""
-    left_out = {"help", "gw2"} | (set() if fritz_utils.RELAY_ENABLED else {"tell"}) | (set() if documents else {"lore"})
+    nor the documents' for whom they aren't, nor /gen where he can't."""
+    left_out = ({"help", "gw2"} | (set() if fritz_utils.RELAY_ENABLED else {"tell"}) | (set() if documents else {"lore"})
+                | ({"gen"} if image_guard.lacking() else set()))
     commands_ = [c for c in tree.get_commands(type=discord.AppCommandType.chat_input) if c.name not in left_out]
     commands_.sort(key=lambda c: _HELP_FIRST.index(c.name) if c.name in _HELP_FIRST else len(_HELP_FIRST))
     lines = []
@@ -1634,7 +1635,7 @@ class FritzCommands(commands.Cog):
             "• Web search and page scraping\n"
             + ("• A search of the documents kept on this host\n" if documents else "") +
             "• Per-user memory of past conversations\n"
-            "• Image generation and analysis\n"
+            + ("• A look at the pictures you send\n" if image_guard.lacking() else "• Image generation and analysis\n") +
             "• Dice, the time, and scheduled reminders"
         ), inline=False)
         admin = fritz_utils.is_admin(canonical_user_id("discord", interaction.user.id),
@@ -1817,6 +1818,10 @@ class FritzCommands(commands.Cog):
     @app_commands.command(name="gen", description="Generate an image based on a prompt")
     @app_commands.describe(prompt="The image description")
     async def gen_slash(self, interaction: discord.Interaction, prompt: app_commands.Range[str, 1, 1000]):
+        if why := image_guard.lacking():
+            # As /voice: before the defer, which is public.
+            await interaction.response.send_message(why, ephemeral=True)
+            return
         try:
             # generate_image asks as well. Here it is before the defer, which
             # is public, so that the refusal is between him and who asked.
