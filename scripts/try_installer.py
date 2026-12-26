@@ -42,8 +42,9 @@ UNINSTALLER = "Un.exe"
 LONG = 900
 # What somebody who lives with him has chosen, none of it the default.
 CHOSEN = {"brain": {"hosted": True}, "hotkeys": {"park": "Ctrl+Alt+J"}, "wallpaper": {"on": False}}
-# And what he keeps for them, in tables he has had from the first.
-REMEMBERED = ("trial", "kept", '{"said": "as it was"}')
+# And what he keeps for them: a reminder, whose table is the one he makes as
+# he first starts. What was said to him and what he remembers of it need a
+# model, which this PC hasn't, so those AREN'T TRIED.
 REMINDER = ("trial001", "desk-trial", 0, "water the plants", "0 9 1 1 *", "2026-01-01T09:00:00+00:00")
 
 
@@ -207,13 +208,12 @@ def clear(at: Places) -> None:
         until(f"{folder} can be deleted", gone, 60)
 
 
-def held_in(database: Path) -> tuple[list, list]:
+def held_in(database: Path) -> list[tuple]:
     """What live_in() had him keep, as it is in one of his databases."""
     try:
         with contextlib.closing(sqlite3.connect(database, timeout=30)) as db:
-            return (db.execute("SELECT namespace, key, value FROM store WHERE namespace = ?", REMEMBERED[:1]).fetchall(),
-                    db.execute("SELECT id, user_id, channel_id, prompt, schedule_expr, created_at FROM schedules WHERE id = ?",
-                               REMINDER[:1]).fetchall())
+            return db.execute("SELECT id, user_id, channel_id, prompt, schedule_expr, created_at FROM schedules WHERE id = ?",
+                              REMINDER[:1]).fetchall()
     except sqlite3.Error as e:
         raise Failed(f"{database} can't be read: {e}") from e
 
@@ -226,10 +226,12 @@ def live_in(published: Path, at: Places) -> str:
     at.settings.mkdir()
     (at.settings / "settings.json").write_text(json.dumps({"version": 2, **CHOSEN}), encoding="utf-8")
     start(at)
-    with contextlib.closing(sqlite3.connect(at.kept / "brain" / "fritz.db", timeout=30)) as db, db:
-        db.execute("INSERT INTO store (namespace, key, value) VALUES (?, ?, ?)", REMEMBERED)
-        db.execute("INSERT INTO schedules (id, user_id, channel_id, prompt, schedule_expr, created_at) "
-                   "VALUES (?, ?, ?, ?, ?, ?)", REMINDER)
+    try:
+        with contextlib.closing(sqlite3.connect(at.kept / "brain" / "fritz.db", timeout=30)) as db, db:
+            db.execute("INSERT INTO schedules (id, user_id, channel_id, prompt, schedule_expr, created_at) "
+                       "VALUES (?, ?, ?, ?, ?, ?)", REMINDER)
+    except sqlite3.Error as e:
+        raise Failed(f"the published version takes no reminder, so there is nothing to try: {e}") from e
     return version(at)
 
 
@@ -256,14 +258,13 @@ def kept_everything(at: Places, was: str) -> None:
     for part, chosen in CHOSEN.items():
         if lost := {name: now.get(part, {}).get(name) for name, value in chosen.items() if now.get(part, {}).get(name) != value}:
             raise Failed(f"upgraded, his settings have {part} {lost}, not {chosen}.")
-    everything = ([REMEMBERED], [REMINDER])
-    if (held := held_in(at.kept / "brain" / "fritz.db")) != everything:
-        raise Failed(f"upgraded, he keeps {held}, not {everything}.")
+    if (held := held_in(at.kept / "brain" / "fritz.db")) != [REMINDER]:
+        raise Failed(f"upgraded, he keeps {held}, not {[REMINDER]}.")
     if (runs := version(at)) == was:
         print(f"  both are {was}, so that he copies his database first ISN'T TRIED")
         return
     copy = at.kept / "brain" / "backups" / f"fritz-{was}.db"
-    if not copy.is_file() or held_in(copy) != everything:
+    if not copy.is_file() or held_in(copy) != [REMINDER]:
         raise Failed(f"{runs} opened the database of {was} without a whole copy of it at {copy}.")
 
 
@@ -278,7 +279,7 @@ def try_upgrades(published: Path, installer: Path, built: Path, at: Places) -> N
         print("Uninstalling him")
         uninstall(at)
         clear(at)
-    print("He upgrades from the version people have, and keeps what he had.")
+    print("He upgrades from the version people have, and keeps his settings and reminders.")
 
 
 def try_it(installer: Path, built: Path, at: Places) -> None:

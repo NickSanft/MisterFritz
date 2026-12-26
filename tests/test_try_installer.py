@@ -87,8 +87,8 @@ class TestTheTrial(OnAPc):
 
 
 class TestUpgradingFromTheVersionPeopleHave(OnAPc):
-    """With his own tables, as his own code makes them: what is marked in
-    them is what he has."""
+    """With the table his own code makes as he starts, and no other: what is
+    marked in it is what he has."""
     def setUp(self):
         super().setUp()
         self.did, self.runs, self.now = [], None, "0.12.0"
@@ -125,7 +125,6 @@ class TestUpgradingFromTheVersionPeopleHave(OnAPc):
     def desk(self, *_):
         """The desk and its brain, as far as they touch what is kept."""
         import scheduler
-        import storage
         marker, database = self.home / "version.txt", self.home / "fritz.db"
         was = marker.read_text() if marker.exists() else self.runs
         if was != self.runs:
@@ -135,7 +134,6 @@ class TestUpgradingFromTheVersionPeopleHave(OnAPc):
                     shutil.copy(kept, self.home / "backups" / f"fritz-{was}.{end}")
         self.write(marker, self.runs)
         self.write(self.at.settings / "logs" / "fritz.log", "his brain state=Running")
-        storage.SQLiteStore(str(database))
         with patch.object(scheduler, "SCHEDULE_DB", str(database)):
             scheduler.ScheduleManager(None)
         # He has ended by the time his files are deleted.
@@ -162,12 +160,11 @@ class TestUpgradingFromTheVersionPeopleHave(OnAPc):
         copy = "backups/fritz-0.11.0.db"
         for lost, how in (("settings have hotkeys", lambda: self.write(settings, json.dumps({**trying.CHOSEN, "hotkeys": {"park": "Ctrl+Alt+H"}}))),
                           ("settings have wallpaper", lambda: self.write(settings, json.dumps({**trying.CHOSEN, "wallpaper": {}}))),
-                          ("he keeps", lambda: self.sql("DELETE FROM store")),
-                          ("he keeps", lambda: self.sql("UPDATE store SET value = '{}'")),
                           ("he keeps", lambda: self.sql("DELETE FROM schedules")),
+                          ("he keeps", lambda: self.sql("UPDATE schedules SET prompt = ''")),
                           ("can't be read: no such table", lambda: self.sql("DROP TABLE schedules")),
                           ("without a whole copy", lambda: (self.home / copy).unlink()),
-                          ("without a whole copy", lambda: self.sql("DELETE FROM store", copy))):
+                          ("without a whole copy", lambda: self.sql("DELETE FROM schedules", copy))):
             self.goes_wrong = how
             with self.subTest(lost=lost), self.assertRaisesRegex(trying.Failed, lost):
                 self.try_them()
@@ -191,6 +188,17 @@ class TestUpgradingFromTheVersionPeopleHave(OnAPc):
         with patch.object(trying.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)):
             with self.assertRaisesRegex(trying.Failed, "left him there"):
                 trying.replace(pathlib.Path("new.exe"), self.built, self.at)
+
+    def test_the_reminder_has_a_table_by_the_time_he_answers_the_desk(self):
+        """The first try on GitHub marked a table that only older code made,
+        and this file's made with it. A start makes no other than this one,
+        before the panel is up, which is what the desk connects to."""
+        start = (REPO / "main_local.py").read_text(encoding="utf-8")
+        self.assertLess(start.index("schedules = ScheduleManager(None)"), start.index("admin_panel.start_admin_panel("))
+        self.home.mkdir(parents=True)
+        self.installed()
+        with patch.object(trying, "start"), self.assertRaisesRegex(trying.Failed, "takes no reminder.*no such table: schedules"):
+            trying.live_in(pathlib.Path("published.exe"), self.at)
 
     def test_none_of_what_was_chosen_is_what_he_has_anyway(self):
         """Or it would be there though it was lost."""

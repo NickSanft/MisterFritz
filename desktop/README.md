@@ -1456,8 +1456,8 @@ The ones people download are built on GitHub by
 hand (Actions › *Installer* › *Run workflow*) it builds one, installs it
 there, runs him, upgrades him while he runs, updates him as he does it
 himself, uninstalls him, and then does the upgrades again from the newest
-published version, lived in, to see that his settings and what he keeps come
-through ([`try_installer.py`](../scripts/try_installer.py)), starts Google's parts in
+published version, to see that his settings and a reminder come through
+([`try_installer.py`](../scripts/try_installer.py)), starts Google's parts in
 his brain as the desk fetches them, to list his Google tools without signing
 in ([`try_google_parts.py`](../scripts/try_google_parts.py)), and keeps the
 installer as that run's artifact for two weeks. On a tag, `desktop-v` and the version
