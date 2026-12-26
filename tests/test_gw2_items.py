@@ -216,12 +216,12 @@ class TestTheJob(ItemsCase):
         self.assertEqual(done.added, 450)
         self.assertTrue(gw2_items.ready())
         self.assertNotIn(5000, self.held())
-        # A batch of them alone is a 404: left out too.
+        # A batch of them alone is a 404: asked for once more, and left out too.
         self.age(gw2_items.REFRESH_AFTER_S + 60)
         before = len(self.arenanet.requests)
         self.assertEqual(gw2_items.refresh().added, 0)
         self.assertEqual([r.url.params.get("ids") for r in self.arenanet.requests[before:]
-                          if r.url.path == "/v2/items" and "ids" in r.url.params], ["5000,5001"])
+                          if r.url.path == "/v2/items" and "ids" in r.url.params], ["5000,5001"] * 2)
 
     def test_a_busy_answer_is_tried_again_once(self):
         self.arenanet.script = [("/v2/commerce/prices", 429)]
@@ -758,6 +758,15 @@ class TestWithoutAnIndex(ItemsCase):
         # Only a listing knows whether it trades: kept by the next.
         self.assertNotIn(7777, self.held())
 
+    def test_the_index_s_names_stand_when_the_rest_can_t_be_asked(self):
+        gw2_items.refresh()
+        for answer in (lambda: httpx.Response(503, json={"text": "busy"}),
+                       lambda: httpx.Response(404, json={"error": "not found"})):
+            self.answer_batches(lambda ids: True, answer)
+            self.assertEqual(gw2_items.names([1, 2, 7777]), {1: "Item 1", 2: "Item 2"})
+            with self.assertRaises(gw2_client.Unavailable):
+                gw2_items.names([7777])
+
     def test_names_of_many_from_the_index_asks_nothing(self):
         gw2_items.refresh()
         before = len(self.arenanet.requests)
@@ -869,6 +878,28 @@ class TestWhatTheFullReviewFoundInTheJob(ItemsCase):
             gw2_items.refresh()
         self.assertEqual(gw2_items.refresh().removed, 250)
         self.assertEqual(len(self.held()), 200)
+
+    def test_what_an_answer_left_out_is_asked_for_once_more(self):
+        """All of a batch said to be none of ArenaNet's, at random: without
+        it 200 items had no name for a day."""
+        said = []
+
+        def first_time(ids):
+            if 7 in ids and not said:
+                said.append(ids)
+                return True
+            return False
+
+        self.answer_batches(first_time, lambda: httpx.Response(404, json={"text": "all ids provided are invalid"}))
+        self.assertEqual(gw2_items.refresh().held, 450)
+        self.assertEqual(self.held()[7][0], "Item 7")
+
+    def test_a_404_at_random_fails_the_batch(self):
+        """Asked again by halves, and never as items there are none of."""
+        self.answer_batches(lambda ids: 7 in ids and len(ids) > 100,
+                            lambda: httpx.Response(404, json={"error": "not found"}))
+        self.assertEqual(gw2_items.refresh().held, 450)
+        self.assertEqual(self.skipped(), [])
 
     def test_every_batch_left_out_is_never_a_complete_index(self):
         self.answer_batches(lambda ids: True, lambda: httpx.Response(200, json=[]))

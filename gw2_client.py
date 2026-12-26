@@ -45,8 +45,8 @@ RATE = 4.0
 # everyone's own calls, which never wait on it.
 JOB_RATE = 2.0
 JOB_RESERVE = 100
-# Before the one retry of a busy answer (429, 502, 504, and a 503 that is not
-# a part of the API turned off).
+# Before the one retry of a busy answer (429, 502, 504, a 503 that is not a
+# part of the API turned off, and a 404 that says nothing of what it lacks).
 RETRY_AFTER_S = 1.0
 # On the index jobs' lane, a timeout or a dropped connection is tried again
 # this many times, SLOW_WAIT_S apart and then twice that, before it is raised
@@ -129,6 +129,9 @@ class BadAmount(GW2Error):
 
 
 class NotFound(GW2Error):
+    """A 404 in ArenaNet's own words ("no such id", "all ids provided are
+    invalid"). One without them says nothing of the kind (Astray)."""
+
     words = "ArenaNet has nothing by that name or id."
 
 
@@ -147,6 +150,12 @@ class Busy(Unavailable):
     """A 429 still there after the one retry: ArenaNet asking for less, not a
     broken answer. Said the same; the item index stops for it rather than
     taking an item for broken."""
+
+
+class Astray(Unavailable):
+    """A 404 in none of ArenaNet's own words, still there after the one
+    retry: one of those it gives at random to what it has (gw2-api issue 141,
+    since September 2025), or a path there is none of."""
 
 
 class Refused(GW2Error):
@@ -219,7 +228,10 @@ def _text(response: httpx.Response) -> str:
 
 
 def _busy(status: int, text: str) -> bool:
-    return status in (429, 502, 504) or (status == 503 and text != "api not active")
+    """Whether to ask once more. A 404 that means it says so in its "text";
+    one ArenaNet gives at random (Astray) is {"error": "not found"}."""
+    return (status in (429, 502, 504) or (status == 503 and text != "api not active")
+            or (status == 404 and not text))
 
 
 def _error(status: int, text: str, path: str) -> GW2Error:
@@ -244,7 +256,7 @@ def _error(status: int, text: str, path: str) -> GW2Error:
         logger.warning("gw2: %s refused a request (%d)", _endpoint(path), status)
         return Refused()
     if status == 404:
-        return NotFound()
+        return NotFound() if text else Astray()
     if status == 503 and text == "api not active":
         return Disabled()
     if status == 429:
@@ -325,7 +337,7 @@ def get(path: str, *, key: str | None = None, params: dict | None = None, backgr
 def get_many(path: str, ids, *, key: str | None = None, background: bool = False) -> list:
     """Every object among `ids` that ArenaNet knows, asked for MAX_IDS at a
     time. One it does not know is left out (206), as is a whole batch of them
-    (404)."""
+    (404, in its own words; one at random is raised, Astray)."""
     wanted = list(dict.fromkeys(str(i) for i in ids))
     found: list = []
     for start in range(0, len(wanted), MAX_IDS):

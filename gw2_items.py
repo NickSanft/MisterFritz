@@ -24,11 +24,12 @@ few MB, all of it public.
   incomplete, once a day, and to ask /v2/build at most every BUILD_CHECK_S:
   so a running brain finds a game update within the hour, at one request.
 - **What goes wrong.** A run that stops part way keeps what it wrote: the
-  next one asks only for the rest. A batch ArenaNet does not give (a 5xx,
-  even after the client's one retry, or an answer that is not JSON) is
-  halved, down to the one item behind it. At the end of the run, each such
-  item is asked for alone once more: one a passing outage caught is kept
-  then. When one still fails, items ArenaNet gave are asked for at once,
+  next one asks only for the rest. An item listed that no answer had is
+  asked for once more. A batch ArenaNet does not give (a 5xx, or one of its
+  404s at random, even after the client's one retry, or an answer that is
+  not JSON) is halved, down to the one item behind it. At the end of the run,
+  each such item is asked for alone once more: one a passing outage caught is
+  kept then. When one still fails, items ArenaNet gave are asked for at once,
   up to WITNESSES: if ArenaNet gives one, the one that failed is remembered
   (gw2_items_skipped), kept out of the batches after that, and asked for
   alone at each listing; if not, ArenaNet is down, and the run stops. So
@@ -58,6 +59,8 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timezone
+
+import httpx
 
 import fritz_utils
 import gw2_client
@@ -360,13 +363,13 @@ def _believed(what: str, have: set, listed: set, build, label: str, noun: str, g
 
 
 def _relist(conn: sqlite3.Connection, index: _Index, build, stale_after: float = NAMES_AFTER_S
-            ) -> tuple[set[int], list[int], set[int], list[int], set[int]]:
+            ) -> tuple[set[int], list[int], set[int], list[int]]:
     """The index brought up to ArenaNet's list: what it lacks, and what it
-    fetched `stale_after` ago or more, fetched (_fetch); what the list no
-    longer has, dropped. The ids kept, those skipped, those new, those
-    dropped, and those listed. Raises Unavailable for an empty list, or one
-    taken for one cut short (_believed): the index is left as it is, never
-    emptied by it."""
+    fetched `stale_after` ago or more, fetched (_fetch), and what was left
+    out of the answers asked for once more; what the list no longer has,
+    dropped. The ids kept, those skipped, those new, and those dropped.
+    Raises Unavailable for an empty list, or one taken for one cut short
+    (_believed): the index is left as it is, never emptied by it."""
     listed = set(_whole_ids(gw2_client.get(index.path, background=True).data))
     if not listed:
         # An answer gone wrong, not a game without any: never a complete
@@ -379,11 +382,16 @@ def _relist(conn: sqlite3.Connection, index: _Index, build, stale_after: float =
     new = listed - have
     alone = {item_id for (item_id,) in conn.execute(f"SELECT id FROM {index.skipped}")} & listed
     kept, skipped = _fetch(conn, sorted((new | (stale & listed)) - alone), sorted(alone), index)
+    # Listed, and in no answer. One still in none has no name, or is one
+    # ArenaNet lists and doesn't know.
+    missing = sorted(new - kept - set(skipped))
+    if missing:
+        kept |= index.keep(conn, gw2_client.get_many(index.path, missing, background=True))
     gone = sorted(have - listed)
     if gone:
         with _transaction(conn):
             conn.executemany(f"DELETE FROM {index.rows} WHERE id = ?", [(i,) for i in gone])
-    return kept, skipped, new, gone, listed
+    return kept, skipped, new, gone
 
 
 def _build() -> int | None:
@@ -409,7 +417,7 @@ def refresh() -> Refreshed:
         if build is not None and build == known_build and _age_s(completed_at) < REFRESH_AFTER_S:
             return Refreshed(listed=False, held=conn.execute("SELECT COUNT(*) FROM gw2_items").fetchone()[0])
 
-        kept, skipped, new, gone, _ = _relist(conn, ITEMS, build)
+        kept, skipped, new, gone = _relist(conn, ITEMS, build)
 
         tradeable = _whole_ids(gw2_client.get("/v2/commerce/prices", background=True).data)
         with _transaction(conn):
@@ -580,7 +588,8 @@ def search(name: str, limit: int | None = None) -> list[Item]:
 def names(ids) -> dict[int, str]:
     """Each of `ids`' names: from the index, and any it lacks asked of
     ArenaNet (items?ids=, public: no key), not kept. An id ArenaNet does not
-    know is left out."""
+    know is left out. So are those it can't be asked about just now, where
+    the index had others: only with none at all is that raised."""
     wanted = sorted({i for i in ids if _whole(i)})
     if not wanted:
         return {}
@@ -593,6 +602,11 @@ def names(ids) -> dict[int, str]:
                 found.update(conn.execute(f"SELECT id, name FROM gw2_items WHERE id IN ({marks})", chunk))
     missing = {i for i in wanted if i not in found}
     if missing:
-        fetched = _named(gw2_client.get_many("/v2/items", sorted(missing)))
+        try:
+            fetched = _named(gw2_client.get_many("/v2/items", sorted(missing)))
+        except (gw2_client.GW2Error, httpx.HTTPError):
+            if not found:
+                raise
+            return found
         found.update((i, name) for i, name in fetched.items() if i in missing)
     return found

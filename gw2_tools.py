@@ -1290,12 +1290,18 @@ def _bags(key: str, character: str, taken, shared: bool = False) -> str:
         return f"{shown} has no bags."
     if not held:
         return f"{shown}'s bags are empty ({_count(bags, 'bag')}, {_count(size, 'slot')})."
-    names = _names_of("/v2/items", held)
+    names = _index_names(held)
     kinds = sorted(held, key=lambda i: (-held[i], names.get(i, UNNAMED).casefold(), i))
     called = _called(kinds, names)
     return _as_fit(f"In {shown}'s bags ({_count(bags, 'bag')}, {used:,} of {size:,} slots used), the most of "
                    f"each first:", [f"- {called[i]} ×{held[i]:,}" for i in kinds],
                    lambda n: _KINDS_LEFT.format(n=n, s="" if n == 1 else "s"), BAGS_MAX_CHARS)
+
+
+def _index_names(ids) -> dict[int, str]:
+    """The items' names, those the index holds asked of nobody
+    (gw2_items.names)."""
+    return {i: _tidy(name) for i, name in gw2_items.names(ids).items()}
 
 
 def _every_character_carries(found: list[dict]) -> str:
@@ -1305,7 +1311,7 @@ def _every_character_carries(found: list[dict]) -> str:
     for), then shown by count and name."""
     carried = [(_tidy(c["name"], 40), *_carried(c)) for c in found[:CHARACTERS_SHOWN]]
     top = [sorted(held, key=lambda i, held=held: (-held[i], i))[:BAG_KINDS_EACH] for _, held, *_ in carried]
-    names = _names_of("/v2/items", {i for kinds in top for i in kinds})
+    names = _index_names({i for kinds in top for i in kinds})
     lines = []
     for (name, held, bags, used, size), chosen in zip(carried, top):
         kinds = sorted(chosen, key=lambda i, held=held: (-held[i], names.get(i, UNNAMED).casefold(), i))
@@ -1780,7 +1786,7 @@ def _held(key: str, path: str):
     lacks): said, and the rest stands."""
     try:
         return gw2_client.get(path, key=key).data
-    except (gw2_client.NotFound, gw2_client.Disabled, gw2_client.Refused):
+    except (gw2_client.NotFound, gw2_client.Astray, gw2_client.Disabled, gw2_client.Refused):
         return None
 
 
@@ -2115,8 +2121,9 @@ def _priced(item, gold_to_gems, gems_to_gold) -> str:
         found, notes = _items(asked)
         shown = found[:PRICES_SHOWN]
         prices = _prices([i.id for i in shown]) if shown else {}
-        lines += [_price_line(i.name, prices[i.id]) if i.id in prices else f"{i.name}: not on the Trading Post."
-                  for i in shown]
+        lines += [_price_line(i.name, prices[i.id]) if i.id in prices
+                  else f"{i.name}: ArenaNet gives no price for it just now." if i.tradeable
+                  else f"{i.name}: not on the Trading Post." for i in shown]
         if len(found) > PRICES_SHOWN:
             # Not how many: the search stops at gw2_items.FOUND_MAX.
             lines.append("Other items match too: ask by the whole name for one of them.")
@@ -2699,8 +2706,8 @@ def _collections() -> tuple[tuple[gw2_legendary.Achievement, ...], bool]:
 def _collections_asked() -> tuple[tuple[gw2_legendary.Achievement, ...], bool]:
     """The achievements of LEGENDARY_CATEGORIES, asked of ArenaNet, and
     whether that is all of them: kept a day when it is, and a few minutes
-    when it isn't (ArenaNet's random 404s drop a whole batch). When ArenaNet
-    can't say, none, and it is asked again next time."""
+    when it isn't. When ArenaNet can't say, none, and it is asked again next
+    time."""
     global _COLLECTIONS
     with _COLLECTIONS_LOCK:
         if _COLLECTIONS is not None and time.monotonic() < _COLLECTIONS[0]:
@@ -3054,8 +3061,7 @@ def _cost_lines(forge, tree, plan) -> list[str]:
     """What the items still to get come to at the trading post's lowest
     listings now: an estimate, leaving out by name what it doesn't sell
     (account bound, or nobody selling), and saying the currencies are not
-    in it. Nothing, when it sells none of them: ArenaNet drops a whole
-    batch of prices at random."""
+    in it. Nothing, when it sells none of them."""
     short = sorted((k for k in tree.order if k[0] == "Item" and k not in tree.recipes and plan.left(k) > 0),
                    key=lambda k: _part(forge, k))
     if not short:

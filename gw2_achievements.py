@@ -28,11 +28,10 @@ old or more is fetched again at the daily listing.
 The categories and groups are asked afresh at each listing. One no longer
 listed is dropped, unless the list is taken for one cut short (more than
 PLACES_GONE_MAX of them gone, or a twentieth). An achievement or category
-listed but left out of its answer (a batch ArenaNet answers 404 at random)
-is asked for once more; one still left out is missing until the next
-listing, and a category held before keeps what it held. in_categories says
-whether what it gives is all of them, and the legendary planner asks
-ArenaNet as well when it is not.
+listed but left out of its answer is asked for once more; one still left out
+is missing until the next listing, and a category held before keeps what it
+held. in_categories says whether what it gives is all of them, and the
+legendary planner asks ArenaNet as well when it is not.
 
 Reading it (plan 21, A2) asks ArenaNet nothing: search() matches an
 achievement's name as the item index matches an item's (exactly, then by
@@ -180,8 +179,8 @@ def _place(value) -> int:
 
 def _given(path: str, ids: set, whole) -> dict:
     """The objects of `ids` ArenaNet gives at `path`, by id; those it left
-    out asked for once more (a batch it answered 404 at random). `whole`
-    says whether an id is of the right kind."""
+    out asked for once more. `whole` says whether an id is of the right
+    kind."""
     found: dict = {}
     for attempt in (sorted(ids), None):
         wanted = attempt if attempt is not None else sorted(ids - set(found))
@@ -253,14 +252,8 @@ def refresh() -> Refreshed:
                              held=conn.execute("SELECT COUNT(*) FROM gw2_achievements").fetchone()[0])
         # After a game update, every achievement afresh: a build can change
         # one's steps and rewards.
-        kept, skipped, new, gone, listed = gw2_items._relist(
-            conn, INDEX, build, REFRESH_AFTER_S if build == known_build else 0)
-        held_ids = {i for (i,) in conn.execute("SELECT id FROM gw2_achievements")}
-        missing = sorted(listed - held_ids - set(skipped))
-        if missing:
-            # Left out of their answers (a batch ArenaNet answered 404 at
-            # random): asked for once more.
-            kept |= _keep(conn, gw2_client.get_many(INDEX.path, missing, background=True))
+        kept, skipped, new, gone = gw2_items._relist(conn, INDEX, build,
+                                                     REFRESH_AFTER_S if build == known_build else 0)
         categories, groups = _places(conn, build)
         with gw2_items._transaction(conn):
             held = conn.execute("SELECT COUNT(*) FROM gw2_achievements").fetchone()[0]

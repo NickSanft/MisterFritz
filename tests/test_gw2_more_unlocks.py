@@ -210,6 +210,9 @@ class TestMoreCollections(AccountCase):
     def test_one_arenanet_has_no_list_of(self):
         self.answer("/v2/account/homestead/glyphs", _refused(404, "not found"))
         self.assertEqual(self.ask("unlocks", kind="glyphs"), "ArenaNet doesn't show your homestead glyphs just now.")
+        # One of its 404s at random, twice running: said of the one list, and the rest stands.
+        self.answer("/v2/account/homestead/glyphs", httpx.Response(404, json={"error": "not found"}))
+        self.assertEqual(self.ask("unlocks", kind="glyphs"), "ArenaNet doesn't show your homestead glyphs just now.")
         self.answer("/v2/account/mounts/types", _refused(503, "API not active"))
         self.assertEqual(self.ask("unlocks", kind="mounts"),
                          "ArenaNet doesn't show your mounts just now.\nMount skins: 3 of 450")

@@ -201,6 +201,32 @@ class TestEveryAnswerIsMapped(ClientTestCase):
         self.assertIsInstance(self.raised(_reply(404, {"text": "no such id"}), path="/v2/characters/Nobody"),
                               gw2_client.NotFound)
 
+    def test_a_404_that_names_nothing_is_no_answer(self):
+        """ArenaNet gives one at random to what it has (gw2-api issue 141):
+        asked once more, and never "nothing by that name"."""
+        for body in ({"error": "not found"}, None):
+            with self.subTest(body=body):
+                self.requests.clear()
+                self.waits.clear()
+                stray = _reply(404, body) if body else _reply(404, text="")
+                self.answer(stray, _reply(200, {"id": "x"}))
+                self.assertEqual(gw2_client.get("/v2/account", key=SENTINEL).data, {"id": "x"})
+                self.assertEqual((len(self.requests), self.waits), (2, [gw2_client.RETRY_AFTER_S]))
+                error = self.raised(stray)
+                self.assertIsInstance(error, gw2_client.Astray)
+                self.assertIsInstance(error, gw2_client.Unavailable)
+                self.assertNotIsInstance(error, gw2_client.NotFound)
+                self.assertEqual(str(error), str(gw2_client.Unavailable()))
+
+    def test_a_404_in_its_own_words_is_not_asked_again(self):
+        self.raised(_reply(404, {"text": "no such id"}))
+        self.assertEqual((len(self.requests), self.waits), (1, []))
+
+    def test_a_batch_answered_404_at_random_is_not_left_out(self):
+        self.answer(_reply(404, {"error": "not found"}))
+        with self.assertRaises(gw2_client.Unavailable):
+            gw2_client.get_many("/v2/items", [1, 2])
+
     def test_an_endpoint_turned_off_is_not_retried(self):
         error = self.raised(_reply(503, {"text": "API not active"}))
         self.assertIsInstance(error, gw2_client.Disabled)

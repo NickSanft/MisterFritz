@@ -85,6 +85,14 @@ class TestPrices(ItemToolsCase):
         self.assertEqual(self.keys_sent(), [])
         self.assertEqual(self.kicked, [True])
 
+    def test_one_that_trades_with_no_price_given(self):
+        """Its entry left out of ArenaNet's answer: never "not on the
+        Trading Post" of what is."""
+        self.answer("/v2/commerce/prices", _ok([_price(33)]))
+        self.assertEqual(self.price(item="mystic coin"),
+                         "Mystic Coin: ArenaNet gives no price for it just now.\n"
+                         "Pile of Mystic Coins: not on the Trading Post.")
+
     def test_nobody_selling_and_no_buy_orders(self):
         self.assertEqual(self.price(item="Mystic Clover"),
                          "Mystic Clover: nobody is selling it; no buy orders.")
@@ -116,7 +124,7 @@ class TestPrices(ItemToolsCase):
                                                 {"id": 33, "sells": {"unit_price": True, "quantity": 5},
                                                  "buys": {"unit_price": 7, "quantity": -1}}]))
         self.assertEqual(self.price(item="mystic coin"),
-                         "Mystic Coin: not on the Trading Post.\n"
+                         "Mystic Coin: ArenaNet gives no price for it just now.\n"
                          "Pile of Mystic Coins: nobody is selling it; no buy orders.")
         self.assertEqual(self.price(item="bolt"), "Bolt: nobody is selling it; no buy orders.")
 
