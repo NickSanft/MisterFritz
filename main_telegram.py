@@ -13,7 +13,7 @@ import sys
 import tempfile
 
 from telegram import Update
-from telegram.ext import Application, MessageHandler, filters
+from telegram.ext import Application, CommandHandler, MessageHandler, filters
 
 try:
     from telegram import LinkPreviewOptions
@@ -21,7 +21,7 @@ except ImportError:  # python-telegram-bot before 20.8
     LinkPreviewOptions = None
 
 import brain_lock
-from bot_adapters import split_into_chunks
+from bot_adapters import fritz_error, split_into_chunks, why_not
 import google_mcp
 import gw2_achievements
 import gw2_items
@@ -46,6 +46,12 @@ logger = logging.getLogger(__name__)
 # The most sent in one message. Telegram takes 4,096, but counts an emoji as
 # two.
 TELEGRAM_MAX = 4000
+
+WHAT_HE_DOES_HERE = ("Good day. I am Mister Fritz. Write to me here as you would to anybody, or send me a voice message, "
+                     "and I shall answer. I can't look at pictures or files here, nor set you a reminder.")
+CANT_READ_THAT = ("I can read only what you write here, sir, and hear only a voice message: that was neither. "
+                  "Do tell me in words.")
+NO_SUCH_COMMAND = "I know no such command, sir. Do ask me in words."
 
 
 def _identity(update: Update) -> tuple[str, str]:
@@ -86,11 +92,15 @@ def _chat_key(update: Update) -> str | None:
     return str(chat.id) if chat is not None and chat.id is not None else None
 
 
-async def _reply(update: Update, reply: str, user_id: str) -> None:
+async def _reply(update: Update, reply: str, user_id: str, pictures=()) -> None:
     """All of `reply`, in as many messages as it takes: a legendary's plan,
-    or every character's gear, is longer than Telegram's one."""
+    or every character's gear, is longer than Telegram's one. Then the
+    `pictures` he made, by where they are."""
     for piece in split_into_chunks(reply, TELEGRAM_MAX):
         await update.message.reply_text(piece, **_reply_options(user_id))
+    for picture in pictures:
+        with open(picture, "rb") as made:
+            await update.message.reply_photo(made)
 
 
 async def handle_text(update: Update, context) -> None:
@@ -109,7 +119,7 @@ async def handle_text(update: Update, context) -> None:
         ),
     )
     reply = response_data.get("text") or "I appear to have misplaced my thoughts."
-    await _reply(update, reply, user_id)
+    await _reply(update, reply, user_id, response_data.get("image_paths") or ())
 
 
 async def handle_voice(update: Update, context) -> None:
@@ -139,10 +149,41 @@ async def handle_voice(update: Update, context) -> None:
             ),
         )
         reply = response_data.get("text") or "Most peculiar — I have no response."
-        await _reply(update, reply, user_id)
+        await _reply(update, reply, user_id, response_data.get("image_paths") or ())
     finally:
         if os.path.exists(ogg_path):
             os.remove(ogg_path)
+
+
+async def handle_help(update: Update, context) -> None:
+    await update.message.reply_text(WHAT_HE_DOES_HERE)
+
+
+async def handle_the_rest(update: Update, context) -> None:
+    """A photo, a file, a sticker, or a command he hasn't. Once for an album,
+    whose photos come as a message each."""
+    if update.message.text:
+        await update.message.reply_text(NO_SUCH_COMMAND)
+        return
+    album = update.message.media_group_id
+    if album is not None and context.chat_data.get("album") == album:
+        return
+    context.chat_data["album"] = album
+    await update.message.reply_text(CANT_READ_THAT)
+
+
+async def handle_error(update: object, context) -> None:
+    """Whatever a handler raised, and what Telegram's own polling did, which
+    no message is behind."""
+    message = getattr(update, "message", None)
+    if message is None:
+        logger.warning("Telegram: %s: %s", type(context.error).__name__, context.error)
+        return
+    said = fritz_error("telegram_turn", context.error, note=why_not(context.error))
+    try:
+        await message.reply_text(said)
+    except Exception as e:
+        logger.warning("Nor could they be told that it failed: %s", type(e).__name__)
 
 
 def main():
@@ -177,6 +218,11 @@ def main():
     # and the handlers crashed on both.
     app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & filters.TEXT & ~filters.COMMAND, handle_text))
     app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & filters.VOICE, handle_voice))
+    app.add_handler(CommandHandler(("start", "help"), handle_help, filters=filters.UpdateType.MESSAGE))
+    # In a group most of what is sent isn't to him.
+    app.add_handler(MessageHandler(filters.UpdateType.MESSAGE & filters.ChatType.PRIVATE & ~filters.StatusUpdate.ALL,
+                                   handle_the_rest))
+    app.add_error_handler(handle_error)
     logger.info("Telegram bot starting")
     app.run_polling()
 

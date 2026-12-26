@@ -822,6 +822,24 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
                 else:
                     np.testing.assert_allclose(bot_commands.speech.read_wav(sound), np.full(480, 0.5), atol=1e-4)
 
+    async def test_a_picture_he_made_is_shown(self):
+        """He said it was there, and it was nowhere."""
+        for reply in ("There you are, sir.", "\U0001f642"):
+            interaction = _fake_interaction("someone")
+            interaction.said.return_value = MagicMock(edit=AsyncMock())
+
+            def says(text):
+                if text == "\U0001f642":
+                    raise bot_commands.speech.NothingToSay
+                return np.full(480, 0.5, np.float32)
+            with self.subTest(reply=reply), self._sending(), _voice(says), self.assertLogs("bot_commands", "WARNING"), \
+                    unittest.mock.patch("bot_commands.ask_stuff", return_value={
+                        "text": reply, "image_paths": [__file__, "C:/nowhere/gone.png", __file__]}):
+                cog = _make_cog()
+                await cog.voice_slash.callback(cog, interaction, message="paint a cat")
+            shown = [c.kwargs["file"].filename for c in interaction.said.await_args_list if "file" in c.kwargs]
+            self.assertEqual(shown, ["test_bot_commands.py"] * 2)
+
     async def test_one_cut_short_as_he_is_stopped_says_so(self):
         """Nobody else can stop it. Half of it isn't said aloud, and Discord
         would have him thinking of it for a quarter of an hour."""

@@ -44,7 +44,9 @@ def answers_as_discord(interaction: MagicMock) -> MagicMock:
             more["ephemeral"] = waiting[0]
         return await said(content, **({"file": attachments[0]} if attachments else {}), **more)
 
-    async def follow_up(content, *, ephemeral=False, **more):
+    async def follow_up(content=None, *, ephemeral=False, **more):
+        if content is None and not more.keys() & {"file", "view"}:
+            raise AssertionError("nothing is in it")
         alone = ephemeral
         if waiting and not said.await_count:
             if "suppress_embeds" not in more:

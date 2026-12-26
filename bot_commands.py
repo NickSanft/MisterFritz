@@ -1778,32 +1778,42 @@ class FritzCommands(commands.Cog):
                 for chunk in split_into_chunks(original_response) or ["I have nothing to say to that, sir."]:
                     await say(interaction, chunk, ephemeral=False)
                 await coming
-                return
-            kept_out = await coming
-            if kept_out is None or isinstance(kept_out, discord_voice.NotNow):
-                sound = await run_blocking(speech.for_a_channel, said)
-                # They, or he, may be somewhere else by now.
-                kept_out = await self._come(interaction)
-            if kept_out is None:
-                before, begun = interaction.guild.voice_client.say(sound)
-                in_turn = f", after the {'one' if before == 1 else before} before it" if before else ""
-                answer = await say(interaction, f"Playing voice for: '{_echo(message)}'{in_turn}", ephemeral=False)
-                if await begun:
-                    return
-                with contextlib.suppress(discord.HTTPException):
-                    await answer.edit(content="I could not say it in the channel after all, so I send it instead, sir.")
             else:
-                answer = await say(interaction, f"{kept_out} I send it instead.", ephemeral=False)
-            sound = await run_blocking(voice_message.ogg_opus, said)
-            # In reply to that, and not as it: this command was put off.
-            if not (sound and interaction.channel
-                    and await voice_message.send(interaction.channel, sound, said, answer)):
-                file = discord.File(io.BytesIO(sound or speech.as_wav(said)), "fritz.ogg" if sound else "fritz.wav")
-                await answer.edit(attachments=[file])
+                await self._say_there(interaction, message, said, coming)
         except discord.DiscordException as e:
             # No record= here: this block is OUTSIDE the time_block above, so
             # nothing has recorded this failure yet.
             await _reply_error(interaction, "discord_commands.voice", e)
+        # A picture he made can't be heard.
+        for made in response_data.get("image_paths") or ():
+            try:
+                await say(interaction, None, ephemeral=False, file=discord.File(made))
+            except (discord.DiscordException, *scheduler.AWAY) as e:
+                logger.warning("A picture made for /voice didn't get through: %s: %s", type(e).__name__, e)
+
+    async def _say_there(self, interaction: discord.Interaction, message: str, said, coming) -> None:
+        """`said`, aloud: in the voice channel, or sent where he can't."""
+        kept_out = await coming
+        if kept_out is None or isinstance(kept_out, discord_voice.NotNow):
+            sound = await run_blocking(speech.for_a_channel, said)
+            # They, or he, may be somewhere else by now.
+            kept_out = await self._come(interaction)
+        if kept_out is None:
+            before, begun = interaction.guild.voice_client.say(sound)
+            in_turn = f", after the {'one' if before == 1 else before} before it" if before else ""
+            answer = await say(interaction, f"Playing voice for: '{_echo(message)}'{in_turn}", ephemeral=False)
+            if await begun:
+                return
+            with contextlib.suppress(discord.HTTPException):
+                await answer.edit(content="I could not say it in the channel after all, so I send it instead, sir.")
+        else:
+            answer = await say(interaction, f"{kept_out} I send it instead.", ephemeral=False)
+        sound = await run_blocking(voice_message.ogg_opus, said)
+        # In reply to that, and not as it: this command was put off.
+        if not (sound and interaction.channel
+                and await voice_message.send(interaction.channel, sound, said, answer)):
+            file = discord.File(io.BytesIO(sound or speech.as_wav(said)), "fritz.ogg" if sound else "fritz.wav")
+            await answer.edit(attachments=[file])
 
     async def _come(self, interaction: discord.Interaction) -> discord_voice.CannotJoin | None:
         """Be where whoever asked can hear him: in the voice channel they are
