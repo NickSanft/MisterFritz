@@ -198,9 +198,7 @@ class TestTheTool(AccountCase):
         self.answer("/v2/itemstats", _ok(_STATS))
 
     def stats(self, name, flags=None):
-        import gw2_store
-        row = gw2_store.status("discord-1")
-        return self.call(gw2_tools.make_gw2_tools("discord-1", row.permissions)["gw2_stats"][0], flags, name=name)
+        return self.call(gw2_tools.make_gw2_tools("discord-1")["gw2_stats"][0], flags, name=name)
 
     def test_every_piece_that_has_it_and_no_other(self):
         flags = _Flags()
@@ -297,10 +295,8 @@ class TestTheTool(AccountCase):
         with self.assertRaises(gw2_client.GW2Error):
             self.stats("Marauder")
 
-    def test_offered_with_the_inventories_permission(self):
-        made = gw2_tools.make_gw2_tools("discord-1", ("account", "inventories"))
-        self.assertEqual(made["gw2_stats"][1], gw2_tools.STATS_LINE)
-        self.assertNotIn("gw2_stats", gw2_tools.make_gw2_tools("discord-1", ("account", "characters")))
+    def test_its_line_and_its_notices(self):
+        self.assertEqual(gw2_tools.make_gw2_tools("discord-1")["gw2_stats"][1], gw2_tools.STATS_LINE)
         self.assertIn("gw2_stats", mister_fritz.TOOL_NOTICES)
         self.assertIn("gw2_stats", mister_fritz.TOOL_ACTS)
 

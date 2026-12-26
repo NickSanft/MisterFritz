@@ -54,8 +54,7 @@ class ItemToolsCase(GW2Case):
                          (datetime.now(timezone.utc).isoformat() if complete else None,))
 
     def tool(self, name, user="discord-1"):
-        row = gw2_store.status(user)
-        return gw2_tools.make_gw2_tools(user, row.permissions)[name][0]
+        return gw2_tools.make_gw2_tools(user)[name][0]
 
     def sent_to(self, path) -> list[httpx.Request]:
         return [r for r in self.requests if r.url.path == path]
@@ -424,10 +423,8 @@ class TestFindingAnItem(ItemToolsCase):
                 self.assertEqual([r.url.path for r in self.requests], asked)
                 self.assertEqual(found, ["None of these is held anywhere searched: Envoy Coat, Envoy Helmet.", said])
 
-    def test_offered_only_with_inventories(self):
-        self.assertNotIn("gw2_find_item", gw2_tools.make_gw2_tools("discord-1", ("account", "characters")))
-        self.assertEqual(gw2_tools.make_gw2_tools("discord-1", ("account", "inventories"))["gw2_find_item"][1],
-                         gw2_tools.FIND_LINE)
+    def test_a_key_without_inventories_sends_nothing(self):
+        self.assertEqual(gw2_tools.make_gw2_tools("discord-1")["gw2_find_item"][1], gw2_tools.FIND_LINE)
         tool = self.tool("gw2_find_item")
         self.save(permissions=("account", "characters"))
         self.assertEqual(self.call(tool, name="mystic coin"), str(gw2_client.ScopeMissing(("inventories",))))

@@ -1050,9 +1050,8 @@ class TestShownBeneathHisReply(LegendaryCase):
 
 class TestTheTool(LegendaryCase):
 
-    def test_offered_with_inventories_and_takes_a_name_and_a_weight(self):
-        self.assertNotIn("gw2_legendary", gw2_tools.make_gw2_tools("discord-1", ("account", "wallet")))
-        made = gw2_tools.make_gw2_tools("discord-1", ("account", "inventories"))
+    def test_it_takes_a_name_and_a_weight(self):
+        made = gw2_tools.make_gw2_tools("discord-1")
         self.assertEqual(made["gw2_legendary"][1], gw2_tools.LEGENDARY_LINE)
         self.assertEqual(set(made["gw2_legendary"][0].args), {"name", "weight"})
         self.assertIn("gw2_goal", made)
@@ -1064,7 +1063,7 @@ class TestTheTool(LegendaryCase):
         """A weight of "not applicable" was refused once, and the model
         made its answer up rather than call again."""
         seen = []
-        made = gw2_tools.make_gw2_tools("discord-1", ("account", "inventories"))
+        made = gw2_tools.make_gw2_tools("discord-1")
         with patch.object(gw2_tools, "legendary", lambda user, config, name, weight: seen.append(weight) or "said"), \
                 patch.object(gw2_tools, "goal", lambda user, config, name, weight, clear: seen.append(weight) or "said"):
             for tool_name in ("gw2_legendary", "gw2_goal"):
@@ -1830,8 +1829,7 @@ class TestTheGoal(LegendaryCase):
 
     def test_only_for_somebody_gw2_legendary_serves(self):
         self.save(permissions=("account", "wallet"))
-        self.assertNotIn("gw2_goal", gw2_tools.make_gw2_tools("discord-1", ("account", "wallet")))
-        tool = gw2_tools._make_goal("discord-1")
+        tool = gw2_tools.make_gw2_tools("discord-1")["gw2_goal"][0]
         for args in ({"name": "sunblade"}, {}, {"clear": True}):
             with self.subTest(args=args):
                 self.assertEqual(self.call(tool, **args), str(gw2_client.ScopeMissing(("inventories",))))
@@ -1845,7 +1843,7 @@ class TestTheGoal(LegendaryCase):
             self.assertEqual(self.goal(name="sunblade"), gw2_tools.NO_KEY)
 
     def test_the_tool(self):
-        made = gw2_tools.make_gw2_tools("discord-1", ("account", "inventories"))
+        made = gw2_tools.make_gw2_tools("discord-1")
         self.assertEqual(made["gw2_goal"][1], gw2_tools.GOAL_LINE)
         self.assertEqual(set(made["gw2_goal"][0].args), {"name", "weight", "clear"})
         self.assertEqual(made["gw2_goal"][0].args["weight"]["anyOf"][0]["enum"], ["light", "medium", "heavy"])

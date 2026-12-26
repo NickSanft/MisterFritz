@@ -509,11 +509,8 @@ class TestThePoints(AchievementToolCase):
 
 class TestWhoIsOffered(AchievementToolCase):
 
-    def test_only_with_the_progression_permission(self):
-        self.assertIn("gw2_achievements", gw2_tools.make_gw2_tools("discord-1", ("account", "progression")))
-        self.assertNotIn("gw2_achievements", gw2_tools.make_gw2_tools("discord-1", ("account", "inventories")))
-        made = gw2_tools.make_gw2_tools("discord-1", ("account", "progression"))
-        self.assertEqual(made["gw2_achievements"][1], gw2_tools.ACHIEVEMENTS_LINE)
+    def test_with_its_line(self):
+        self.assertEqual(gw2_tools.make_gw2_tools("discord-1")["gw2_achievements"][1], gw2_tools.ACHIEVEMENTS_LINE)
 
     def test_its_schema_takes_no_key_token_or_user(self):
         self.assertEqual(set(self.tool("gw2_achievements").args), {"name", "category", "nearest"})

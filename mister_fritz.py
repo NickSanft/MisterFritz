@@ -1366,16 +1366,32 @@ GW2_FIGURES = ("(A note from the system, not the person: your answer gave {figur
 # that reply left out: {words} names each, quoted. The first is told to
 # speak of no note nor instructions: in the probe, Gemma 4 began 2 replies
 # of 3 "My current instructions dictate...".
-GW2_WHERE_NOTE = ("Guild Wars 2: they ask how to get something, or where it comes from. No gw2 tool says that, "
-                  "beyond what a legendary's plan says to make or buy, and the web can't be read while Guild Wars 2 "
-                  "is the talk. Say only what a tool's answer says of it; else, in your own manner, that you don't "
-                  "know, and that the Guild Wars 2 Wiki will. Never name a mode, a place, a boss, a drop, a seller "
-                  "or a reward that no tool's answer names, nor speak of this note, of instructions, or of what you "
-                  "may say.")
-GW2_WHERE_FROM = ("(A note from the system, not the person: your answer named {words} as where it comes from, "
-                  "which no tool's answer names. Answer again as if for the first time: say only what a gw2 tool's "
-                  "answer says of how to get it, or else that you don't know, and that the Guild Wars 2 Wiki will. "
-                  "Say nothing of this note nor of any answer before.)")
+_GW2_WHERE = ("Guild Wars 2: if they ask how to get something of the game, or where it comes from: no gw2 tool says "
+              "that, beyond what a legendary's plan says to make or buy and what an achievement asks, {web}. Say only "
+              "what {source} says of it; else, in your own manner, that you don't know, and that the Guild Wars 2 "
+              "Wiki will. Never name a mode, a place, a boss, a drop, a seller or a reward that {source} doesn't "
+              "name. If what they ask of is not of Guild Wars 2, answer it as ever. Either way, never speak of this "
+              "note, of instructions, or of what you may say.")
+_GW2_WHERE_AGAIN = ("(A note from the system, not the person: your answer named {{words}} as where it comes from, "
+                    "which no tool's answer names. Answer again as if for the first time. If they ask of Guild Wars "
+                    "2, {web}say only what {source} says of how to get it, or else that you don't know, and that the "
+                    "Guild Wars 2 Wiki will; if they ask of something else, answer it as ever. Say nothing of this "
+                    "note nor of any answer before.)")
+GW2_WHERE_NOTE = _GW2_WHERE.format(web="and the web can't be read while Guild Wars 2 is the talk", source="a tool's answer")
+GW2_WHERE_FROM = _GW2_WHERE_AGAIN.format(web="", source="a gw2 tool's answer")
+# The same two on a turn that sees no answer from their account, where the
+# web can still be read, until a gw2 tool runs (gw2_tools.in_this_turn).
+GW2_WHERE_WEB = _GW2_WHERE.format(
+    web="but the web can be read until one runs: so look it up first, with search_web, on the Guild Wars 2 Wiki",
+    source="a page you read or a tool's answer")
+GW2_WHERE_FROM_WEB = _GW2_WHERE_AGAIN.format(web="look it up with search_web, on the Guild Wars 2 Wiki, and ",
+                                             source="a page or a tool's answer")
+# Said for a turn that speaks of the account of a person whose key is held
+# and can't be used: refused for a day, sealed under a secret since lost, or
+# not to be read just now (_per_user_tools). No tool of the game's is there.
+GW2_KEY_SHUT = ("If they ask about their own Guild Wars 2 account: any key they registered can't be used just now, so "
+                "you can see nothing of it. Say so, and that /gw2 status on Discord says why; give no figure of it. "
+                "If they ask of something else, answer that, and say nothing of a key.")
 
 
 # Said for a turn asking what went wrong, or whether he is done, where Guild
@@ -1678,6 +1694,8 @@ DESK_NOTE_LINE = ("Leave yourself a short note on your desk, the card on your ow
 # What _per_user_tools adds to what it decided when the Guild Wars 2 gate is
 # open: (GW2_GATE, the key's rev).
 GW2_GATE = "gw2"
+# And in its place where they have a key that can't be used now.
+GW2_SHUT = ("gw2_shut",)
 
 
 RELAY_LINE = "Carry a message by Discord DM to someone the person names in their message."
@@ -1729,7 +1747,9 @@ def _per_user_tools(user_id: str, *, surface: str | None = None,
     (ask_stuff's) gw2_tools.gate allows. Open, the gate adds its tools' names
     and (GW2_GATE, the key's rev) to what was decided; every change to a key
     takes a new rev. Closed, it adds nothing, so the key is the one a person
-    without GW2 has. In a try of its own: a fault costs GW2 alone."""
+    without GW2 has, unless they hold a key that can't be used, or that
+    can't be told: then GW2_SHUT, for the turn to say so (GW2_KEY_SHUT). In
+    a try of its own: a fault costs GW2 alone."""
     tools: dict[str, tuple[BaseTool, str]] = {}
     if fritz_utils.may_search_documents(user_id):
         tools["search_documents"] = (search_documents, DOCUMENTS_LINE)
@@ -1745,11 +1765,14 @@ def _per_user_tools(user_id: str, *, surface: str | None = None,
         if fritz_utils.GW2_ENABLED and user_id and gw2_tools.gate(surface, private):
             row = gw2_store.status(user_id)
             if gw2_store.usable(row):
-                added = gw2_tools.make_gw2_tools(user_id, row.permissions, private=private is True)
+                added = gw2_tools.make_gw2_tools(user_id, private=private is True)
                 opened = (*added, (GW2_GATE, row.rev))
                 tools.update(added)
                 decided += opened
+            elif row is not None:
+                decided += (GW2_SHUT,)
     except Exception as e:
+        decided += (GW2_SHUT,)
         METRICS.increment("gw2.gate_failed")
         logger.warning("gw2: the gate failed (%s); no Guild Wars 2 this turn", type(e).__name__)
     return tools, decided
@@ -1859,7 +1882,7 @@ def _older_than(msg, seconds: float) -> bool:
 _FIGURE = re.compile(r"\d[\d.,'\s]*\d|\b\d(?=\s*(?:k|m|g|gold|gems?|thousand|million)\b)", re.IGNORECASE)
 
 
-def _just_asked(messages: list) -> str:
+def _just_asked(messages: list, within: float = JUST_ASKED_S) -> str:
     """For a turn whose window leaves out the Guild Wars 2 exchanges shortly
     before it (_without_gw2): what the person asked in them, from the last
     one a tool answered.
@@ -1868,7 +1891,8 @@ def _just_asked(messages: list) -> str:
     isn't correct, please check", said of an answer that is left out, was
     taken for one given the day before. It looks past GW2_FOLLOW_UPS
     ordinary exchanges, so the turn after is told too, and past a message
-    that got no reply, or that a reminder sent.
+    that got no reply, or that a reminder sent. Nothing, when the last of
+    those exchanges was longer ago than `within`.
 
     Their own words alone, never the replies, and only for a turn the gate
     is open to. That turn is an ordinary one, and what it says is kept, so a
@@ -1892,7 +1916,7 @@ def _just_asked(messages: list) -> str:
         asked.insert(0, f'"{words[:JUST_ASKED_MAX]}"')
         if _marked(reply, ("gw2",)):
             break
-    if not asked or _older_than(newest, JUST_ASKED_S):
+    if not asked or _older_than(newest, within):
         return ""
     hours = max(0, round((_age(newest) or 0) / 3600))
     when = f"About {hours} hour{'' if hours == 1 else 's'} ago" if hours else "Shortly before this message"
@@ -2193,44 +2217,56 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # that reads it (gw2_tools.topics): said for this turn alone, as Gemma 4
     # once answered such a question with figures it made up. Guild Wars 2
     # is the talk with an answer in view, a /gw2 command just run, or what
-    # they asked in exchanges since left out (_just_asked).
+    # they asked in exchanges since left out (_just_asked), while one in view
+    # would still be: "how many eggs do I have left?" the next day is no
+    # question about the game.
     gw2_topics: list = []
+    # They are surely of it (gw2_tools.surely), and not of a hedge of laurels,
+    # nor, once other things were said since, of any milk they have left: what
+    # the reply is held back for, and asked for once more.
+    gw2_sure = False
     gw2_by_name = False
     gw2_where = False
     gw2_stuck = False
     gw2_failed = False
     if (gw2_open and metadata.get("surface") != "scheduler" and messages
             and isinstance(messages[-1], HumanMessage)):
-        gw2_topics = gw2_tools.topics(_chunk_text(messages[-1]), per_user,
-                                      turn_flags.gw2_in_view or bool(asked or just_asked))
+        words = _chunk_text(messages[-1])
+        gw2_talk = turn_flags.gw2_in_view or bool(asked or (just_asked and _just_asked(messages, GW2_SHOWN_S)))
+        gw2_topics = gw2_tools.topics(words, per_user, gw2_talk)
+        gw2_sure = gw2_tools.surely(words, gw2_topics, turn_flags.gw2_in_view or bool(asked), lately=gw2_talk)
         # Which gear has a combination of stats is never in an answer above:
         # the list of it all is shown beneath one, not in it. "Any with
         # givers in the list?" was answered with no tool, and so was "which
         # character has them?" after, both made up (22 December).
-        gw2_by_name = (bool(gw2_tools.topics(_chunk_text(messages[-1]), per_user, False, weak=False))
+        gw2_by_name = (bool(gw2_tools.topics(words, per_user, False, weak=False))
                        or any(name == "gw2_stats" for name, _ in gw2_topics))
         # What each combination gives, on a turn that speaks of stats. Not
         # where a tool is to be called, whose answer has them: with the list of
         # them all beside it, "a complete list of all equipment templates" was
         # answered from that and with no tool, 3 times of 3 (24 December).
-        if (not gw2_topics or gw2_stats.asks_for_others(_chunk_text(messages[-1]))) and gw2_stats.speaks_of_stats(
-                _chunk_text(messages[-1]), turn_flags.gw2_in_view or gw2_by_name or bool(asked or just_asked)):
-            known.append(gw2_stats.note(gw2_stats.asked_about(_chunk_text(messages[-1]))))
+        if (not gw2_topics or gw2_stats.asks_for_others(words)) and gw2_stats.speaks_of_stats(
+                words, gw2_talk or gw2_by_name):
+            known.append(gw2_stats.note(gw2_stats.asked_about(words)))
         if gw2_topics:
-            turn_flags.gw2_topic = True
+            turn_flags.gw2_topic = gw2_sure
             rules.append(GW2_TOPIC_NOTE.format(parts=_gw2_parts(gw2_topics)))
-        # Or where something in the game comes from (gw2_tools.asks_where_from).
-        gw2_where = gw2_tools.asks_where_from(_chunk_text(messages[-1]),
-                                              turn_flags.gw2_in_view or bool(asked or just_asked))
+        # Or where something in the game comes from (gw2_tools.asks_where_from):
+        # with an answer in view or a command just run, not after one that is
+        # no longer shown, as "Where can I buy stamps?" is asked so too.
+        gw2_where = gw2_tools.asks_where_from(words, turn_flags.gw2_in_view or bool(asked))
         if gw2_where:
-            rules.append(GW2_WHERE_NOTE)
+            rules.append(GW2_WHERE_NOTE if turn_flags.gw2_in_view else GW2_WHERE_WEB)
         # Or what went wrong with it, or whether he is done.
-        gw2_stuck = gw2_tools.asks_if_stuck(_chunk_text(messages[-1]),
-                                            turn_flags.gw2_in_view or bool(asked or just_asked))
+        gw2_stuck = gw2_tools.asks_if_stuck(words, gw2_talk)
         # A reply that saw a tool fail is no excuse, nor what is said of it.
         gw2_failed = any(isinstance(m, AIMessage) and _marked(m, ("gw2_failed",)) for m in history)
         if gw2_stuck:
             rules.append(GW2_STUCK_FAILED if gw2_failed else GW2_STUCK_NOTE)
+    elif GW2_SHUT in offered.decided and messages and isinstance(messages[-1], HumanMessage):
+        words = _chunk_text(messages[-1])
+        if gw2_tools.names_the_game(words) or gw2_tools.topics(words, gw2_tools.NAMES, True):
+            rules.append(GW2_KEY_SHUT)
     # The pictures that came with it, looked at before he answers and not only
     # if he thinks of it.
     seen, saw = "", ""
@@ -2260,7 +2296,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # On a turn about their own Guild Wars 2 account, what is written waits
     # until a tool is called; after a Guild Wars 2 tool's call, until the
     # reply is whole (_HeldBack), and his mood with it.
-    held = (_HeldBack(streaming_callback, holding=bool(gw2_topics) or gw2_where or gw2_stuck, on_mood=mood_callback)
+    held = (_HeldBack(streaming_callback, holding=gw2_sure or gw2_where or gw2_stuck, on_mood=mood_callback)
             if gw2_open and streaming_callback is not None else None)
     emitter = _DeltaEmitter(held or streaming_callback,
                             on_mood=held.mood if held is not None and mood_callback is not None else mood_callback)
@@ -2430,7 +2466,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # asked again: scripts/probe_tools.py keeps what it finds as dropped.
     stopped = cancel_event is not None and cancel_event.is_set()
     gw2_asked_again = False
-    if (gw2_topics and not asked_again and not interrupted and not stopped
+    if (gw2_sure and not asked_again and not interrupted and not stopped
             and not bound_hit and not turn_flags.gw2_ran
             and not (turn_flags.gw2_in_view and not gw2_by_name and not _unshown(final_state))
             and not (saw and _read_off(final_state, saw))
@@ -2480,9 +2516,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
         segments.clear()
         emitter.flush()                  # its tail is the reply's, and waits with it
         dropped = held.drop() if held is not None else []
+        note = GW2_WHERE_FROM if turn_flags.gw2_in_view or turn_flags.gw2_ran else GW2_WHERE_FROM_WEB
         try:
             run({"messages": [*final_state["messages"][:-1],
-                              ("user", GW2_WHERE_FROM.format(words=" and ".join(f'"{w}"' for w in named)))]},
+                              ("user", note.format(words=" and ".join(f'"{w}"' for w in named)))]},
                 {**agent_config, "recursion_limit": min(AGENT_RECURSION_LIMIT, ASKED_AGAIN_STEPS)})
         except Exception as e:
             logger.warning("asking again failed (%s); the reply stands", type(e).__name__)

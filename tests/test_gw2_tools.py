@@ -5,6 +5,7 @@ A store of each test's own and ArenaNet behind httpx.MockTransport
 or, where what a tool did matters, with a real agent over a scripted model.
 """
 import ast
+import dataclasses
 import logging
 import pathlib
 import sqlite3
@@ -26,7 +27,7 @@ import secret_box
 from observability import METRICS, get_health_snapshot
 
 from test_gw2_store import ArenaNetCase, _KEY, _KEY2, _refused  # noqa: E402
-from test_mister_fritz import _notes, _RecordingAgent, _ScriptedModel  # noqa: E402
+from test_mister_fritz import _notes, _RecordingAgent, _rules, _ScriptedModel  # noqa: E402
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
@@ -74,8 +75,7 @@ class GW2Case(ArenaNetCase):
         self.clock[0] = when
 
     def wallet(self, user="discord-1"):
-        row = gw2_store.status(user)
-        return gw2_tools.make_gw2_tools(user, row.permissions)["gw2_wallet"][0]
+        return gw2_tools.make_gw2_tools(user)["gw2_wallet"][0]
 
     def call(self, tool, flags=None, **args):
         return tool.invoke(args, config=_config(flags))
@@ -352,13 +352,25 @@ class TestTheWallet(GW2Case):
                                                 "gw2_legendary", "gw2_goal", "gw2_achievements",
                                                 "gw2_trading_post", "gw2_stats"})
 
-    def test_offered_only_with_the_wallet_permission(self):
-        self.assertEqual(set(gw2_tools.make_gw2_tools("discord-1", ("account", "characters"))),
-                         {"gw2_account", "gw2_prices"})
-        made = gw2_tools.make_gw2_tools("discord-1", ("account", "wallet"))
-        self.assertEqual(set(made), {"gw2_account", "gw2_wallet", "gw2_prices"})
+    def test_every_one_is_offered_whatever_the_key_allows(self):
+        """One left out was asked about all the same, and nothing told them
+        what their key lacks, nor stood between them and an invented sum."""
+        made = gw2_tools.make_gw2_tools("discord-1")
+        self.assertEqual(set(made), gw2_tools.NAMES - {"gw2_trading_post"})
+        self.assertEqual(set(gw2_tools.make_gw2_tools("discord-1", private=True)), gw2_tools.NAMES)
         self.assertEqual(made["gw2_wallet"][1], gw2_tools.WALLET_LINE)
         self.assertEqual(made["gw2_account"][1], gw2_tools.ACCOUNT_LINE)
+        self.save(permissions=("account",))
+        for name, args, lacks in (("gw2_wallet", {"currency": "gold"}, "wallet"),
+                                  ("gw2_find_item", {"name": "mystic coin"}, "inventories"),
+                                  ("gw2_stats", {"name": "Viper"}, "inventories"),
+                                  ("gw2_legendary", {"name": "Twilight"}, "inventories"),
+                                  ("gw2_goal", {}, "inventories"), ("gw2_achievements", {}, "progression")):
+            with self.subTest(tool=name):
+                flags = _Flags()
+                self.assertEqual(self.call(made[name][0], flags, **args), str(gw2_client.ScopeMissing((lacks,))))
+                self.assertTrue(flags.gw2_ran)
+        self.assertEqual(self.requests, [])
 
 
 _ALL = ("account", "builds", "characters", "inventories", "progression", "unlocks", "wallet")
@@ -441,8 +453,7 @@ class AccountCase(GW2Case):
         self.answer("/v2/achievements", _ok(_ACHIEVEMENTS))
 
     def account(self, user="discord-1"):
-        row = gw2_store.status(user)
-        return gw2_tools.make_gw2_tools(user, row.permissions)["gw2_account"][0]
+        return gw2_tools.make_gw2_tools(user)["gw2_account"][0]
 
     def ask(self, what, flags=None, **args):
         return self.call(self.account(), flags, what=what, **args)
@@ -2044,10 +2055,8 @@ class TestTheGameRule(unittest.TestCase):
     """Never make the game up: said once to anyone offered the tools."""
 
     def test_said_once_with_the_tools_and_never_without(self):
-        for permissions in (("account",), ("account", "wallet", "inventories")):
-            with self.subTest(permissions=permissions):
-                prompt = mister_fritz.get_system_description(gw2_tools.make_gw2_tools("discord-1", permissions))
-                self.assertEqual(prompt.count(gw2_tools.GAME_RULE), 1)
+        prompt = mister_fritz.get_system_description(gw2_tools.make_gw2_tools("discord-1"))
+        self.assertEqual(prompt.count(gw2_tools.GAME_RULE), 1)
         self.assertNotIn(gw2_tools.GAME_RULE, mister_fritz.get_system_description({}))
         self.assertNotIn(gw2_tools.GAME_RULE, mister_fritz.CACHED_SYSTEM_PROMPT)
 
@@ -2136,17 +2145,10 @@ class TestTheGateInTheExecutor(_ExecutorCase):
         self.assertNotIn("gw2_trading_post", decided)
         self.assertIn("gw2_trading_post", mister_fritz._per_user_tools("discord-1", **_DM)[0])
 
-    def test_registering_again_is_a_new_tool_set(self):
+    def test_whatever_the_key_allows_he_can_say_what_it_lacks(self):
         self.save(permissions=("account",))
         tools, _, _ = self.offered(**_DM)
-        self.assertNotIn("gw2_wallet", tools or [])
-        self.save(permissions=("account", "wallet"))
-        tools, _, _ = self.offered(**_DM)
-        self.assertIn("gw2_wallet", tools)
-        gw2_store.forget("discord-1")
-        self.save(permissions=("account",))
-        tools, _, _ = self.offered(**_DM)
-        self.assertNotIn("gw2_wallet", tools or [])
+        self.assertEqual(sum(name.startswith("gw2_") for name in tools), len(gw2_tools.NAMES))
 
     def test_the_key_is_in_the_cache_key(self):
         """The same key, the same agent; any change to the key, a new one."""
@@ -2160,7 +2162,7 @@ class TestTheGateInTheExecutor(_ExecutorCase):
         rebuilt, _, _ = self.offered(**_DM)
         self.assertEqual(rebuilt, first)
         [key] = [k for k in mister_fritz._AGENT_CACHE if k[2] == "discord-1" and len(k[4]) > 1][-1:]
-        self.assertEqual(key[4], ("gw2_account", "gw2_wallet", "gw2_prices", "gw2_trading_post",
+        self.assertEqual(key[4], (*gw2_tools.make_gw2_tools("discord-1", private=True),
                                   ("gw2", gw2_store.status("discord-1").rev)))
 
     def test_two_people_in_one_channel_never_share(self):
@@ -2215,7 +2217,7 @@ class TestTheGateInTheExecutor(_ExecutorCase):
                 patch.object(fritz_utils, "COMPANION_TOKEN", "a-test-token"), \
                 patch.object(fritz_utils, "ADMIN_PANEL_PASSWORD", "a-test-password"):
             self.assertEqual(set(mister_fritz._per_user_tools("discord-1", surface="desk", private=True)[0]),
-                             {"search_documents", "desk_note", "gw2_account", "gw2_wallet", "gw2_prices", "gw2_trading_post"})
+                             {"search_documents", "desk_note", *gw2_tools.NAMES})
             for broken in ((gw2_store, "status"), (gw2_store, "usable"), (gw2_tools, "make_gw2_tools"),
                            (gw2_tools, "gate")):
                 with self.subTest(broken=broken[1]), \
@@ -2223,7 +2225,8 @@ class TestTheGateInTheExecutor(_ExecutorCase):
                         patch.object(mister_fritz.METRICS, "increment") as counted, \
                         self.assertLogs("mister_fritz", "WARNING") as logs:
                     tools, decided = mister_fritz._per_user_tools("discord-1", surface="desk", private=True)
-                self.assertEqual((set(tools), decided), ({"search_documents", "desk_note"}, ("search_documents", "desk_note")))
+                self.assertEqual((set(tools), decided), ({"search_documents", "desk_note"},
+                                                         ("search_documents", "desk_note", mister_fritz.GW2_SHUT)))
                 counted.assert_called_once_with("gw2.gate_failed")
                 self.assertEqual(logs.output, ["WARNING:mister_fritz:gw2: the gate failed (OperationalError); "
                                                "no Guild Wars 2 this turn"])
@@ -2238,10 +2241,29 @@ class TestTheGateInTheExecutor(_ExecutorCase):
         self.assertEqual(mister_fritz._per_user_tools("discord-1", **_GUILD), ({}, ()))
         self.assertEqual(mister_fritz._per_user_tools("discord-1"), ({}, ()))
         tools, decided = mister_fritz._per_user_tools("discord-1", **_DM)
-        self.assertEqual(decided, ("gw2_account", "gw2_wallet", "gw2_prices", "gw2_trading_post",
+        self.assertEqual(decided, (*gw2_tools.make_gw2_tools("discord-1", private=True),
                                    ("gw2", gw2_store.status("discord-1").rev)))
         self.assertTrue(mister_fritz._gw2_open(decided))
-        self.assertFalse(mister_fritz._gw2_open(("desk_note",)))
+        self.assertFalse(mister_fritz._gw2_open(("desk_note", mister_fritz.GW2_SHUT)))
+
+    def test_a_key_that_can_t_be_used_is_said(self):
+        """Refused for a day, or sealed under a secret since lost: without a
+        word of it he guessed, for somebody he answered last week."""
+        def ask(said, **metadata):
+            mister_fritz._AGENT_CACHE.clear()
+            tools, agent, _ = self.offered(messages=[HumanMessage(content=said, id="h1")], **{**_DM, **metadata})
+            self.assertEqual(tools, [])
+            return mister_fritz.GW2_KEY_SHUT in _rules(agent.seen)
+        self.assertFalse(ask("How much gold do I have?"))                    # no key at all: nothing to say
+        self.save()
+        shut = dataclasses.replace(gw2_store.status("discord-1"), secret_id="another")
+        for broken in ({"return_value": shut}, {"side_effect": sqlite3.OperationalError("disk I/O error")}):
+            with self.subTest(broken=list(broken)), patch.object(gw2_store, "status", **broken):
+                for said in ("How much gold do I have?", "What does my GW2 account say?", "my delivery box?"):
+                    self.assertTrue(ask(said), said)
+                self.assertTrue(ask("How much gold do I have?", surface="scheduler"))
+                self.assertFalse(ask("Tell me a story."))
+                self.assertFalse(ask("How much gold do I have?", **_GUILD))      # nothing of a key where others read
 
     def test_the_call_site_passes_the_turn_s_surface_and_privacy(self):
         tree = ast.parse((REPO / "mister_fritz.py").read_text(encoding="utf-8"))

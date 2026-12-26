@@ -8,6 +8,7 @@ a reply with no tool called, where nobody has seen that reply yet, is asked
 once more.
 """
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
@@ -81,6 +82,72 @@ class TestWhatTheirWordsAsk(unittest.TestCase):
         self.assertEqual(self.topics("how much gold have I in Guild Wars?"), ["gw2_wallet"])
         self.assertEqual(self.topics("Is my legendary done?", in_talk=True), ["gw2_legendary"])
 
+    def test_what_the_review_s_players_asked(self):
+        """In the talk: none of these named a part, so an answer made up to
+        any was shown as it was written."""
+        for text, tool in (("How much ecto do I have?", "gw2_find_item"), ("Do I own any Mystic Clovers?", "gw2_find_item"),
+                           ("Do I own Twilight?", "gw2_legendary"), ("How far am I from Aurora?", "gw2_legendary"),
+                           ("What do I still need for the Bifrost?", "gw2_legendary"),
+                           ("how far am i from twilight?", "gw2_legendary"), ("Is Vision done?", "gw2_legendary"),
+                           ("is my sunrise finished?", "gw2_legendary"), ("How close am I to HOPE?", "gw2_legendary"),
+                           ("What is my goal?", "gw2_goal"), ("What is Ana Vell wearing?", "gw2_account"),
+                           ("What does Ana have in her bags?", "gw2_account"), ("What's in Ana's bags?", "gw2_account"),
+                           ("What level is my thief?", "gw2_account"), ("Which mounts do I have?", "gw2_account"),
+                           ("What raids have I done this week?", "gw2_account"), ("What's left in the vault?", "gw2_account"),
+                           ("What titles do I have?", "gw2_account"), ("Which expansions do I own?", "gw2_account"),
+                           ("What's my magic find?", "gw2_account"), ("What's my AP?", "gw2_achievements"),
+                           ("Are my orders filled yet?", "gw2_trading_post"),
+                           ("What did I spend this week?", "gw2_trading_post")):
+            with self.subTest(text=text):
+                self.assertIn(tool, self.topics(text, in_talk=True))
+                self.assertIn(tool, self.topics(f"In GW2: {text}"))
+                self.assertEqual(self.topics(text), [])                       # said cold, words of every day
+        # What the purse holds is in the purse, and an item of its name no part of it.
+        for text in ("How much gold do I have?", "How much karma do I have left?", "how many laurels do I have"):
+            self.assertEqual(self.topics(text, in_talk=True), ["gw2_wallet"], text)
+        self.assertIn("gw2_find_item", self.topics("How many mystic coins do I have?", in_talk=True))
+        for text in ("Do I have to log in?", "When is sunrise?", "How long is eternity?", "Is there hope?",
+                     "What should I wear to my sister's wedding on 4 June?", "Is there a train strike on Friday?",
+                     "What titles did Le Guin win the Hugo for?", "Do I have time for a nap before 3?",
+                     "I hope I'm done by five, is that likely?", "Vision has progressed, or is it left behind?",
+                     "Which level is the car park on?", "Is that done. Hope so?"):
+            self.assertEqual(self.topics(text, in_talk=True), [], text)
+        self.assertEqual(self.topics("Did I make Quip yet? How close was it?", in_talk=True, offered={"gw2_wallet"}), [])
+        with patch.object(gw2_tools.gw2_forge, "load", side_effect=gw2_tools.gw2_forge.ForgeDataError("x")):
+            self.assertEqual(self.topics("How far am I from Aurora?", in_talk=True), [])
+
+    def test_surely_of_their_account(self):
+        def surely(text, in_talk=False):
+            return gw2_tools.surely(text, gw2_tools.topics(text, _OFFERED, in_talk), in_talk)
+        for text in ("Can you see what is in my delivery box?", "my buy orders", "my open sell orders?",
+                     "How many laurels have I?", "how many buy orders do I have open", "Do I have any laurels left?",
+                     "do I still have a badge of honor", "my legendary armor, how far?", "show my achievement points",
+                     "what's in the wizard's vault", "WvW rank?", "any Volatile Magic?", "Trading post listings in GW2?",
+                     "What did I sell on the trading post yesterday?", "Which world bosses did I kill today?",
+                     "Which raid wings am I missing?"):
+            with self.subTest(text=text):
+                self.assertTrue(surely(text))
+        cold = ("How do I prune a laurel hedge?", "How do sell orders work on Robinhood?", "Tradingpost listings?",
+                "My paladin found a legendary weapon last session. Name it?", "what's in material storage",
+                "My grandfather earned a badge of honor in 1944, and I'm named after him.",
+                "Can you help me plan material storage for the garage?", "What was the hero's choice at the end?",
+                "How do raid encounters work in World of Warcraft?", "my neighbour's laurels are dying")
+        for text in cold:
+            with self.subTest(text=text):
+                self.assertTrue(self.topics(text))           # the note is still given: it says "if"
+                self.assertFalse(surely(text))
+                self.assertTrue(surely(text, in_talk=True))
+        # Lately the talk: a weak word said of their own, and of no item.
+        for text, sure in (("How much gold do I have?", True), ("my dailies?", True), ("Which dungeons did I run?", True),
+                           ("How much milk do I have left?", False), ("Is there gold in Wales?", False),
+                           ("Where is my umbrella?", False)):
+            found = gw2_tools.topics(text, _OFFERED, True)
+            self.assertTrue(found, text)
+            self.assertEqual((gw2_tools.surely(text, found, False, lately=True), surely(text)), (sure, False), text)
+        self.assertFalse(surely("Good evening."))
+        self.assertFalse(gw2_tools.surely(None, [("gw2_wallet", "wallet")], True))
+        self.assertTrue(gw2_tools.surely("any with viper stats?", [("gw2_stats", "gear")], False))
+
     def test_only_tools_offered_at_most_two_strong_first(self):
         self.assertEqual(self.topics("my delivery box?", offered={"gw2_account"}), [])
         self.assertEqual(self.topics("what's in my wallet, my achievements and the wizard's vault?"), ["gw2_account"])
@@ -128,6 +195,16 @@ _TOOL = [AIMessage(content="", tool_calls=[{"name": "gw2_trading_post", "args": 
                      tool_call_id="c1")]
 
 
+def _streamed(text, shown, case):
+    """A reply written, and seen as it is, then whole."""
+    def script():
+        yield ("messages", (AIMessageChunk(content=text, id="m1"), {}))
+        yield ("messages", (AIMessageChunk(content=" And that is all I know of it, sir, I fear.", id="m1"), {}))
+        case.assertTrue(shown, "held back")
+        yield from _ends(AIMessage(content=text))
+    return script
+
+
 class TestTheTurn(_ExecutorCase):
 
     def setUp(self):
@@ -170,6 +247,45 @@ class TestTheTurn(_ExecutorCase):
                                        "with no tool; asked once more"])
         self.assertEqual(runs.configs[1]["recursion_limit"],
                          min(mister_fritz.AGENT_RECURSION_LIMIT, mister_fritz.ASKED_AGAIN_STEPS))
+
+    def test_said_cold_of_something_else_it_is_answered_once(self):
+        """A hedge of laurels: told what to do if it is of the game, and the
+        reply is neither held back, asked for again, nor kept from memory."""
+        for said in ("How do I prune a laurel hedge?", "My paladin found a legendary weapon. Name it?"):
+            with self.subTest(said=said):
+                flags, shown = mister_fritz._TurnFlags(), []
+                runs, out, counted = self.turn(
+                    _streamed("In spring, sir.", shown, self), said=said, turn_flags=flags,
+                    streaming_callback=lambda delta, accumulated, restart=False: shown.append(accumulated))
+                self.assertEqual(len(runs.given), 1)
+                self.assertEqual(len(_rules(runs.given[0])), 1)
+                self.assertFalse(flags.gw2_topic)
+                self.assertNotIn("agent.gw2_untooled", counted)
+        flags = mister_fritz._TurnFlags()
+        self.turn(_ends(*_TOOL, AIMessage(content=_READ)), turn_flags=flags)
+        self.assertTrue(flags.gw2_topic)
+
+    def test_the_next_day_s_questions_are_not_of_it(self):
+        """Within the hour a weak word is told of; after it, "how many eggs
+        do I have left?" is about eggs. And with other things said since, one
+        is surely of the game only where it is said of their own."""
+        for hours, within in ((0.5, True), (14, False)):
+            then = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+            before = [HumanMessage(content="how much karma?", id="h01"),
+                      AIMessage(content="50,000.", id="a01", additional_kwargs={"ts": then, "gw2": True}),
+                      HumanMessage(content="thanks", id="h02"), AIMessage(content="Sir.", id="a02"),
+                      HumanMessage(content="and tea?", id="h03"), AIMessage(content="Sir.", id="a03")]
+            for said, times in (("How many eggs do I have left?", 1), ("Any update on the parcel?", 1),
+                                ("Can you recommend a good dungeon crawler?", 1), ("How much karma have I now?", 2),
+                                ("What did I sell yesterday?", 2)):
+                with self.subTest(hours=hours, said=said):
+                    flags = mister_fritz._TurnFlags()
+                    runs, _, _ = self.turn(*[_ends(AIMessage(content="None that I know of, sir."))] * 2, said=said,
+                                           before=before, turn_flags=flags)
+                    self.assertEqual(flags.gw2_topic, within and times == 2)
+                    self.assertEqual((len(runs.given), len(_rules(runs.given[0]))), (times, 1) if within else (1, 0))
+                    # What was asked is told him all the same.
+                    self.assertIn("how much karma?", str(runs.given[0]["messages"][-1]))
 
     def test_a_tool_called_is_answer_enough(self):
         for called in (_TOOL, [AIMessage(content="", tool_calls=[{"name": "search_web", "args": {}, "id": "w"}]),

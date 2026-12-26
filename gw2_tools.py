@@ -4139,33 +4139,69 @@ def forget_asked(user_id: str) -> None:
 # the tool that reads it and what it is called (plans/21, A5's first live
 # try: Gemma 4 answered "what are my open items to sell?" and "what is in
 # my delivery box?" with listings and coin it made up, calling no tool).
-# Strong words name the part whatever came before. Weak ones, which mean
-# other things too, count only in a question, and only where Guild Wars 2
-# is the talk already: an answer of a gw2 tool in view, a /gw2 command just
-# run, or the game named.
+# Three kinds of words name a part:
+#   - the game's own, which nothing else has: whatever came before;
+#   - the game's, which other things have too (a hedge of laurels, a sell
+#     order at a bank, a paladin's legendary weapon): whatever came before as
+#     well, but said cold they are surely of their account only beside "my",
+#     "have I" or "do I have" (surely): a reply to one that isn't is neither
+#     held back, asked for again, nor kept out of what he remembers;
+#   - weak ones, everyday words: only in a question, and only where Guild
+#     Wars 2 is the talk already: an answer of a gw2 tool in view or given
+#     within the hour, a /gw2 command just run, or the game named.
+_NONE = r"(?!)"
+# What the wallet holds, right after "how much": not an item to be found.
+_OF_THE_PURSE = (r"(?!(?:more )?(?:gold|silver|copper|karma|coins?|gems?|money|laurels?|badges?|volatile|unbound|"
+                 r"spirit)\b)")
 _TOPICS = (
     ("gw2_trading_post", "Trading Post orders, sales or delivery box",
+     _NONE,
      r"trading ?post|delivery box|buy orders?|sell orders?|sell listings?",
-     r"sell|selling|sold|bought|buying|listed|listings?|for sale|tp"),
+     r"sell|selling|sold|bought|buying|listed|listings?|for sale|tp|my (?:\w+ )?orders?|spen[dt]"),
     ("gw2_wallet", "wallet",
-     r"laurels?|badges? of honou?r|volatile magic|unbound magic|spirit shards?",
+     r"volatile magic|unbound magic|spirit shards?",
+     r"laurels?|badges? of honou?r",
      r"wallet|karma|currenc(?:y|ies)|gold|coins?|gems?|money"),
-    ("gw2_achievements", "achievements", r"achievement points", r"achievements?|collections?"),
+    ("gw2_achievements", "achievements", _NONE, r"achievement points", r"achievements?|collections?|ap"),
     ("gw2_legendary", "progress toward a legendary",
+     _NONE,
      r"legendary (?:weapons?|armou?r|trinkets?|back ?pieces?|rings?|amulets?|accessor(?:y|ies))",
      r"legendar(?:y|ies)"),
-    ("gw2_find_item", "items", r"material storage",
+    ("gw2_goal", "saved goal", _NONE, _NONE, r"my (?:legendary )?goals?"),
+    ("gw2_find_item", "items", _NONE, r"material storage",
      r"shared inventory|bank tabs?|my (?:bank|bags?|inventory|storage)|where (?:is|are) my|"
-     r"how many \w+(?: \w+){0,4} (?:have i|do i have)"),
+     rf"how (?:many|much) {_OF_THE_PURSE}\w+(?: \w+){{0,4}} (?:have i|do i have)|"
+     # Begun so, not the end of "how much gold do I have".
+     r"(?:^|[.!?;:,]\s*|(?:and|so|but|or|ok|okay|yes|hey|also) )do i (?:still )?(?:have|own)\b"
+     r"(?! (?:to|(?:any |enough |the )?time|an? (?:minute|moment|choice|point|chance))\b)"),
     ("gw2_account", "account",
-     r"wizard'?s vault|world boss(?:es)?|hero'?s choice|raid (?:encounters?|wings?)|dungeon paths?|"
-     r"super adventure box|jade bots?|mount skins?|mastery points|fractal level|wvw|world vs\.? world|"
+     r"wizard'?s vault|super adventure box|jade bots?|fractal level|wvw|world vs\.? world",
+     r"world boss(?:es)?|hero'?s choice|raid (?:encounters?|wings?)|dungeon paths?|mount skins?|mastery points|"
      r"equipment templates?",
      r"my characters?|all (?:the |of (?:the|them) )?characters|equipment|equipped|fractals?|dailies|masteries|my luck|unlocks?|skins|skiffs?|dyes|minis|gliders|"
-     r"finishers|outfits|novelties|emotes|homestead|gear"),
+     r"finishers|outfits|novelties|emotes|homestead|gear|(?<!should i )(?<!to )wear(?:s|ing)?|(?:her|his|their|its|['’]s) bags?|mounts?|"
+     r"my titles?|titles? (?:do|have|did) i|raids?|strikes|strike missions?|dungeons?|(?:the|my) vault|magic find|"
+     r"expansions?|professions?|(?:what|which) level (?:is|are|am) (?!the\b|this\b|that\b|it\b)"),
 )
-_TOPIC_WORDS = tuple((name, what, re.compile(rf"\b(?:{strong})\b", re.IGNORECASE),
-                      re.compile(rf"\b(?:{weak})\b", re.IGNORECASE)) for name, what, strong, weak in _TOPICS)
+
+
+def _theirs(words: str) -> str:
+    """`words` said of their own: beside "my" ("my open sell orders", but not
+    "my neighbour's laurels"), "have I", "do I have", "did I" or "am I"."""
+    asked = r"(?:have i|do i (?:still )?have|did i|am i)"
+    return (rf"\bmy (?:(?!\w+['’]s )[\w-]+ )?(?:{words})\b|\b{asked}(?: [\w-]+){{0,3}} (?:{words})\b"
+            rf"|\b(?:{words})(?: \w+){{0,2}} {asked}\b")
+
+
+# (tool, what it is called, the words that name it, those of them that are
+# surely of their account, the weak ones, and those of them said of their own)
+_TOPIC_WORDS = tuple((name, what, *(re.compile(words, re.IGNORECASE) for words in (
+    rf"\b(?:{own}|{shared})\b", rf"\b(?:{own})\b|{_theirs(shared)}", rf"\b(?:{weak})\b", _theirs(weak))))
+    for name, what, own, shared, weak in _TOPICS)
+# With a legendary's own name beside one of these, a question is of theirs:
+# "How far am I from Aurora?", "Do I own Twilight?", not "When is sunrise?".
+_OF_THEIR_LEGENDARY = re.compile(r"\b(?:how (?:far|close|near)|progress|own|have i|do i have|i (?:still )?need|left|missing|"
+                                 r"done|finish(?:ed)?|craft(?:ed|ing)?|mak(?:e|ing)|towards?)\b", re.IGNORECASE)
 _THE_GAME = re.compile(r"\b(?:gw2|guild ?wars)\b", re.IGNORECASE)
 _A_QUESTION = re.compile(r"\?|^\W*(?:what|what's|whats|how|can|could|would|will|do|does|did|is|are|am|have|has|"
                          r"which|who|where|when|show|tell|list|give|check|look|see|find|count|"
@@ -4178,7 +4214,8 @@ TOPICS_NAMED = 2     # parts named in one note
 # called no tool and named fractals' final bosses, achievement rewards and
 # drops in high-level content (the owner's checks, 20 December). No gw2 tool
 # says where an item comes from, beyond what a plan says to make or buy, and
-# the web is refused while Guild Wars 2 is the talk (agent_tools.GW2_NO_WEB).
+# the web is refused with an answer of one in view (agent_tools.GW2_NO_WEB);
+# without, he is told to look it up there.
 _WHERE_FROM = re.compile(
     r"\b(?:how (?:do|can|could|would|should|might) (?:i|you|we|one|someone|people) (?:go about )?"
     r"(?:get|getting|obtain|acquire|farm|earn|find|unlock|collect|source)"
@@ -4278,6 +4315,54 @@ def unsaid_excuses(said: str, sources) -> list[str]:
     return [hit.group(0).strip(" *_\n") for hit in hits if hit]
 
 
+# Legendaries called by a word of every day: named only where it is written
+# as a name, inside a sentence ("is Vision done?"), or right after a word
+# such as "from" ("how far am i from twilight?").
+_EVERYDAY = frozenset({"ascension", "bolt", "conflux", "dreamer", "eternity", "frenzy", "hope", "howler", "minstrel",
+                       "moot", "nevermore", "predator", "quip", "sunrise", "transcendence", "twilight", "vision"})
+
+
+def _names_a_legendary(text: str) -> bool:
+    """Whether `text` names one of the recipe data's legendaries, whole."""
+    def plain(said: str) -> str:
+        return f" {' '.join(re.findall(r'[^\W_]+', gw2_items.loose(said)))} "
+
+    try:
+        forge = gw2_forge.load()
+    except gw2_forge.ForgeDataError:
+        return False
+    said = plain(text)
+    for name in {(forge.name(i) or "").removeprefix("The ") for i in forge.targets} - {""}:
+        if plain(name) in said and (name.casefold() not in _EVERYDAY or re.search(
+                rf"(?<![.!?] )(?<!^)\b(?:{name.capitalize()}|{name.upper()})\b"
+                rf"|\b(?i:(?:from|to|my|towards?|own|craft(?:ed|ing)?|mak(?:e|ing)|made|finish(?:ed|ing)?) (?:the )?{name})\b",
+                text.strip())):
+            return True
+    return False
+
+
+def surely(text, found, in_talk: bool, lately: bool = False) -> bool:
+    """Whether what topics() `found` in `text` is surely their account:
+    `in_talk`, with the game named, by a word nothing else has, or by one of
+    the others beside "my" or "do I have" (_theirs). With the game the talk
+    `lately` alone, other things said since, by a weak word beside those as
+    well ("how much karma do I have?"), but not by any ("is there a train
+    strike on Friday?")."""
+    if not found or not isinstance(text, str):
+        return False
+    if in_talk or _THE_GAME.search(text):
+        return True
+    names = {name for name, _ in found}
+    # gw2_stats' own words are in no other (gw2_stats.asks_of_their_gear).
+    return "gw2_stats" in names or any(
+        name in names and (sure.search(text) or (lately and theirs.search(text)))
+        for name, _, _, sure, _, theirs in _TOPIC_WORDS)
+
+
+def names_the_game(text) -> bool:
+    return isinstance(text, str) and bool(_THE_GAME.search(text))
+
+
 def topics(text, offered, in_talk: bool, *, weak: bool = True) -> list[tuple[str, str]]:
     """The parts of their own account `text` asks about, as (tool, what it
     is called), for the tools `offered` this turn alone, at most
@@ -4288,9 +4373,11 @@ def topics(text, offered, in_talk: bool, *, weak: bool = True) -> list[tuple[str
         return []
     weak_too = weak and (in_talk or bool(_THE_GAME.search(text))) and bool(_A_QUESTION.search(text))
     offered_words = [topic for topic in _TOPIC_WORDS if topic[0] in offered]
-    strong = [(name, what) for name, what, words, _ in offered_words if words.search(text)]
-    weak = [(name, what) for name, what, words, other in offered_words
-            if weak_too and not words.search(text) and other.search(text)]
+    strong = [(name, what) for name, what, words, *_ in offered_words if words.search(text)]
+    weak = [(name, what) for name, what, words, _, other, _ in offered_words
+            if weak_too and not words.search(text)
+            and (other.search(text) or (name == "gw2_legendary" and _OF_THEIR_LEGENDARY.search(text)
+                                        and _names_a_legendary(text)))]
     # Which gear has a combination of stats is asked by its name, or as
     # "this stat distribution": that tool's alone, whatever says "equipped".
     if "gw2_stats" in offered and gw2_stats.asks_of_their_gear(text, in_talk or bool(_THE_GAME.search(text))):
@@ -4365,30 +4452,27 @@ def learn_characters(user_id: str) -> None:
         logger.info("gw2: could not list characters for autocomplete (%s)", type(e).__name__)
 
 
-def make_gw2_tools(user_id: str, permissions, *, private: bool = False) -> dict[str, tuple[BaseTool, str]]:
-    """The tools a person with a usable key is offered, each only with the
-    permissions it needs. `user_id` is resolved, as the executor's is.
-    `private`: the turn's answer reaches the person alone; without it (a
-    guild channel under GW2_IN_PUBLIC) the trading post is not offered."""
-    granted = frozenset(permissions)
-    # Every usable key has account (gw2_store.register); each part of
-    # gw2_account names any other permission it lacks when asked.
-    tools: dict[str, tuple[BaseTool, str]] = {"gw2_account": (_make_account(user_id), ACCOUNT_LINE)}
-    if "wallet" in granted:
-        tools["gw2_wallet"] = (_make_wallet(user_id), WALLET_LINE)
-    # Public, but offered only to a person with a key (plans/15, open
-    # question 3): it keeps everyone else's prompt free of Guild Wars 2.
-    tools["gw2_prices"] = (_make_prices(user_id), PRICES_LINE)
-    if "inventories" in granted:
-        tools["gw2_find_item"] = (_make_find(user_id), FIND_LINE)
-        tools["gw2_stats"] = (_make_stats(user_id), STATS_LINE)
-        tools["gw2_legendary"] = (_make_legendary(user_id), LEGENDARY_LINE)
-        tools["gw2_goal"] = (_make_goal(user_id), GOAL_LINE)
-    if "progression" in granted:
-        tools["gw2_achievements"] = (_make_achievements(user_id), ACHIEVEMENTS_LINE)
-    # Offered to every key, as gw2_account is: one without tradingpost is
-    # told so by name when asked. Spending is never shown to others
-    # (plans/21, A5, question 7), so only on a private turn.
+def make_gw2_tools(user_id: str, *, private: bool = False) -> dict[str, tuple[BaseTool, str]]:
+    """The tools a person with a usable key is offered, whatever their key
+    allows: asked for what it doesn't, each names the permission it lacks,
+    and sends nothing (_answer). One left out would be asked about all the
+    same, and nothing would stand between them and a figure he made up.
+    `user_id` is resolved, as the executor's is. `private`: the turn's
+    answer reaches the person alone; without it (a guild channel under
+    GW2_IN_PUBLIC) the trading post is not offered."""
+    tools: dict[str, tuple[BaseTool, str]] = {
+        "gw2_account": (_make_account(user_id), ACCOUNT_LINE),
+        "gw2_wallet": (_make_wallet(user_id), WALLET_LINE),
+        # Public, but offered only to a person with a key (plans/15, open
+        # question 3): it keeps everyone else's prompt free of Guild Wars 2.
+        "gw2_prices": (_make_prices(user_id), PRICES_LINE),
+        "gw2_find_item": (_make_find(user_id), FIND_LINE),
+        "gw2_stats": (_make_stats(user_id), STATS_LINE),
+        "gw2_legendary": (_make_legendary(user_id), LEGENDARY_LINE),
+        "gw2_goal": (_make_goal(user_id), GOAL_LINE),
+        "gw2_achievements": (_make_achievements(user_id), ACHIEVEMENTS_LINE)}
+    # Spending is never shown to others (plans/21, A5, question 7), so only
+    # on a private turn.
     if private is True:
         tools["gw2_trading_post"] = (_make_trading_post(user_id), TRADING_POST_LINE)
     return tools

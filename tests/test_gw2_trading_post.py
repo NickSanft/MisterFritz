@@ -43,8 +43,7 @@ class TradingPostCase(AccountCase):
         self.answer("/v2/items", _ok(ITEMS))
 
     def tool(self, user="discord-1"):
-        permissions = gw2_tools.gw2_store.status(user).permissions
-        return gw2_tools.make_gw2_tools(user, permissions, private=True)["gw2_trading_post"][0]
+        return gw2_tools.make_gw2_tools(user, private=True)["gw2_trading_post"][0]
 
     def trade(self, what, rows=None, permissions=_TP, **args):
         self.save(permissions=permissions)
@@ -269,12 +268,10 @@ class TestTheDeliveryBox(TradingPostCase):
 class TestTheGate(TradingPostCase):
 
     def test_offered_to_every_key_on_a_private_turn(self):
-        for permissions in (("account",), _ALL, _TP):
-            with self.subTest(permissions=permissions):
-                made = gw2_tools.make_gw2_tools("discord-1", permissions, private=True)
-                self.assertEqual(made["gw2_trading_post"][1], gw2_tools.TRADING_POST_LINE)
-                for private in ({}, {"private": False}, {"private": 1}):
-                    self.assertNotIn("gw2_trading_post", gw2_tools.make_gw2_tools("discord-1", permissions, **private))
+        made = gw2_tools.make_gw2_tools("discord-1", private=True)
+        self.assertEqual(made["gw2_trading_post"][1], gw2_tools.TRADING_POST_LINE)
+        for private in ({}, {"private": False}, {"private": 1}):
+            self.assertNotIn("gw2_trading_post", gw2_tools.make_gw2_tools("discord-1", **private))
         self.save(permissions=_TP)
         self.assertEqual(set(self.tool().args), {"what", "days"})
 

@@ -2,14 +2,15 @@
 
 Asked how to get Stabilized Dark Energy, a legendary's plan in view, Gemma 4
 called no tool and named fractals' final bosses and achievement rewards. No
-gw2 tool says where an item comes from, and the web is refused while Guild
-Wars 2 is the talk: such a turn is told to say only what a tool said, or that
-the Guild Wars 2 Wiki will; a reply naming a source nothing it was shown
-names is held back, and asked once more.
+gw2 tool says where an item comes from, and the web is refused with an answer
+of one in view: such a turn is told to say only what a tool said, or that the
+Guild Wars 2 Wiki will, and one with none in view to look it up there first; a
+reply naming a source nothing it was shown names is held back, and asked once
+more.
 """
-from unittest.mock import patch
-
 import unittest
+from datetime import datetime, timedelta, timezone
+from unittest.mock import patch
 
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 
@@ -71,12 +72,12 @@ class TestTheTurn(_ExecutorCase):
         super().setUp()
         self.save(permissions=_TP)
 
-    def turn(self, *scripts, said=_ASKED, ran=False, **metadata):
+    def turn(self, *scripts, said=_ASKED, ran=False, before=(), **metadata):
         runs = _Runs(*scripts)
         mister_fritz._AGENT_CACHE.clear()
         flags = metadata.pop("turn_flags", None) or mister_fritz._TurnFlags()
         flags.gw2_ran = ran
-        state = {"messages": [HumanMessage(content=said, id="h1")], "image_paths": [], "user_image_paths": []}
+        state = {"messages": [*before, HumanMessage(content=said, id="h9")], "image_paths": [], "user_image_paths": []}
         with patch.object(mister_fritz, "create_agent", lambda *a, **k: runs), \
                 patch.object(mister_fritz.METRICS, "increment") as counted:
             out = mister_fritz.executor(state, config={"metadata": {
@@ -90,10 +91,10 @@ class TestTheTurn(_ExecutorCase):
     def test_told_and_asked_once_more(self):
         with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
             runs, out, counted = self.turn(_ends(AIMessage(content=_MADE_UP)), _ends(AIMessage(content=_KNOWN)))
-        self.assertEqual(_rules(runs.given[0]), [mister_fritz.GW2_WHERE_NOTE])
+        self.assertEqual(_rules(runs.given[0]), [mister_fritz.GW2_WHERE_WEB])
         again = runs.given[1]["messages"]
         self.assertEqual(again[:-1], _ends()[0][1]["messages"])                # the made-up reply left out
-        self.assertEqual(again[-1], ("user", mister_fritz.GW2_WHERE_FROM.format(
+        self.assertEqual(again[-1], ("user", mister_fritz.GW2_WHERE_FROM_WEB.format(
             words='"bosses" and "Fractals" and "achievements"')))
         self.assertEqual(out["messages"][-1].content, mister_fritz.mood_tags.strip_leading(_KNOWN)[1])
         self.assertNotIn("Fractals", str(out))
@@ -102,6 +103,53 @@ class TestTheTurn(_ExecutorCase):
                                        "asked once more"])
         self.assertEqual(runs.configs[1]["recursion_limit"],
                          min(mister_fritz.AGENT_RECURSION_LIMIT, mister_fritz.ASKED_AGAIN_STEPS))
+
+    def test_the_web_can_be_read_until_an_answer_is_in_view(self):
+        """Told that it can't on a first question, he said "I don't know" of
+        what one search would find."""
+        for wording in (mister_fritz.GW2_WHERE_WEB, mister_fritz.GW2_WHERE_FROM_WEB):
+            self.assertIn("search_web", wording)
+            self.assertNotIn("can't be read", wording)
+        for wording in (mister_fritz.GW2_WHERE_NOTE, mister_fritz.GW2_WHERE_FROM):
+            self.assertNotIn("search_web", wording)
+        # Every one of them lets a question that is not of the game be.
+        for wording in (mister_fritz.GW2_WHERE_WEB, mister_fritz.GW2_WHERE_NOTE, mister_fritz.GW2_WHERE_FROM,
+                        mister_fritz.GW2_WHERE_FROM_WEB):
+            self.assertIn("answer it as ever", wording)
+            self.assertNotIn("{web}", wording)
+            self.assertNotIn("{source}", wording)
+        now = datetime.now(timezone.utc).isoformat()
+        seen = [HumanMessage(content="how far is Twilight?", id="h0"),
+                AIMessage(content="Two gifts to go.", id="a0", additional_kwargs={"ts": now, "gw2": True})]
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            runs, _, _ = self.turn(_ends(AIMessage(content=_MADE_UP)), _ends(AIMessage(content=_KNOWN)),
+                                   said="How do I get Stabilized Dark Energy?", before=seen)
+        self.assertEqual(_rules(runs.given[0]), [mister_fritz.GW2_WHERE_NOTE])
+        self.assertTrue(runs.given[1]["messages"][-1][1].startswith(mister_fritz.GW2_WHERE_FROM[:50]))
+        self.assertNotIn("search_web", runs.given[1]["messages"][-1][1])
+
+    def test_the_web_is_not_named_once_a_gw2_tool_ran(self):
+        """search_web refuses then, so he isn't told to use it."""
+        plan = [AIMessage(content="", tool_calls=[{"name": "gw2_legendary", "args": {}, "id": "l"}]),
+                ToolMessage(content="- 1 Stabilized Dark Energy", name="gw2_legendary", tool_call_id="l")]
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            runs, _, _ = self.turn(_ends(*plan, AIMessage(content=_MADE_UP)), _ends(*plan, AIMessage(content=_KNOWN)),
+                                   ran=True)
+        self.assertNotIn("search_web", runs.given[1]["messages"][-1][1])
+
+    def test_not_after_an_answer_that_is_no_longer_shown(self):
+        """The next morning, "Where can I buy stamps?" was answered "the Guild
+        Wars 2 Wiki will say"."""
+        for hours in (0.5, 14):
+            then = (datetime.now(timezone.utc) - timedelta(hours=hours)).isoformat()
+            gone = [HumanMessage(content="how much karma?", id="h0"),
+                    AIMessage(content="50,000.", id="a0", additional_kwargs={"ts": then, "gw2": True}),
+                    HumanMessage(content="thanks", id="h1"), AIMessage(content="Sir.", id="a1"),
+                    HumanMessage(content="and tea?", id="h2"), AIMessage(content="Sir.", id="a2")]
+            for said in ("Where can I buy stamps?", "How do I get to the airport?"):
+                with self.subTest(hours=hours, said=said):
+                    runs, _, counted = self.turn(_ends(AIMessage(content="From any vendor, sir.")), said=said, before=gone)
+                    self.assertEqual((len(runs.given), _rules(runs.given[0])), (1, []))
 
     def test_a_reply_naming_none_stands(self):
         runs, out, counted = self.turn(_ends(AIMessage(content=_KNOWN)))
