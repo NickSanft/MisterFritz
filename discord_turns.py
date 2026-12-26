@@ -21,7 +21,7 @@ import time
 import discord
 
 import fritz_utils
-from bot_adapters import FENCE, _open_fence_lang
+from bot_adapters import FENCE, only_spoken_of
 from observability import METRICS
 
 logger = logging.getLogger(__name__)
@@ -147,7 +147,7 @@ def _done_with(message_id: int) -> None:
 def beneath(said: str, why: str) -> str:
     """`why` he goes no further, beneath what he had `said`: outside a block
     of code he was in the middle of."""
-    closed = f"{said}\n{FENCE}" if _open_fence_lang(said) is not None else said
+    closed = f"{said}\n{FENCE}" if said.count(FENCE) % 2 and only_spoken_of(said) is None else said
     return f"{closed}\n\n{why}" if said else why
 
 
@@ -238,9 +238,9 @@ def _under_way() -> list[Turn]:
 async def last_words() -> None:
     """The last of the answers that haven't ended by themselves: a model
     being loaded or a tool isn't stopped before it is done, and he can't
-    wait."""
+    wait. Nor for the rest of a long answer, where Discord is away."""
     await asyncio.gather(*(turn.shown.leave_off(CALLED_AWAY) for turn in _under_way()
-                           if turn.shown is not None and turn.called_away and not turn.answered),
+                           if turn.shown is not None and turn.called_away and (not turn.answered or turn.shown.more_to_come)),
                          return_exceptions=True)
 
 

@@ -7,6 +7,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 import asyncio
 import contextlib
+import io
 import logging
 import secrets
 import signal
@@ -73,22 +74,40 @@ init_logging()
 logger = logging.getLogger(__name__)
 
 
-async def _twice(what: str, do):
-    """What `do()` awaits to, asked once more where Discord wasn't there for it.
-    Its no is one. An error of its own isn't, and discord.py tries again after
-    only some of those (no 503)."""
-    try:
-        return await do()
-    except _DISCORD_AWAY as e:
-        if isinstance(e, discord.HTTPException) and not isinstance(e, discord.DiscordServerError):
-            raise
-        logger.warning("%s didn't get through (%s): once more", what, type(e).__name__)
-    await asyncio.sleep(2)
+async def _again(what: str, do, waits):
+    """What `do()` awaits to, asked again after each of `waits`, in seconds,
+    where Discord wasn't there for it. Its no is one. An error of its own
+    isn't, and discord.py tries again after only some of those (no 503)."""
+    for wait_s in waits:
+        try:
+            return await do()
+        except _DISCORD_AWAY as e:
+            if isinstance(e, discord.HTTPException) and not isinstance(e, discord.DiscordServerError):
+                raise
+            logger.warning("%s didn't get through (%s): again in %d s", what, type(e).__name__, wait_s)
+        await asyncio.sleep(wait_s)
     return await do()
+
+
+async def _twice(what: str, do):
+    return await _again(what, do, (2,))
+
+
+# His answer itself is worth more: a connection that was lost is back within
+# the minute, mostly.
+_ANSWER_AGAIN_S = (2, 5, 15, 30)
+# After what there is of it, where the rest wasn't to be had there; and where
+# Discord wouldn't have it: his role may not attach files there, say.
+NOT_ALL_OF_IT = "*The rest of this never reached Discord, sir. Do ask me for it again.*"
+NOT_HERE = "*There was more to this, sir, but Discord won't have me send it here.*"
 
 
 class _Late(Exception):
     """The command can't be answered any more (_CommandAnswer)."""
+
+
+class _JustLate(ConnectionError):
+    """As it was to be: so this goes to them another way, made anew (_again)."""
 
 
 # What says that a message can't be written in, now or later.
@@ -139,6 +158,9 @@ class StreamingMessageHandler:
         self.settled = False
         # It is still there, with his answer in another beneath it.
         self._left_behind = False
+        # Some of his answer is there, and the rest is on its way.
+        self.more_to_come = False
+        self._channel = None        # where that goes
 
     def _compose(self, body: str) -> str:
         """Render the status line plus the streamed body, tail-windowed to fit.
@@ -250,10 +272,13 @@ class StreamingMessageHandler:
             else:
                 self.is_updating = False
 
-    async def final_update(self, final_text: str, files: list = None, ping: bool = False):
-        """Deliver the complete reply: the placeholder gets chunk 1, the rest follow.
-        To `ping` whoever asked, where he replies to them, chunk 1 is a reply of
-        its own and the placeholder goes: Discord tells nobody of an edit.
+    async def final_update(self, final_text: str, pictures: list[tuple[str, bytes]] = (), ping: bool = False):
+        """Deliver the complete reply: the placeholder gets chunk 1, the rest
+        follow in their order, and then `pictures`, by their names. One that
+        doesn't get through ends it, and they are told: none is left out
+        between two others. To `ping` whoever asked, where he replies to them,
+        chunk 1 is a reply of its own and the placeholder goes: Discord tells
+        nobody of an edit.
 
         Chunking lives here rather than in on_message, which used to re-chunk
         the same text a second time with its own copy of the logic.
@@ -264,7 +289,7 @@ class StreamingMessageHandler:
         # The progress line disappears along with the reply it described.
         self.status_text = None
         chunks = split_into_chunks(self.head + final_text) or [final_text]
-        channel = self.message.channel
+        channel = self._channel = self.message.channel
         try:
             try:
                 if not (ping and self.in_reply and await self._send_anew(chunks[0])):
@@ -277,23 +302,47 @@ class StreamingMessageHandler:
                 logger.warning("Placeholder unusable (%s); sending the reply "
                                "to the channel instead", type(e).__name__)
                 self.gave_up = True
-                self.message = await channel.send(chunks[0], **self.in_reply, **self.quiet_send)
+                self.message = await self._send(channel, chunks[0], **self.in_reply, **self.quiet_send)
             self.settled = not self._left_behind
             self.sent.append(self.message.id)
+            self.more_to_come = True
             for chunk in chunks[1:]:
-                self.sent.append((await channel.send(chunk, **self.quiet_send)).id)
-            if files:
-                self.sent.append((await channel.send(files=files)).id)
+                self.sent.append((await self._send(channel, chunk, **self.quiet_send)).id)
+            if pictures:
+                self.sent.append((await self._send(channel, pictures=pictures)).id)
+            self.more_to_come = False
         except _DISCORD_AWAY as e:
             logger.warning("Error in final update: %s: %s", type(e).__name__, e)
+            refused = isinstance(e, discord.HTTPException) and not isinstance(e, discord.DiscordServerError)
+            await self._ends_here(NOT_HERE if refused else NOT_ALL_OF_IT)
+
+    async def _ends_here(self, why: str) -> None:
+        """The rest of it isn't coming: they are told, once."""
+        if not self.more_to_come:
+            return
+        self.more_to_come = False
+        try:
+            self.sent.append((await self._channel.send(why)).id)
+        except _DISCORD_AWAY as e:
+            logger.warning("Nor could they be told that it isn't all there: %s", type(e).__name__)
+
+    @staticmethod
+    async def _send(channel, *text, pictures=(), **how):
+        """A message of his answer. By its nonce Discord knows one it has had,
+        where only its answer to it was lost: it is there once."""
+        nonce = secrets.randbits(63)
+
+        def send():
+            # Anew each time: discord.py is done with a file it has tried to send.
+            files = {"files": [discord.File(io.BytesIO(data), name) for name, data in pictures]} if pictures else {}
+            return channel.send(*text, nonce=nonce, **files, **how)
+        return await _again("A message of his answer", send, _ANSWER_AGAIN_S)
 
     async def _send_anew(self, text: str) -> bool:
         """Whether `text` is a reply of its own now, which pings, in the place
         of the placeholder, which goes only then."""
         thinking = self.message
-        # By this Discord knows one it has had, where only its answer to it was
-        # lost: it is sent once more, and there once.
-        nonce = secrets.randbits(64)
+        nonce = secrets.randbits(63)            # as _send's
         try:
             self.message = await _twice("A new reply", lambda: thinking.channel.send(
                 text, nonce=nonce, mention_author=True, **self.in_reply, **self.quiet_send))
@@ -311,7 +360,7 @@ class StreamingMessageHandler:
 
     async def _last_edit(self, text: str):
         # Without the button that stops him: he is done.
-        await _twice("The last edit", lambda: self.message.edit(content=text, view=None, **self.quiet_edit))
+        await _again("The last edit", lambda: self.message.edit(content=text, view=None, **self.quiet_edit), _ANSWER_AGAIN_S)
 
     async def withdraw(self):
         """Take the placeholder away, with whatever is in it."""
@@ -326,7 +375,9 @@ class StreamingMessageHandler:
 
     async def leave_off(self, why: str) -> None:
         """He can't finish it: `why` goes beneath what there is."""
-        if not self.closed:
+        if self.more_to_come:
+            await self._ends_here(NOT_ALL_OF_IT)
+        elif not self.closed:
             await self.final_update(discord_turns.beneath(self.pending_text or self.current_text, why))
 
 
@@ -1005,16 +1056,17 @@ async def _write(streaming_handler: StreamingMessageHandler, read: discord_readi
         # to mention, nor to be read out.
         original_response += read.beneath()
 
-    files = []
+    pictures = []
     for image_path in image_paths:
         try:
-            files.append(discord.File(image_path))
+            with open(image_path, "rb") as made:
+                pictures.append((os.path.basename(image_path), made.read()))
         except Exception as e:
             METRICS.record_error("image_load", e)
             logger.warning("Error loading image file %s: %s", image_path, e)
 
     # final_update owns chunking now; this used to duplicate that logic.
-    await streaming_handler.final_update(original_response, files, ping)
+    await streaming_handler.final_update(original_response, pictures, ping)
     for message_id in streaming_handler.sent:
         discord_turns.answered(message_id, turn.asker)
     return own_words if aloud else None
@@ -1046,14 +1098,32 @@ class _CommandAnswer:
     async def edit(self, *, suppress: bool = False, **what) -> None:
         """`suppress` is a message's own: the library has none for this. It is
         sent without link previews to begin with, and stays so."""
-        if self.late:
-            raise _Late
-        await self._interaction.edit_original_response(**what)
+        if not self.late:
+            try:
+                await self._interaction.edit_original_response(**what)
+                return
+            except discord.HTTPException as e:
+                self._sees_if_late(e)
+        raise _Late
 
-    async def send(self, *text, **what):
+    async def send(self, *text, nonce: int | None = None, **what):
+        """`nonce` is a message's own, as `suppress` is an edit's. So a piece
+        here may be there twice, where only Discord's answer to it was lost."""
         if self.late:
-            return await self._interaction.user.send(*text, **what)
-        return await self._interaction.followup.send(*text, ephemeral=self._ephemeral, wait=True, **what)
+            return await self._interaction.user.send(*text, nonce=nonce, **what)
+        try:
+            return await self._interaction.followup.send(*text, ephemeral=self._ephemeral, wait=True, **what)
+        except discord.HTTPException as e:
+            self._sees_if_late(e)
+        raise _JustLate
+
+    def _sees_if_late(self, e: discord.HTTPException) -> None:
+        """Raises `e` again, but where it says that the time is up: his answer
+        was there in time, and Discord wasn't. "Unknown Webhook", "Invalid
+        Webhook Token"."""
+        if e.code not in (10015, 50027):
+            raise e
+        self.late = True
 
     async def runs_out(self, handler: StreamingMessageHandler) -> None:
         """While he writes: say so before it is too late to. The button that

@@ -283,7 +283,7 @@ class TestNothingIsShownAfterTheEnd(unittest.IsolatedAsyncioTestCase):
                 await handler.update_text("the who")
                 self.assertEqual(self.message.edit.await_count, handler.MAX_EDIT_ATTEMPTS)
                 await asyncio.wait_for(handler.final_update("the whole of it"), 5)
-                self.assertEqual(self.edits()[3:], ["the whole of it"] * 2, "and that once more")
+                self.assertEqual(self.edits()[3:], ["the whole of it"] * 2, "and that again")
                 self.assertEqual(slept, [2] * 3)
         self.message.edit = AsyncMock(side_effect=[ZeroDivisionError, None])
         handler = self.handler()
@@ -296,12 +296,87 @@ class TestNothingIsShownAfterTheEnd(unittest.IsolatedAsyncioTestCase):
         self.message.edit.side_effect = OSError("no route to host")
         with self.at_once() as slept, self.assertLogs("main_discord", "WARNING"):
             await asyncio.wait_for(self.handler().final_update("the whole of it"), 5)
-        self.assertEqual((self.message.edit.await_count, slept), (2, [2]))
+        self.assertEqual((self.message.edit.await_count, slept), (5, [2, 5, 15, 30]))
         # Discord's no is one.
         self.message.edit = AsyncMock(side_effect=discord.HTTPException(MagicMock(status=400, reason="?"), "?"))
         with self.assertLogs("main_discord", "WARNING"):
             await self.handler().final_update("the whole of it")
         self.assertEqual(self.message.edit.await_count, 1)
+
+    def channel_that(self, *does):
+        """A channel whose sends each do the next of `does`, and that has what
+        got there, by its text or the names and contents of its files."""
+        does, self.there, self.nonces = list(does), [], []
+
+        async def send(text=None, files=(), nonce=None, **_):
+            self.nonces.append(nonce)
+            what = does.pop(0) if does else None
+            read = [(f.filename, f.fp.read()) for f in files]
+            for file in files:
+                file.close()                    # as discord.py, however it went
+            if what is not None:
+                raise what
+            self.there.append(text if text is not None else read)
+            return MagicMock(id=len(self.there))
+        self.message.channel.send = send
+
+    PIECES = [f"{n} " + "word " * 380 for n in range(1, 5)]
+    LOST = (aiohttp.ServerDisconnectedError(), TimeoutError(), OSError(11001, "getaddrinfo failed"),
+            discord.DiscordServerError(MagicMock(status=503, reason="Service Unavailable"), "?"))
+
+    async def test_one_piece_that_doesnt_get_through_costs_none_of_the_others(self):
+        """The rest of a long answer was dropped, and nobody told."""
+        for lost in self.LOST:
+            with self.subTest(type(lost).__name__), self.at_once() as slept, self.assertLogs("main_discord", "WARNING"):
+                self.channel_that(None, lost, lost, lost, None, None, lost)
+                handler = self.handler()
+                with patch.object(main_discord, "split_into_chunks", lambda _: self.PIECES):
+                    await handler.final_update("all of it", [("cat.png", b"a cat")])
+                self.assertEqual(self.there, [*self.PIECES[1:], [("cat.png", b"a cat")]])
+                self.assertEqual(slept, [2, 5, 15, 2])
+                # The same one again, so that Discord knows it had it.
+                self.assertEqual([len(set(part)) for part in (self.nonces[1:5], self.nonces, self.nonces[-2:])], [1, 4, 1])
+                self.assertEqual(len(handler.sent), 5)
+
+    async def test_and_where_the_rest_never_does_they_are_told(self):
+        no = discord.Forbidden(MagicMock(status=403, reason="Forbidden"), "Missing Permissions")
+        for lost, tries in ((self.LOST[0], 5), (no, 1)):
+            with self.subTest(type(lost).__name__), self.at_once(), self.assertLogs("main_discord", "WARNING"):
+                self.channel_that(None, *[lost] * tries)
+                handler = self.handler()
+                with patch.object(main_discord, "split_into_chunks", lambda _: self.PIECES):
+                    await handler.final_update("all of it", [("cat.png", b"a cat")])
+                # Nothing after a gap, as if it were all there.
+                # And where it was Discord's no, asking again would bring the same.
+                self.assertEqual(self.there, [self.PIECES[1], main_discord.NOT_HERE if lost is no else main_discord.NOT_ALL_OF_IT])
+        with self.at_once(), self.assertLogs("main_discord", "WARNING"):
+            self.channel_that(*[self.LOST[0]] * 6)
+            with patch.object(main_discord, "split_into_chunks", lambda _: self.PIECES):
+                await self.handler().final_update("all of it")
+            self.assertEqual(self.there, [])
+
+    async def test_told_to_stop_while_he_tries_he_says_so(self):
+        """Nor does he come back to it as he next starts: the message it
+        begins in was settled."""
+        self.channel_that(None, self.LOST[0])
+        handler, tries = self.handler(), asyncio.Event()
+
+        async def waits(seconds):
+            tries.set()
+            await asyncio.Event().wait()
+        turn = discord_turns.Turn(1, ASKER)
+        turn.shown, turn.answered = handler, True
+        with patch.object(discord_turns, "_turns", {1: turn}), patch.object(discord_turns, "_leaving", False), \
+                patch.object(main_discord, "split_into_chunks", lambda _: self.PIECES), patch.object(asyncio, "sleep", waits), \
+                self.assertLogs("main_discord", "WARNING"):
+            sending = asyncio.create_task(handler.final_update("all of it"))
+            await asyncio.wait_for(tries.wait(), 5)
+            discord_turns.call_away()
+            for _ in range(2):
+                await discord_turns.last_words()
+            sending.cancel()
+            await asyncio.gather(sending, return_exceptions=True)
+        self.assertEqual(self.there, [self.PIECES[1], main_discord.NOT_ALL_OF_IT])
 
     async def test_and_its_being_gone_is_no_news(self):
         handler = self.handler()
@@ -477,7 +552,7 @@ class TestHeIsToldToStop(TurnCase):
         one he was called away from."""
         def turn(asked, **how):
             turn = discord_turns.Turn(asked, ASKER)
-            turn.shown = MagicMock(leave_off=AsyncMock())
+            turn.shown = MagicMock(leave_off=AsyncMock(), more_to_come=False)
             for name, value in how.items():
                 setattr(turn, name, value)
             return turn

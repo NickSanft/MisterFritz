@@ -9,6 +9,7 @@ Dependency-light on purpose — stdlib plus fritz_utils only, and specifically n
 import asyncio
 import functools
 import logging
+import re
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
@@ -48,6 +49,10 @@ async def run_blocking(func, *args, **kwargs):
 
 
 FENCE = "```"
+_SPOKEN_OF = "\ue000" * len(FENCE)         # in nobody's text, and as long
+# What names a block's language, alone after the ``` on its line. Any other words
+# there are the block's own.
+_LANGUAGE = re.compile(r"\w[\w+#.-]{0,19}", re.ASCII)
 
 
 def _find_break(text: str, limit: int) -> int:
@@ -67,21 +72,49 @@ def _find_break(text: str, limit: int) -> int:
         idx = window.rfind(sep)
         if idx > limit // 2:
             return idx + len(sep)
+    for cut in range(limit, max(limit - len(FENCE), 0), -1):
+        if text[cut - 1:cut + 1] not in ("``", _SPOKEN_OF[:2]):         # not within a fence
+            return cut
     return limit
 
 
 def _open_fence_lang(text: str) -> str | None:
-    """Info string of a ``` fence left open at the end of `text`, else None.
+    """The language of a ``` block left open at the end of `text`: "" for one
+    that names none, and None where none is open.
 
-    Toggles: an opening fence records its language tag, the next fence closes
-    it. Returns "" for a bare ``` with no language, which is still "open".
+    One ``` opens a block and the next closes it, wherever on a line either
+    stands, as Discord has it: ```pip install fritz``` is a whole one.
     """
-    lang = None
+    parts = text.split(FENCE)
+    if len(parts) % 2:
+        return None
+    tag, line_ends, _ = parts[-1].partition("\n")
+    tag = tag.strip()
+    return tag if line_ends and _LANGUAGE.fullmatch(tag) else ""
+
+
+def only_spoken_of(text: str) -> int | None:
+    """Where in `text`, whose ``` come to an odd number, one stands that is no
+    fence ("put ``` before it"): the first outside any block with words on
+    both sides of it on its line; or one that ends its line, after words, and
+    that nothing closes. None where the odd one is a block left open."""
+    at, maybe, is_open = 0, None, False
     for line in text.split("\n"):
-        stripped = line.lstrip()
-        if stripped.startswith(FENCE):
-            lang = stripped[len(FENCE):].strip() if lang is None else None
-    return lang
+        if line.count(FENCE) % 2:
+            here = line.rfind(FENCE)
+            after = line[here + len(FENCE):].rstrip()
+            if is_open:
+                if maybe is not None and _LANGUAGE.fullmatch(after):
+                    return maybe            # this opens one, so that did not
+            elif not line[:here].strip() or _LANGUAGE.fullmatch(after):
+                maybe = None
+            elif after:
+                return at + here
+            else:
+                maybe = at + here
+            is_open = not is_open
+        at += len(line) + 1
+    return maybe if is_open else None
 
 
 def split_into_chunks(s: str, chunk_size: int = 2000) -> list[str]:
@@ -102,6 +135,11 @@ def split_into_chunks(s: str, chunk_size: int = 2000) -> list[str]:
         return []
     if len(s) <= chunk_size:
         return [s]
+
+    if s.count(FENCE) % 2 and (at := only_spoken_of(s)) is not None:
+        # No fence, while this goes on.
+        without = s[:at] + _SPOKEN_OF + s[at + len(FENCE):]
+        return [piece.replace(_SPOKEN_OF, FENCE) for piece in split_into_chunks(without, chunk_size)]
 
     chunks: list[str] = []
     remaining = s

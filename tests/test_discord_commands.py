@@ -95,8 +95,7 @@ class TestStreamingMessageHandler(unittest.IsolatedAsyncioTestCase):
 
     async def test_final_update_with_files_sends_separately(self):
         handler, msg = self._make_handler()
-        fake_file = MagicMock()
-        await handler.final_update("Short", files=[fake_file])
+        await handler.final_update("Short", [("cat.png", b"a cat")])
         # Files should be sent as a separate channel.send when text is short
         msg.channel.send.assert_called()
 
@@ -231,7 +230,7 @@ class TestFinalUpdateChunking(unittest.IsolatedAsyncioTestCase):
 
     async def test_files_still_follow_the_text(self):
         handler, msg = self._make_handler()
-        await handler.final_update("word " * 900, files=[MagicMock()])
+        await handler.final_update("word " * 900, [("cat.png", b"a cat")])
         self.assertTrue(any(
             "files" in c.kwargs for c in msg.channel.send.await_args_list))
 
@@ -837,7 +836,8 @@ class TestADeletedPlaceholderDoesNotWedgeTheTurn(unittest.IsolatedAsyncioTestCas
         handler, message = self._handler(
             edit_raises=self._http(404, discord.NotFound))
         await asyncio.wait_for(handler.final_update("the whole answer"), timeout=5)
-        message.channel.send.assert_awaited_once_with("the whole answer")
+        [sent] = message.channel.send.await_args_list
+        self.assertEqual(sent.args, ("the whole answer",))
 
     async def test_a_long_reply_still_sends_every_chunk_without_a_placeholder(self):
         handler, message = self._handler(

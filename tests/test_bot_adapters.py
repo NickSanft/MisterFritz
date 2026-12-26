@@ -123,6 +123,63 @@ class TestFenceAwareChunking(unittest.TestCase):
         self.assertEqual(
             "".join(bot_adapters.split_into_chunks(text, 300)), text)
 
+    def test_a_block_on_one_line_is_a_whole_one(self):
+        text = "```pip install fritz```\n" + "He is at your service. " * 120
+        chunks = bot_adapters.split_into_chunks(text)
+        self.assertEqual((len(chunks), "".join(chunks)), (2, text))
+
+    def test_one_opened_or_closed_within_a_line_is_carried_on(self):
+        code = "\n".join(f"line_{i} = {i}" for i in range(300))
+        for opens, closes in (("Run this: ```python\n", "\n```"), ("```python\n", "```\nThat is all.")):
+            with self.subTest(opens=opens):
+                chunks = bot_adapters.split_into_chunks(opens + code + closes)
+                self.assertGreater(len(chunks), 1)
+                self.assertTrue(all(c.count("```") == 2 and len(c) <= 2000 for c in chunks), chunks)
+                self.assertTrue(all(c.startswith("```python\n") for c in chunks[1:]))
+
+    def test_a_long_line_isn_t_taken_for_a_language(self):
+        """It was put before every message, with a letter of the answer after
+        it: hundreds of messages."""
+        prose = "He is at your service. " * 120
+        for size in (1980, 1996, 1999, 3000):
+            for block in ("```" + "x" * size + "```", '```json {"a": "' + "y z" * (size // 3) + '"}```', "```" + "x" * size):
+                with self.subTest(size=size, block=block[:9], closed=block.endswith("```")):
+                    chunks = bot_adapters.split_into_chunks(f"{block}\n{prose}")
+                    self.assertLessEqual(len(chunks), (len(block) + len(prose)) // 1000 + 1)
+                    self.assertTrue(all(len(c) <= 2000 for c in chunks))
+                    # The last is as he wrote it: with a block open, if he left it so.
+                    self.assertTrue(all(c.count("```") % 2 == 0 for c in (chunks if block.endswith("```") else chunks[:-1])))
+                    self.assertEqual("".join("".join(chunks).replace("```", "").split()),
+                                     "".join((block + prose).replace("```", "").split()))
+
+    def test_a_fence_is_never_cut_through(self):
+        for size in range(1990, 2003):
+            with self.subTest(size=size):
+                chunks = bot_adapters.split_into_chunks("a" * size + "```" + "b" * 50 + "```")
+                self.assertEqual("".join(chunks).replace("`", "").replace("\n", ""), "a" * size + "b" * 50)
+                self.assertTrue(all(c.count("`") in (0, 6) for c in chunks), chunks)
+
+    def test_backticks_only_spoken_of_open_nothing(self):
+        for text in ("Put ``` before it, sir. " + "And after it as well. " * 120, "Put it in ```. " + "So it is. " * 300,
+                     "Begin with ```\n" + "And end with it as well. " * 120):
+            self.assertEqual("".join(bot_adapters.split_into_chunks(text)), text)
+        # Nor is one cut through.
+        for size in range(1994, 2003):
+            text = "a" * size + " ``` ".strip() + "b" * 50
+            self.assertEqual("".join(bot_adapters.split_into_chunks(text)), text, size)
+        # With a block of its own before it, which is one.
+        text = "```py\nx = 1\n```\nPut ``` before it, sir. " + "And after it as well. " * 120
+        self.assertEqual("".join(bot_adapters.split_into_chunks(text)), text)
+
+    def test_nor_do_they_cost_a_block_its_own(self):
+        code = "\n".join(f"line_{i} = {i}" for i in range(400))
+        for before in ("Put ``` before it, sir.", "Begin with ```", "Use ```x``` or put ``` before it."):
+            with self.subTest(before=before):
+                first, *chunks = bot_adapters.split_into_chunks(f"{before}\n\n```python\n{code}\n```\nThat is all.")
+                self.assertGreater(len(chunks), 1)
+                self.assertEqual(first.count("```"), before.count("```") + 2)
+                self.assertTrue(all(c.startswith("```python\n") and c.count("```") == 2 for c in chunks), chunks)
+
     def test_open_fence_lang_toggles(self):
         f = bot_adapters._open_fence_lang
         self.assertIsNone(f("no fences here"))

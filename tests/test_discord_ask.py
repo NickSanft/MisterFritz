@@ -440,6 +440,23 @@ class TestLongerThanDiscordWaits(AskCase):
         self.assertEqual("".join(seen["says"] for seen in self.screen), ABOVE + "The tide. " * 300)
         self.assertEqual((self.requests, self.dms), (["POST callback", "PATCH @original", "POST t"], []))
 
+    async def test_time_is_up_while_it_goes_out(self):
+        """There in time, and Discord wasn't: the rest goes to them directly."""
+        no_more = discord.HTTPException(MagicMock(status=401, reason="Unauthorized"), {"code": 50027, "message": "Invalid Webhook Token"})
+        gone = discord.NotFound(MagicMock(status=404, reason="Not Found"), {"code": 10015, "message": "Unknown Webhook"})
+        self.answer = {"text": "The tide. " * 300, "image_paths": [__file__]}
+        for before in (1, 2, 3):
+            for no in (no_more, gone):
+                self.dms.clear()
+                self.refuses = [None] * before + [no]
+                with self.subTest(before=before, no=no.code), patch.object(main_discord, "_ANSWER_AGAIN_S", (0, 0, 0)), \
+                        self.assertLogs("main_discord", "WARNING"):
+                    screen = await self.ask()
+                    # What stands there of it, and then what they were sent.
+                    there = [seen["says"] for seen in screen][:before - 1]
+                    self.assertEqual("".join([*there, *self.dms[:-1]]), ABOVE + "The tide. " * 300)
+                    self.assertEqual((len(self.dms), self.dms[-1]), (4 - before, ["test_discord_ask.py"]))
+
     async def test_when_not_even_that_can_be_said(self):
         self.refuses = [None, aiohttp.ServerDisconnectedError()]
         self.thinks = lambda **_: self.until(lambda: len(self.requests) == 2)
