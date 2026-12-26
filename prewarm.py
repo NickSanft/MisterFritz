@@ -10,8 +10,9 @@ loaded: the first picture does that.
 An Ollama that isn't there is waited for, and models he pins are loaded again
 once it has been away (Warming): it often updates itself as the PC starts, and
 comes back with none.
-Any other failure is silent, as the first real request will meet it too, but
-for a model Ollama hasn't got, which is said, with how to make it.
+What Ollama itself says against loading one is said in his log, and of a model
+it hasn't got, how to make it. Any other failure is silent, as the first real
+request will meet it too.
 """
 from __future__ import annotations
 
@@ -72,8 +73,8 @@ def _is_away(error: Optional[Exception]) -> bool:
 
 def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = ".") -> Optional[Exception]:
     """Ask for one token over `prompt`, which loads the model into
-    Ollama's resident set, once more if Ollama's runner crashes loading
-    it (ollama_recovery). What went wrong, if anything did."""
+    Ollama's resident set, once more if Ollama's runner for it crashes
+    (ollama_recovery). What went wrong, if anything did."""
     try:
         from ollama_recovery import call_with_recovery
         call_with_recovery(
@@ -88,9 +89,20 @@ def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = 
         return None
     except Exception as e:
         if not _said_missing(model, e):
-            # Don't alarm on startup — the first real request will surface the issue.
-            logger.debug("Pre-warm of %s failed (non-fatal): %s", model, e)
+            _say_not_loaded(model, e)
         return e
+
+
+def _say_not_loaded(model: str, e: Exception) -> None:
+    """Have his log say it, if Ollama itself said why `model` couldn't be
+    loaded. Of an Ollama that went away or never answered, the thread says so
+    (Warming), and loads them again."""
+    import ollama_recovery
+    if getattr(e, "status_code", None) is None:
+        logger.debug("Pre-warm of %s failed (non-fatal): %s", model, e)
+        return
+    logger.warning("Ollama could not load %s ahead (%s): it is loaded once it is needed.", model,
+                   ollama_recovery.what_it_said(e))
 
 
 def _said_missing(model: str, e: Exception) -> bool:
@@ -100,7 +112,7 @@ def _said_missing(model: str, e: Exception) -> bool:
     if getattr(e, "status_code", None) != 404:
         return False
     logger.warning("Ollama has no model %r: make it, as README > Prerequisites says, or name one it "
-                   "has (THINKING_OLLAMA_MODEL, FAST_OLLAMA_MODEL, VISION_MODEL)", model)
+                   "has (THINKING_OLLAMA_MODEL, FAST_OLLAMA_MODEL, VISION_MODEL, EMBEDDING_MODEL)", model)
     return True
 
 
@@ -123,7 +135,8 @@ def _prewarm_embedding(client, model: str, keep_alive: Union[str, int]) -> Optio
         logger.info("Pre-warmed Ollama embedding model: %s", model)
         return None
     except Exception as e:
-        logger.debug("Pre-warm of embedding %s failed (non-fatal): %s", model, e)
+        if not _said_missing(model, e):
+            _say_not_loaded(model, e)
         return e
 
 

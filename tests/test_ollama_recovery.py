@@ -1,11 +1,15 @@
-"""Recovering when Ollama's runner crashes loading a model (ollama_recovery).
+"""Recovering when Ollama's runner crashes (ollama_recovery).
 
 No Ollama is needed: the crash is Ollama's own ResponseError, raised by fakes
-standing in for the client, and the model list is a fake `ps()`.
+standing in for the client, and the model list is a fake `ps()`; or it is a
+small server's here, for Ollama's own client.
 """
 import asyncio
+import http.server
+import json
 import re
 import socket
+import threading
 import types
 import unittest
 from pathlib import Path
@@ -35,9 +39,25 @@ CRASH_TEXT = (
 )
 
 
-def crash() -> ollama.ResponseError:
-    """What Ollama 0.40.16 returned for the crash, as the client raises it."""
-    return ollama.ResponseError('{"error":"%s"}' % CRASH_TEXT, 500)
+# Of one that was loaded already, as Ollama 0.40.26 said it on 2026-12-26 at a
+# restart of the brain's: before it answered, and once it had begun to.
+STOPPED = ("model runner has unexpectedly stopped, this may be due to resource limitations or an internal error, "
+           "check ollama server logs for details")
+STOPPED_TEXT = STOPPED + ": CUDA error: out of memory"
+RUNNING_TEXT = "an error was encountered while running the model: CUDA error: out of memory"
+# To a request that waited for that runner: its process gone, or not yet and
+# nobody at its port, on Windows and elsewhere.
+GONE_TEXTS = (
+    "llama-server process no longer running: 0xc0000409 CUDA error",
+    'health resp: Get "http://127.0.0.1:61933/health": dial tcp 127.0.0.1:61933: connectex: No connection could be made '
+    "because the target machine actively refused it.",
+    "connection refused",
+)
+
+
+def crash(text: str = CRASH_TEXT) -> ollama.ResponseError:
+    """What Ollama returned for the crash, as the client raises it."""
+    return ollama.ResponseError(json.dumps({"error": text}), 500)
 
 
 def ps(*names):
@@ -62,12 +82,15 @@ class FakeOllama:
 
 class TheCrashIsRecognised(unittest.TestCase):
     def test_the_runner_crash_is_one(self):
-        self.assertTrue(is_runner_crash(crash()))
+        for text in (CRASH_TEXT, STOPPED, STOPPED_TEXT, RUNNING_TEXT, *GONE_TEXTS):
+            self.assertTrue(is_runner_crash(crash(text)), text)
 
     def test_other_errors_are_not(self):
         self.assertFalse(is_runner_crash(ollama.ResponseError("model 'x' not found", 404)))
         self.assertFalse(is_runner_crash(ollama.ResponseError(CRASH_TEXT, 400)), "not a 500")
         self.assertFalse(is_runner_crash(ollama.ResponseError("out of memory", 500)))
+        # Broken off among the words, which comes as a line of the answer.
+        self.assertFalse(is_runner_crash(ollama.ResponseError(RUNNING_TEXT)))
         self.assertFalse(is_runner_crash(RuntimeError(CRASH_TEXT)), "not Ollama's error")
 
     def test_a_model_that_cannot_load_is_not(self):
@@ -154,6 +177,28 @@ class CallWithRecovery(unittest.TestCase):
         self.assertIn("crashed as it loaded", logs.output[0])
         self.assertIn("llava:latest", logs.output[0])
 
+    def test_one_that_was_loaded_already_too(self):
+        """And the log has what Ollama had to say, not only where it says
+        to look for it."""
+        for text in (STOPPED_TEXT, RUNNING_TEXT):
+            with self.subTest(text=text[:20]):
+                self.fake.loaded = ["llava:latest", "gemma4-fritz:latest"]
+                chat = MagicMock(side_effect=[crash(text), "reply"])
+                with self.assertLogs("ollama_recovery", "WARNING") as logs:
+                    self.assertEqual(call_with_recovery("gemma4-fritz", chat), "reply")
+                self.assertEqual(self.fake.loaded, ["gemma4-fritz:latest"])
+                self.assertIn("gemma4-fritz crashed as it was asked", logs.output[0])
+                self.assertIn("CUDA error: out of memory", logs.output[0])
+
+    def test_the_others_stay_where_it_was_not_for_memory(self):
+        for text in (STOPPED, *GONE_TEXTS):
+            with self.subTest(text=text[:20]):
+                chat = MagicMock(side_effect=[crash(text), "reply"])
+                with self.assertLogs("ollama_recovery", "WARNING") as logs:
+                    self.assertEqual(call_with_recovery("gemma4-fritz", chat), "reply")
+                self.assertEqual(self.fake.unloaded, [])
+                self.assertIn("Unloaded nothing and asking again.", logs.output[0])
+
     def test_once_only(self):
         chat = MagicMock(side_effect=[crash(), crash(), "never"])
         with self.assertLogs("ollama_recovery", "WARNING"), self.assertRaises(ollama.ResponseError):
@@ -186,6 +231,59 @@ def _chunk(text, done=False):
             **({"done_reason": "stop"} if done else {})}
 
 
+class OllamasOwnClient(unittest.TestCase):
+    """The crash as it comes over the wire: a 500 of JSON before the first
+    word, streamed or not; a line of the answer after it."""
+
+    def setUp(self):
+        test = self
+        self.asked, self.replies = [], []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def answer(self, status, *lines):
+                body = "".join(json.dumps(line) + "\n" for line in lines).encode()
+                self.send_response(status)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                self.answer(200, {"models": [{"model": "gemma4-fritz:latest"}]})
+
+            def do_POST(self):
+                test.asked.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                self.answer(*test.replies.pop(0))
+
+            def log_message(self, *args):
+                pass
+
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        host = f"http://127.0.0.1:{server.server_port}"
+        p = patch.object(ollama_recovery.fritz_utils, "OLLAMA_HOST", host)
+        p.start()
+        self.addCleanup(p.stop)
+        self.llm = RecoveringChatOllama(model="gemma4-fritz", base_url=host)
+
+    def test_before_the_first_word_he_asks_again(self):
+        texts = (STOPPED_TEXT, RUNNING_TEXT, *GONE_TEXTS)
+        for text in texts:
+            self.replies = [(500, {"error": text}), (200, _chunk("Good "), _chunk("evening.", done=True))]
+            with self.assertLogs("ollama_recovery", "WARNING"):
+                self.assertEqual("".join(c.content for c in self.llm.stream("hello")), "Good evening.")
+        self.assertEqual([a["stream"] for a in self.asked], [True] * 2 * len(texts))
+
+    def test_among_his_words_he_does_not(self):
+        self.replies = [(200, _chunk("Good "), {"error": RUNNING_TEXT}), (200, _chunk("never", done=True))]
+        said = []
+        with self.assertNoLogs("ollama_recovery", "WARNING"), self.assertRaises(ollama.ResponseError):
+            for c in self.llm.stream("hello"):
+                said.append(c.content)
+        self.assertEqual((said, len(self.asked)), (["Good "], 1))
+
+
 class TheChatModelRecovers(unittest.TestCase):
     """RecoveringChatOllama, over a fake client: the real request path of
     ChatOllama (_create_chat_stream > self._client.chat) is what is wrapped."""
@@ -206,11 +304,14 @@ class TheChatModelRecovers(unittest.TestCase):
         return iter(answer)
 
     def test_a_crash_before_the_first_word_is_asked_again(self):
-        self.answers = [crash(), [_chunk("Good "), _chunk("evening.", done=True)]]
-        with self.assertLogs("ollama_recovery", "WARNING"):
-            reply = self.llm.invoke([HumanMessage("hello")])
-        self.assertEqual(reply.content, "Good evening.")
-        self.assertEqual(self.fake.unloaded, ["mxbai-embed-large:latest"])
+        for text in (CRASH_TEXT, STOPPED_TEXT, RUNNING_TEXT):
+            with self.subTest(text=text[:20]):
+                self.fake.loaded, self.fake.unloaded = ["mxbai-embed-large:latest", "gpt-oss:latest"], []
+                self.answers = [crash(text), [_chunk("Good "), _chunk("evening.", done=True)]]
+                with self.assertLogs("ollama_recovery", "WARNING"):
+                    reply = self.llm.invoke([HumanMessage("hello")])
+                self.assertEqual(reply.content, "Good evening.")
+                self.assertEqual(self.fake.unloaded, ["mxbai-embed-large:latest"])
 
     def test_streaming_too(self):
         self.answers = [crash(), [_chunk("Good "), _chunk("evening.", done=True)]]

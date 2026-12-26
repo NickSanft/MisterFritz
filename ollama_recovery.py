@@ -1,6 +1,7 @@
-"""Recovering when Ollama's model runner crashes as it loads a model.
+"""Recovering when Ollama's model runner crashes: as it loads a model, or, with
+one loaded already, as it is asked.
 
-Seen with Ollama 0.40.16 (its CUDA 13 runner) on an RTX 5080 Laptop GPU,
+As it loads: seen with Ollama 0.40.16 (its CUDA 13 runner) on an RTX 5080 Laptop GPU,
 driver 621.14: loading gpt-oss while any other model's runner is alive kills
 the new runner before it answers. Ollama returns HTTP 500 "llama-server process
 has terminated: exit status 0xc0000409", and its server.log says "CUDA error:
@@ -21,6 +22,17 @@ The crash comes before the first token, so the request can safely be made
 again. What makes the second try work is the finding above: unload every other
 model first, so the one asked for loads alone. One retry only: if it fails
 again, the error is the caller's, as before.
+
+As it is asked: seen once, with Ollama 0.40.26 on the same card, at a restart
+of the brain's. The runner of a gemma4-fritz loaded 46 minutes before ran out
+of the card's memory over the warm-up's one word: HTTP 500 "model runner has
+unexpectedly stopped ... CUDA error: out of memory". What had filled the card
+isn't known; nine seconds later it was as free as at any start. Ollama drops
+the dead runner by itself and loads the model anew for the second try. The
+others are unloaded first only if it was memory that ran out. Whoever waited
+for the same runner is told in other words that it is gone, and asks again
+too. Only before the first word has reached the caller, here as well: of a
+streamed answer that has begun, the error is a line of it, and no 500.
 
 And saying why he can't think at all (CannotThink): Ollama isn't there, or it
 hasn't the model.
@@ -47,10 +59,24 @@ T = TypeVar("T")
 
 # What Ollama says when the runner it started for a model died as it loaded.
 RUNNER_CRASH = "llama-server process has terminated"
+# ...and when one that was loaded died as it was asked: before it answered at
+# all, and once it had begun to, of which an answer not streamed, or whose
+# first words Ollama still held back, is a 500 as well (llm/llama_server.go).
+RUNNER_STOPPED = ("model runner has unexpectedly stopped", "an error was encountered while running the model")
+# ...and to one that waited for it meanwhile, as Ollama has a runner answer one
+# at a time, and first looks whether it is alive (getServerStatus): its process
+# gone, or nobody at its port, in Windows' words and in the others'. Nothing
+# was asked of the model yet.
+RUNNER_GONE = ("llama-server process no longer running", "health resp: ", "connection refused")
+# What the first goes on with, before anything of this crash.
+_LOOK_IN_THE_LOG = (", this may be due to resource limitations or an internal error, check ollama server logs for "
+                    "details")
 # ...and, after it, what llama.cpp's loader says when the model itself can't be
 # loaded (an unknown architecture, a corrupt file): that fails every time, and
 # unloading the other models for it would only make them load again.
 LOADER_FAILED = "error loading model"
+# In what the runner said last, whichever crash it was.
+OUT_OF_MEMORY = "out of memory"
 # How long make_room waits for the models it unloaded to leave, and how long
 # any one of its requests to Ollama may take.
 UNLOAD_WAIT_S = 15.0
@@ -58,12 +84,20 @@ REQUEST_TIMEOUT_S = 10.0
 
 
 def is_runner_crash(error: BaseException) -> bool:
-    """Whether `error` is Ollama reporting that a model's runner died as it
-    loaded, for a reason another try might not meet."""
+    """Whether `error` is Ollama reporting that a model's runner died, as it
+    loaded or as it was asked, before any word of the answer came, for a
+    reason another try might not meet."""
     if not (isinstance(error, ollama.ResponseError) and error.status_code == 500):
         return False
     text = str(error.error)
-    return RUNNER_CRASH in text and LOADER_FAILED not in text.lower()
+    crashes = (RUNNER_CRASH, *RUNNER_STOPPED, *RUNNER_GONE)
+    return any(said in text for said in crashes) and LOADER_FAILED not in text.lower()
+
+
+def what_it_said(error: BaseException) -> str:
+    """Of an error of Ollama's, for the log: its beginning, without the
+    sentence it puts before what happened."""
+    return str(getattr(error, "error", error)).replace(_LOOK_IN_THE_LOG, "")[:160]
 
 
 def _base_name(model: str | None) -> str:
@@ -101,23 +135,27 @@ def make_room(model: str, client: Any = None, wait_s: float = UNLOAD_WAIT_S) -> 
 
 
 def recover(model: str, error: BaseException, client: Any = None) -> None:
-    """Log the crash and make room for `model`, before the one retry."""
+    """Log the crash and, where the other models may be why, make room for
+    `model`, before the one retry."""
     METRICS.increment("ollama_runner_crash")
-    try:
-        unloaded = make_room(model, client)
-    except Exception as e:  # noqa: BLE001 - the retry may still work
-        logger.warning("Couldn't list Ollama's models to make room for %s: %s", model, e)
-        unloaded = []
+    text = str(getattr(error, "error", error))
+    loading = RUNNER_CRASH in text
+    unloaded: list[str] = []
+    if loading or OUT_OF_MEMORY in text.lower():
+        try:
+            unloaded = make_room(model, client)
+        except Exception as e:  # noqa: BLE001 - the retry may still work
+            logger.warning("Couldn't list Ollama's models to make room for %s: %s", model, e)
     logger.warning(
-        "Ollama's runner for %s crashed as it loaded (%s). Unloaded %s and asking "
-        "again: on some GPUs Ollama can't load gpt-oss beside another model.",
-        model, str(getattr(error, "error", error))[:160], ", ".join(unloaded) or "nothing",
+        "Ollama's runner for %s crashed as it %s (%s). Unloaded %s and asking again%s.",
+        model, "loaded" if loading else "was asked", what_it_said(error), ", ".join(unloaded) or "nothing",
+        ": on some GPUs Ollama can't load gpt-oss beside another model" if loading else "",
     )
 
 
 def call_with_recovery(model: str, fn: Callable[..., T], /, *args: Any, **kwargs: Any) -> T:
-    """`fn(*args, **kwargs)`, made once more, after make_room(model), if
-    Ollama's runner crashed loading `model`. For calls that return whole
+    """`fn(*args, **kwargs)`, made once more, after recover(model), if
+    Ollama's runner for `model` crashed. For calls that return whole
     (not streamed) replies. `model` and `fn` are positional-only, so `fn`
     can be given its own `model=`, as Ollama's chat is."""
     try:
@@ -246,8 +284,8 @@ def _raise_without_the_call(error: ollama.ResponseError):
 
 
 class RecoveringChatOllama(ChatOllama):
-    """ChatOllama that asks once more when Ollama's runner crashes loading
-    the model.
+    """ChatOllama that asks once more when Ollama's runner for the model
+    crashes.
 
     Every ChatOllama request, streamed or not, structured output and tool
     calls included, goes through _create_chat_stream (or its async twin). The

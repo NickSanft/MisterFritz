@@ -635,16 +635,50 @@ class TestWarmingOrder(unittest.TestCase):
         self._warmed(chat_models=("alpha",), keep_alive=0)
         self.assertEqual(self.fake.chat.call_args.kwargs["keep_alive"], 0)
 
+    # As it loads; and one that was loaded already, for the brain before
+    # him: seen on 2026-12-26, and he started without his model.
+    CRASHES = ("llama-server process has terminated: exit status 0xc0000409",
+               "model runner has unexpectedly stopped, this may be due to resource limitations or an internal error, "
+               "check ollama server logs for details: CUDA error: out of memory")
+
     def test_a_runner_crash_is_recovered(self):
         import ollama_recovery
-        crash = ollama_recovery.ollama.ResponseError(
-            "llama-server process has terminated: exit status 0xc0000409", 500)
-        self.fake.chat.side_effect = [crash, None]
-        with patch.object(ollama_recovery, "make_room", return_value=["llava:latest"]) as room, \
-                self.assertLogs("ollama_recovery", "WARNING"):
-            self.assertEqual(self._warmed(chat_models=("gpt-oss",), keep_alive="5m"),
-                             ["gpt-oss", "gpt-oss"])
-        room.assert_called_once()
+        for said in self.CRASHES:
+            with self.subTest(said=said[:20]):
+                self.prewarm._ending.clear()        # which _wait_for sets
+                self.fake.chat.reset_mock()
+                self.fake.chat.side_effect = [ollama_recovery.ollama.ResponseError(said, 500), None]
+                with patch.object(ollama_recovery, "make_room", return_value=["llava:latest"]) as room, \
+                        self.assertLogs("ollama_recovery", "WARNING"), self.assertNoLogs(self.prewarm.logger, "WARNING"):
+                    self.assertEqual(self._warmed(chat_models=("gpt-oss",), keep_alive="5m"),
+                                     ["gpt-oss", "gpt-oss"])
+                room.assert_called_once()
+
+    def test_an_embedder_that_isnt_there_is_said_too(self):
+        class Missing(Exception):
+            status_code = 404
+        self.fake.embed.side_effect = Missing("model 'finder' not found")
+        with self.assertLogs(self.prewarm.logger, "WARNING") as said:
+            self._warmed(chat_models=("one",), embedding_models=("finder",), keep_alive="5m")
+        self.assertEqual(len(said.output), 1)
+        self.assertIn("Ollama has no model 'finder': make it", said.output[0])
+        self.assertIn("EMBEDDING_MODEL", said.output[0])
+
+    def test_one_that_could_not_be_loaded_is_said(self):
+        """His first message loads it, or fails: his log says beforehand
+        what Ollama had to say. The others are warmed all the same."""
+        import ollama_recovery
+        failed = ollama_recovery.ollama.ResponseError(self.CRASHES[1], 500)
+        self.fake.chat.side_effect = [failed, failed, None]
+        self.fake.embed.side_effect = failed
+        with patch.object(ollama_recovery, "make_room", return_value=[]), self.assertLogs("ollama_recovery", "WARNING"), \
+                self.assertLogs(self.prewarm.logger, "WARNING") as said:
+            self.assertEqual(self._warmed(chat_models=("one", "two"), embedding_models=("finder",), keep_alive="5m"),
+                             ["one", "one", "two"])
+        self.assertEqual(len(said.output), 2)
+        for model, line in zip(("one", "finder"), said.output):
+            self.assertIn(f"could not load {model} ahead (", line)
+            self.assertIn("CUDA error: out of memory", line)
 
 
 class _Ollama:
