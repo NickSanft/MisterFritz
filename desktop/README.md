@@ -454,6 +454,15 @@ is done. If the one that runs has hung, nothing more happens, and
 started as an administrator can't be asked, so a plain start beside it does
 bring a second. [`single.rs`](src-tauri/src/single.rs) does it.
 
+His windows are web pages, each drawn by a process of WebView2's, and one of
+those can crash, or be ended as the PC runs out of memory. The page is then
+loaded again two seconds later, and he himself is closed and opened again
+where he stood, up to three times an hour for each window. After that a page
+is left as it is, and he stays closed until you show him; `startup.log` says
+so. The one process they all depend on can go too:
+he then quits and starts again by himself, unless he did that less than ten
+minutes ago. [`lost_page.rs`](src-tauri/src/lost_page.rs) does it.
+
 Quit Fritz first: the installer and the uninstaller each find
 a running Fritz and ask to close him, and OK ends him at once, and the brain
 he runs with him. Either then waits for that brain to let go of its files,

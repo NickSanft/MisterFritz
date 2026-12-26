@@ -295,6 +295,8 @@ pub enum Input {
     NoGraphics {
         instance: u32,
     },
+    /// The process that drew his page has gone (lost_page.rs).
+    PageLost,
     /// The watchdog's time ran out.
     Watchdog {
         instance: u32,
@@ -682,7 +684,7 @@ impl OverlayCore {
                 effects
             }
             (
-                Input::Close,
+                Input::Close | Input::PageLost,
                 Phase::Creating {
                     instance,
                     ready_early,
@@ -704,6 +706,17 @@ impl OverlayCore {
                 | Phase::Painted { instance },
             ) => {
                 let mut effects = vec![CloseWindow, Emit];
+                effects.extend(self.closing(instance));
+                effects
+            }
+            // At once, and not asked: no page is there to answer.
+            (
+                Input::PageLost,
+                Phase::Starting { instance }
+                | Phase::Shown { instance }
+                | Phase::Painted { instance },
+            ) => {
+                let mut effects = vec![DestroyWindow, Emit];
                 effects.extend(self.closing(instance));
                 effects
             }
@@ -1869,6 +1882,47 @@ mod tests {
             ),
             (Input::NoGraphics { instance: 9 }, &[]),
             (
+                Input::PageLost,
+                &[
+                    (
+                        // Closed once it is built.
+                        &["creating", "parked creating"],
+                        Go(&[], |c| {
+                            c.phase = Phase::Creating {
+                                instance: 1,
+                                ready_early: false,
+                                cancel: true,
+                            };
+                        }),
+                    ),
+                    (
+                        &["early", "parked early"],
+                        Go(&[], |c| {
+                            c.phase = Phase::Creating {
+                                instance: 1,
+                                ready_early: true,
+                                cancel: true,
+                            };
+                        }),
+                    ),
+                    (
+                        &["starting", "shown", "painted", "parked painted"],
+                        Go(&[DestroyWindow, Emit], |c| {
+                            c.phase = Phase::Closing { instance: 1 };
+                            c.error = None;
+                        }),
+                    ),
+                    (
+                        ARRANGE,
+                        Go(&[DestroyWindow, Emit, RefreshTray], |c| {
+                            c.phase = Phase::Closing { instance: 1 };
+                            c.error = None;
+                            locked(c);
+                        }),
+                    ),
+                ],
+            ),
+            (
                 Input::Close,
                 &[
                     (
@@ -2164,7 +2218,7 @@ mod tests {
     /// How many kinds of input there are, and each one's number: a new one
     /// doesn't compile here until it is added, and then both tables need a
     /// row for it.
-    const KINDS: usize = 24;
+    const KINDS: usize = 25;
     fn kind(input: &Input) -> u8 {
         match input {
             Input::Open { .. } => 0,
@@ -2191,6 +2245,7 @@ mod tests {
             Input::VisitTimeout { .. } => 21,
             Input::VisitAbort { .. } => 22,
             Input::NoGraphics { .. } => 23,
+            Input::PageLost => 24,
         }
     }
 
@@ -2636,6 +2691,16 @@ mod tests {
                     (
                         GONE,
                         Go(&[Cloak, Return { gen: 3, to: BACK }, CloseWindow, Emit], closing),
+                    ),
+                ],
+            ),
+            (
+                Input::PageLost,
+                &[
+                    (HERE, Go(&[DestroyWindow, Emit], closing)),
+                    (
+                        GONE,
+                        Go(&[Cloak, Return { gen: 3, to: BACK }, DestroyWindow, Emit], closing),
                     ),
                 ],
             ),
@@ -3090,6 +3155,23 @@ mod tests {
         // And one that Windows wouldn't make at all.
         step_all(&mut core, &[Input::Open { fit: false }, Input::BuildFailed { instance: 3 }]);
         assert_eq!(core.status().error.as_deref(), Some(NO_START));
+    }
+
+    /// His page's process can go before his window is built: it goes as
+    /// soon as it is, and he can be shown again. Gone without the machine
+    /// knowing, he was stuck closing until Fritz was started again.
+    #[test]
+    fn a_page_lost_as_its_window_is_made_lets_him_open_again() {
+        let mut core = OverlayCore::new();
+        step_all(&mut core, &[Input::Open { fit: false }]);
+        assert_eq!(core.step(Input::PageLost), Ok(Vec::new()));
+        assert_eq!(core.step(Input::Built { instance: I }), Ok(vec![CloseWindow, Emit]));
+        assert_eq!(core.step(Input::Destroyed), Ok(vec![Emit, RefreshTray]));
+        assert_eq!((core.phase, core.status().error), (Phase::Closed, None));
+        assert!(core.step(Input::Open { fit: false }).is_ok());
+        // One already on its way out goes as it was.
+        step_all(&mut core, &[Input::Built { instance: 2 }, Input::Close]);
+        assert_eq!(core.step(Input::PageLost), Ok(Vec::new()));
     }
 
     /// What the lease said was of the window he was arranged in, and of
@@ -3879,6 +3961,7 @@ mod tests {
             7 | 8 => Input::Painted { instance },
             9 if on => Input::NoGraphics { instance },
             9 => Input::Watchdog { instance },
+            10 if on => Input::PageLost,
             10 => Input::Close,
             11 => Input::CloseRequested,
             12 => Input::Destroyed,

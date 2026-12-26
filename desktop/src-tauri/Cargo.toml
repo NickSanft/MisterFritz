@@ -95,6 +95,9 @@ windows = { version = "0.61", features = [
   "Win32_UI_Shell_PropertiesSystem",
   "Win32_UI_WindowsAndMessaging",
 ] }
+# To hear of a page whose process has gone (lost_page.rs). It is the runtime's
+# own, in Cargo.lock already, and moves with those five.
+webview2-com = "=0.38.2"
 
 [profile.release]
 codegen-units = 1

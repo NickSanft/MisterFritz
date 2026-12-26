@@ -1132,6 +1132,30 @@ fn reopen(app: &AppHandle) {
     });
 }
 
+/// How long a window whose page is lost may take to go. What took its page
+/// may have the whole PC waiting for memory, and nobody waits for this.
+const LOST_WAIT: Duration = Duration::from_secs(30);
+
+/// His page's process has gone (lost_page.rs): his window goes at once, for
+/// what stands in it now, and where he stood is kept for the next. Whether
+/// it has gone, and is to be opened again: one that was closing already is
+/// closed because somebody asked for that. It waits, so never on the main
+/// thread.
+pub fn page_lost(app: &AppHandle) -> bool {
+    let Some(shared) = shared(app) else {
+        return false;
+    };
+    if matches!(shared.core().phase, Phase::Closed | Phase::Closing { .. }) {
+        return false;
+    }
+    let _ = step(app, Input::PageLost);
+    let gone = wait_closed(&shared, LOST_WAIT, CLOSE_POLL);
+    if !gone {
+        tracing::warn!("his window hasn't closed, though its page is lost");
+    }
+    gone
+}
+
 /// `ArmVisit`: `VisitTimeout` once the stage's limit has passed, stepped on
 /// the main thread with the visit's other inputs. Without its thread the
 /// page's own steps still bring him home.

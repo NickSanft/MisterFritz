@@ -44,6 +44,7 @@ mod hotkeys;
 mod keyboard;
 mod kokoro_tts;
 mod logs;
+mod lost_page;
 mod non_rude;
 mod ollama_memory;
 mod overlay_machine;
@@ -329,6 +330,13 @@ fn session_ends(app: &AppHandle) {
     if brain_host::is_up() {
         brain_host::see_out(SESSION_ENDS);
     }
+}
+
+/// None of his windows has anything to show any more (lost_page.rs): he
+/// quits as ever, and another copy, started last, waits for him to be gone.
+/// Main thread.
+pub(crate) fn start_again(app: &AppHandle) {
+    leave(app, "his windows were lost: quit, to start again", Some(Box::new(lost_page::start_another)));
 }
 
 /// Main thread, inside WM_HOTKEY (presses) or global-hotkey's poller
@@ -3060,6 +3068,7 @@ pub fn run() {
     if !single::first() {
         return;
     }
+    lost_page::begin();
     windows_ext::set_dpi_awareness();
     windows_ext::end_before_his_brain();
     // Before the app is built, so a window's first get_settings sees them.
@@ -3070,6 +3079,7 @@ pub fn run() {
     }
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().with_handler(on_shortcut).build())
+        .plugin(tauri::plugin::Builder::<tauri::Wry>::new("lost-page").on_webview_ready(lost_page::watch).build())
         .invoke_handler(tauri::generate_handler![
             avatar_handshake,
             avatar_beat,
@@ -5003,6 +5013,17 @@ mod tests {
         // Told before his brain is ended, and before anything can go wrong.
         let run = &code[code.find("pub fn run() {").unwrap()..];
         assert!(run.find("windows_ext::end_before_his_brain();").unwrap() < run.find("tauri::Builder::default()").unwrap());
+    }
+
+    /// Every webview there is, or will be, is listened to for its page being
+    /// lost (lost_page.rs); without any, he quits as ever, and the copy that
+    /// takes over is started last.
+    #[test]
+    fn a_lost_page_is_heard_of_in_every_window() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let code = &all[..all.find("#[cfg(test)]").unwrap()];
+        assert!(code.contains(".on_webview_ready(lost_page::watch)"));
+        assert!(code.contains("leave(app, \"his windows were lost: quit, to start again\", Some(Box::new(lost_page::start_another)));"));
     }
 
     /// A shape is kept only for his window as it stands: open, and not on
