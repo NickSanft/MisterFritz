@@ -362,7 +362,8 @@ class TestTheMemories(_Files):
 
     def test_he_never_stands_still_for_it(self):
         """Chroma waits for its file with the whole of Python held. In a
-        process of its own, as a test that stood still couldn't say so."""
+        process of its own, as a test that stood still couldn't say so: it is
+        stopped then. Three times over, however slow the machine."""
         proc = subprocess.run([sys.executable, "-c", textwrap.dedent(f"""
             import sys, threading, time
             sys.path.insert(0, {str(REPO)!r})
@@ -371,10 +372,10 @@ class TestTheMemories(_Files):
             traces.fritz_utils.CHROMA_DB_PATH = folder
             traces.fritz_utils.CHAT_DB_NAME = traces.fritz_utils.SCHEDULE_DB = "none.db"
             collection = chromadb.PersistentClient(path=folder).get_collection("langchain_store")
-            until, done = time.monotonic() + 4, []
+            until, done = time.monotonic() + 30, []
 
             def tidy():
-                while time.monotonic() < until:
+                while len(done) < 3 and time.monotonic() < until:
                     with traces.left_in_chroma(folder):
                         traces.drop_queued(folder)
                     traces.tidy()
@@ -384,7 +385,7 @@ class TestTheMemories(_Files):
             tidying = threading.Thread(target=tidy)
             tidying.start()
             n = 0
-            while time.monotonic() < until:
+            while tidying.is_alive():
                 key = f"busy{{n % 7}}"
                 collection.upsert(ids=[key], embeddings=[[n % 5 / 5] * 32], documents=[f"words {{n}}"])
                 if n % 3 == 0:
@@ -392,7 +393,7 @@ class TestTheMemories(_Files):
                 n += 1
             tidying.join()
             print(n, len(done))
-        """)], capture_output=True, text=True, timeout=40, cwd=self.folder)
+        """)], capture_output=True, text=True, timeout=50, cwd=self.folder)
         self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
         writes, tidied = map(int, proc.stdout.split()[-2:])
         self.assertGreater(min(writes, tidied), 1, (writes, tidied, proc.stderr[-2000:]))
