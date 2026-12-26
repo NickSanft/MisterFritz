@@ -2,11 +2,13 @@ import datetime
 import json
 import logging
 import os
+import queue
 import re
 import threading
 import time
 from collections import Counter
-from contextlib import ExitStack, contextmanager
+from collections.abc import Callable
+from contextlib import ExitStack, contextmanager, suppress
 from itertools import accumulate
 from typing import Annotated, Literal, NamedTuple, TypedDict
 
@@ -780,15 +782,44 @@ def _cut_to(text: str, most: int) -> str:
     return (text[:most - 1].rsplit(" ", 1)[0] or text[:most - 1]) + "\u2026"
 
 
+def _unless_stopped(look: Callable[[], str], cancel_event: threading.Event | None) -> str | None:
+    """What `look()` returns or raises, or None as soon as `cancel_event` is
+    set: it is left to end by itself, on a thread that nothing waits for."""
+    if cancel_event is None:
+        return look()
+    came: queue.Queue = queue.Queue()
+
+    def on_its_own() -> None:
+        try:
+            came.put((look(), None))
+        except BaseException as e:      # a panic of Chroma's is no Exception, and would be waited for for good
+            came.put((None, e))
+
+    threading.Thread(target=on_its_own, name="fritz-memories", daemon=True).start()
+    while not cancel_event.is_set():
+        with suppress(queue.Empty):
+            found, failed = came.get(timeout=_QUEUE_POLL_S)
+            if failed is not None:
+                raise failed
+            return found
+    return None
+
+
 def _memories(config: RunnableConfig, said: str) -> str:
     """What he remembers of them that is near what they `said`, a line each,
     nearest first, in MEMORY_INJECT_MAX_CHARS: active without his thinking to
     look. One that doesn't fit gives way to the shorter ones behind it.
-    Nothing where there is none, or they can't be read."""
+    Nothing where there is none, or they can't be read, or the turn is
+    stopped as he looks: Ollama is asked for it, before the model is, and may
+    take OLLAMA_TIMEOUT."""
     if not said or not config.get("metadata", {}).get("user_id"):
         return ""
     try:
-        found = json.loads(search_memories_internal(config, said, nearest=MEMORIES_A_TURN))
+        read = _unless_stopped(lambda: search_memories_internal(config, said, nearest=MEMORIES_A_TURN),
+                               config["metadata"].get("cancel_event"))
+        if read is None:
+            return ""
+        found = json.loads(read)
         lines, left = [], MEMORY_INJECT_MAX_CHARS
         whole = dict.fromkeys(" ".join(str(what).split()) for what in found.values())
         for what in filter(None, whole):

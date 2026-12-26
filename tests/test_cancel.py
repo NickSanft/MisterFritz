@@ -323,6 +323,22 @@ class TestATurnCancelledWhileQueued(_Harness):
         self.assertEqual(self.stored_messages(), [], "a turn that never ran left a record")
 
 
+class TestWhatHeLooksUpFirst(unittest.TestCase):
+    """His memories of them, on a thread of its own so that Stop needn't wait."""
+
+    def test_whatever_it_raises_comes_out(self):
+        """A panic of Chroma's isn't an Exception: the turn waited for good for
+        a thread that had died of it."""
+        class Panic(BaseException):
+            pass
+
+        for wrong in (ValueError, Panic):
+            with self.subTest(wrong), self.assertRaises(wrong):
+                never = threading.Event()
+                threading.Timer(5, never.set).start()       # rather than hang here
+                mister_fritz._unless_stopped(MagicMock(side_effect=wrong), never)
+
+
 class TestWithoutACancel(_Harness):
     def test_no_event_changes_nothing(self):
         agent = self.real_agent(_SlowModel(record=self.record, total=3))

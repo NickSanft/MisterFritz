@@ -10,11 +10,13 @@ it closes what a Gemma 4 left open, and hands half a call on as a whole one.
 import ast
 import json
 import pathlib
+import socket
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
+import httpx
 import ollama
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
@@ -24,6 +26,7 @@ import agent_tools
 import fritz_utils
 import mister_fritz
 import ollama_recovery
+import storage
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 
@@ -302,11 +305,30 @@ class TheEmbedder(_Ollama):
         for kept in ("5m", "1h", -1, 0, 300):
             with self.subTest(kept=kept), patch.object(fritz_utils, "OLLAMA_KEEP_ALIVE", kept):
                 embedder = ollama_recovery.embedder()
-                embedder._client = ollama.Client(host=self.host, timeout=10)
+                embedder._client = embedder.looks._client = ollama.Client(host=self.host, timeout=10)
                 self.assertEqual(embedder.embed_query("a cold kitchen"), [0.1, 0.2])
-                path, body = self.asked[-1]
-                self.assertEqual((path, body["model"], body["keep_alive"]),
-                                 ("/api/embed", fritz_utils.EMBEDDING_MODEL, kept))
+                self.assertEqual(embedder.embed_documents(["a", "b"]), [[0.1, 0.2]] * 2)
+                for path, body in self.asked[-2:]:
+                    self.assertEqual((path, body["model"], body["keep_alive"]),
+                                     ("/api/embed", fritz_utils.EMBEDDING_MODEL, kept))
+
+    def test_what_a_turn_waits_for_has_a_time_limit(self):
+        """None is the library's own way: an Ollama that hung on the look for
+        his memories, which every turn begins with, held it for good. A whole
+        document's pieces go in one request, and may take longer."""
+        with patch.object(fritz_utils, "OLLAMA_TIMEOUT", 7.5), patch.object(storage, "_embeddings", None):
+            documents, memories = ollama_recovery.embedder(), storage._get_embeddings()
+        limits = [e._client._client.timeout.read for e in (documents.looks, documents, memories)]
+        self.assertEqual((limits, memories.looks), ([7.5, None, 7.5], None))
+
+    def test_one_that_hangs_is_given_up(self):
+        listens = socket.create_server(("127.0.0.1", 0))        # and never answers
+        self.addCleanup(listens.close)
+        with patch.object(fritz_utils, "OLLAMA_TIMEOUT", 0.3):
+            embedder = ollama_recovery.embedder()
+        embedder.looks._client = ollama.Client(host=f"http://127.0.0.1:{listens.getsockname()[1]}", timeout=0.3)
+        with self.assertRaises(httpx.TimeoutException):
+            embedder.embed_query("a cold kitchen")
 
     def test_every_one_is_made_so(self):
         for path in sorted(REPO.glob("*.py")):

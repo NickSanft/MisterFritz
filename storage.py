@@ -9,6 +9,7 @@ from langchain_core.documents import Document
 from langchain_core.stores import BaseStore
 from typing_extensions import Literal
 
+import fritz_utils
 import traces
 from fritz_utils import CHROMA_DB_PATH, refuse_stored_embedders
 from ollama_recovery import embedder
@@ -19,7 +20,9 @@ _embeddings = None
 def _get_embeddings():
     global _embeddings
     if _embeddings is None:
-        _embeddings = embedder()
+        # A memory is one request, and its person's lock is held meanwhile
+        # (remembering), for which a forget waits.
+        _embeddings = embedder(within=fritz_utils.OLLAMA_TIMEOUT)
     return _embeddings
 
 

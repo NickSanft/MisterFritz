@@ -469,6 +469,31 @@ class TestTheMemoriesThatComeUnasked(unittest.TestCase):
             with self.subTest(room=room):
                 self._lines(*("v" * n for n in (3, 30, 300, 3000)), room=room)
 
+    def _stopped_or_not(self, search, stopped):
+        with patch.object(mister_fritz, "search_memories_internal", search):
+            return mister_fritz._memories({"metadata": {"user_id": "discord-1", "cancel_event": stopped}}, "a word")
+
+    def test_a_stop_ends_the_look_for_them(self):
+        """Ollama is asked for it before the model is, and may hang on it:
+        Stop did nothing until it answered."""
+        stopped, let_go = threading.Event(), threading.Event()
+        self.addCleanup(let_go.set)
+
+        def hangs(*_, **__):
+            stopped.set()
+            let_go.wait(20)
+            return json.dumps({"m": "They like pie."})
+        began = time.monotonic()
+        self.assertEqual(self._stopped_or_not(hangs, stopped), "")
+        self.assertLess(time.monotonic() - began, 5)
+
+    def test_one_that_can_be_stopped_and_isnt_has_them(self):
+        said = self._stopped_or_not(lambda *_, **__: json.dumps({"m": "They like pie."}), threading.Event())
+        self.assertEqual(said, f"{self.HEAD}\n- They like pie.")
+        with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+            self.assertEqual(self._stopped_or_not(MagicMock(side_effect=RuntimeError("no Ollama")), threading.Event()), "")
+        self.assertIn("no Ollama", logs.output[0])
+
     def test_no_words_of_theirs_or_nobody_known_asks_nothing(self):
         with patch.object(mister_fritz, "search_memories_internal", side_effect=AssertionError("asked")):
             self.assertEqual(mister_fritz._memories({"metadata": {"user_id": "discord-1"}}, ""), "")

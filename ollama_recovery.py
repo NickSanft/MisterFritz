@@ -333,10 +333,25 @@ class _Embedder(OllamaEmbeddings):
     # langchain-ollama has it a number of seconds alone, but only hands it on,
     # and "5m" is one of Ollama's own.
     keep_alive: int | str | None = None
+    # The one that is asked where something is looked for.
+    looks: OllamaEmbeddings | None = None
+
+    def embed_query(self, text: str) -> list[float]:
+        return super().embed_query(text) if self.looks is None else self.looks.embed_query(text)
 
 
-def embedder() -> OllamaEmbeddings:
+def embedder(within: float | None = None) -> OllamaEmbeddings:
     """The brain's embedder, as every one is made: fritz_utils.EMBEDDING_MODEL
     with Ollama's keep-alive. Without it, one a picture had put out of the
-    graphics card came back for Ollama's own five minutes, whatever was set."""
-    return _Embedder(model=fritz_utils.EMBEDDING_MODEL, keep_alive=fritz_utils.OLLAMA_KEEP_ALIVE)
+    graphics card came back for Ollama's own five minutes, whatever was set.
+
+    Ollama has `within` seconds for each request. Without it, only what is
+    looked for (embed_query) has a limit, OLLAMA_TIMEOUT, as a turn waits on
+    it: with none, which is the library's own way, an Ollama that hung on it
+    held every turn for good. Hundreds of a document's pieces go in one
+    request, of which nothing is heard until they are done."""
+    def one(seconds: float | None, **more) -> _Embedder:
+        return _Embedder(model=fritz_utils.EMBEDDING_MODEL, keep_alive=fritz_utils.OLLAMA_KEEP_ALIVE,
+                         client_kwargs={"timeout": seconds}, **more)
+
+    return one(None, looks=one(fritz_utils.OLLAMA_TIMEOUT)) if within is None else one(within)
