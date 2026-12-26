@@ -486,7 +486,9 @@ class TestABrokenVoiceExtraDoesNotTakeTheBootWithIt(OnReadyCase):
         rather than crashing. That path is a warning about installing the
         extra; a present-but-broken one is an error. Keep them distinct."""
         with self._loading_tts({"side_effect": ImportError("No module named 'TTS'")}):
-            with self.assertLogs(level="WARNING") as caught:
+            # Of his voice's log alone: asyncio puts a warning in its own for
+            # a step that took over 0.1 s, as one may on a busy machine.
+            with self.assertLogs("speech", level="WARNING") as caught:
                 await main_discord.on_ready()
         # The level is the distinction, not the wording: both messages
         # mention the extra, so only "WARNING and nothing worse" says this
