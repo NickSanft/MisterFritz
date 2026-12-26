@@ -333,10 +333,14 @@ def coins(copper: int) -> str:
 # "Coin: 456 gold, 78 silver, 90 copper", whose next is "Karma: ..."
 _COIN_VALUE = {"gold": 10000, "silver": 100, "copper": 1, "g": 10000, "s": 100, "c": 1}
 _NOT_AN_ITEM = r"(?!-|(?-i:[^\S\n]+[A-Z][a-z])|[^\S\n]+(?:ore|ingots?|doubloons?|nuggets?|bars?|leaf|dust|plated)\b)"
-_COIN_SUM = re.compile(r"(?<!tier )(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*()(gold|silver|copper)s?\b" + _NOT_AN_ITEM,
-                       re.IGNORECASE)
-_COIN_SHORT = re.compile(r"(?<!tier )(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*(k\s*)?(gold|silver|copper|g|s|c)s?\b"
-                         + _NOT_AN_ITEM, re.IGNORECASE)
+# None begins inside a number, or a long row of them would be read again
+# from each of its digits.
+_A_NUMBER = r"(?<!tier )(?<!\d)(?<!\d,)(\d{1,3}(?:,\d{3})+|\d+)(\.\d+)?\s*"
+_COIN_SUM = re.compile(_A_NUMBER + r"()(gold|silver|copper)s?\b" + _NOT_AN_ITEM, re.IGNORECASE)
+_COIN_SHORT = re.compile(_A_NUMBER + r"(k\s*)?(gold|silver|copper|g|s|c)s?\b" + _NOT_AN_ITEM, re.IGNORECASE)
+# No figure of the game's has more digits than this. A pasted number can: of
+# thousands, Python reads none, and the turn failed.
+_DIGITS_MOST = 15
 _COIN_JOIN = re.compile(r"\s*(?:,\s*(?:and\s+)?|and\s+|&\s*)?", re.IGNORECASE)
 _THE_GAME_2 = re.compile(r"\bguild ?wars ?2\b|\bgw ?2\b", re.IGNORECASE)
 # Words that make a sum a rough one: "about 2,300 gold" is to the hundred
@@ -359,6 +363,8 @@ def coin_sums(text: str, shorthand: bool = False) -> list[tuple[str, int, float,
     for m in (_COIN_SHORT if shorthand else _COIN_SUM).finditer(text):
         unit = _COIN_VALUE[m.group(4).lower()]
         number = m.group(1).replace(",", "")
+        if len(number) > _DIGITS_MOST or len(m.group(2) or "") > _DIGITS_MOST:
+            continue
         near = unit / 10 ** (len(m.group(2) or ".") - 1)
         if m.group(3):
             unit, near = unit * 1000, near * 1000
@@ -370,7 +376,7 @@ def coin_sums(text: str, shorthand: bool = False) -> list[tuple[str, int, float,
         else:
             runs.append({"start": m.start(), "end": m.end(), "copper": copper, "unit": unit, "near": near,
                          "number": number, "places": m.group(2),
-                         "rough": bool(_ROUGHLY.search(text, 0, m.start()))})
+                         "rough": bool(_ROUGHLY.search(text, max(0, m.start() - 40), m.start()))})
     for r in runs:
         if r["rough"] and not r["places"]:
             r["near"] *= 10 ** (len(r["number"]) - len(r["number"].rstrip("0")))
@@ -381,11 +387,52 @@ def coin_sums(text: str, shorthand: bool = False) -> list[tuple[str, int, float,
 _FIGURE = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?")
 
 
-def unshown(said: str, sources) -> list[str]:
+def _figures(text: str) -> list[float]:
+    """The figures in `text`, in order, but for those too long to be one of
+    the game's."""
+    return [float(f.replace(",", "")) for f in _FIGURE.findall(text or "") if len(f) <= _DIGITS_MOST + 5]
+
+
+# How people say a number, when they ask "what would a stack cost?".
+_NUMBER_WORDS = {word: n for n, word in enumerate(("two", "three", "four", "five", "six", "seven", "eight", "nine",
+                                                   "ten", "eleven", "twelve"), 2)}
+_NUMBER_WORDS.update({"twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "hundred": 100, "thousand": 1000,
+                      "dozen": 12, "stack": 250, "stacks": 250})
+_A_NUMBER_WORD = re.compile(rf"\b(?:{'|'.join(_NUMBER_WORDS)})\b", re.IGNORECASE)
+_IN_THOUSANDS = re.compile(r"\s?k\b", re.IGNORECASE)
+ASKED_FIGURES = 3           # of the person's own, worked with: more, and any figure at all comes of them
+_ASKED_READ = 500           # characters of their message read for them: what follows can be a file's
+_LINE_FIGURES = 40          # on a line with more, none are worked with one another: a pasted row, not an answer
+
+
+def _numbers_said(text: str) -> list[float]:
+    """The numbers of 2 or more somebody writes, in order, "a stack", "five"
+    and "50k" as well, but for those of a sum of coin."""
+    text = _COIN_SHORT.sub(" ", _THE_GAME_2.sub(" ", text or ""))
+    found = [(m.start(), n * (1000 if _IN_THOUSANDS.match(text, m.end()) else 1))
+             for m in _FIGURE.finditer(text) for n in _figures(m.group(0))]
+    found += [(m.start(), float(_NUMBER_WORDS[m.group(0).lower()])) for m in _A_NUMBER_WORD.finditer(text)]
+    return [n for _, n in sorted(found) if n >= 2]
+
+
+def _begun(asked: str) -> str:
+    """The first _ASKED_READ characters of their message, to a whole word
+    that isn't a number's ("63 go" of 63 gold)."""
+    asked = asked or ""
+    return asked if len(asked) <= _ASKED_READ else re.sub(r"(?:\d[\d,.]*\s*)?\S*\Z", "", asked[:_ASKED_READ])
+
+
+def _asked_figures(asked: str) -> list[float]:
+    """The first few numbers of the person's own words: "how far am I from
+    fractal level 100?", "five at 300 gold"."""
+    return _numbers_said(_begun(asked))[:ASKED_FIGURES]
+
+
+def unshown(said: str, sources, asked: str = "") -> list[str]:
     """What `said` gives that none of `sources` does: each sum of coin
     unsourced_coin finds, then each other figure none of theirs is (its
     commas aside), in order, once each. The 2 of Guild Wars 2 is none."""
-    made_up = unsourced_coin(said, sources)
+    made_up = unsourced_coin(said, sources, asked)
     theirs = {f.replace(",", "") for source in sources for f in _FIGURE.findall(source or "")}
     rest = _COIN_SUM.sub(" ", re.sub(r"[*_`]+", "", _THE_GAME_2.sub(" ", said or "")))
     for figure in _FIGURE.findall(rest):
@@ -402,57 +449,154 @@ _A_TIME = re.compile(r"\b\d{1,2}:\d{2}\b")
 _A_SHARE = re.compile(r"(?<![\d.,])(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?\s*(?:%|per ?cent\b)", re.IGNORECASE)
 
 
-def unsourced_counts(said: str, sources) -> list[str]:
+def unsourced_counts(said: str, sources, asked: str = "", answers=()) -> list[str]:
     """The counts `said` gives that none of `sources` does, in order, once
     each: figures of COUNT_LEAST or more, outside a sum of coin
     (unsourced_coin has those), a share ("15%") and a time of day, that no
-    source gives (commas aside) nor works out on one of its lines, two of
-    the line's figures added or one taken from another ("25 more" of "77
-    needed; 52 held"). The 2 of Guild Wars 2 is none. Told of 52 Mystic
-    Clovers held of the 77 Wages of Stars takes, Gemma 4 said 197 were
-    still needed, "the difference between the 250 required and the 52 you
-    currently hold" (the owner's checks, 20 December)."""
+    source gives (commas aside) nor is worked out:
+      - on one of its lines, two of the line's figures added or one taken
+        from another ("25 more" of "77 needed; 52 held");
+      - from a figure of theirs, in what they `asked`, and one of the turn's
+        tool `answers`: added, taken away or that many times ("13 to go", of
+        "how far am I from fractal level 100?" and "Fractal level: 87");
+      - as the sum of others `said` itself gives and a source has, two or
+        a few one after the other ("71 in all: 39 in Tyria and 32 in Cantha").
+    Never one line's figure less another's. The 2 of Guild Wars 2 is none.
+    Told of 52 Mystic Clovers held of the 77 Wages of Stars takes, Gemma 4
+    said 197 were still needed, "the difference between the 250 required
+    and the 52 you currently hold" (the owner's checks, 20 December)."""
     theirs: set[float] = set()
     for source in sources:
         for line in (source or "").splitlines():
-            figures = [float(f.replace(",", "")) for f in _FIGURE.findall(line)]
+            figures = _figures(line)
             theirs.update(figures)
-            for a, b in itertools.combinations(figures, 2):
-                theirs.update((a + b, abs(a - b)))
+            if len(figures) <= _LINE_FIGURES:
+                for a, b in itertools.combinations(figures, 2):
+                    theirs.update((a + b, abs(a - b)))
+    own = _asked_figures(asked)
+    if own:
+        wanted = {*own, *(a * b for a, b in itertools.combinations(own, 2))}
+        theirs |= wanted
+        for figure in {f for answer in answers for f in _figures(answer)}:
+            theirs.update(figure * a for a in own)
+            for a in wanted:
+                theirs.update((a + figure, abs(a - figure)))
     rest = re.sub(r"[*_`]+", "", _THE_GAME_2.sub(" ", said or ""))
     rest = _A_TIME.sub(" ", _A_SHARE.sub(" ", _COIN_SUM.sub(" ", rest)))
+    parts = [f for f in _figures(rest) if f in theirs][:_PARTS_MOST]
+    in_all = {a + b for a, b in itertools.combinations(parts, 2)}
+    in_all.update(sum(parts[i:j]) for i in range(len(parts)) for j in range(i + 3, len(parts) + 1))
     made_up: list[str] = []
     for figure in _FIGURE.findall(rest):
-        if float(figure.replace(",", "")) >= COUNT_LEAST and float(figure.replace(",", "")) not in theirs \
-                and figure not in made_up:
+        if figure not in made_up and any(n >= COUNT_LEAST and n not in theirs and n not in in_all
+                                         for n in _figures(figure)):
             made_up.append(figure)
     return made_up
 
 
-def unsourced_coin(said: str, sources) -> list[str]:
+# Figures of a reply that may be added up to another of it (unsourced_counts).
+_PARTS_MOST = 12
+# Sums of coin worked with (unsourced_coin), the latest shown first, and how
+# few there are where any two may be: of twenty prices, some two make any sum.
+_SUMS_MOST = 300
+_SUMS_FEW = 4
+_A_DATE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+
+
+# What a line of a tool's answer is of: "- Glob of Ectoplasm: 1,480 in all".
+_LINE_OF = re.compile(r"[\s*-]*([^\s:*-][^:\n]{1,80}):")
+
+
+def _counts_of(line: str) -> list[int]:
+    """The whole numbers from 2 to 100,000 of a line, but for a date's, a
+    time's and those of its sums of coin; none of one with too many."""
+    counts = _figures(_A_TIME.sub(" ", _A_DATE.sub(" ", _COIN_SHORT.sub(" ", line))))
+    return [int(n) for n in counts if 2 <= n <= 100_000 and n == int(n)] if len(counts) <= _LINE_FIGURES else []
+
+
+def _coin_by_line(sources) -> list[tuple[str, list[int], list[int]]]:
+    """Each line of `sources` that has a sum of coin, the latest first: what
+    it is of, its sums in copper, and the counts beside them (_counts_of),
+    or on a line of the same thing with none ("Mystic Coin: 187 in all");
+    no line after _SUMS_MOST sums."""
+    lines, held = [], 0
+    alike: dict[str, list[int]] = {}
+    for source in sources:
+        for line in (source or "").splitlines():
+            of = _LINE_OF.match(line)
+            if of and not _COIN_SHORT.search(line):
+                alike.setdefault(of.group(1).casefold(), []).extend(_counts_of(line)[:_LINE_FIGURES])
+    for source in reversed(list(sources)):
+        for line in reversed((source or "").splitlines()):
+            sums = [copper for _, copper, _, _ in coin_sums(line, shorthand=True)]
+            if not sums:
+                continue
+            of = _LINE_OF.match(line)
+            name = of.group(1).casefold() if of else ""
+            lines.append((name, sums, [*_counts_of(line), *alike.get(name, ())[:_LINE_FIGURES]]))
+            held += len(sums)
+            if held >= _SUMS_MOST:
+                return lines
+    return lines
+
+
+def unsourced_coin(said: str, sources, asked: str = "") -> list[str]:
     """The sums of coin `said` gives that none of `sources` does, nor is
-    worked out from them, in order, once each. Worked out: so many of one
-    (a number they say), two added or one taken from another, and, where
-    `said` speaks of fees, any of those less the trading post's. One rounded to its own last coin is
+    worked out from them, in order, once each. Worked out:
+      - so many of one, by a count on its own line or another of the same
+        item, in what they `asked`, or that `said` names and a source gives;
+        or its share of one, by a count on its own line ("27 silver apiece",
+        of "250 for 67 gold, 50 silver");
+      - two added, or one taken from another: on one line, or where `said`
+        or `asked` names one of them, or it is what their wallet holds, or
+        there are few in all (_SUMS_FEW);
+        and one `said` or `asked` names, taken from so many, by a count they
+        `asked` ("266 gold short", of five at 300);
+      - where `said` speaks of fees, any of those less the trading post's.
+    By any count with any price, and any two prices, three made-up sums in
+    four passed beside twenty listings. One rounded to its own last coin is
     given ("12 gold" for 12 gold, 34 silver; "13 gold" for 12 gold, 60
     silver), a rough one to its own roughness ("about 2,300 gold"), and
     the rest of the sum before it ("456 gold, along with 78 silver and 90
     copper"); "10 silver" for 4 gold, 10 silver is not (plans/21, the
     probe of Gemma 4)."""
-    known = [copper for source in sources for _, copper, _, _ in coin_sums(source, shorthand=True)]
-    counts = {n for source in sources for n in (int(f.replace(",", "")) for f in re.findall(r"\d[\d,]*", source or ""))
-              if 2 <= n <= 100_000}
-    worked = {*known, *(k * n for k in known for n in counts),
-              *(a + b for a, b in itertools.combinations(known, 2)),
-              *(abs(a - b) for a, b in itertools.combinations(known, 2))}
+    sums = coin_sums(said)
+    if not sums:
+        return []
+    lines = _coin_by_line(sources)
+    known = collections.Counter(copper for _, on_line, _ in lines for copper in on_line)
+    purse = {copper for name, on_line, _ in lines if name == "coin" for copper in on_line}
+    own = [int(n) for n in _asked_figures(asked) if n == int(n)]
+    own += [a * b for a, b in itertools.combinations(own, 2)]          # "two stacks"
+    shown = {n for source in sources for n in _numbers_said(source)}
+    named = {int(n) for n in _numbers_said(said)[:_LINE_FIGURES] if n <= 100_000 and n == int(n) and n in shown}
+    so_many = {k * n for k in known for n in own}
+    worked: set[float] = {*known, *so_many, *(k * n for k in known for n in named)}
+    for _, on_line, counts in lines:
+        on_line = on_line[:_LINE_FIGURES]
+        worked.update(k * n for k in on_line for n in counts)
+        worked.update(k / n for k in on_line for n in counts)
+        for a, b in itertools.combinations(on_line, 2):
+            worked.update((a + b, abs(a - b)))
+
+    def is_given(among: list, copper: int, near: float, rough: bool) -> bool:
+        first = bisect.bisect_right(among, copper - (near if rough else near / 2))
+        return first < len(among) and among[first] < copper + near
+
+    spoken = [*sums, *coin_sums(_begun(asked), shorthand=True)]
+    ones = list(known) if len(known) <= _SUMS_FEW else [
+        k for k in known if k in purse or any(is_given([k], copper, near, rough) for _, copper, near, rough in spoken)]
+    for a in ones:
+        for b in known:
+            if a != b or known[a] > 1:
+                worked.update((a + b, abs(a - b)))
+        worked.update(abs(total - a) for total in so_many)
     if _FEES_SAID.search(said or ""):
         worked |= {round(k * fee) for k in worked for fee in _AFTER_FEES}
-    worked = sorted(worked)
+    in_order = sorted(worked)
 
     def given(copper: int, near: float, rough: bool) -> bool:
-        first = bisect.bisect_right(worked, copper - (near if rough else near / 2))
-        return first < len(worked) and worked[first] < copper + near
-    sums = coin_sums(said)
+        return is_given(in_order, copper, near, rough)
     made_up: list[str] = []
     for i, (written, copper, near, rough) in enumerate(sums):
         if (written not in made_up and not given(copper, near, rough)
@@ -4266,12 +4410,13 @@ _STUCK = re.compile(
     r"|\b(?:try|look|check|ask) (?:it |that |them |for it )?(?:again|once more)\b"
     r"|\bdid (?:it|that|you) (?:work|fail|finish|find|get)\b|\bwhat (?:happened|went wrong)\b"
     r"|\b(?:unavailable|null)\b|\b(?:is|are) (?:it|you) (?:done|finished|ready|stuck)\b", re.IGNORECASE)
+_STUCK_READ = 2000      # characters of a message looked through for it: a long one of whys took a minute
 # Of a tool's data, not of a thing: "not available on the Trading Post" and
 # "you are still working toward Aurora" are answers.
 _WENT_WRONG = re.compile(
     r"\b(?:data|information|details?|results?|records?|entr(?:y|ies)|tools?|systems?|quer(?:y|ies)|requests?|"
     r"responses?|servers?|api|interface)\b[^.!?\n]{0,60}?\b(?:unavailable|inaccessible|uncooperative|unresponsive|"
-    r"not (?:\w+ )?available|return(?:s|ed|ing)? (?:nothing|no results?|an? (?:error|empty)))\b"
+    r"(?:not|(?:is|are|was|were)n['’]t) (?:\w+ )?available|return(?:s|ed|ing)? (?:nothing|no results?|an? (?:error|empty)))\b"
     r"(?! (?:on|at|from) )"
     r"|(?<=[\[(:])[\s*_]*(?:\w+ )?(?:unavailable|not available)\b(?! (?:on|at|from) )"
     r"|\bnull\b|\bno data\b|\bmalfunction\w*"
@@ -4280,16 +4425,44 @@ _ON_ITS_WAY = re.compile(
     r"\bI(?:['’]m| am)\b(?: \w+){0,3} awaiting\b"
     r"|\bI(?:['’]m| am)\b(?: \w+){0,2} (?:still|currently|presently)(?: \w+){0,2} (?:waiting|working|retrieving|"
     r"fetching|processing|gathering|querying|compiling|searching|looking|trying)\b"
-    r"|\b(?:one|a) moment,? (?:if you )?please\b|\bre-?quer(?:y|ying)\b|\bbear with me\b"
+    r"|\b(?:one|a) moment,? (?:if you )?(?:please|sir|madam|ma['’]am)\b|\bre-?quer(?:y|ying)\b|\bbear with me\b"
+    r"|\bI(?:['’]m| am) (?:\w+ )?working on it\b"
+    r"|\bI(?: shall| will|['’]ll) (?:\w+ )?(?:get|be|come) back to you\b"
     r"|\b(?:shall|will|['’]ll) (?:persevere|keep trying|report back|let you know|inform you|try (?:it )?again)\b"
     r"|\b(?:shall|will|['’]ll) (?:attempt|try) to (?:retrieve|fetch|query|access|coax|obtain|read)\b",
     re.IGNORECASE)
+# The commoner ways to say it, looked for only once a gw2 tool ran on the
+# turn, as nothing else can be meant then: ArenaNet down, a request timed out,
+# an error, what could not be reached (or can't be just now), their key
+# refused. Not what he can't do ("I cannot read your mail, sir"), nor prices
+# that are down, nor a World vs. World server that is ("down 2,000 points").
+_IS = r"(?:(?:is|are|was|were|may be|might be|must be|has been|have been)|(?:seems?|appears?)(?: to be)?)"
+_IT_FAILED = re.compile(
+    rf"\b(?:ArenaNet|servers?|API|connection)(?: (?:itself|currently|presently|still|just))? (?:{_IS}(?: \w+)? "
+    r"(?:down(?! (?:by|to|from|in|on)\b)(?![^.!?\n]{0,40}?(?:\d|\bpoints?\b|\bthousand\b))|offline|unreachable|not (?:responding|answering|reachable|cooperating)|"
+    r"having (?:\w+ )?(?:trouble|difficult(?:y|ies)|problems?|issues?))\b"
+    r"|(?:is|are|was|were)n['’]t (?:\w+ )?(?:responding|answering|reachable|cooperating)\b"
+    r"|did(?: not|n['’]t) (?:respond|answer)\b|(?:does|do|would)(?: not|n['’]t) respond\b)"
+    r"|\btimed[- ]out\b"
+    r"|\ban? (?:\w+ )?error (?:has )?(?:occurred|came back)\b"
+    r"|\b(?:ran|run|running) into (?:an? |some )?(?:\w+ )?(?:errors?|trouble|difficult(?:y|ies)|problems?|snag)\b"
+    r"|\b(?:encountered|met with) (?:an? |some )?(?:\w+ )?(?:errors?|difficult(?:y|ies)|problems?|snag)\b"
+    r"|\bI (?:could not|couldn['’]t|was (?:unable|not able) to|wasn['’]t able to|(?:have )?failed to|have been unable to) "
+    r"(?:\w+ )?(?:retrieve|reach|load|fetch|access|read|obtain|connect)\b"
+    r"(?![^.!?\n]{0,80}?\b(?:guilds?|e-?mails?|mail|no tool|tools? of mine)\b)"
+    r"|\bI (?:am unable to|cannot|can['’]t) (?:\w+ )?(?:retrieve|reach|load|fetch|access|read|obtain)\b"
+    r"(?![^.!?\n]{0,80}?\b(?:guilds?|e-?mails?|mail|no tool|tools? of mine)\b)"
+    r"[^.!?\n]{0,60}?\b(?:just now|right now|at (?:the moment|present|this time)|currently|presently)\b"
+    r"|\byour (?:\w+ ){0,2}key\b[^.!?\n]{0,40}?\b(?:invalid|expired|rejected|revoked|refused|not (?:valid|accepted|working)|"
+    r"(?:is|was)n['’]t (?:valid|accepted|working)|no longer (?:valid|works?)|lacks|does(?: not|n['’]t) (?:allow|permit))\b"
+    r"|\b(?:tools?|quer(?:y|ies)|requests?|calls?) (?:\w+ )?(?:came back empty|failed)\b", re.IGNORECASE)
 # How a tool says that ArenaNet, its data or their key can't answer: every
 # one's words (tests/test_gw2_templates.py), and none of an answer's, "no
 # team just now", nor an item "ArenaNet does not name".
 _A_TOOL_FAILED = re.compile(
     r"\bArenaNet(?:'s API)? (?:isn't|doesn't|couldn't|could not|is failing|has refused)\b|\bpublic dailies just now\b"
     r"|\b(?:your|usable Guild Wars 2) key\b|\b(?:can't|couldn't) be read\b|\bI can't (?:plan|tell)\b"
+    r"|\bNothing is shown for\b|\bgives no price\b"
     r"|\bstill putting together\b|\bnot complete yet\b|\bfailed\b|\berrors?\b|\btimed out\b", re.IGNORECASE)
 
 
@@ -4302,16 +4475,19 @@ def asks_if_stuck(text, in_talk: bool) -> bool:
     """Whether `text` asks what went wrong, or whether he is done, where
     Guild Wars 2 is the talk (or is named)."""
     return (isinstance(text, str) and (in_talk or bool(_THE_GAME.search(text)))
-            and bool(_STUCK.search(text)))
+            and bool(_STUCK.search(text[:_STUCK_READ])))
 
 
-def unsaid_excuses(said: str, sources) -> list[str]:
+def unsaid_excuses(said: str, sources, ran: bool = False) -> list[str]:
     """What `said` says went wrong with a tool, or is on its way, as it
     writes it, each kind once: none where one of `sources`, the tools'
-    answers of the turn, says that something did."""
+    answers of the turn, says that something did. `ran`: a gw2 tool ran on
+    the turn, so its commoner words count too (_IT_FAILED)."""
     if any(says_it_failed(source) for source in sources):
         return []
-    hits = (words.search(said or "") for words in (_WENT_WRONG, _ON_ITS_WAY))
+    hits = [words.search(said or "") for words in (_WENT_WRONG, _ON_ITS_WAY)]
+    if ran and not hits[0]:
+        hits[0] = _IT_FAILED.search(said or "")
     return [hit.group(0).strip(" *_\n") for hit in hits if hit]
 
 

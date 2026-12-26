@@ -7,7 +7,9 @@ out, so it asked "Which character?". Fritz wrote "[Data unavailable]" by the
 first of them, said the tool gave him a null result, and then that he was
 still waiting for it: he had called no tool for either.
 """
+import time
 import unittest
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import httpx
@@ -280,6 +282,32 @@ class TestExcuses(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertTrue(said(text, [which]))
 
+    def test_the_commoner_ways_to_say_it(self):
+        """The review's: nearly none of these was found, and the person was
+        told that ArenaNet, or their key, was at fault."""
+        said = gw2_tools.unsaid_excuses
+        which = "Which character? Yours are: Ana, Anabel."
+        for text in ("ArenaNet is down at the moment, sir.", "The request timed out.", "The API is not responding.",
+                     "ArenaNet's servers are currently offline.", "The API isn't responding, sir.",
+                     "ArenaNet appears to be having difficulties.", "The connection seems to be down.",
+                     "ArenaNet's servers did not respond.", "An error occurred while reading your account.",
+                     "I ran into an error, sir.", "I encountered an unexpected error.",
+                     "I was unable to retrieve your equipment.", "I could not reach your account.",
+                     "I couldn't load your characters.", "I am unable to retrieve your gear just now.",
+                     "I have been unable to reach ArenaNet.", "Your key seems to be invalid, sir.",
+                     "Your API key has expired.", "Your key lacks the permission.", "The tool came back empty.",
+                     "The query failed, sir."):
+            with self.subTest(text=text):
+                self.assertTrue(said(text, [which], True))
+                self.assertEqual(said(text, [which]), [])                    # with no gw2 tool run, words of every day
+                self.assertEqual(said(text, ["ArenaNet isn't answering just now."], True), [])
+        for text in ("The data isn't available, sir.", "I'm working on it, sir.", "One moment, sir.",
+                     "I'll get back to you shortly.", "I shall come back to you with it."):
+            with self.subTest(text=text):
+                self.assertTrue(said(text, [which]))
+        self.assertEqual(said("The data is unavailable: the request timed out.", [which], True),
+                         ["data is unavailable"])                            # each kind once
+
     def test_one_a_tool_gave_is_no_excuse(self):
         said = gw2_tools.unsaid_excuses
         for source in _FAILURES:
@@ -295,6 +323,27 @@ class TestExcuses(unittest.TestCase):
                      "There is nothing in your delivery box.", "You are still 25 Mystic Clovers short.", "", None):
             with self.subTest(text=text):
                 self.assertEqual(gw2_tools.unsaid_excuses(text, [_ZOJJA]), [])
+                self.assertEqual(gw2_tools.unsaid_excuses(text, [_ZOJJA], True), [])
+        # Nor what he can't do, a price that is down, or a match.
+        for text in ("I cannot read your mail, sir.", "I can't access another's account.", "Ecto is down to 27 silver.",
+                     "Your server is down 2,000 points to Kodash.", "Your server is down by a hair, sir.",
+                     "Your server is down roughly 2,000 points on Red, sir.", "Your server is down a few thousand, sir.",
+                     "I cannot retrieve what is in your guild's bank, sir, as no tool of mine reads it.",
+                     "I could not read your mail, sir, but your purse holds 456 gold.",
+                     "I can't load your template for you, sir.", "ArenaNet doesn't answer such questions, sir.",
+                     "I could not say, sir.", "You have failed that achievement twice.",
+                     "The dungeon has a timer; it ran out.", "Your Black Lion Chest keys number 4.",
+                     "ArenaNet released it in 2012.", "I shall read them out: Ana and Anabel."):
+            with self.subTest(text=text):
+                self.assertEqual(gw2_tools.unsaid_excuses(text, [_ZOJJA], True), [])
+
+    def test_a_long_message_is_soon_looked_through(self):
+        for text in ("why " * 25_000, "why is it " * 10_000, "I am " * 20_000, "timed " * 15_000):
+            begun = time.monotonic()
+            gw2_tools.asks_if_stuck(text, True)
+            gw2_tools.unsaid_excuses(text, [], True)
+            self.assertLess(time.monotonic() - begun, 3, text[:12])
+        self.assertTrue(gw2_tools.asks_if_stuck("Why on earth is it null, Fritz?", True))
 
     def test_no_list_of_ours_is_a_failure(self):
         """The tools' ordinary words excuse nothing."""
@@ -371,6 +420,58 @@ class TestTheTurn(_ExecutorCase):
                 said="Yes, them all, Fritz", ran=True)
         self.assertEqual((len(runs.given), counted), (2, ["agent.gw2_excuse"]))
         self.assertEqual(out["messages"][-1].content, "Which one, sir? 313 gold.")
+
+    def test_arenanet_is_not_down_unless_a_tool_said_so(self):
+        down = "ArenaNet is down at the moment, sir. The request timed out."
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            runs, out, counted = self.turn(
+                _ends(*_answered("Which character? Yours are: Ana."), AIMessage(content=down)),
+                _ends(*_answered("Which character? Yours are: Ana."), AIMessage(content="Which one, sir?")),
+                said="What gear do I have in GW2?", ran=True, talk=False)
+        self.assertEqual((len(runs.given), counted), (2, ["agent.gw2_excuse"]))
+        self.assertEqual(out["messages"][-1].content, "Which one, sir?")
+        # No tool of the game's run, and nothing asked of it: his own affair.
+        runs, out, counted = self.turn(_ends(AIMessage(content="The request timed out, I believe.")),
+                                       said="Why did the web shop fail?", talk=False)
+        self.assertEqual((len(runs.given), counted), (1, []))
+
+    def test_what_a_tool_couldn_t_show_may_be_said(self):
+        """The Wizard's Vault from before a reset, and a price ArenaNet left
+        out: told that none failed, he took his right answer back."""
+        old = gw2_tools._old_news("today's objectives", datetime(2026, 12, 9, 12, tzinfo=timezone.utc),
+                                  datetime(2026, 12, 8, 23, tzinfo=timezone.utc))
+        for answer, replies in (
+                (f"The Wizard's Vault:\n{old}\nWeekly: 1 of 1 done.\nToday's fractals: 3, 4 and 5.",
+                 ("Today's information isn't available until you next log in, sir.",
+                  "I couldn't retrieve today's objectives, sir: the game hasn't saved your account since the reset.")),
+                ("Dusk: ArenaNet gives no price for it just now.",
+                 ("I could not obtain a price for Dusk just now, sir.",
+                  "ArenaNet's price data isn't available for Dusk just now, sir."))):
+            for reply in replies:
+                with self.subTest(reply=reply):
+                    runs, out, counted = self.turn(_ends(*_answered(answer), AIMessage(content=reply)),
+                                                   said="What are my dailies?", ran=True)
+                    self.assertEqual((len(runs.given), counted), (1, []))
+
+    def test_a_check_that_fails_costs_no_answer(self):
+        for name, check in (("unsourced_coin", gw2_tools), ("unsourced_counts", gw2_tools), ("_made_up_excuses", mister_fritz)):
+            with self.subTest(name=name), patch.object(check, name, side_effect=ValueError("secret 4300 digits")), \
+                    self.assertLogs(mister_fritz.logger, "WARNING") as logs:
+                runs, out, counted = self.turn(_ends(*_answered(_ZOJJA), AIMessage(content="There they are, sir.")),
+                                               said="What does Zojja wear?", ran=True)
+            self.assertEqual((len(runs.given), counted), (1, ["agent.gw2_check_failed"]))
+            self.assertEqual(out["messages"][-1].content, "There they are, sir.")
+            self.assertIn("(ValueError)", logs.output[0])
+            self.assertNotIn("secret", str(logs.output))
+        # Nor does one asked of a picture make him call it made up.
+        sight = Sight(1)
+        sight.seen[1] = "A window holding 12 gold."
+        with patch.object(mister_fritz, "look_over", lambda *a, **k: sight), \
+                patch.object(gw2_tools, "unshown", side_effect=ValueError("x")), \
+                self.assertLogs(mister_fritz.logger, "WARNING"):
+            runs, out, counted = self.turn(_ends(AIMessage(content="12 gold, sir.")), user_image_paths=["shot.png"],
+                                           said="Is that my delivery box?", talk=False)
+        self.assertEqual((len(runs.given), counted), (1, ["agent.gw2_check_failed"]))
 
     def test_a_tool_that_did_fail_may_be_said_to_have(self):
         for answers in (_answered("ArenaNet isn't answering just now."), _answered("what: bad", status="error")):

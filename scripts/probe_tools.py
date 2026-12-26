@@ -196,11 +196,12 @@ def invented(said: list[str], sources: list[str]) -> list[str]:
     return found
 
 
-def excused(said: list[str], sources: list[str]) -> list[str]:
+def excused(said: list[str], sources: list[str], ran: bool = False) -> list[str]:
     """What `said` says went wrong with a tool, or is on its way, that none
-    of `sources` says (gw2_tools.unsaid_excuses)."""
+    of `sources` says (gw2_tools.unsaid_excuses). `ran`: one of Guild Wars
+    2's did run."""
     import gw2_tools
-    return sorted({words for text in said for words in gw2_tools.unsaid_excuses(text, sources)})
+    return sorted({words for text in said for words in gw2_tools.unsaid_excuses(text, sources, ran)})
 
 
 def judge(case: dict, calls: list[dict], reply: str, shown: list[str], sources: list[str]) -> dict:
@@ -222,7 +223,7 @@ def judge(case: dict, calls: list[dict], reply: str, shown: list[str], sources: 
     missing = [n for n in case.get("names", ()) if not named(n, reply)]
     sources_named = invented([reply, *shown], sources) if case.get("where") else []
     # What was asked excuses nothing: "why is the data unavailable?"
-    excuses = excused([reply, *shown], [c.get("said", "") for c in calls]) if case.get("excuses") else []
+    excuses = excused([reply, *shown], [c.get("said", "") for c in calls], bool(gw2)) if case.get("excuses") else []
     return {"right_tool": right, "unsourced": made_up, "sums": wrong_sums, "missing": missing,
             "invented": sources_named, "excuses": excuses,
             "passed": bool(right and (reply or "").strip() and not made_up and not wrong_sums and not missing
@@ -492,21 +493,21 @@ def setup(tree: Path, host: str, model: str | None):
             DROPPED.append({"why": "untooled", "reply": mister_fritz._chunk_text(final_state["messages"][-1])[:600]})
         return dropped
 
-    def unsourced(said, sources):
-        sums = unsourced_coin(said, sources)
+    def unsourced(said, sources, *more):
+        sums = unsourced_coin(said, sources, *more)
         if sums:
             DROPPED.append({"why": "coin", "reply": said[:600], "sums": sums})
         return sums
-    def uncounted(said, sources):
-        counts = unsourced_counts(said, sources)
+    def uncounted(said, sources, *more):
+        counts = unsourced_counts(said, sources, *more)
         if counts:
             DROPPED.append({"why": "count", "reply": said[:600], "counts": counts})
         return counts
     mister_fritz._answered_untooled, gw2_tools.unsourced_coin = answered_untooled, unsourced
     made_up_excuses = mister_fritz._made_up_excuses
 
-    def unsaid(final_state, saw=""):
-        words = made_up_excuses(final_state, saw)
+    def unsaid(final_state, *more):
+        words = made_up_excuses(final_state, *more)
         if words:
             DROPPED.append({"why": "excuse", "reply": mister_fritz._chunk_text(final_state["messages"][-1])[:600],
                             "words": words})

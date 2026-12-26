@@ -1352,14 +1352,15 @@ GW2_UNTOOLED = ("(A note from the system, not the person: you answered without c
 # {sums} names each, quoted.
 GW2_COIN = ("(A note from the system, not the person: your answer gave {sums}, which no tool's answer gives, "
             "nor anything said. Answer again as if for the first time, from what the tools said, each sum of "
-            "coin whole as they wrote it, and say nothing of this note nor of any answer before.)")
+            "coin whole as they wrote it, one you work out with those it comes of, and say nothing of this "
+            "note nor of any answer before.)")
 # As GW2_COIN, for a reply that gave a count no tool's answer gives
 # (gw2_tools.unsourced_counts): {figures} names each, quoted, its sums of
 # coin no tool gave among them.
 GW2_FIGURES = ("(A note from the system, not the person: your answer gave {figures}, which no tool's answer "
                "gives, nor anything said. Answer again as if for the first time, from what the tools said, each "
-               "count and each sum of coin as they wrote it, and say nothing of this note nor of any answer "
-               "before.)")
+               "count and each sum of coin as they wrote it, one you work out with those it comes of, and say "
+               "nothing of this note nor of any answer before.)")
 # Said for a turn asking where something in the game comes from
 # (gw2_tools.asks_where_from), and to a model whose reply named a source no
 # tool's answer names (gw2_tools.unsourced_sources), once (executor), with
@@ -1466,11 +1467,22 @@ def _what_it_was_shown(final_state) -> tuple[str, list[str]] | None:
     return _chunk_text(messages[-1]), sources
 
 
-def _unsourced_coin(final_state) -> list[str]:
-    """The sums of coin in that reply that nothing it was shown gives
-    (gw2_tools.unsourced_coin)."""
+def _found(check, *given, otherwise=()):
+    """What `check` finds wrong with a reply, or `otherwise` (nothing)
+    where it fails itself: a check never costs them the answer."""
+    try:
+        return check(*given)
+    except Exception as e:  # noqa: BLE001 - see above
+        METRICS.increment("agent.gw2_check_failed")
+        logger.warning("a check of a Guild Wars 2 reply failed (%s); it finds nothing", type(e).__name__)
+        return otherwise
+
+
+def _unsourced_coin(final_state, asked: str = "") -> list[str]:
+    """The sums of coin in that reply that nothing it was shown gives, nor
+    what they `asked` with it (gw2_tools.unsourced_coin)."""
     shown = _what_it_was_shown(final_state)
-    return [] if shown is None else gw2_tools.unsourced_coin(*shown)
+    return [] if shown is None else gw2_tools.unsourced_coin(*shown, asked)
 
 
 def _unsourced_sources(final_state) -> list[str]:
@@ -1498,17 +1510,19 @@ def _a_tool_failed(final_state) -> bool:
     return any(m.status == "error" or gw2_tools.says_it_failed(_chunk_text(m)) for m in _answers_since_them(final_state))
 
 
-def _made_up_excuses(final_state, saw: str = "") -> list[str]:
+def _made_up_excuses(final_state, saw: str = "", ran: bool = False) -> list[str]:
     """What that reply says went wrong, or is on its way, that no tool's
-    answer since the person's turn says (gw2_tools.unsaid_excuses). None
-    where a tool did fail on it, or something had in the pictures that came
-    with it (`saw`, what he saw in them)."""
+    answer since the person's turn says (gw2_tools.unsaid_excuses; `ran`: one
+    of Guild Wars 2's did run). None where a tool did fail on it, or
+    something had in the pictures that came with it (`saw`, what he saw in
+    them)."""
     messages = (final_state or {}).get("messages") or []
     if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls or _a_tool_failed(final_state):
         return []
-    if gw2_tools.says_it_failed(saw) or gw2_tools.unsaid_excuses(saw, []):
+    if gw2_tools.says_it_failed(saw) or gw2_tools.unsaid_excuses(saw, [], ran):
         return []
-    return gw2_tools.unsaid_excuses(_chunk_text(messages[-1]), [_chunk_text(m) for m in _answers_since_them(final_state)])
+    return gw2_tools.unsaid_excuses(_chunk_text(messages[-1]),
+                                    [_chunk_text(m) for m in _answers_since_them(final_state)], ran)
 
 
 def _unread_stats(final_state, asked: str) -> list[str]:
@@ -1525,26 +1539,28 @@ def _unread_stats(final_state, asked: str) -> list[str]:
     return gw2_stats.unread(asked, _chunk_text(messages[-1]), [_chunk_text(m) for m in answers])
 
 
-def _unsourced_counts(final_state) -> list[str]:
-    """The counts in that reply that nothing it was shown gives
-    (gw2_tools.unsourced_counts)."""
+def _unsourced_counts(final_state, asked: str = "") -> list[str]:
+    """The counts in that reply that nothing it was shown gives, nor what
+    they `asked` with a tool's answer since (gw2_tools.unsourced_counts)."""
     shown = _what_it_was_shown(final_state)
-    return [] if shown is None else gw2_tools.unsourced_counts(*shown)
+    return [] if shown is None else gw2_tools.unsourced_counts(
+        *shown, asked, [_chunk_text(m) for m in _answers_since_them(final_state)])
 
 
-def _unshown(final_state) -> list[str]:
+def _unshown(final_state, asked: str = "") -> list[str]:
     """The sums of coin and other figures in that reply that nothing it
-    was shown gives (gw2_tools.unshown)."""
+    was shown gives, nor what they `asked` with it (gw2_tools.unshown)."""
     shown = _what_it_was_shown(final_state)
-    return [] if shown is None else gw2_tools.unshown(*shown)
+    return [] if shown is None else gw2_tools.unshown(*shown, asked)
 
 
-def _read_off(final_state, saw: str) -> bool:
+def _read_off(final_state, saw: str, asked: str = "") -> bool:
     """Whether that reply gives a figure of those in the pictures that came
     with the person's turn (`saw`, what he saw in them), and none it wasn't
-    shown. One that gives no figure ("You have none, sir") may be made up."""
+    shown, nor works out from what they `asked`. One that gives no figure
+    ("You have none, sir") may be made up."""
     shown = _what_it_was_shown(final_state)
-    return (shown is not None and not _unshown(final_state)
+    return (shown is not None and not _unshown(final_state, asked)
             and len(gw2_tools.unshown(shown[0], [saw])) < len(gw2_tools.unshown(shown[0], [])))
 
 
@@ -2464,12 +2480,13 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # one read off a picture that came with it (_read_off).
     # _answered_untooled comes last, so it is asked only of a reply then
     # asked again: scripts/probe_tools.py keeps what it finds as dropped.
+    their_words = _chunk_text(messages[-1]) if messages else ""
     stopped = cancel_event is not None and cancel_event.is_set()
     gw2_asked_again = False
     if (gw2_sure and not asked_again and not interrupted and not stopped
             and not bound_hit and not turn_flags.gw2_ran
-            and not (turn_flags.gw2_in_view and not gw2_by_name and not _unshown(final_state))
-            and not (saw and _read_off(final_state, saw))
+            and not (turn_flags.gw2_in_view and not gw2_by_name and not _found(_unshown, final_state, their_words))
+            and not (saw and _found(_read_off, final_state, saw, their_words, otherwise=True))
             and _answered_untooled(final_state)):
         gw2_asked_again = True
         METRICS.increment("agent.gw2_untooled")
@@ -2507,7 +2524,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # stopped, nor once a tool not of Guild Wars 2 let the reply go.
     stopped = cancel_event is not None and cancel_event.is_set()
     named = ([] if not gw2_where or asked_again or gw2_asked_again or stopped or bound_hit
-             or not (turn_flags.gw2_ran or _no_tool_since_them(final_state)) else _unsourced_sources(final_state))
+             or not (turn_flags.gw2_ran or _no_tool_since_them(final_state)) else _found(_unsourced_sources, final_state))
     if named:
         METRICS.increment("agent.gw2_where")
         logger.warning("the model named %d source(s) no tool gave; asked once more", len(named))
@@ -2563,15 +2580,15 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # another, and read into that what it had made up.
     stopped = cancel_event is not None and cancel_event.is_set()
     fresh = not (asked_again or gw2_asked_again or named or stopped or bound_hit)
-    excuses = (_made_up_excuses(final_state, saw)
+    excuses = (_found(_made_up_excuses, final_state, saw, turn_flags.gw2_ran)
                if fresh and not gw2_failed
-               and (turn_flags.gw2_ran or ((gw2_stuck or gw2_topics) and _no_tool_since_them(final_state))) else [])
-    unread_stats = (_unread_stats(final_state, _chunk_text(messages[-1]))
+               and (turn_flags.gw2_ran or ((gw2_stuck or gw2_sure) and _no_tool_since_them(final_state))) else [])
+    unread_stats = (_found(_unread_stats, final_state, their_words)
                     if (fresh or (gw2_asked_again and not (stopped or bound_hit or named))) and turn_flags.gw2_ran
                     and not excuses and any(name == "gw2_stats" for name, _ in gw2_topics) else [])
     checked = fresh and turn_flags.gw2_ran and not excuses and not unread_stats
-    wrong = _unsourced_coin(final_state) if checked else []
-    counts = _unsourced_counts(final_state) if checked else []
+    wrong = _found(_unsourced_coin, final_state, their_words) if checked else []
+    counts = _found(_unsourced_counts, final_state, their_words) if checked else []
     if excuses or unread_stats or wrong or counts:
         kind = "excuse" if excuses else "stats" if unread_stats else "count" if counts else "coin"
         ran = turn_flags.gw2_ran

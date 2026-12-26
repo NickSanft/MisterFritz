@@ -265,6 +265,28 @@ class TestTheTurn(_ExecutorCase):
         self.turn(_ends(*_TOOL, AIMessage(content=_READ)), turn_flags=flags)
         self.assertTrue(flags.gw2_topic)
 
+    def test_said_cold_an_excuse_is_no_affair_of_the_game_s(self):
+        runs, _, counted = self.turn(_ends(AIMessage(content="One moment, sir. In spring, as a rule.")),
+                                     said="How do I prune a laurel hedge?")
+        self.assertEqual(len(runs.given), 1)
+        self.assertNotIn("agent.gw2_excuse", counted)
+
+    def test_the_number_they_asked_about_is_worked_with(self):
+        """"How far am I from fractal level 100?": 13 is in no tool's answer,
+        and his right one was dropped."""
+        level = [AIMessage(content="", tool_calls=[{"name": "gw2_account", "args": {"what": "progress"}, "id": "c"}]),
+                 ToolMessage(content="Fractal level: 87", name="gw2_account", tool_call_id="c")]
+        flags = mister_fritz._TurnFlags()
+        flags.gw2_ran = True
+        for said, before in (("How far am I from fractal level 100?", ()),
+                             ("How far am I from fractal level 100?", [HumanMessage(content="3" * 5000, id="p0"),
+                                                                      AIMessage(content="Pi, sir.", id="p1")])):
+            with self.subTest(before=bool(before)):
+                runs, out, counted = self.turn(_ends(*level, AIMessage(content="You are at 87: 13 levels to go.")),
+                                               said=said, before=before, turn_flags=flags)
+                self.assertEqual((len(runs.given), out["messages"][-1].content), (1, "You are at 87: 13 levels to go."))
+                self.assertFalse([c for c in counted if c.startswith("agent.gw2_")])
+
     def test_the_next_day_s_questions_are_not_of_it(self):
         """Within the hour a weak word is told of; after it, "how many eggs
         do I have left?" is about eggs. And with other things said since, one
@@ -435,6 +457,7 @@ class TestTheTurn(_ExecutorCase):
         said = "Is that more than 10 gold?"
         for asked, reply in ((said, "Indeed, sir: 12 gold, 34 silver and 56 copper, and 6 items besides."),
                              (said, "It is, by a margin of two gold."), (said, "It is: 2 gold more than 10 gold."),
+                             ("How much gold would 3 of those hold?", "37 gold, 3 silver and 68 copper, sir."),
                              ("Is that more than 10 gold in Guild Wars 2?", "It is, sir.")):    # the game is no part
             with self.subTest(stands=(asked, reply)):
                 runs, out, counted = self.turn(ends(in_view, asked, reply), said=asked, before=in_view)

@@ -6,9 +6,11 @@ one the tool said. A reply after a Guild Wars 2 tool's call waits until it
 is whole, and one giving a sum of coin nothing it was shown gives is asked
 once more, never shown.
 """
-from unittest.mock import patch
-
+import random
+import re
+import time
 import unittest
+from unittest.mock import patch
 
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
 
@@ -65,6 +67,65 @@ class TestUnsourcedCounts(unittest.TestCase):
         self.assertEqual(counts("129 in all.", ["77 needed; 52 held"]), [])              # added
         self.assertEqual(counts("You need 25 more.", ["77 needed", "52 held"]), ["25"])  # not across lines
         self.assertEqual(counts("You need 25 more.", ["77 needed\n52 held"]), ["25"])
+
+    def test_with_the_number_they_asked_about(self):
+        counts = gw2_tools.unsourced_counts
+        for asked, answer, said in (
+                ("How far am I from fractal level 100?", "Fractal level: 87", "You are at 87, sir: 13 levels to go."),
+                ("Could I buy 100 with my laurels?", "Laurel: 87", "13 short, sir."),
+                ("Is it enough ecto for 3 at 500 each?", "Glob of Ectoplasm: 1,480",
+                 "You need 1,500, sir: 20 short."),
+                ("Have I two stacks of ore?", "Mithril Ore: 612", "Yes, and 112 to spare."),
+                ("Enough clovers for five, at 77 each?", "Mystic Clover: 300", "385 are needed: 85 more."),
+                ("What if I got a dozen a day for 4 days?", "Laurel: 87", "48 more, sir: 135 in all.")):
+            with self.subTest(asked=asked):
+                self.assertEqual(counts(said, [asked, answer], asked, [answer]), [])
+                self.assertTrue(counts(said, [asked, answer]))
+        # In thousands, as players write them.
+        for asked, answer, said in (("I want 50k karma, how much more?", "Karma: 38,000", "You need 12,000 more karma."),
+                                    ("is 1.5k ecto enough?", "Glob of Ectoplasm: 1,480", "20 short, sir.")):
+            self.assertEqual(counts(said, [asked, answer], asked, [answer]), [], asked)
+        asked, price = "can I afford 1k ectos?", "Glob of Ectoplasm: sells from 27 silver, 40 copper each"
+        self.assertEqual(gw2_tools.unsourced_coin("They come to 274 gold.", [asked, price], asked), [])
+        # Not with what was said before, nor of the numbers far down a message.
+        self.assertEqual(counts("13 to go", ["Fractal level: 87"], "from level 100?", []), ["13"])
+        self.assertEqual(counts("13 to go", ["Level: 87"], "x" * 600 + " from level 100?", ["Level: 87"]), ["13"])
+        many = "Of 40, 50, 60 and 100, which is nearest?"
+        self.assertEqual(counts("13 to go", [many, "Level: 87"], many, ["Level: 87"]), ["13"])
+        # The slip it was made for stands out still, whatever was asked.
+        self.assertEqual(counts("You still require 197 Mystic Clovers.", [self.PLAN], "How many clovers do I need?",
+                                [self.PLAN]), ["197"])
+
+    def test_the_sum_of_what_he_names(self):
+        counts = gw2_tools.unsourced_counts
+        points = ["- Central Tyria: 39 to spend\n- End of Dragons: 32 to spend\n- Path of Fire: 11 to spend"]
+        self.assertEqual(counts("71 in all: 39 in Tyria and 32 in Cantha.", points), [])
+        self.assertEqual(counts("39, 32 and 11: 82 in all.", points), [])
+        self.assertEqual(counts("You have 71 to spend, sir.", points), ["71"])
+        self.assertEqual(counts("70 in all: 39 in Tyria and 32 in Cantha.", points), ["70"])
+        # Nor one line's less another's: that is how 197 came about.
+        self.assertEqual(counts("28 more: 39 there and 11 here.", points), ["28"])
+
+    def test_a_long_row_is_worked_out_with_nothing(self):
+        for held, made_up in ((40, []), (41, ["2,001"])):
+            row = " ".join(str(n) for n in range(1000, 1000 + held))
+            self.assertEqual(gw2_tools.unsourced_counts("2,001 of them", [row]), made_up)
+
+    def test_a_row_of_numbers(self):
+        """5,000 digits of pi, or a table with no spaces: Python reads no
+        number of over 4,300 digits, and the turn failed, and so each after it."""
+        row = ",".join(str(n) for n in range(1000, 5000))
+        for pasted in ("3" * 5000, row, row.replace(",", " "), "3" * 400 + " gold", "1." + "3" * 5000 + " gold",
+                       "7" * 5000 + " gold", " ".join(f"{n} gold" for n in range(1, 3000))):
+            with self.subTest(pasted=pasted[:20]):
+                begun = time.monotonic()
+                sources = [pasted, "Laurel: 87"]
+                self.assertEqual(gw2_tools.unsourced_counts("87 laurels, sir.", sources, pasted, sources), [])
+                self.assertEqual(gw2_tools.unsourced_coin("It costs 5,000 gold, sir.", sources, pasted), ["5,000 gold"])
+                gw2_tools.unshown("87 laurels, and 5 gold.", sources, pasted)
+                gw2_tools.unsourced_counts(pasted, sources, pasted, sources)
+                gw2_tools.unsourced_coin(pasted, ["5 gold"], pasted)
+                self.assertLess(time.monotonic() - begun, 10)
 
     def test_what_is_no_count_of_its_own(self):
         counts = gw2_tools.unsourced_counts
@@ -182,7 +243,8 @@ class TestCoinSums(unittest.TestCase):
                      "less the tax: 5 gold, 73 silver, 75 copper", "the TP's cut leaves 36 gold, 90 silver",
                      "after the trading post, 22 silver, 95 copper", "less the listing fee, 25 silver, 65 copper"):
             with self.subTest(said=said):
-                self.assertEqual(gw2_tools.unsourced_coin(said, ["What would 251 cost?", _LISTED]), [])
+                asked = "What would 251 cost?"
+                self.assertEqual(gw2_tools.unsourced_coin(said, [asked, _LISTED], asked), [])
         # Less fees only where they are spoken of.
         self.assertEqual(gw2_tools.unsourced_coin("22 silver, 95 copper", [_LISTED]), ["22 silver, 95 copper"])
         self.assertEqual(gw2_tools.unsourced_coin("12 gold", ["13 gold"]), ["12 gold"])
@@ -190,9 +252,95 @@ class TestCoinSums(unittest.TestCase):
         # Nor is the slip of a sum worked out.
         self.assertEqual(gw2_tools.unsourced_coin("10 at 10 silver", ["2026-12-05: 12 sold", _LISTED]), ["10 silver"])
         self.assertEqual(gw2_tools.unsourced_coin("54 silver", ["27 silver", "the 1 of them"]), ["54 silver"])
-        self.assertEqual(gw2_tools.unsourced_coin("54 silver", ["27 silver", "the 2 of them"]), [])
+        # So many of one: on its line, asked about, or said with it.
+        self.assertEqual(gw2_tools.unsourced_coin("54 silver", ["27 silver", "the 2 of them"]), ["54 silver"])
+        self.assertEqual(gw2_tools.unsourced_coin("54 silver", ["27 silver each, the 2 of them"]), [])
+        for said in ("54 silver for the 2", "The two of them: 54 silver"):
+            self.assertEqual(gw2_tools.unsourced_coin(said, ["27 silver", "the 2 of them"]), [], said)
+            self.assertEqual(gw2_tools.unsourced_coin(said, ["27 silver"]), ["54 silver"], said)      # who says 2?
         self.assertEqual(gw2_tools.unsourced_coin("10 gold", ["1 copper, 100,001 of them"]), ["10 gold"])
         self.assertEqual(gw2_tools.unsourced_coin("10 gold", ["1 copper, 100,000 of them"]), [])
+
+    def test_what_a_stack_would_cost(self):
+        coin = gw2_tools.unsourced_coin
+        ecto = "Glob of Ectoplasm: sells at 27 silver, 14 copper"
+        for asked, said in (("What would a stack of ecto cost?", "67 gold, 85 silver"),
+                            ("What would two stacks of ecto cost?", "135 gold, 70 silver"),
+                            ("and a dozen?", "3 gold, 25 silver, 68 copper"), ("Ten of them?", "2 gold, 71 silver")):
+            with self.subTest(asked=asked):
+                self.assertEqual(coin(said, [asked, ecto], asked), [])
+                self.assertEqual(coin(said, [ecto]), [said])
+        # What each sold for, of a total; and how much five would leave short.
+        self.assertEqual(coin("27 silver apiece", ["- Ecto: 250 for 67 gold, 50 silver"]), [])
+        asked, sources = "Could I buy five?", ["Twilight's Gift: 300 gold", "Coin: 1,234 gold\nLaurels: 5"]
+        self.assertEqual(coin("266 gold short: you hold 1,234 gold.", [asked, *sources], asked), [])
+        self.assertEqual(coin("267 gold short: you hold 1,234 gold.", [asked, *sources], asked), ["267 gold"])
+
+    def test_beside_a_long_list_few_made_up_ones_pass(self):
+        """By any number with any price, and any two prices: of whole sums up
+        to 500 gold, three in four beside twenty listings."""
+        dice = random.Random(27)
+        passed = 0
+        for _ in range(4):
+            lines = [f"- Item {chr(65 + i)}: {dice.randint(1, 250)} at {gw2_tools.coins(dice.randint(500, 60_000))} "
+                     f"each, since 2026-{dice.randint(1, 12):02}-{dice.randint(1, 28):02}" for i in range(20)]
+            source = "Your 20 sell listings, newest first:\n" + "\n".join(lines)
+            wrong = [n for n in range(1, 501) if gw2_tools.unsourced_coin(f"It is up at {n} gold, sir.", [source])]
+            passed += 500 - len(wrong)
+            # Each its own price, and all of one at it, is given.
+            for line in lines:
+                count, price = re.match(r".*: (\d+) at (.*) each", line).groups()
+                self.assertEqual(gw2_tools.unsourced_coin(f"{count} at {price} each", [source]), [])
+                [(_, copper, _, _)] = gw2_tools.coin_sums(price)
+                self.assertEqual(gw2_tools.unsourced_coin(gw2_tools.coins(copper * int(count)), [source]), [])
+        self.assertLess(passed / 2000, 0.2)
+        # A date is no count.
+        listed = "- Vial: 3 at 4 gold each, since 2026-12-05 at 10:41"
+        for said in ("20 gold", "48 gold", "164 gold", "40 gold"):
+            self.assertEqual(gw2_tools.unsourced_coin(said, [listed]), [said])
+        self.assertEqual(gw2_tools.unsourced_coin("12 gold", [listed]), [])
+
+    def test_how_many_there_are_and_what_one_is(self):
+        """Each said by another tool: "what are all my mystic coins worth?"."""
+        coin = gw2_tools.unsourced_coin
+        held = "Mystic Coin: 187 in all\n- Bank: 100\n- Material storage: 87"
+        price = "Mystic Coin: sells from 2 gold, 1 silver each (4,000 listed); buy orders up to 1 gold, 90 silver each."
+        self.assertEqual(coin("All of them would fetch 375 gold, 87 silver, sir.", [held, price]), [])
+        other = "Pile of Mystic Coins: 187 in all"
+        self.assertEqual(coin("They would fetch 375 gold, 87 silver, sir.", [other, price]), ["375 gold, 87 silver"])
+
+    def test_what_is_short_of_what_they_hold(self):
+        """However many prices are in view, their own coin is one to reckon with."""
+        coin = gw2_tools.unsourced_coin
+        orders = "\n".join(f"- {name}: 1 at {n} gold, 7 silver" for name, n in (("Leaf", 47), ("Rage", 95), ("Bow", 381)))
+        sources = ["Coin: 456 gold, 78 silver, 90 copper\nKarma: 1,234",
+                   "Dusk: sells from 520 gold each; buy orders up to 480 gold each.", orders]
+        self.assertEqual(coin("You need another 63 gold, 21 silver, 10 copper, sir.", sources), [])
+        self.assertEqual(coin("You need another 64 gold, 21 silver, 10 copper, sir.", sources),
+                         ["64 gold, 21 silver, 10 copper"])
+        self.assertEqual(coin("Leaf is 47 gold, 93 silver under Rage, sir.", sources), ["47 gold, 93 silver"])
+
+    def test_each_price_of_a_long_line_is_given(self):
+        row = ", ".join(f"Item {n}x at {n} gold {n} silver" for n in range(1, 61))
+        self.assertEqual(gw2_tools.unsourced_coin("51 gold, 51 silver", [row]), [])
+        self.assertEqual(gw2_tools.unsourced_coin("58 gold, 59 silver", [row]), ["58 gold, 59 silver"])
+
+    def test_two_prices_of_many(self):
+        """Of a long list, two are added where one of them is named."""
+        coin = gw2_tools.unsourced_coin
+        lists = ["\n".join(f"- {name}: {n} gold" for name, n in
+                           (("Dawn", 11), ("Dusk", 23), ("Leaf", 47), ("Rage", 95), ("Howl", 190), ("Bow", 381)))]
+        self.assertEqual(coin("58 gold", lists), ["58 gold"])
+        self.assertEqual(coin("58 gold: 11 gold and 47 gold", lists), [])
+        self.assertEqual(coin("36 gold dearer than its 11 gold", lists), [])
+        self.assertEqual(coin("58 gold", lists, "How much with Dawn, at 11 gold?"), [])
+        self.assertEqual(coin("58 gold", lists, "How much with Dawn, at 11g?"), [])
+        self.assertEqual(coin("58 gold", ["11 gold\n47 gold\n95 gold\n23 gold"]), [])         # few in all
+        self.assertEqual(coin("58 gold", [*lists, "Both: 11 gold, then 47 gold"]), [])           # on one line
+        # One with itself, where two cost the same.
+        self.assertEqual(coin("22 gold", ["Dawn: 11 gold"]), ["22 gold"])
+        self.assertEqual(coin("22 gold", ["Dawn: 11 gold\nDusk: 11 gold"]), [])
+        self.assertEqual(coin("22 gold", ["Dawn: 11 gold, Dusk: 11 gold"]), [])
 
     def test_rounded_or_rough(self):
         self.assertEqual(gw2_tools.unsourced_coin("13 gold or 12 gold", ["12 gold, 60 silver"]), [])
@@ -331,6 +479,13 @@ class TestTheTurn(_ExecutorCase):
         self.assertEqual(runs.configs[1]["recursion_limit"],
                          min(mister_fritz.AGENT_RECURSION_LIMIT, mister_fritz.ASKED_AGAIN_STEPS))
         self.assertTrue(out["messages"][-1].additional_kwargs.get("gw2"))
+
+    def test_what_so_many_would_cost_stands(self):
+        """The number is theirs, and he needn't say it again."""
+        runs, out, counted = self.turn(_ends(*_SELL, AIMessage(content="67 gold and 77 silver, sir.")),
+                                       said="What would 251 ecto cost?")
+        self.assertEqual((len(runs.given), out["messages"][-1].content), (1, "67 gold and 77 silver, sir."))
+        self.assertNotIn("agent.gw2_coin", counted)
 
     def test_a_count_no_tool_gave_is_asked_again(self):
         with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
