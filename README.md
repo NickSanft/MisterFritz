@@ -873,7 +873,7 @@ lists), on every pull request,
 on a nightly `schedule`, and on `workflow_dispatch` — not on every push to
 every branch, which is what this said before.
 
-Five jobs. For the Python ones, which dependency set each installs is the point:
+Six jobs. For the Python ones, which dependency set each installs is the point:
 
 | Job | Installs | Runs on |
 |---|---|---|
@@ -881,6 +881,7 @@ Five jobs. For the Python ones, which dependency set each installs is the point:
 | `all extras (CPU wheels)` | `-e ".[all]"` UNCONSTRAINED, so the declared floors resolve freely | nightly, manual |
 | `the image builds, and its entrypoint boots` | the Dockerfile, then `docker run <image> --preflight` | nightly, manual |
 | `the brain's tests on Windows` | as `core + dev`, on Windows, where he is installed: the parts of him that differ there are tested nowhere else | nightly, manual |
+| `advisories against what he ships` | nothing: it asks [OSV](https://osv.dev) about every package version pinned here, and fails on an advisory nobody has looked at. Its public log says how many; `python scripts/check_advisories.py` says which | nightly, manual |
 | `the desktop app (Windows)` | `desktop/`'s locked pnpm packages and Rust 1.89, its MSRV: the pages' tests and build, then the shell's check and tests ([desktop/README.md](desktop/README.md#test)) | pushes, pull requests, nightly, manual |
 
 The split is deliberate. Resolving the floors freely is how you find out that a

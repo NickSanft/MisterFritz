@@ -247,6 +247,12 @@ class TestTheTestedEnvironmentIsTheShippedOne(unittest.TestCase):
         self.assertEqual(windows["if"], self.jobs["full-deps"]["if"])
 
 
+    def test_the_public_log_doesnt_say_which_advisories_are_open(self):
+        [ask] = [s["run"] for s in self.jobs["advisories"]["steps"] if "run" in s]
+        self.assertEqual(ask, "python scripts/check_advisories.py --count")
+        self.assertEqual(self.jobs["advisories"]["if"], self.jobs["full-deps"]["if"])
+
+
 class TestABuildThatExportsACacheCanExportACache(unittest.TestCase):
     """Four tagged releases, four failures, no image ever pushed — and the
     cause was two lines of cache configuration with no builder behind them.

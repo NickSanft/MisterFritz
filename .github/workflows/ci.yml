@@ -143,6 +143,26 @@ jobs:
           WHISPER_DEVICE: "cpu"
           WHISPER_COMPUTE_TYPE: "int8"
 
+  advisories:
+    name: advisories against what he ships
+    # Everything is pinned, so nothing changes until somebody changes it, and
+    # an advisory against one of those versions is where that starts. Nightly:
+    # they come out on days nobody pushes, and one that did just then is no
+    # reason to hold back a push. It says how many and not which, as anybody
+    # can read this log: `python scripts/check_advisories.py` says.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97  # v7.0.0
+        with:
+          python-version: "3.12"
+
+      - name: Ask OSV
+        run: python scripts/check_advisories.py --count
+
   desktop:
     name: the desktop app (Windows)
     # The body of plan 14 (desktop/): its pages' tests and build gates, and the
