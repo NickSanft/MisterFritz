@@ -502,9 +502,9 @@ class TestABrokenVoiceExtraDoesNotTakeTheBootWithIt(OnReadyCase):
         client, warming = self.status.keep.call_args.args
         self.assertIs(client, self.client)
         # The thread prewarm_models gave: none, when there is nothing to warm.
-        main_discord.prewarm_models.return_value.is_alive.return_value = False
+        main_discord.prewarm_models.return_value.loading.return_value = False
         self.assertFalse(warming())
-        main_discord.prewarm_models.return_value.is_alive.return_value = True
+        main_discord.prewarm_models.return_value.loading.return_value = True
         self.assertTrue(warming())
         with patch.object(main_discord, "_warming", None):
             self.assertFalse(warming())

@@ -31,9 +31,11 @@ GAP_SEC = 15.0
 LOOK_WELL_SEC = 60.0
 LOOK_UNWELL_SEC = 15.0
 LOOK_TIMEOUT_SEC = 5.0
-# While the models are being loaded: nothing says when they are.
+# While the models are being loaded: nothing says when they are. Nor when he
+# begins to load them again, once Ollama has been away.
 WARMING_LOOK_SEC = 1.0
-# And no longer than this after his start: one of them may never answer.
+WARM_LOOK_SEC = 10.0
+# And no longer than this at a time: one of them may never answer.
 WARMING_AT_MOST_SEC = 600.0
 
 
@@ -45,7 +47,8 @@ class StatusLine:
         self._warming = lambda: False
         self._client = self._models = self._task = None
         self._shown = None              # what Discord was last told, on this connection
-        self._began = self._look_at = self._change_at = clock()
+        self._look_at = self._change_at = clock()
+        self._waking = None             # since when his models are being loaded
         self._stirred = asyncio.Event()
 
     @contextlib.contextmanager
@@ -72,7 +75,12 @@ class StatusLine:
         return WAKING if self._wakes() else READY
 
     def _wakes(self) -> bool:
-        return self._clock() - self._began < WARMING_AT_MOST_SEC and self._warming()
+        if self._unwell or not self._warming():
+            self._waking = None         # it begins once Ollama is there
+            return False
+        if self._waking is None:
+            self._waking = self._clock()
+        return self._clock() - self._waking < WARMING_AT_MOST_SEC
 
     def keep(self, client, warming) -> None:
         """Keep it true from now on. Again on every new connection, which
@@ -96,7 +104,9 @@ class StatusLine:
 
     async def _see_to_it(self) -> float:
         """Look, and say what has changed; how long until there may be more."""
-        if self._clock() >= self._look_at:
+        # They are loaded again because Ollama was away: is it back?
+        begins = not self._unwell and self._waking is None and self._warming()
+        if begins or self._clock() >= self._look_at:
             await self._look()
         now, line = self._clock(), self.says()
         wait = self._look_at - now
@@ -106,9 +116,7 @@ class StatusLine:
                 await self._say(line)
                 return 0.0              # it may be another by now
             wait = min(wait, self._change_at - now)
-        if self._wakes():
-            wait = min(wait, WARMING_LOOK_SEC)
-        return max(wait, 0.0)
+        return max(min(wait, WARMING_LOOK_SEC if self._wakes() else WARM_LOOK_SEC), 0.0)
 
     async def _look(self) -> None:
         was, why = self._unwell, None

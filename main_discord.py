@@ -471,8 +471,9 @@ def start_what_needs_no_discord() -> None:
     start_admin_panel(schedule_manager=schedule_manager)
     if not _models_prewarmed:
         # Pre-warm Ollama in a daemon thread so the first message doesn't pay
-        # model-load lag. Once per process: a reconnect does not cool the
-        # models, and re-warming them costs real GPU time.
+        # model-load lag. Begun once per process: a reconnect to Discord does
+        # not cool the models, and re-warming them costs real GPU time. An
+        # Ollama that was away does, and the thread sees to that.
         _warming = prewarm_models(**configured_models(), read_prompt=partial(
             read_his_prompt, schedule_manager, ("discord", "desk", "web")))
         _models_prewarmed = True
@@ -486,7 +487,7 @@ async def on_ready():
     # is switched on: mister_fritz offers it only then.
     relay_service.install(asyncio.get_running_loop(), partial(relay_agent.deliver, client))
     # Before his voice, which can take its time.
-    discord_status.LINE.keep(client, lambda: _warming is not None and _warming.is_alive())
+    discord_status.LINE.keep(client, lambda: _warming is not None and _warming.loading())
     # No `loop` binding needed here any more — run_blocking gets its own.
     # on_message still binds one, for run_coroutine_threadsafe in the
     # streaming/progress callbacks; do not remove that one.

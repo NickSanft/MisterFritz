@@ -15,6 +15,8 @@ import unittest
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+import httpx
+
 REPO = pathlib.Path(__file__).resolve().parent.parent
 
 
@@ -30,11 +32,19 @@ def _install_fake_ollama() -> types.ModuleType:
     fake.embed = MagicMock()
     fake.show = MagicMock()
     fake.generate = MagicMock()
+    fake.ps = MagicMock(return_value=types.SimpleNamespace(models=[]))
+    fake.Client = MagicMock(return_value=fake)
     sys.modules["ollama"] = fake
     return fake
 
 
-def _wait_for(thread: threading.Thread, timeout: float = 2.0) -> None:
+def _wait_for(thread, timeout: float = 2.0) -> None:
+    """Until his models are loaded, and no longer: it goes on looking where
+    they are pinned, as a developer's .env may have it."""
+    until = time.monotonic() + timeout
+    while thread.loading() and time.monotonic() < until:
+        time.sleep(0.002)
+    sys.modules["prewarm"]._ending.set()
     thread.join(timeout=timeout)
     if thread.is_alive():
         raise AssertionError("Pre-warm thread did not complete in time")
@@ -181,6 +191,308 @@ class TestPrewarmModels(unittest.TestCase):
         )
         self.assertTrue(t.daemon, "Pre-warm thread must be a daemon so it doesn't block bot exit")
         _wait_for(t)
+
+
+class _ComesAndGoes:
+    """An Ollama that is quit, updated and started: `there` or not, what it
+    has `loaded`, and what it `did`. `quits`: how many times it goes away over
+    a model it is asked to load, for two looks or none."""
+
+    def __init__(self, fake, there=True):
+        self.there, self.loaded, self.did = there, [], []
+        self.quits, self.back_at_once, self.looks, self.back_after = {}, False, 0, None
+        fake.ps.side_effect = self.ps
+        fake.chat.side_effect = lambda **k: self.load(k["model"])
+        fake.embed.side_effect = lambda **k: self.load(k["model"])
+
+    def quit(self, back_after=None):
+        self.there, self.loaded, self.back_after = False, [], back_after
+
+    def ps(self):
+        self.looks += 1
+        if not self.there and self.back_after is not None:
+            self.back_after -= 1
+            if self.back_after < 0:
+                self.there, self.back_after = True, None
+        if not self.there:
+            raise ConnectionError("refused")
+        return types.SimpleNamespace(models=[types.SimpleNamespace(model=f"{m}:latest") for m in self.loaded])
+
+    def load(self, model):
+        if not self.there:
+            raise ConnectionError("refused")
+        self.did.append(model)
+        if self.quits.get(model):
+            self.quits[model] -= 1
+            self.quit(back_after=2)
+            self.there = self.back_at_once
+            raise httpx.RemoteProtocolError("Server disconnected without sending a response.")
+        self.loaded.append(model)
+
+
+class TestAnOllamaThatIsAway(unittest.TestCase):
+    """It was updating itself as he started, on 25 December 2026: his one
+    try failed without a word, and his models stayed unloaded for good."""
+
+    HIS = ["gemma4-fritz", "mxbai-embed-large", "his prompt"]
+
+    def setUp(self):
+        real = sys.modules.get("ollama")
+        fake = _install_fake_ollama()
+        self.addCleanup(lambda: sys.modules.__setitem__("ollama", real) if real else sys.modules.pop("ollama", None))
+        import importlib
+        import prewarm
+        importlib.reload(prewarm)
+        self.prewarm, self.ollama = prewarm, _ComesAndGoes(fake)
+        self.addCleanup(prewarm._ending.set)
+        for name in ("AWAY_LOOK_S", "LOOK_S"):
+            p = patch.object(prewarm, name, 0.002)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def start(self, keep_alive=-1, read_prompt=None, chat_models=("gemma4-fritz",)):
+        return self.prewarm.prewarm_models(
+            chat_models=chat_models, embedding_models=("mxbai-embed-large",), keep_alive=keep_alive,
+            read_prompt=read_prompt or (lambda: self.ollama.load("his prompt")))
+
+    def until(self, true):
+        end = time.monotonic() + 5
+        while not true():
+            self.assertLess(time.monotonic(), end, "it never came")
+            time.sleep(0.001)
+
+    def looks(self, more=5):
+        """Until he has looked some more."""
+        seen = self.ollama.looks
+        self.until(lambda: self.ollama.looks >= seen + more)
+
+    def test_it_is_waited_for(self):
+        self.ollama.there = False
+        with self.assertLogs(self.prewarm.logger, "INFO") as said:
+            t = self.start()
+            self.looks()
+            self.assertTrue(t.loading(), "they are still to come")
+            self.assertEqual(self.ollama.did, [])
+            self.ollama.there = True
+            self.until(lambda: not t.loading())
+        self.assertEqual(self.ollama.did, self.HIS)
+        self.assertEqual(sum("can't be reached" in line for line in said.output), 1, "said once")
+
+    def test_waited_for_where_they_arent_pinned_too_and_then_no_more(self):
+        self.ollama.there = False
+        for kept in ("5m", 0, 300):
+            with self.subTest(kept):
+                self.ollama.did.clear()
+                self.ollama.quit(back_after=3)
+                t = self.start(keep_alive=kept)
+                t.join(5)
+                self.assertFalse(t.is_alive(), "nothing is looked for any longer")
+                self.assertFalse(t.loading())
+                self.assertEqual(self.ollama.did, self.HIS)
+
+    def test_gone_as_he_loads_them_he_begins_again(self):
+        """Whichever of them it was at, and though it is there again before
+        he has looked."""
+        for at, thing, at_once in ((at, thing, at_once) for at, thing in enumerate(self.HIS) for at_once in (False, True)):
+            with self.subTest(thing, at_once=at_once):
+                self.ollama.did.clear()
+                self.ollama.quits, self.ollama.back_at_once = {thing: 1}, at_once
+                t = self.start(keep_alive="5m")
+                t.join(5)
+                self.assertFalse(t.is_alive())
+                self.assertEqual(self.ollama.did, self.HIS[:at + 1] + self.HIS)
+
+    def test_an_error_as_it_stops_is_its_going_too(self):
+        """It answers what it was asked, and is gone."""
+        class Stopping(Exception):
+            status_code = 500
+
+        def read():
+            self.ollama.did.append("his prompt")
+            if len(self.ollama.did) == 3:
+                sys.modules["ollama"].chat.side_effect = stops
+                raise Stopping("shutting down")
+
+        def stops(**_):
+            sys.modules["ollama"].chat.side_effect = lambda **k: self.ollama.load(k["model"])
+            self.ollama.quit(back_after=2)
+            raise Stopping("shutting down")
+        t = self.start(keep_alive="5m", read_prompt=read)
+        t.join(5)
+        self.assertEqual(self.ollama.did, self.HIS * 2)
+
+    def test_gone_at_the_very_last(self):
+        """His prompt can't be read, and the long text finds nobody there."""
+        def read():
+            self.ollama.did.append("his prompt")
+            if len(self.ollama.did) == 3:
+                self.ollama.quits, self.ollama.back_at_once = {"gemma4-fritz": 1}, True
+                raise RuntimeError("its runner was killed first")
+        t = self.start(keep_alive="5m", read_prompt=read)
+        t.join(5)
+        self.assertEqual(self.ollama.did, [*self.HIS, "gemma4-fritz", *self.HIS])
+
+    def test_one_that_is_gone_without_a_word_is_given_up(self):
+        """On another PC, say: nothing closes the connection. The ollama
+        module's own functions would wait for good."""
+        t = self.start(keep_alive="5m")
+        t.join(5)
+        looks, loads = (c.kwargs["timeout"] for c in sys.modules["ollama"].Client.call_args_list)
+        self.assertEqual(looks, self.prewarm.LOOK_TIMEOUT_S)
+        self.assertEqual((loads.read, loads.connect), (self.prewarm.LOAD_TIMEOUT_S, self.prewarm.LOOK_TIMEOUT_S))
+        # And asked again, whether or not it is there by then.
+        def silence(**k):
+            sys.modules["ollama"].chat.side_effect = lambda **k: self.ollama.load(k["model"])
+            self.ollama.quit(back_after=2)
+            self.ollama.there = there
+            raise httpx.ReadTimeout("no answer")
+        for there in (False, True):
+            with self.subTest(there=there):
+                self.ollama.did.clear()
+                sys.modules["ollama"].chat.side_effect = silence
+                t = self.start(keep_alive="5m")
+                t.join(5)
+                self.assertEqual(self.ollama.did, self.HIS)
+
+    def test_pinned_ones_are_loaded_again_once_it_is_back(self):
+        t = self.start()
+        self.until(lambda: not t.loading())
+        self.assertEqual(self.ollama.did, self.HIS)
+        # More often than TRIES, as each goes well in the end.
+        for _ in range(self.prewarm.TRIES + 1):
+            self.ollama.did.clear()
+            self.looks()
+            self.assertEqual(self.ollama.did, [], "not before")
+            self.ollama.quit()
+            self.until(t.loading)
+            self.ollama.quits = {"gemma4-fritz": 1}
+            self.ollama.there = True
+            self.until(lambda: not t.loading())
+            self.assertEqual(self.ollama.did, ["gemma4-fritz", *self.HIS])
+
+    def test_what_is_still_loaded_is_not_loaded_again(self):
+        """It was only slow to answer, or somebody's message came first."""
+        t = self.start()
+        self.until(lambda: not t.loading())
+        self.ollama.did.clear()
+        self.ollama.there = False
+        self.until(t.loading)
+        self.ollama.there = True
+        self.until(lambda: not t.loading())
+        self.assertEqual(self.ollama.did, [])
+
+    def test_named_with_its_tag_it_is_still_the_same(self):
+        t = self.start(chat_models=("gemma4-fritz:latest",))
+        self.until(lambda: not t.loading())
+        self.ollama.loaded = ["gemma4-fritz"]           # as Ollama names it: with ":latest"
+        self.ollama.did.clear()
+        self.ollama.there = False
+        self.until(t.loading)
+        self.ollama.there = True
+        self.until(lambda: not t.loading())
+        self.assertEqual(self.ollama.did, [])
+
+    def test_unloaded_by_somebody_it_stays_so(self):
+        """`ollama stop`, for the card's sake: Ollama was there all along."""
+        t = self.start()
+        self.until(lambda: not t.loading())
+        self.ollama.did.clear()
+        self.ollama.loaded.clear()
+        self.looks()
+        self.assertEqual((self.ollama.did, t.loading()), ([], False))
+
+    def test_one_that_never_lives_through_it_is_left_alone(self):
+        self.ollama.quits = {"gemma4-fritz": 99}
+        with self.assertLogs(self.prewarm.logger, "WARNING") as said:
+            t = self.start()
+            t.join(5)
+        self.assertFalse(t.is_alive())
+        self.assertFalse(t.loading(), "nobody is told that they are coming")
+        self.assertEqual(self.ollama.did, ["gemma4-fritz"] * self.prewarm.TRIES)
+        self.assertEqual(len(said.output), 1)
+
+    def test_any_other_failure_is_not_tried_again(self):
+        def fails():
+            self.ollama.did.append("his prompt")
+            raise httpx.ReadTimeout("slow")
+        t = self.start(keep_alive="5m", read_prompt=fails)
+        t.join(5)
+        self.assertEqual(self.ollama.did, [*self.HIS, "gemma4-fritz"])
+
+    def test_nothing_is_begun_once_he_ends(self):
+        self.ollama.there = False
+        t = self.start()
+        self.looks()
+        with patch.object(self.prewarm, "let_go") as let_go:
+            self.prewarm._at_the_end()
+        let_go.assert_called_once_with()
+        t.join(5)
+        self.assertFalse(t.is_alive())
+
+    def test_nor_gone_on_with(self):
+        """What is being loaded as he ends is; none after it would be let go of."""
+        for at, thing in enumerate(self.HIS):
+            with self.subTest(thing):
+                self.prewarm._ending.clear()
+                self.ollama.did.clear()
+
+                def load(model, thing=thing):
+                    self.ollama.did.append(model)
+                    if model == thing:
+                        self.prewarm._ending.set()
+                with patch.object(self.ollama, "load", load), self.assertNoLogs(self.prewarm.logger, "WARNING"):
+                    t = self.start()
+                    t.join(5)
+                self.assertFalse(t.is_alive())
+                self.assertEqual(self.ollama.did, self.HIS[:at + 1])
+
+    def test_what_ollamas_own_client_raises(self):
+        """Of one that isn't there, and of one that goes as it is asked."""
+        import socket
+        import ollama_recovery
+        client = ollama_recovery.ollama.Client
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            host = f"http://127.0.0.1:{server.getsockname()[1]}"
+
+            def hang_up():
+                connection, _ = server.accept()
+                connection.recv(1)
+                connection.close()
+            threading.Thread(target=hang_up, daemon=True).start()
+            with self.assertRaises(Exception) as gone:
+                client(host=host, timeout=5).chat(model="any", messages=[])
+        with self.assertRaises(Exception) as away:
+            client(host=host, timeout=5).chat(model="any", messages=[])
+        for raised in (gone.exception, away.exception, ollama_recovery.OllamaAway("refused")):
+            self.assertTrue(self.prewarm._is_away(raised), repr(raised))
+        for raised in (None, httpx.ReadTimeout("slow"), ollama_recovery.ollama.ResponseError("crash", 500), RuntimeError("no tools")):
+            self.assertFalse(self.prewarm._is_away(raised), repr(raised))
+
+    def test_which_ollama_and_what_counts_as_an_answer(self):
+        import fritz_utils
+        fake = sys.modules["ollama"]
+        with patch.object(fritz_utils, "OLLAMA_HOST", "http://box.test:1"):
+            t = self.start(keep_alive="5m")
+            t.join(5)
+        self.assertEqual([c.kwargs["host"] for c in fake.Client.call_args_list], ["http://box.test:1"] * 2)
+        for code, there in ((404, True), (401, True), (500, False), (502, False), (530, False)):
+            error = RuntimeError("?")
+            error.status_code = code
+            fake.ps.side_effect = error
+            self.assertEqual(t._loaded() is not None, there, code)
+
+    def test_how_often_he_looks(self):
+        """Seldom, once they are loaded; and he is soon there when it is."""
+        import importlib
+        looks = importlib.reload(self.prewarm)
+        waits = []
+        with patch.object(looks, "_ending", MagicMock(is_set=lambda: False, wait=lambda s: waits.append(s) or len(waits) == 4)):
+            self.ollama.quit(back_after=2)
+            t = self.start()
+            t.join(5)
+        self.assertEqual(waits, [looks.AWAY_LOOK_S] * 2 + [looks.LOOK_S] * 2)
+        self.assertLessEqual(looks.AWAY_LOOK_S, 15)
+        self.assertGreaterEqual(looks.LOOK_S, 30)
 
 
 class TestKeepAliveConfig(unittest.TestCase):

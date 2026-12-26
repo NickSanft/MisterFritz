@@ -7,9 +7,11 @@ left loaded over his own prompt, which the first message then finds read
 (WARM_CHAT), and the embedder over a few sentences, so that its runner has
 done its first large batch too. A model that only looks at pictures isn't
 loaded: the first picture does that.
-Silent on failure — if Ollama is unreachable we'll find out at first real
-request, no need to alarm anyone at startup — but for a model Ollama hasn't
-got, which is said, with how to make it.
+An Ollama that isn't there is waited for, and models he pins are loaded again
+once it has been away (Warming): it often updates itself as the PC starts, and
+comes back with none.
+Any other failure is silent, as the first real request will meet it too, but
+for a model Ollama hasn't got, which is said, with how to make it.
 """
 from __future__ import annotations
 
@@ -34,6 +36,19 @@ _SENTENCE = "The study is quiet, the fire is low, and the clock keeps its own ti
 WARM_CHAT = _SENTENCE * 100
 WARM_EMBED = _SENTENCE * 10
 
+# How often he looks whether Ollama is there: while he waits for it, and once
+# his models are loaded. An absence that falls between two looks isn't
+# noticed; an update of Ollama's took 80 s (25 December 2026).
+AWAY_LOOK_S = 10.0
+LOOK_S = 30.0
+LOOK_TIMEOUT_S = 5.0
+# How long a load may take, on a PC without a graphics card too. An Ollama on
+# another one can be gone without a word, and would be waited for for good.
+LOAD_TIMEOUT_S = 600.0
+# How many times running Ollama may go away while he loads them, before he
+# leaves it alone: one of them may be what ends it.
+TRIES = 3
+
 # How much longer Ollama keeps a model he pinned, once he has stopped: long
 # enough that a restart finds it loaded.
 KEPT_AFTER_HIM = "5m"
@@ -44,12 +59,21 @@ LET_GO_ALL_S = 5.0
 # Pinned, to Ollama, is "gone in 292 years"; nobody keeps a model a whole year
 # by asking for it.
 _PINNED = timedelta(days=365)
+# Set as his process ends: what is loaded after that, nobody lets go of.
+_ending = threading.Event()
 
 
-def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = ".") -> bool:
+def _is_away(error: Optional[Exception]) -> bool:
+    """Whether `error` is of an Ollama that isn't there, or went away while
+    it was being asked. One that is only slow is there."""
+    import httpx
+    return isinstance(error, (httpx.NetworkError, httpx.ConnectTimeout, httpx.RemoteProtocolError, ConnectionError))
+
+
+def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = ".") -> Optional[Exception]:
     """Ask for one token over `prompt`, which loads the model into
     Ollama's resident set, once more if Ollama's runner crashes loading
-    it (ollama_recovery). Whether that went well."""
+    it (ollama_recovery). What went wrong, if anything did."""
     try:
         from ollama_recovery import call_with_recovery
         call_with_recovery(
@@ -61,12 +85,12 @@ def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = 
             keep_alive=keep_alive,
         )
         logger.info("Pre-warmed Ollama model: %s", model)
-        return True
+        return None
     except Exception as e:
         if not _said_missing(model, e):
             # Don't alarm on startup — the first real request will surface the issue.
             logger.debug("Pre-warm of %s failed (non-fatal): %s", model, e)
-        return False
+        return e
 
 
 def _said_missing(model: str, e: Exception) -> bool:
@@ -90,15 +114,17 @@ def _look_for(client, model: str) -> None:
             logger.debug("Could not ask after %s (non-fatal): %s", model, e)
 
 
-def _prewarm_embedding(model: str, keep_alive: Union[str, int]) -> None:
+def _prewarm_embedding(client, model: str, keep_alive: Union[str, int]) -> Optional[Exception]:
     """Embed WARM_EMBED through /api/embed, the endpoint memory searches
-    use (langchain_ollama's OllamaEmbeddings)."""
+    use (langchain_ollama's OllamaEmbeddings). What went wrong, if anything
+    did."""
     try:
-        import ollama
-        ollama.embed(model=model, input=WARM_EMBED, keep_alive=keep_alive)
+        client.embed(model=model, input=WARM_EMBED, keep_alive=keep_alive)
         logger.info("Pre-warmed Ollama embedding model: %s", model)
+        return None
     except Exception as e:
         logger.debug("Pre-warm of embedding %s failed (non-fatal): %s", model, e)
+        return e
 
 
 def configured_models() -> dict:
@@ -137,55 +163,137 @@ def _once_each(models: Iterable[Optional[str]]) -> list[str]:
     return [m for i, m in enumerate(named) if m not in named[i + 1:]]
 
 
+class Warming(threading.Thread):
+    """Loads his models (prewarm_models has what is what): at his start, or
+    once Ollama is there, and again whenever it has been away, if he pins
+    them. Where he doesn't, they are only loaded once: they may well not have
+    been loaded as it went."""
+
+    def __init__(self, chat_models: list[str], embedding_models: list[str], as_needed: list[str],
+                 keep_alive: Union[str, int], read_prompt: Optional[Callable[[], object]]) -> None:
+        super().__init__(name="ollama-prewarm", daemon=True)
+        self._chat_models, self._embedding_models, self._as_needed = chat_models, embedding_models, as_needed
+        # The last is the one left loaded (configured_models), and the one
+        # asked over a long prompt: the others give way to it.
+        self._left = chat_models[-1] if chat_models else None
+        self._keep_alive, self._read_prompt = keep_alive, read_prompt
+        self._client = None
+        self._cold = True
+
+    def loading(self) -> bool:
+        """Whether they are still to be loaded, or being loaded: a message is
+        answered slowly, if at all."""
+        return self._cold and self.is_alive()
+
+    def run(self) -> None:
+        try:
+            self._keep_them_loaded()
+        except Exception as e:
+            logger.debug("Pre-warm thread aborted (non-fatal): %s", e)
+
+    def _keep_them_loaded(self) -> None:
+        from ollama_recovery import _base_name
+        once = said = False
+        tries = 0
+        while True:
+            loaded = self._loaded()
+            if loaded is None:
+                self._cold = True
+                if not said:
+                    logger.info("Ollama can't be reached: his models are loaded once it is there.")
+                    said = True
+            elif self._cold:
+                # Still there after all, it was only slow to say so; or
+                # somebody's message was sooner.
+                if (once and _base_name(self._left) in loaded) or self._load():
+                    self._cold = said = False
+                    once, tries = True, 0
+                else:
+                    tries += 1
+                    if tries == TRIES:
+                        logger.warning("Ollama went away, or never answered, %d times while it loaded his models: the next message loads them.", TRIES)
+                        return
+            if not self._cold and not _pins(self._keep_alive):
+                return
+            if _ending.wait(AWAY_LOOK_S if self._cold else LOOK_S):
+                return
+
+    def _loaded(self) -> Optional[set[str]]:
+        """What Ollama has loaded, or None where it isn't there."""
+        try:
+            from ollama_recovery import _base_name
+            if self._client is None:
+                import fritz_utils
+                import ollama
+                self._client = ollama.Client(host=fritz_utils.OLLAMA_HOST, timeout=LOOK_TIMEOUT_S)
+            return {_base_name(m.model) for m in self._client.ps().models}
+        except Exception as e:
+            # An error of its own is an answer, but not one of whatever
+            # stands in front of it (as discord_status has it).
+            return set() if getattr(e, "status_code", 500) < 500 else None
+
+    def _load(self) -> bool:
+        """Load them. False if Ollama went away meanwhile, never answered, or he
+        ends; anything else that goes wrong would again."""
+        import fritz_utils
+        import httpx
+        import ollama
+        client = ollama.Client(host=fritz_utils.OLLAMA_HOST, timeout=httpx.Timeout(LOAD_TIMEOUT_S, connect=LOOK_TIMEOUT_S))
+        wrong: dict[str, Optional[Exception]] = {}
+
+        def goes_on(ask: Callable[..., Optional[Exception]], model: str, *more: str) -> bool:
+            """Ask it, and whether there is any use in asking for the next."""
+            if _ending.is_set():
+                return False
+            wrong[model] = ask(client, model, self._keep_alive, *more)
+            # One that took LOAD_TIMEOUT_S may have gone without a word.
+            return not (_is_away(wrong[model]) or isinstance(wrong[model], httpx.ReadTimeout))
+
+        for m in self._chat_models:
+            if not goes_on(_prewarm_one, m, WARM_CHAT if m == self._left and self._read_prompt is None else "."):
+                return False
+        for m in self._embedding_models:
+            if not goes_on(_prewarm_embedding, m):
+                return False
+        for m in self._as_needed:
+            _look_for(client, m)
+        if self._read_prompt is not None and self._left and wrong[self._left] is None:
+            if _ending.is_set():
+                return False
+            try:
+                self._read_prompt()
+            except Exception as e:
+                if _is_away(e):
+                    return False
+                logger.info("His prompt could not be read ahead (%s): the first message has it read.", type(e).__name__)
+                if not goes_on(_prewarm_one, self._left, WARM_CHAT):
+                    return False
+        # As it stops, it may still say that a model couldn't be loaded.
+        return all(e is None for e in wrong.values()) or self._loaded() is not None
+
+
 def prewarm_models(
     chat_models: Iterable[str],
     embedding_models: Iterable[str] = (),
     keep_alive: Union[str, int, None] = None,
     read_prompt: Optional[Callable[[], object]] = None,
     as_needed: Iterable[Optional[str]] = (),
-) -> threading.Thread:
+) -> Warming:
     """Pre-warm a set of Ollama models in a background daemon thread, in the
-    order given. Those `as_needed` are not loaded, only looked for, and not
-    one that is warmed as well.
+    order given, and keep them so (Warming). Those `as_needed` are not loaded,
+    only looked for, and not one that is warmed as well.
 
     `read_prompt` has the last chat model, the one left loaded, read his own
     prompt (mister_fritz.read_his_prompt). It comes after the embedder, as it
     may wait for a tool of his to load. Without it, or should it fail, that
     model is asked over WARM_CHAT.
 
-    Returns the thread so callers can join() in tests; production paths
-    should just fire-and-forget.
+    Returns the thread, which says whether it is at it (loading).
     """
     chat_models = _once_each(chat_models)
-    embedding_models = _once_each(embedding_models)
-    as_needed = [m for m in _once_each(as_needed) if m not in chat_models]
     # Not `keep_alive or "5m"`: 0 (unload at once) is a setting, not a gap.
-    ka = "5m" if keep_alive is None else keep_alive
-
-    def _run() -> None:
-        try:
-            import ollama
-            client = ollama
-            # The last is the one left loaded (configured_models), and the
-            # one asked over a long prompt: the others give way to it.
-            left = chat_models[-1] if chat_models else None
-            ready = False
-            for m in chat_models:
-                ready = _prewarm_one(client, m, ka, WARM_CHAT if m == left and read_prompt is None else ".")
-            for m in embedding_models:
-                _prewarm_embedding(m, ka)
-            for m in as_needed:
-                _look_for(client, m)
-            if ready and read_prompt is not None:
-                try:
-                    read_prompt()
-                except Exception as e:
-                    logger.info("His prompt could not be read ahead (%s): the first message has it read.", type(e).__name__)
-                    _prewarm_one(client, left, ka, WARM_CHAT)
-        except Exception as e:
-            logger.debug("Pre-warm thread aborted (non-fatal): %s", e)
-
-    t = threading.Thread(target=_run, name="ollama-prewarm", daemon=True)
+    t = Warming(chat_models, _once_each(embedding_models), [m for m in _once_each(as_needed) if m not in chat_models],
+                "5m" if keep_alive is None else keep_alive, read_prompt)
     t.start()
     return t
 
@@ -258,4 +366,9 @@ def let_go_at_the_end() -> None:
     killed. As it ends, and not as it is asked to: by then a turn that was
     under way has finished (Python waits for its worker threads first), and
     would otherwise have pinned the model again."""
-    atexit.register(let_go)
+    atexit.register(_at_the_end)
+
+
+def _at_the_end() -> None:
+    _ending.set()
+    let_go()

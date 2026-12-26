@@ -59,6 +59,31 @@ class TestWhatItSays(StatusCase):
         self.assertEqual(await self.later(600), [])
         self.assertGreater(await self.line._see_to_it(), discord_status.WARMING_LOOK_SEC, "nor is it looked for")
 
+    async def test_he_wakes_again_when_ollama_has_been_away(self):
+        """However long he has run by then, or it was away."""
+        self.warming = True
+        await self.later(30)
+        self.warming = False
+        self.assertEqual(await self.later(3600), [READY])
+        self.models.ps.side_effect, self.warming = ConnectionError, True
+        with self.assertLogs("discord_status", "INFO"):
+            self.assertEqual(await self.later(discord_status.WARM_LOOK_SEC), [UNWELL], "not that he wakes")
+            self.assertEqual(await self.later(3600), [])
+            self.assertGreater(await self.line._see_to_it(), discord_status.WARMING_LOOK_SEC, "not every second")
+            self.models.ps.side_effect = None
+            self.assertEqual(await self.later(LOOK_UNWELL_SEC), [WAKING])
+            self.assertEqual(await self.later(500), [])
+        self.warming = False
+        self.assertEqual(await self.later(1), [READY])
+
+    async def test_he_wakes_though_nobody_saw_it_go(self):
+        """It was away, and is back, between two of his own looks."""
+        await self.later(62)
+        self.warming = True
+        self.assertEqual(await self.later(25), [WAKING])
+        self.warming = False
+        self.assertEqual(await self.later(GAP_SEC), [READY])
+
     async def test_somebody_has_asked_him_something(self):
         await self.later(60)
         with self.line.attending():
@@ -101,9 +126,10 @@ class TestHowOften(StatusCase):
     async def test_he_does_nothing_meanwhile(self):
         """How long he sleeps, that is, unless something happens."""
         await self.later(0)
-        self.assertEqual(await self.line._see_to_it(), LOOK_WELL_SEC)
+        self.assertEqual(await self.line._see_to_it(), discord_status.WARM_LOOK_SEC)
         with self.line.attending():
-            self.assertEqual(await self.line._see_to_it(), GAP_SEC)
+            self.assertEqual(await self.line._see_to_it(), discord_status.WARM_LOOK_SEC)
+        self.assertEqual(self.models.ps.await_count, 1, "and Ollama is asked no more often for that")
 
     async def test_discord_isnt_told_while_it_is_away(self):
         self.client.change_presence.side_effect = [ConnectionResetError("closing transport"), AttributeError("ws"), None]
