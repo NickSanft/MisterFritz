@@ -1,21 +1,26 @@
 """
-What he still knows of a conversation as it goes on: after a trim, and after a
-turn that failed.
+What he still knows of a conversation as it goes on: after a trim, after a turn
+that failed, and in a turn that looks up more than his model can hold.
 """
+import asyncio
 import itertools
 import unittest
 from typing import Any
 from unittest.mock import patch
 
 from langchain.agents import create_agent
+from langchain.agents.middleware.types import ModelRequest
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+from langchain_core.tools import tool
 
 import fritz_utils
 import mister_fritz
+import setup_steps
+import tokens
 from fritz_utils import MessageSource
-from mister_fritz import NEVER_ANSWERED
+from mister_fritz import LEFT_OUT, NEVER_ANSWERED, READ_TOO_MUCH
 
 _NUMBERS = itertools.count(1)
 CONTEXT = 32768
@@ -48,7 +53,7 @@ class _Model(BaseChatModel):
     def _next(self, messages):
         self.whole.append(list(messages))
         fits = list(messages)
-        while len(fits) > 2 and sum(len(str(m.content)) for m in fits) / 4 > CONTEXT:
+        while len(fits) > 2 and sum(tokens.about(str(m.content)) for m in fits) > CONTEXT:
             del fits[1 if isinstance(fits[0], SystemMessage) else 0]
         self.given.append(fits)
         said = self.says.pop(0) if self.says else "Very well, sir."
@@ -171,6 +176,190 @@ class TestAQuestionThatWasNeverAnswered(_Turns):
     def test_nothing_is_added_to_a_conversation_that_went_well(self):
         self.assertEqual(mister_fritz._closed(_exchanges(3)), _exchanges(3))
         self.assertEqual(mister_fritz._closed([]), [])
+
+
+def _calls(*numbers) -> AIMessage:
+    return AIMessage(content="", tool_calls=[{"name": "read_page", "args": {"number": n}, "id": f"call-{n}"} for n in numbers])
+
+
+def _figures(n: int, rows: int = 100) -> str:
+    return f"PAGE {n}\n" + "\n".join(" | ".join(f"{(n + i * 7919 + j * 104729) % 100000 / 100:.2f}" for j in range(8)) for i in range(rows))
+
+
+class TestATurnThatLooksUpMoreThanFits(_Turns):
+    QUESTION = "Compare these pages, and leave out anything of sport"
+
+    def setUp(self):
+        super().setUp()
+
+        @tool
+        def read_page(number: int) -> str:
+            """Read a page of figures."""
+            return _figures(number) if number else "There is no such page."
+
+        self.tools = [read_page]
+        self.each = tokens.about(_figures(1))
+
+    def asked(self, pages: int, at_once: bool = False, **kwargs) -> dict:
+        steps = [_calls(*range(1, pages + 1))] if at_once else [_calls(n) for n in range(1, pages + 1)]
+        return self.ask(self.QUESTION, *steps, "The third is the dearest, sir.", **kwargs)
+
+    def pages(self, given) -> list[str]:
+        return [m.content.split("\n")[0] for m in given if isinstance(m, ToolMessage)]
+
+    def test_what_was_asked_is_always_there(self):
+        """Four pages of figures pushed it out of what the model read, and he
+        answered of the last one, not knowing what was asked."""
+        for at_once in (False, True):
+            with self.subTest(at_once=at_once), self.assertLogs("mister_fritz", "WARNING"):
+                self.thread = f"keeping-{next(_NUMBERS)}"
+                self.asked(8, at_once)
+                for given in self.model.given:
+                    self.assertTrue(any(self.QUESTION in s for s in _said(given)))
+                    self.assertLessEqual(sum(map(mister_fritz._tokens_of, given)), CONTEXT - fritz_utils.ANSWER_MAX_TOKENS)
+                self.assertEqual(self.pages(self.model.given[-1])[-1], "PAGE 8", "the newest, which he hasn't read")
+
+    def test_the_oldest_go_and_no_more_than_must(self):
+        with self.assertLogs("mister_fritz", "WARNING"):
+            self.asked(7)
+        room = CONTEXT - fritz_utils.ANSWER_MAX_TOKENS
+        for whole in self.model.given:
+            pages = self.pages(whole)
+            out = [p for p in pages if p.startswith("(Left out")]
+            self.assertEqual(pages[:len(out)], out, "the oldest first")
+            if out:
+                self.assertGreater(sum(map(mister_fritz._tokens_of, whole)) + self.each, room, "one more would have fitted")
+        # What was left out once stays so: the model would read it all anew.
+        counts = [sum(m.content == LEFT_OUT for m in given if isinstance(m, ToolMessage)) for given in self.model.given]
+        self.assertEqual(counts, sorted(counts))
+        self.assertGreater(counts[-1], 0)
+
+    def test_they_are_told_and_it_is_logged_once(self):
+        heard = []
+        with patch.object(mister_fritz.METRICS, "increment") as counted, self.assertLogs("mister_fritz", "WARNING"):
+            said = self.ask(self.QUESTION, *(_calls(n) for n in (1, 2, 3, 4, 5, 0)), "The third is the dearest, sir.",
+                            streaming_callback=lambda delta, so_far, restart: heard.append(so_far))
+        self.assertEqual(said["text"], f"The third is the dearest, sir.\n\n{READ_TOO_MUCH}")
+        self.assertEqual(heard[-1], said["text"], "as it is streamed too")
+        left = [sum(m.content == LEFT_OUT for m in given) for given in self.model.given]
+        self.assertEqual(left[-2:], [1, 1], "still out as he answers")
+        self.assertEqual(sum(c.args[0] == "agent.left_out" for c in counted.call_args_list), 1)
+
+    def test_it_is_said_of_what_the_answer_was_given_without(self):
+        """Asked once more with less beside it, a tool taken away say, he may have had it all."""
+        flags = mister_fritz._TurnFlags()
+        messages = self.results(*(_figures(n) for n in range(6)))
+        with patch.object(mister_fritz, "_flags_of_this_turn", return_value=flags), self.assertLogs("mister_fritz", "WARNING"):
+            self.fitted(messages)
+            self.assertGreater(flags.left_out, 0)
+            self.fitted(messages[:5])
+        self.assertEqual(flags.left_out, 0)
+
+    def test_an_ordinary_turn_is_left_alone(self):
+        said = self.asked(2)
+        self.assertEqual(said["text"], "The third is the dearest, sir.")
+        self.assertEqual(self.pages(self.model.given[-1]), ["PAGE 1", "PAGE 2"])
+        # The next one too: what a turn looked up isn't in the conversation.
+        with self.assertLogs("mister_fritz", "WARNING"):
+            self.asked(6)
+        self.assertEqual(self.ask("Thank you", "Not at all.")["text"], "Not at all.")
+
+    def fitted(self, messages, tools=()) -> list:
+        seen = []
+        request = ModelRequest(model=self.model, messages=messages, tools=list(tools))
+        mister_fritz._TheQuestionStays().wrap_model_call(request, seen.append)
+        again = []
+
+        async def later(r):
+            again.append(r)
+        asyncio.run(mister_fritz._TheQuestionStays().awrap_model_call(request, later))
+        self.assertEqual(_said(seen[0].messages), _said(again[0].messages))
+        self.assertEqual(_said(request.messages), _said(messages), "the agent's own are as they were")
+        return seen[0].messages
+
+    def results(self, *contents) -> list:
+        return [HumanMessage(content=self.QUESTION), *(m for i, content in enumerate(contents) for m in (
+            _calls(i), ToolMessage(content=content, tool_call_id=f"call-{i}", name="read_page", id=f"t{i}")))]
+
+    def test_one_result_alone_can_be_too_long(self):
+        """A tool with no limit of its own pushed the question out by itself."""
+        @tool
+        def read_page(number: int) -> str:
+            """Read a page of figures."""
+            return _figures(number, rows=900)
+
+        self.tools = [read_page]
+        said = self.asked(1)
+        given = self.model.given[-1]
+        self.assertTrue(any(self.QUESTION in s for s in _said(given)))
+        page = given[-1].content
+        self.assertTrue(page.startswith("PAGE 1\n") and page.endswith(mister_fritz.CUT_SHORT))
+        self.assertLessEqual(tokens.about(page), mister_fritz.LONGEST_RESULT + 50)
+        self.assertEqual(said["text"], "The third is the dearest, sir.", "the model was told, as by any tool that stops short")
+        # Nor does it cost him the others.
+        self.asked(2)
+        self.assertNotIn(LEFT_OUT, _said(self.model.given[-1]))
+
+    def test_a_call_is_as_long_as_it_is_sent(self):
+        """Not with each Russian letter as six: a page he had written was
+        counted for twelve, and what he had read before it left out."""
+        page = "Сегодня утром он пошёл на рынок и купил много свежих фруктов. " * 120
+        wrote = AIMessage(content="", tool_calls=[{"name": "write_file", "args": {"path": "a.txt", "content": page}, "id": "w"}])
+        self.assertLess(mister_fritz._tokens_of(wrote), tokens.about(page) + 60)
+
+        def much(number: int) -> str:
+            """Read."""
+        much.__doc__ = page
+        self.assertLess(mister_fritz._TheQuestionStays()._of_the_tools([tool(much)]), tokens.about(page) + 100)
+
+    def test_what_is_short_stays(self):
+        """A refusal is counted by its words, and a picture's place is no gain."""
+        refusal = "No. " * 200 + mister_fritz.NOT_THIS_TURN[0]
+        with self.assertLogs("mister_fritz", "WARNING"):
+            left = self.fitted(self.results(refusal, "C:/pictures/a.png", *(_figures(n) for n in range(6))))
+        said = [m.content for m in left if isinstance(m, ToolMessage)]
+        self.assertEqual(said[:3], [refusal, "C:/pictures/a.png", LEFT_OUT])
+        self.assertEqual([m.tool_call_id for m in left if isinstance(m, ToolMessage)], [f"call-{i}" for i in range(8)])
+
+    def test_the_tools_and_the_calls_count(self):
+        """His tools alone are some 8,000 tokens for the owner."""
+        def much(number: int) -> str:
+            """Read."""
+        much.__doc__ = "Read. " + "It reads one page of the many. " * 900
+        messages = self.results(*(_figures(n) for n in range(4)))
+        self.assertNotIn(LEFT_OUT, _said(self.fitted(messages)))
+        with self.assertLogs("mister_fritz", "WARNING"):
+            self.assertIn(LEFT_OUT, _said(self.fitted(messages, [tool(much)])))
+        long = AIMessage(content="", tool_calls=[{"name": "write_file", "args": {"content": _figures(9)}, "id": "w"}])
+        with self.assertLogs("mister_fritz", "WARNING"):
+            self.assertIn(LEFT_OUT, _said(self.fitted([*messages[:-2], long, ToolMessage(content="done", tool_call_id="w"), *messages[-2:]])))
+
+    def test_only_this_turns_go(self):
+        """A note to the model that isn't the person's begins no turn."""
+        messages = [*self.results(*(_figures(n) for n in range(6))), HumanMessage(content=mister_fritz.SAY_SOMETHING)]
+        with self.assertLogs("mister_fritz", "WARNING"):
+            self.assertIn(LEFT_OUT, _said(self.fitted(messages)))
+        messages[-1] = HumanMessage(content="And now?")
+        self.assertNotIn(LEFT_OUT, _said(self.fitted(messages)))
+
+    def test_another_context(self):
+        messages = self.results(*(_figures(n) for n in range(6)))
+        with patch.object(fritz_utils, "MODEL_CONTEXT", 0):
+            self.assertNotIn(LEFT_OUT, _said(self.fitted(messages)), "left to Ollama")
+        with patch.object(fritz_utils, "MODEL_CONTEXT", 131072):
+            self.assertNotIn(LEFT_OUT, _said(self.fitted(messages)))
+        with patch.object(fritz_utils, "MODEL_CONTEXT", 8192), self.assertLogs("mister_fritz", "WARNING"):
+            self.assertEqual(_said(self.fitted(messages)).count(LEFT_OUT), 5, "never the newest")
+        with patch.object(fritz_utils, "ANSWER_MAX_TOKENS", 0), self.assertLogs("mister_fritz", "WARNING"):
+            self.assertIn(LEFT_OUT, _said(self.fitted(messages)), "an answer without a limit has room kept for it as well")
+
+    def test_it_is_his_models_own_context(self):
+        self.assertEqual(fritz_utils.MODEL_CONTEXT, setup_steps.CONTEXT)
+
+    def test_said_beneath_one_that_ran_on_too(self):
+        with patch.object(mister_fritz, "_ran_on", return_value=True), self.assertLogs("mister_fritz", "WARNING"):
+            said = self.asked(5)
+        self.assertTrue(said["text"].endswith(f"\n\n{READ_TOO_MUCH}\n\n{mister_fritz.RAN_ON}"))
 
 
 if __name__ == "__main__":

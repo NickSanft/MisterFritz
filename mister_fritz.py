@@ -27,6 +27,7 @@ from langchain_core.messages import (
 from langchain_core.messages.utils import count_tokens_approximately
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import BaseTool
+from langchain_core.utils.function_calling import convert_to_openai_tool
 from ollama_recovery import CutToolCall, chat_model, is_unread_tool_call
 from langchain.agents import create_agent
 from langchain.agents.middleware import (
@@ -91,6 +92,7 @@ import relay_service
 import identity_store
 import mood_tags
 import storage
+import tokens
 import widgets
 from observability import METRICS, init_logging
 
@@ -1285,6 +1287,17 @@ CUT_TWICE = ("What I was writing ran past the longest I can manage in one go, tw
 # He may not see that reply again, as it can be all his history holds, so
 # "go on" would mean nothing to him.
 RAN_ON = "I have run on quite long enough, so I stopped there. If a part is missing, do ask for it by name."
+# Said to the model in the place of a tool's result that there was no room for
+# (_TheQuestionStays)...
+LEFT_OUT = ("(Left out, to make room: more was looked up in this turn than you can hold at once. Don't look it up again, "
+            "and don't guess what it said. Answer from what is still here. They will be told that some was left out.)")
+# ...and at the end of one that is longer than this by itself, in tokens. Most
+# tools stop well short of it; it is for one that has no limit of its own.
+LONGEST_RESULT = 9000
+CUT_SHORT = "\u2026 [cut short here: the rest is too long to be shown]"
+# ...and to them, after an answer given without some of it.
+READ_TOO_MUCH = ("I looked up more for this than I can keep in mind at one time, so the first of it may be missing here. "
+                 "Do ask me for less at a time if so.")
 
 
 def _said_nothing(final_state) -> bool:
@@ -1580,6 +1593,9 @@ class _TurnFlags:
         # (gw2_tools.topics): whatever the reply says of it, no memory is
         # extracted from the turn.
         self.gw2_topic = False
+        # How many of the turn's tool results there was no room for the last
+        # time the model was asked (_TheQuestionStays).
+        self.left_out = 0
         # The turn hit its super-step bound, or an answer's limit: the reply
         # ends on an apology, and may lack what it was asked for.
         self.bound_hit = False
@@ -2392,7 +2408,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
         METRICS.increment("agent.gw2_untooled")
         logger.warning("the model answered of Guild Wars 2 (%s) with no tool; asked once more",
                        ", ".join(name for name, _ in gw2_topics))
-        before = final_state
+        before, left_out = final_state, turn_flags.left_out
         beneath = None if turn_flags.gw2_beneath is None else list(turn_flags.gw2_beneath)
         segments.clear()                 # an interrupted turn's reply is the new one alone
         emitter.flush()                  # its tail is the reply's, and waits with it
@@ -2407,6 +2423,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
             final_state = before
             turn_flags.gw2_ran = False
             turn_flags.gw2_beneath = beneath
+            turn_flags.left_out = left_out
             emitter.flush()              # what the run asked again began, its tail too...
             if held is not None:
                 held.drop()              # ...dropped
@@ -2427,7 +2444,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     if named:
         METRICS.increment("agent.gw2_where")
         logger.warning("the model named %d source(s) no tool gave; asked once more", len(named))
-        before = final_state
+        before, left_out = final_state, turn_flags.left_out
         beneath = None if turn_flags.gw2_beneath is None else list(turn_flags.gw2_beneath)
         segments.clear()
         emitter.flush()                  # its tail is the reply's, and waits with it
@@ -2447,6 +2464,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
             METRICS.increment("agent.gw2_where_failed")
             final_state = before
             turn_flags.gw2_beneath = beneath
+            turn_flags.left_out = left_out
             emitter.flush()              # what the run asked again began, its tail too...
             if held is not None:
                 held.drop()              # ...dropped
@@ -2499,7 +2517,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
                            f" and {len(wrong)} sum(s) of coin" if wrong else "")
         else:
             logger.warning("the model gave %d sum(s) of coin no tool gave; asked once more", len(wrong))
-        before = final_state
+        before, left_out = final_state, turn_flags.left_out
         beneath = None if turn_flags.gw2_beneath is None else list(turn_flags.gw2_beneath)
         segments.clear()
         emitter.flush()                  # its tail is the reply's, and waits with it
@@ -2523,6 +2541,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
             final_state = before
             turn_flags.gw2_ran = ran
             turn_flags.gw2_beneath = beneath
+            turn_flags.left_out = left_out
             emitter.flush()              # what the run asked again began, its tail too...
             if held is not None:
                 held.drop()              # ...dropped
@@ -2565,11 +2584,15 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # Streamed as well, or a spoken turn's voice stops on the last
         # preamble ("Let me try that again") and never says why.
         emitter.end_with(stopped)
-    elif not interrupted and isinstance(resp, str) and resp.strip() and _ran_on(final_state):
-        turn_flags.bound_hit = True
-        METRICS.increment("agent.ran_on")
-        emitter.end_with(RAN_ON, after=resp.rstrip())
-        resp = f"{resp.rstrip()}\n\n{RAN_ON}"
+    elif not interrupted and isinstance(resp, str) and resp.strip():
+        ends = [READ_TOO_MUCH] if turn_flags.left_out else []
+        if _ran_on(final_state):
+            turn_flags.bound_hit = True
+            METRICS.increment("agent.ran_on")
+            ends.append(RAN_ON)
+        if ends:
+            emitter.end_with("\n\n".join(ends), after=resp.rstrip())
+            resp = "\n\n".join([resp.rstrip(), *ends])
     # A reply cut short, by a stop or the bound, has no plan beneath it
     # (ask_stuff puts them there).
     if (interrupted or bound_hit) and turn_flags.gw2_beneath:
@@ -3197,10 +3220,102 @@ class _RefusedIsRefused(AgentMiddleware):
         return self._dropped(await handler(self._less(request, gone)), gone) if gone else await handler(request)
 
 
+def _room_for_a_request() -> int:
+    """The most tokens a request may be, for its answer to have room behind
+    it (MODEL_CONTEXT). 0 where that is left to Ollama."""
+    if fritz_utils.MODEL_CONTEXT <= 0:
+        return 0
+    return max(1, fritz_utils.MODEL_CONTEXT - (fritz_utils.ANSWER_MAX_TOKENS if fritz_utils.ANSWER_MAX_TOKENS > 0 else 4096))
+
+
+def _tokens_of(msg) -> int:
+    """About how many tokens a message is, with what stands round it."""
+    calls = getattr(msg, "tool_calls", None)
+    return tokens.about(_chunk_text(msg)) + (tokens.about(json.dumps(calls, ensure_ascii=False, default=str)) if calls else 0) + 8
+
+
+class _TheQuestionStays(AgentMiddleware):
+    """Leave the oldest of what the turn's tools said out of a request that
+    is too long for the model, as few as will do (LEFT_OUT).
+
+    Most tools have a limit, and nothing added them up: four pages of figures,
+    or six newsletters opened one by one, came to more than his whole context.
+    A tool without one could do it alone, so no result is longer than
+    LONGEST_RESULT here.
+    What doesn't fit Ollama drops from the front, and says nothing: first the
+    earlier conversation, then the person's own message, with his notes and
+    rules for the turn in it. He answered of the last page, not knowing what
+    was asked, with nothing but a stranger's words left to go by.
+
+    The newest result always stays: the model hasn't read it. Reckoned from
+    the request alone (tokens.about), so that what was left out of one is left
+    out of all that follow it, and the model reads only the rest anew. The
+    agent's own messages are as they were: what a reply is held against
+    (_unsourced_counts) and the pictures drawn are read from those.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._schemas: dict[str, int] = {}      # by a tool's name; an agent's tools don't change
+
+    def _of_the_tools(self, tools) -> int:
+        for t in tools:
+            name = getattr(t, "name", None) or str(t)
+            if name not in self._schemas:
+                self._schemas[name] = tokens.about(json.dumps(convert_to_openai_tool(t), ensure_ascii=False, default=str))
+        return sum(self._schemas[getattr(t, "name", None) or str(t)] for t in tools)
+
+    def _fitted(self, request):
+        room, messages = _room_for_a_request(), list(request.messages)
+        theirs = max((i for i, m in enumerate(messages)
+                      if isinstance(m, HumanMessage) and not str(m.content).startswith(_A_NOTE)), default=-1)
+        found = [i for i in range(theirs + 1, len(messages)) if isinstance(messages[i], ToolMessage)]
+        out, cut = 0, False
+        if room and found:
+            for i in found:
+                said = _chunk_text(messages[i])
+                if tokens.about(said) > LONGEST_RESULT:
+                    messages[i] = messages[i].model_copy(update={"content": tokens.cut(said, LONGEST_RESULT) + CUT_SHORT})
+                    cut = True
+            over = sum(map(_tokens_of, messages)) + self._of_the_tools(request.tools) - room
+            for i in found[:-1]:
+                if over <= 0:
+                    break
+                less = _tokens_of(messages[i]) - _tokens_of(AIMessage(content=LEFT_OUT))
+                # A refusal is short, and is counted by its words (_refused_again).
+                if less <= 0 or str(messages[i].content).endswith(NOT_THIS_TURN):
+                    continue
+                messages[i] = messages[i].model_copy(update={"content": LEFT_OUT})
+                over -= less
+                out += 1
+        flags = _flags_of_this_turn()
+        if out > (flags.left_out if flags else 0):
+            METRICS.increment("agent.left_out")
+            logger.warning("a turn looked up more than fits: %d of %d tool results left out", out, len(found))
+        if flags:
+            flags.left_out = out
+        return request.override(messages=messages) if out or cut else request
+
+    def wrap_model_call(self, request, handler):
+        return handler(self._fitted(request))
+
+    async def awrap_model_call(self, request, handler):
+        return await handler(self._fitted(request))
+
+
+def _flags_of_this_turn() -> _TurnFlags | None:
+    """The turn's flags, from within its agent; None outside of one."""
+    from langgraph.config import get_config
+    try:
+        return (get_config().get("metadata") or {}).get("turn_flags")
+    except RuntimeError:
+        return None
+
+
 def _agent_middleware() -> list:
     """What every ReAct agent this module builds is wrapped in.
 
-    Four of them. The second and third exist because a raising tool used to end
+    Five of them. The second and third exist because a raising tool used to end
     the whole turn: LangGraph's tool node re-raises anything that is not a tool
     INVOCATION error, so a search timeout or a ValueError travelled out of the
     agent, out of ask_stuff, and the person got the generic failure copy
@@ -3222,8 +3337,10 @@ def _agent_middleware() -> list:
         _ToolFailuresAreVisible(),
         ToolErrorMiddleware(on_error=_tool_error_message),
         ToolRetryMiddleware(max_retries=2, retry_on=_is_transient, on_failure="error"),
-        # Round the model's calls, not the tools': it has no place in that order.
+        # Round the model's calls, not the tools': they have no place in that
+        # order. The one that counts the tools comes after the one that takes them.
         _RefusedIsRefused(),
+        _TheQuestionStays(),
     ]
 
 

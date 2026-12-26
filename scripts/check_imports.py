@@ -84,6 +84,7 @@ CORE = [
     "programs",
     "workspace_search",
     "storage",
+    "tokens",
     "workspace_store",
 ]
 

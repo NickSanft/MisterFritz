@@ -467,6 +467,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `SUMMARIZE_THRESHOLD` | `30` | Messages in a conversation before the agent summarises and trims. The newest twelve stay (half of this, where that is fewer), and the summary is of the others. |
 | `SUMMARIZE_ASYNC` | `true` | Run summarisation on a background thread rather than blocking the reply that crossed the threshold. |
 | `HISTORY_TOKEN_BUDGET` | `4096` | Token budget for the conversation history fed to the agent each turn. `0` disables the window and sends only the latest message. |
+| `MODEL_CONTEXT` | `32768` | The context of his thinking model, in tokens: the `num_ctx` its modelfile gives it. When a turn looks up more than fits, he leaves out the oldest of it and says so; Ollama would drop what came first, your question with it, and say nothing. Change it if you give the model another. `0` leaves it to Ollama. |
 | `AGENT_RECURSION_LIMIT` | `40` | Super-steps allowed in one agent turn; a tool call costs two, so this allows about 19. It is the stop on a model that has started looping — LangGraph's own default is 10007. |
 | `MEMORY_INJECT_MAX_CHARS` | `1500` | Room, in characters, for the memories that go with your message unasked: the eight nearest to what you said, at most. What goes with a message is read anew each time, and much more than this has a local model read everything before it again too. |
 | `MEMORY_EXTRACT_MIN_USER_CHARS` | `20` | Shortest user message that triggers automatic memory extraction. Short turns are skipped to save an LLM call. |
@@ -533,7 +534,7 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 
 | Variable | Default | Description |
 |---|---|---|
-| `MAX_READ_LINES` | `500` | Lines returned by `read_file` per call. |
+| `MAX_READ_LINES` | `500` | Lines returned by `read_file` per call, or about 8,000 tokens of the file if that is fewer; it says where to read on. |
 | `MAX_FILE_SIZE_BYTES` | `1048576` | Largest file the file tools will read, edit or search. |
 | `EXEC_ALLOWED_COMMANDS` | see `.env.example` | Allowlist of program names `execute_command` may invoke, matched on the bare `argv[0]` basename. The default list keeps interpreters, which means `execute_command` **is** arbitrary code execution for whoever can reach it — contained by the admin gate below rather than by argument parsing. |
 | `EXEC_REQUIRE_ADMIN` | `true` | Restricts `execute_command`, and only that tool, to admins. The other five file tools stay open to every workspace holder, confined by path resolution. Only `false`, `0`, `no` or `off` turns it off, not an empty value, and he then warns of it each time he starts. |
@@ -773,6 +774,11 @@ recall. Set `HISTORY_TOKEN_BUDGET=0` to disable the window and send only the
 latest message. A question whose turn failed stays in the conversation, and
 he is told that it was never answered, so that the next one isn't taken for a
 second of two.
+
+What his tools say in a turn has to fit as well. When it doesn't, the oldest
+results are left out of what the model reads, as few as will do
+(`MODEL_CONTEXT`; `tokens.py` reckons how long a text is), and a line beneath
+his answer says that something may be missing.
 
 What changes from one message to the next goes last. The system prompt is his
 character and his tools, the same for a whole conversation; the memories, your

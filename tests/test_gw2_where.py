@@ -129,8 +129,14 @@ class TestTheTurn(_ExecutorCase):
         self.assertEqual(shown[-1], mister_fritz.mood_tags.strip_leading(_KNOWN)[1])
 
     def test_asking_again_failing_leaves_the_reply(self):
+        flags = mister_fritz._TurnFlags()
+
+        def down():
+            flags.left_out = 2                         # no room for what it looked up; the first reply had it all
+            raise RuntimeError("ollama down")
+            yield
         with self.assertLogs(mister_fritz.logger, "WARNING") as logs:
-            runs, out, counted = self.turn(_ends(AIMessage(content=_MADE_UP)), RuntimeError("ollama down"))
+            runs, out, counted = self.turn(_ends(AIMessage(content=_MADE_UP)), down, turn_flags=flags)
         self.assertEqual(out["messages"][-1].content, mister_fritz.mood_tags.strip_leading(_MADE_UP)[1])
         self.assertIn("agent.gw2_where_failed", counted)
         self.assertIn("asking again failed (RuntimeError); the reply stands", logs.output[-1])

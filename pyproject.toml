@@ -276,6 +276,7 @@ py-modules = [
     "setup_steps",
     "speech",
     "storage",
+    "tokens",
     "stt",
     "tts",
     "widgets",

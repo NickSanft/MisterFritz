@@ -441,6 +441,7 @@ class TestTheTurn(_ExecutorCase):
         def part_then_down():
             yield from _ends(_SELL[0])
             flags.gw2_beneath = ["a plan"]
+            flags.left_out = 2                         # no room for what it looked up; the first reply had it all
             raise RuntimeError("ollama down")
         for failing in (RuntimeError("ollama down"), part_then_down):
             flags.gw2_beneath = None

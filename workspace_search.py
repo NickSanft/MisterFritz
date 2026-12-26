@@ -51,6 +51,8 @@ SKIPPED_FOLDERS = frozenset({
 
 
 # What a text file may begin with to say how it is written.
+# The most of a line with a match in it that is shown, in characters.
+LONGEST_LINE = 300
 _MARKS = ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be"))
 
 
@@ -216,12 +218,20 @@ def _search(wanted: dict, say) -> None:
         except OSError:
             continue
         for number, line in enumerate(lines(raw), 1):
-            if compiled.search(line):
-                say([os.path.relpath(path, wanted["workspace"]), number, line.rstrip()])
+            if match := compiled.search(line):
+                say([os.path.relpath(path, wanted["workspace"]), number, _round(match, line.rstrip())])
                 found += 1
                 if found >= wanted["max_matches"]:
                     return say(None)
     say(None)
+
+
+def _round(match: re.Match, line: str) -> str:
+    """`line`, or of one longer than LONGEST_LINE what stands round the
+    match: a program made small is one line of a hundred thousand letters."""
+    start = max(0, min(match.start() - LONGEST_LINE // 4, len(line) - LONGEST_LINE))
+    end = start + LONGEST_LINE
+    return ("\u2026" if start else "") + line[start:end] + ("\u2026" if end < len(line) else "")
 
 
 def run(seconds: float, **wanted) -> tuple[list, bool]:

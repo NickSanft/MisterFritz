@@ -15,6 +15,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
 import programs
+import tokens
 import workspace_search
 from fritz_utils import (
     EXEC_AFTER_THE_WEB,
@@ -40,6 +41,11 @@ logger = logging.getLogger(__name__)
 # fritz_utils.<name>. (fritz_utils.ROOT_USER is different — is_admin reads it
 # from its own module globals at call time, so patching fritz_utils works there.)
 MAX_FILE_SIZE = MAX_FILE_SIZE_BYTES
+# The most of a file read_file gives at once, in tokens (tokens.about), besides
+# MAX_READ_LINES: some 500 lines of code. Lines alone are no bound: three files
+# of 500 long ones took up his whole context, and the question with it. And
+# the most of a folder list_directory names: 2,500 pictures were 65,000.
+READ_MAX_TOKENS = 8000
 MAX_EXEC_TIMEOUT = EXEC_TIMEOUT_MAX
 
 
@@ -282,6 +288,12 @@ def list_directory(config: RunnableConfig, path: str = ".", include_hidden: bool
 
     rel = os.path.relpath(target, workspace)
     header = f"Contents of '{rel}':" if rel != '.' else "Contents of workspace root:"
+    left = READ_MAX_TOKENS
+    for shown, line in enumerate(lines):
+        left -= tokens.about(line) + 1
+        if left < 0:
+            more = sum(line.startswith("  ") for line in lines[shown:])
+            return "\n".join([header, *lines[:shown], f"... and {more} more, of {len(entries)} in all, which there is no room for here"])
     return header + "\n" + "\n".join(lines)
 
 
@@ -325,14 +337,23 @@ def read_file(config: RunnableConfig, path: str, offset: int = 0, limit: Optiona
     if not selected:
         return f"No content at offset {offset}. File has {total_lines} lines."
 
-    # Format with line numbers
-    numbered = []
+    # Format with line numbers, as many as there is room for
+    numbered, left = [], READ_MAX_TOKENS
     for i, line in enumerate(selected, start=offset + 1):
-        numbered.append(f"{i:>5} | {line.rstrip()}")
+        row = f"{i:>5} | {line.rstrip()}"
+        left -= tokens.about(row) + 1
+        if left < 0:
+            if not numbered:             # one line alone is past it: a page of a program made small, say
+                numbered.append(f"{row[:READ_MAX_TOKENS]}… [the rest of this line is too long to be shown]")
+            break
+        numbered.append(row)
 
+    shown = offset + len(numbered)
     header = f"File: {path} ({total_lines} lines total)"
-    if offset > 0 or offset + limit < total_lines:
-        header += f" [showing lines {offset + 1}-{min(offset + limit, total_lines)}]"
+    if len(numbered) < len(selected):
+        header += f" [showing lines {offset + 1}-{shown}: no more fits at once, so read on from offset {shown}]"
+    elif offset > 0 or shown < total_lines:
+        header += f" [showing lines {offset + 1}-{shown}]"
     if written(raw) is None:
         header += " [not all of it reads as text, so it can't be edited]"
 

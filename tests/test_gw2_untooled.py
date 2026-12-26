@@ -347,6 +347,7 @@ class TestTheTurn(_ExecutorCase):
             yield from _ends(_TOOL[0])                 # the run so far, a tool call pending
             flags.gw2_ran = True                       # ...that ran, and set what it sets
             flags.gw2_beneath = ["a plan"]
+            flags.left_out = 2                         # no room for what it looked up; the first reply had it all
             raise RuntimeError("ollama down")
         for failing in (RuntimeError("ollama down"), part_then_down):
             flags.gw2_ran, flags.gw2_beneath = False, None

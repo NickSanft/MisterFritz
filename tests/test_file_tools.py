@@ -7,6 +7,7 @@ in each test to control who counts as admin.
 """
 import errno
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -18,6 +19,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 import fritz_utils
+import tokens
 import workspace_search
 import file_tools  # noqa: F401  — needed so its module-level state is available for tests
 from file_tools import (
@@ -129,6 +131,24 @@ class TestListDirectory(unittest.TestCase):
         self.assertIn("Error", result)
 
 
+class TestAFolderOfThousands(unittest.TestCase):
+    def test_as_many_as_there_is_room_for(self):
+        """2,500 pictures were 65,000 tokens: twice what his model holds."""
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        os.mkdir(os.path.join(tmp, "older"))
+        names = [f"IMG_20261{i:05}.jpg" for i in range(900)]
+        for name in names:
+            open(os.path.join(tmp, name), "w").close()
+        with patch.object(fritz_utils, "ROOT_USER", _ROOT):
+            result = list_directory.invoke({"path": "."}, config=_config(tmp))
+        self.assertLessEqual(tokens.about(result), file_tools.READ_MAX_TOKENS + 100)
+        head, dirs, older, files, *rows, last = result.split("\n")
+        self.assertEqual((dirs, older, files), ("Directories:", "  older/", "Files:"))
+        self.assertEqual([row.split()[0] for row in rows], names[:len(rows)])
+        self.assertEqual(last, f"... and {900 - len(rows)} more, of 901 in all, which there is no room for here")
+
+
 class TestReadFile(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
@@ -149,6 +169,48 @@ class TestReadFile(unittest.TestCase):
         self.assertIn("Line 6", result)
         self.assertNotIn("Line 5", result)
         self.assertNotIn("Line 9", result)
+
+    def read(self, **args) -> str:
+        with patch.object(fritz_utils, "ROOT_USER", _ROOT):
+            return read_file.invoke({"path": "sample.txt", **args}, config=_config(self.tmp))
+
+    def test_no_more_than_his_model_has_room_for(self):
+        """500 lines are no bound: three files of long ones pushed the
+        question they were read for out of what he sees."""
+        lines = [f"{i}: " + " ".join(f"{i * 7919 % 9973 / 100:.2f}" for _ in range(12)) for i in range(400)]
+        with open(self.file, "w") as f:
+            f.write("\n".join(lines))
+        shown, offset = [], 0
+        for _ in range(20):
+            result = self.read(offset=offset)
+            self.assertLessEqual(tokens.about(result), file_tools.READ_MAX_TOKENS + 100)
+            header, *rows = result.split("\n")
+            shown += [row.partition(" | ")[2] for row in rows]
+            told = re.fullmatch(rf"File: sample.txt \(400 lines total\) \[showing lines {offset + 1}-(\d+): "
+                                r"no more fits at once, so read on from offset (\d+)\]", header)
+            if not told:
+                break
+            self.assertEqual((int(told[1]), int(told[2])), (len(shown), len(shown)))
+            offset = len(shown)
+        self.assertEqual(header, f"File: sample.txt (400 lines total) [showing lines {offset + 1}-400]")
+        self.assertEqual(shown, lines, "read on from where it says, nothing is missed or read twice")
+
+    def test_500_lines_of_code_are_read_as_ever(self):
+        with open(self.file, "w") as f:
+            f.write("    total = add(total, price)\n" * 600)
+        self.assertIn("(600 lines total) [showing lines 1-500]\n", self.read())
+        self.assertIn("[showing lines 101-130]\n", self.read(offset=100, limit=30))
+
+    def test_a_line_too_long_by_itself(self):
+        with open(self.file, "w") as f:
+            f.write("first\n" + "x=1;" * 30000 + "\nlast\n")
+        self.assertIn("[showing lines 1-1: no more fits at once, so read on from offset 1]", self.read())
+        result = self.read(offset=1)
+        self.assertLess(len(result), file_tools.READ_MAX_TOKENS + 300)
+        self.assertIn("    2 | x=1;x=1;", result)
+        self.assertTrue(result.endswith("… [the rest of this line is too long to be shown]"))
+        self.assertIn("so read on from offset 2]", result)
+        self.assertIn("    3 | last", self.read(offset=2))
 
     def test_file_not_found_returns_error(self):
         with patch.object(fritz_utils, "ROOT_USER", _ROOT):
@@ -589,6 +651,31 @@ class TestSearchFiles(unittest.TestCase):
                 config=_config(self.tmp),
             )
         self.assertIn("Error", result)
+
+
+class TestAMatchInALongLine(unittest.TestCase):
+    def found(self, line: str) -> str:
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        with open(os.path.join(tmp, "small.js"), "w") as f:
+            f.write(f"first\n{line}\n")
+        with patch.object(fritz_utils, "ROOT_USER", _ROOT):
+            result = search_files.invoke({"pattern": "needle"}, config=_config(tmp))
+        return result.split("\n")[1].removeprefix("  small.js:2: ")
+
+    def test_what_stands_round_it_is_shown(self):
+        """A program made small is one line: a match in it was 272,000 letters."""
+        most = workspace_search.LONGEST_LINE
+        for before, after in ((90000, 90000), (0, 90000), (90000, 0), (40, 400), (400, 40)):
+            with self.subTest(before=before, after=after):
+                shown = self.found("a" * before + "needle" + "b" * after)
+                self.assertIn("needle", shown)
+                self.assertEqual(len(shown.strip("\u2026")), most)
+                self.assertEqual((shown[0] == "\u2026", shown[-1] == "\u2026"), (before > 75, after > 219))
+
+    def test_one_that_fits_is_shown_whole(self):
+        line = "x" * 150 + "needle" + "y" * 144
+        self.assertEqual(self.found(line), line)
 
 
 class TestSearchFilesTime(unittest.TestCase):

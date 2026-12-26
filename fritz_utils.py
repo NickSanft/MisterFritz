@@ -266,12 +266,22 @@ SUMMARIZE_THRESHOLD: int = int(os.environ.get("SUMMARIZE_THRESHOLD", "30"))
 # Token budget for the slice of conversation history handed to the executor's
 # ReAct sub-agent each turn. The sub-agent is compiled WITHOUT a checkpointer,
 # so this window is the only short-term memory the model gets; Chroma memory
-# injection covers long-range recall. Sized against num_ctx=32768 (see
-# modelfiles/): his character and tools are up to ~9000 of it (the owner's,
-# with Google and Guild Wars 2), what goes with the turn ~1000, and 4096 of
-# history still leaves ~18k for tool output and the reply.
+# injection covers long-range recall. Sized against MODEL_CONTEXT: his
+# character and tools are up to ~11,000 of it (the owner's, with Google and
+# Guild Wars 2), what goes with the turn ~1000, this 4096, and the answer
+# ANSWER_MAX_TOKENS. That leaves ~12,000 for what his tools say in a turn:
+# five pages of prose, or not two of figures. What is past it is left out,
+# the oldest first (mister_fritz._TheQuestionStays).
+# Counted at four characters to a token, which figures and Chinese are not.
 # Set to 0 to disable the window entirely and restore pre-window behaviour.
 HISTORY_TOKEN_BUDGET: int = int(os.environ.get("HISTORY_TOKEN_BUDGET", "4096"))
+
+# The context of his thinking model, in tokens: the num_ctx that modelfiles/
+# and scripts/setup.py give it (setup_steps.CONTEXT). Ollama drops what
+# doesn't fit from the front and says nothing, the person's question before
+# what his tools said after it, so a turn's requests are kept within this.
+# 0 leaves that to Ollama.
+MODEL_CONTEXT: int = int(os.environ.get("MODEL_CONTEXT", "32768"))
 
 # Hard cap (characters) on the memories that go with a person's message
 # unasked (mister_fritz._memories). All that goes with it is read anew each
