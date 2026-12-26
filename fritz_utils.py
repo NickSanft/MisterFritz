@@ -523,9 +523,10 @@ GOOGLE_OAUTH_CLIENT_SECRET: str | None = os.environ.get("GOOGLE_OAUTH_CLIENT_SEC
 # told of a folder of its own (FRITZ_GOOGLE_TOKENS, google.rs), which his
 # settings win over: else the two would share one sign-in, each its own
 # client's.
+FRITZ_GOOGLE_TOKENS: str = os.environ.get("FRITZ_GOOGLE_TOKENS", "").strip()
 GOOGLE_MCP_CREDENTIALS_DIR: str = (
     os.environ.get("GOOGLE_MCP_CREDENTIALS_DIR", "").strip()
-    or os.environ.get("FRITZ_GOOGLE_TOKENS", "").strip()
+    or FRITZ_GOOGLE_TOKENS
     or os.path.join(os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config"),
                     "com.divora.fritz", "google"))
 # workspace-mcp's packages, when the desktop app has fetched them for the

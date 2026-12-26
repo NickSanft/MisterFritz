@@ -66,6 +66,15 @@ def _config(flags=None):
     return {"metadata": {"turn_flags": flags if flags is not None else _Flags()}}
 
 
+def scopes(*services):
+    """What workspace-mcp writes down as allowed: these, and whose they are."""
+    return [f"https://www.googleapis.com/auth/{s}.readonly" for s in services] + ["openid"]
+
+
+# What workspace-mcp says when its tokens won't do.
+WANTED = "ACTION REQUIRED: Google Authentication Needed. Authorization URL: https://accounts.google.com/o/oauth2/auth?x"
+
+
 class _Loaded(unittest.TestCase):
     """A brain with Google on, signed in, and the module's state put back."""
 
@@ -77,7 +86,8 @@ class _Loaded(unittest.TestCase):
         for name, value in (("GOOGLE_MCP_ENABLED", True), ("GOOGLE_MCP_COMMAND", "uvx"),
                             ("GOOGLE_USER_EMAIL", ADDRESS), ("GOOGLE_OAUTH_CLIENT_ID", "client-id"),
                             ("GOOGLE_OAUTH_CLIENT_SECRET", "client-secret"),
-                            ("GOOGLE_MCP_CREDENTIALS_DIR", self.folder), ("ROOT_USER", OWNER)):
+                            ("GOOGLE_MCP_CREDENTIALS_DIR", self.folder), ("FRITZ_GOOGLE_TOKENS", ""),
+                            ("ROOT_USER", OWNER)):
             p = patch.object(fritz_utils, name, value)
             p.start()
             self.addCleanup(p.stop)
@@ -98,10 +108,12 @@ class _Loaded(unittest.TestCase):
         self.calls.append((name, args))
         return self.answers.pop(0) if self.answers else answer("Nothing new.", "(end)")
 
-    def sign_in(self, address=ADDRESS):
-        """Tokens, as workspace-mcp names them."""
-        with open(os.path.join(self.folder, quote(address, safe="@._-") + ".json"), "w", encoding="utf-8") as f:
-            f.write("{}")
+    def sign_in(self, address=ADDRESS, folder=None, **held):
+        """Tokens, as workspace-mcp names them, holding `held`: where they are."""
+        path = os.path.join(folder or self.folder, quote(address, safe="@._-") + ".json")
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(held, f)
+        return path
 
     def load(self, *extra):
         tools = [listed(n) for n in (*self.NAMES, *extra)]
@@ -200,8 +212,8 @@ class TheServer(_Loaded):
             async def __aexit__(self, *exc):
                 return False
 
-        async def use(signing_in=False):
-            async with google_mcp._session(signing_in) as session:
+        async def use(signing_in=False, tokens=None):
+            async with google_mcp._session(signing_in, tokens=tokens) as session:
                 return session.initialized
 
         with patch("mcp.client.stdio.stdio_client", Transport), patch("mcp.ClientSession", Client):
@@ -220,8 +232,11 @@ class TheServer(_Loaded):
         # A browser that opens nothing, but for signing in (the owner's own).
         self.assertEqual(params.env["BROWSER"], google_mcp.no_browser())
         with patch("mcp.client.stdio.stdio_client", Transport), patch("mcp.ClientSession", Client):
-            asyncio.run(use(signing_in=True))
+            asyncio.run(use(signing_in=True, tokens="its-own"))
         self.assertNotIn("BROWSER", given["params"].env)
+        # And tokens in a folder of its own, for signing in.
+        self.assertEqual([p.env["WORKSPACE_MCP_CREDENTIALS_DIR"] for p in (params, given["params"])],
+                         [google_mcp.credentials_dir(), "its-own"])
         self.assertEqual(given["params"].args, google_mcp.server_command(signing_in=True)[1])
 
     def test_no_server_but_the_sign_ins_can_open_a_browser(self):
@@ -310,20 +325,29 @@ class _SignInFakes(_Loaded):
         self.reply = answer("**ACTION REQUIRED: Google Authentication Needed for Google**\n"
                             "Authorization URL: https://accounts.google.com/o/oauth2/auth?x")
         self.signs_in = True
+        # Whom the owner signs in as, and what they allow; what else happens
+        # as they do; and the folder each server was given for its tokens,
+        # with what was in it.
+        self.signs_in_as, self.allows = ADDRESS, scopes("gmail", "drive", "calendar")
+        self.meanwhile = lambda own: None
+        self.given = []
         p = patch.object(google_mcp, "SIGN_IN_POLL_S", 0.01)
         p.start()
         self.addCleanup(p.stop)
 
-    def _session(self, signing_in=False, browser=True):
+    def _session(self, signing_in=False, browser=True, tokens=None):
         test = self
         self.browsers.append(browser)
+        self.given.append((tokens, os.listdir(tokens)))
 
         class Session:
             async def call_tool(self, name, args):
                 test.asked.append((name, args))
                 if test.signs_in:
                     # The owner, in the browser: Google answers, tokens written.
-                    test.sign_in()
+                    test.sign_in(test.signs_in_as, tokens, token="new", refresh_token="new-refresh",
+                                 client_id="client-id", scopes=test.allows)
+                test.meanwhile(tokens)
                 return test.reply
 
         @contextlib.asynccontextmanager
@@ -376,7 +400,7 @@ class SigningIn(_SignInFakes):
 
     def test_a_server_that_cannot_be_run_is_said_not_raised(self):
         @contextlib.asynccontextmanager
-        async def missing(signing_in=False, browser=True):
+        async def missing(signing_in=False, browser=True, tokens=None):
             raise FileNotFoundError("uvx")
             yield
 
@@ -393,6 +417,165 @@ class SigningIn(_SignInFakes):
     def test_the_consoles_sign_in_opens_a_browser_of_its_own(self):
         self.assertTrue(self.run_sign_in())
         self.assertEqual(self.browsers, [True])
+
+    def held(self):
+        with open(google_mcp.credentials_file(), encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_a_second_one_isnt_ended_by_the_brains_own_refresh(self):
+        """Its calls write the tokens in use anew every hour: that is no
+        answer of the owner's, who is still at Google's page."""
+        path = self.sign_in(token="old")
+        os.utime(path, (1, 1))
+        self.signs_in, self.meanwhile = False, lambda own: self.sign_in(token="refreshed")
+        self.assertFalse(self.run_sign_in(wait_s=0.1))
+        self.assertEqual(self.held(), {"token": "refreshed"}, "those there before stay")
+        # And their answer ends it.
+        self.signs_in = True
+        self.assertTrue(self.run_sign_in())
+        self.assertEqual(self.held()["refresh_token"], "new-refresh")
+
+    def test_each_is_given_an_empty_folder_of_its_own(self):
+        """workspace-mcp asks for each permission again only where it finds
+        no tokens; and what is written there is that sign-in's."""
+        self.sign_in(token="old", scopes=scopes("gmail", "drive", "calendar"))
+        self.assertTrue(self.run_sign_in())
+        ((own, there),) = self.given
+        self.assertEqual((os.path.dirname(own), there), (google_mcp.credentials_dir(), []))
+        self.assertEqual(os.listdir(self.folder), [os.path.basename(google_mcp.credentials_file())], "gone after")
+        self.assertEqual(google_mcp.server_env(True, True, own)["WORKSPACE_MCP_CREDENTIALS_DIR"], own)
+        self.assertEqual(google_mcp.server_env(True, True, own)["WORKSPACE_MCP_LOG_DIR"], google_mcp.credentials_dir())
+        self.assertEqual(google_mcp.server_env()["WORKSPACE_MCP_CREDENTIALS_DIR"], google_mcp.credentials_dir())
+
+    def test_one_ended_halfway_is_cleared_away_by_a_later_one(self):
+        old, recent = (os.path.join(self.folder, google_mcp.SIGNING_IN + name) for name in ("old", "recent"))
+        for path in (old, recent):
+            os.mkdir(path)
+        long_ago = time.time() - google_mcp.SIGNING_IN_MAX_S - 60
+        os.utime(old, (long_ago, long_ago))
+        self.assertTrue(self.run_sign_in())
+        self.assertEqual([os.path.exists(old), os.path.exists(recent)], [False, True], "another may be under way")
+
+    def test_tokens_still_being_written_are_waited_for(self):
+        self.signs_in = False
+        looks = []
+
+        def begin(own):
+            path = os.path.join(own, quote(ADDRESS, safe="@._-") + ".json")
+            Path(path).write_text('{"token": "ne', encoding="utf-8")
+            real = google_mcp.token_files
+
+            def files(where):
+                looks.append(where)
+                if len(looks) == 3:
+                    self.sign_in(folder=own, token="new", scopes=self.allows)
+                return real(where)
+
+            p = patch.object(google_mcp, "token_files", files)
+            p.start()
+            self.addCleanup(p.stop)
+
+        self.meanwhile = begin
+        self.assertTrue(self.run_sign_in())
+        self.assertGreaterEqual(len(looks), 3)
+        self.assertEqual(self.held()["token"], "new")
+
+    def test_googles_own_spelling_of_the_address_is_theirs(self):
+        """Gmail's dots, googlemail.com and case are one mailbox, and
+        workspace-mcp names the tokens as Google does: they are found, and
+        its calls made by that name."""
+        for typed, googles in (("john.smith@gmail.com", "johnsmith@gmail.com"),
+                               ("johnsmith+fritz@gmail.com", "John.Smith@gmail.com"),
+                               ("me@googlemail.com", "me@gmail.com"), ("Me@Example.com", "me@example.com")):
+            with self.subTest(typed=typed), patch.object(fritz_utils, "GOOGLE_USER_EMAIL", typed):
+                self.signs_in_as = googles
+                self.assertTrue(self.run_sign_in())
+                self.assertTrue(google_mcp.signed_in())
+                self.load()
+                google_mcp.tools()["get_events"][0].invoke({"query": "x"}, config=_config())
+                self.assertEqual(self.calls[-1][1]["user_google_email"], googles)
+
+    def test_a_server_that_only_ends_badly_loses_no_sign_in(self):
+        real = self._session
+
+        @contextlib.asynccontextmanager
+        async def ends_badly(*a, **k):
+            async with real(*a, **k) as session:
+                yield session
+            raise RuntimeError(f"broken pipe for {ADDRESS}")
+
+        with patch.object(self, "_session", ends_badly):
+            self.assertTrue(self.run_sign_in())
+            self.assertEqual(self.held()["token"], "new")
+            # Judged all the same; and with nothing signed in, a failure.
+            self.signs_in_as = "someone.else@example.com"
+            self.assertFalse(self.run_sign_in())
+            self.assertIn("not as", self.said[-1])
+            self.signs_in = False
+            self.assertFalse(self.run_sign_in())
+            self.assertIn("RuntimeError", self.said[-1])
+        self.assertEqual(self.held()["token"], "new")
+        self.assertEqual(len(os.listdir(self.folder)), 1)
+
+    @unittest.skipUnless(os.name == "nt", "Windows' own permissions")
+    def test_the_tokens_have_the_permissions_of_the_folder_they_end_in(self):
+        """Made as tempfile makes one, a sign-in's folder, and the tokens
+        moved out of it, would have permissions of their own: without the
+        owner, had their administrator's terminal made them."""
+        def permissions(path):
+            said = subprocess.run(["icacls", path], capture_output=True, text=True, timeout=30).stdout
+            return sorted(line.replace(path, "").strip() for line in said.splitlines() if ":(" in line)
+
+        # The folder is tempfile's, with those very ones: one more (Users may
+        # read), for what is made in it to have or not.
+        subprocess.run(["icacls", self.folder, "/grant", "*S-1-5-32-545:(OI)(CI)(R)"], check=True, capture_output=True,
+                       timeout=30)
+        beside = permissions(self.sign_in("beside@example.com"))
+        self.assertTrue(any(line.endswith("(R)") for line in beside), beside)
+        self.assertTrue(self.run_sign_in())
+        self.assertEqual(permissions(google_mcp.credentials_file()), beside)
+
+    def test_another_account_is_said_and_not_kept(self):
+        self.sign_in(token="old")
+        for typed, signed in ((ADDRESS, "someone.else@example.com"), ("me+a@example.com", "me+b@example.com"),
+                              ("john.smith@example.com", "johnsmith@example.com")):
+            with self.subTest(typed=typed), patch.object(fritz_utils, "GOOGLE_USER_EMAIL", typed):
+                self.signs_in_as, self.said = signed, []
+                self.assertFalse(self.run_sign_in())
+                self.assertIn(f"You signed in to Google as {signed}, not as {typed}", self.said[-1])
+        self.assertEqual(self.held(), {"token": "old"})
+        self.assertEqual(len(os.listdir(self.folder)), 1)
+
+    def test_one_that_allowed_nothing_is_said_and_not_kept(self):
+        self.sign_in(token="old")
+        self.allows = scopes()
+        self.assertFalse(self.run_sign_in())
+        self.assertEqual(self.said[-1], google_mcp.NOT_SIGNED_IN_BECAUSE["nothing"])
+        self.assertEqual(self.held(), {"token": "old"})
+        # One of them is a sign-in.
+        self.allows = scopes("calendar")
+        self.assertTrue(self.run_sign_in())
+        self.assertEqual(google_mcp.left_out(), ["Gmail", "Google Drive"])
+
+    def test_a_folder_that_cant_be_written_to_is_said(self):
+        with patch.object(google_mcp.os, "mkdir", side_effect=PermissionError(ADDRESS)):
+            self.assertFalse(self.run_sign_in())
+        self.assertEqual(self.said, [google_mcp.NOT_SIGNED_IN_BECAUSE["folder"] + " (PermissionError)"])
+        self.assertEqual(self.opened, [], "before anything is started")
+        # The tokens in use held open for a moment, on Windows; then for good.
+        real, refusals = os.replace, [PermissionError(13, "in use")] * 2
+
+        def busy(a, b):
+            if refusals:
+                raise refusals.pop()
+            real(a, b)
+
+        with patch.object(google_mcp.time, "sleep"), patch.object(google_mcp.os, "replace", busy):
+            self.assertTrue(self.run_sign_in())
+        with patch.object(google_mcp.time, "sleep"), \
+                patch.object(google_mcp.os, "replace", side_effect=PermissionError(13, "in use")):
+            self.assertFalse(self.run_sign_in())
+        self.assertEqual(self.said[-1], google_mcp.NOT_SIGNED_IN_BECAUSE["folder"] + " (PermissionError)")
 
 
 class TheDesktopAppsSignIn(_SignInFakes):
@@ -412,7 +595,8 @@ class TheDesktopAppsSignIn(_SignInFakes):
     def test_the_link_is_handed_over_and_no_browser_opened(self):
         heard, done = self.step()
         self.assertEqual(heard, [{"doing": "browser", "link": "https://accounts.google.com/o/oauth2/auth?x"}])
-        self.assertEqual(done, {"folder": os.path.abspath(self.folder)})
+        self.assertEqual(done, {"signed_in": True, "not_allowed": [], "to_forget": True,
+                                "folder": os.path.abspath(self.folder)})
         self.assertEqual(self.browsers, [False])
         self.assertEqual(self.opened, [True], "a server for signing in, with start_google_auth")
 
@@ -455,9 +639,18 @@ class TheDesktopAppsSignIn(_SignInFakes):
             # Only one waited out had a link to hand over.
             self.assertEqual(len(heard), why == "timeout", why)
 
+    def test_what_was_left_out_is_handed_over_and_another_account_named(self):
+        self.allows = scopes("calendar")
+        self.assertEqual(self.step()[1]["not_allowed"], ["Gmail", "Google Drive"])
+        self.signs_in_as = "someone.else@example.com"
+        failed = self.step()[1]
+        self.assertEqual(failed.why, "another")
+        self.assertEqual(failed.say.count("someone.else@example.com"), 2)
+        self.assertEqual(failed.say.count(ADDRESS), 2)
+
     def test_a_server_that_cannot_be_run(self):
         @contextlib.asynccontextmanager
-        async def missing(signing_in=False, browser=True):
+        async def missing(signing_in=False, browser=True, tokens=None):
             raise FileNotFoundError(f"no uvx for {ADDRESS}")
             yield
 
@@ -1007,12 +1200,34 @@ class TheWrappedTool(_Loaded):
             self.answers = [answer(error, error=True)]
             with self.assertRaises(ValueError) as said:
                 self.tool().invoke({"query": "x"}, config=_config())
-            self.assertNotEqual(str(said.exception), google_mcp.SIGN_IN_AGAIN)
+            self.assertNotIn("sign in again", str(said.exception))
             # Nor is the model told to have one, or given a tool it hasn't.
             self.assertNotIn("re-authenticate", str(said.exception))
             self.assertNotIn("start_google_auth", str(said.exception))
             self.assertTrue(google_mcp.signed_in(), error[:60])
         self.assertEqual(len(self.calls), 3)
+
+    def again(self, sure=True, minutes=1):
+        return (google_mcp.SIGN_IN_AGAIN if sure else google_mcp.PERHAPS_SIGN_IN_AGAIN).format(
+            where=google_mcp.ON_ITS_COMPUTER, minutes="a minute" if minutes == 1 else f"{minutes} minutes")
+
+    def test_a_sign_in_during_a_call_isnt_paused_for_the_one_before(self):
+        """The call was made with the tokens before: that those won't do says
+        nothing of the new ones."""
+        for error in (WANTED, "Error calling tool 'x': <HttpError 401 when requesting https://x returned \"no\">"):
+            with self.subTest(error=error[:20]):
+                google_mcp._SIGN_IN_WANTED = None
+                os.utime(self.sign_in(token="old"), (1000, 1000))
+
+                async def call(name, args):
+                    self.sign_in(token="new")
+                    return answer(error, error=True)
+
+                with patch.object(google_mcp, "_call", call), self.assertLogs(google_mcp.logger, "WARNING"), \
+                        self.assertRaises(ValueError):
+                    self.tool().invoke({"query": "x"}, config=_config())
+                self.assertTrue(google_mcp.signed_in())
+                self.tool().invoke({"query": "x"}, config=_config())
 
     def test_a_401_a_403_for_its_scopes_or_a_failed_refresh_is_a_sign_in_wanted(self):
         for error in ('API error in x: <HttpError 401 when requesting https://g/x returned "Invalid Credentials">. '
@@ -1025,22 +1240,39 @@ class TheWrappedTool(_Loaded):
             self.answers = [answer(error, error=True)]
             with self.assertLogs(google_mcp.logger, "WARNING"), self.assertRaises(ValueError) as said:
                 self.tool().invoke({"query": "x"}, config=_config())
-            self.assertEqual(str(said.exception), google_mcp.SIGN_IN_AGAIN, error[:60])
+            # Google's own answer is sure; a refresh that failed may pass.
+            self.assertEqual(str(said.exception), self.again("HttpError" in error), error[:60])
             self.assertFalse(google_mcp.signed_in())
 
     def test_a_lapsed_token_is_a_sign_in_wanted_and_the_pause_ends(self):
-        self.answers = [answer("**Authentication Required: Token Expired/Revoked for Gmail**", error=True)]
-        with self.assertLogs(google_mcp.logger, "WARNING"), self.assertRaises(ValueError):
+        """A refresh that failed in passing says the same as one Google
+        refused: a minute's pause at first, twice as long each time it is
+        said again, half an hour at most; and one that works ends it all."""
+        now = google_mcp.time.monotonic()
+        with patch.object(google_mcp.time, "monotonic", side_effect=lambda: now):
+            for minutes in (1, 2, 4, 8, 16, 30, 30):
+                with self.subTest(minutes=minutes):
+                    self.answers = [answer("**Authentication Required: Token Expired/Revoked for Gmail**", error=True)]
+                    calls = len(self.calls)
+                    with self.assertLogs(google_mcp.logger, "WARNING") as logged, self.assertRaises(ValueError) as said:
+                        self.tool().invoke({"query": "x"}, config=_config())
+                    self.assertEqual(str(said.exception), self.again(minutes == 30, minutes))
+                    self.assertIn(f"for {minutes} minutes", logged.output[0])
+                    now += minutes * 60 - 1
+                    self.assertFalse(google_mcp.signed_in())
+                    # A second past it: (t + 60.0) - t can round below 60.
+                    now += 2
+                    self.assertTrue(google_mcp.signed_in())
+                    self.assertEqual(len(self.calls), calls + 1)
             self.tool().invoke({"query": "x"}, config=_config())
-        self.assertFalse(google_mcp.signed_in())
-        # Half an hour on, a call is made again (a refresh may have failed in
-        # passing). A second past it: read in the same clock tick as the
-        # refusal, (t + 1800.0) - t can round below 1800.
-        later = google_mcp.time.monotonic() + google_mcp.SIGN_IN_PAUSE_S + 1
-        with patch.object(google_mcp.time, "monotonic", return_value=later):
-            self.assertTrue(google_mcp.signed_in())
-            self.tool().invoke({"query": "x"}, config=_config())
-        self.assertEqual(len(self.calls), 2)
+            self.assertIsNone(google_mcp._SIGN_IN_WANTED, "it worked: the next is a first again")
+            # And so is one after a new sign-in, none having worked between.
+            for changed_at in (1000, 2000):
+                os.utime(google_mcp.credentials_file(), (changed_at, changed_at))
+                self.answers = [answer("**Authentication Required: Token Expired/Revoked for Gmail**", error=True)]
+                with self.assertLogs(google_mcp.logger, "WARNING") as logged, self.assertRaises(ValueError):
+                    self.tool().invoke({"query": "x"}, config=_config())
+                self.assertIn("for 1 minutes", logged.output[0])
 
     def test_one_call_at_a_time(self):
         held = []
@@ -1063,29 +1295,109 @@ class TheWrappedTool(_Loaded):
             self.tool().invoke({"query": "x"}, config=_config(flags))
         self.assertFalse(flags.untrusted)
         self.sign_in()
-        google_mcp._SIGN_IN_WANTED = (google_mcp.time.monotonic(), google_mcp._tokens_changed_at())
+        google_mcp._SIGN_IN_WANTED = (google_mcp.time.monotonic(), google_mcp._tokens_changed_at(),
+                                      google_mcp.SIGN_IN_PAUSE_S)
         with self.assertRaises(ValueError) as said:
             self.tool().invoke({"query": "x"}, config=_config(flags))
-        self.assertEqual(str(said.exception), google_mcp.SIGN_IN_AGAIN)
+        self.assertEqual(str(said.exception), self.again())
+        self.assertFalse(flags.untrusted)
+        # Nor for what the owner didn't allow.
+        google_mcp._SIGN_IN_WANTED = None
+        self.sign_in(scopes=scopes("calendar"))
+        with self.assertRaises(ValueError):
+            self.tool().invoke({"query": "x"}, config=_config(flags))
         self.assertFalse(flags.untrusted)
         self.assertEqual(self.calls, [])
+
+    def test_a_service_they_didnt_allow_leaves_the_others_be(self):
+        """Google lets the owner tick some of the permissions and not others."""
+        self.sign_in(scopes=scopes("calendar"))
+        for name, service in (("search_gmail_messages", "Gmail"), ("search_drive_files", "Google Drive")):
+            with self.assertRaises(ValueError) as said:
+                self.tool(name).invoke({"query": "x"}, config=_config())
+            self.assertEqual(str(said.exception),
+                             google_mcp.NOT_ALLOWED.format(service=service, where=google_mcp.ON_ITS_COMPUTER))
+        self.assertTrue(google_mcp.signed_in(), "no pause for it")
+        self.tool("get_events").invoke({"query": "x"}, config=_config())
+        self.assertEqual([name for name, _ in self.calls], ["get_events"])
+        # A wider permission covers it, as workspace-mcp has it; and a file
+        # that doesn't say is asked.
+        wide = ["https://www.googleapis.com/auth/" + s for s in ("gmail.modify", "drive", "calendar")]
+        for held in ({"scopes": wide}, {"scopes": None}, {}):
+            self.sign_in(**held)
+            self.assertEqual(google_mcp.left_out(), [], held)
+            self.tool().invoke({"query": "x"}, config=_config())
+        self.sign_in(scopes=[])
+        self.assertEqual(google_mcp.left_out(), ["Gmail", "Google Drive", "Google Calendar"])
+
+    def test_what_is_left_out_is_logged_as_he_starts(self):
+        for held, said in (({}, "for ROOT_USER alone"), ({"scopes": scopes("drive")},
+                                                         "(not allowed: Gmail, Google Calendar)")):
+            self.sign_in(**held)
+            with self.assertLogs(google_mcp.logger, "INFO") as logged:
+                self.load()
+            self.assertTrue(logged.output[-1].endswith(said), logged.output)
+
+    def test_another_clients_sign_in_is_not_this_ones(self):
+        """The file holds the client it was given to, which workspace-mcp
+        goes on using: replaced since, in his own folder, he isn't signed in.
+        Or he is, with the new one, and the brain began with the old."""
+        own = patch.object(fritz_utils, "FRITZ_GOOGLE_TOKENS", self.folder)
+        own.start()
+        self.addCleanup(own.stop)
+        self.sign_in(token="x", client_id="the-one-before")
+        self.assertIsNone(google_mcp.credentials_file())
+        with self.assertRaises(ValueError) as said:
+            self.tool().invoke({"query": "x"}, config=_config())
+        self.assertEqual(str(said.exception), google_mcp.ANOTHERS_SIGN_IN.format(where=google_mcp.IN_THE_APP))
+        self.assertIn("only needs a restart", str(said.exception))
+        self.assertEqual(self.calls, [])
+        # In a folder a brain of the owner's may share, that one may have
+        # signed in with a client of its own: the tokens there are good.
+        with patch.object(fritz_utils, "FRITZ_GOOGLE_TOKENS", os.path.join(self.folder, "his-own")):
+            self.assertTrue(google_mcp.signed_in())
+            self.tool().invoke({"query": "x"}, config=_config())
+        self.assertEqual(len(self.calls), 1)
+        # Where neither says, or the settings have none, it is his.
+        self.sign_in(token="x")
+        self.assertTrue(google_mcp.signed_in())
+        self.sign_in(token="x", client_id="client-id")
+        self.assertTrue(google_mcp.signed_in())
+        with patch.object(fritz_utils, "GOOGLE_OAUTH_CLIENT_ID", None):
+            self.assertTrue(google_mcp.signed_in())
+
+    def test_the_newest_of_theirs_is_used(self):
+        """One under another spelling, from before, is left."""
+        with patch.object(fritz_utils, "GOOGLE_USER_EMAIL", "john.smith@gmail.com"):
+            old, new = self.sign_in("john.smith@gmail.com"), self.sign_in("johnsmith@gmail.com")
+            os.utime(old, (1000, 1000))
+            self.assertEqual(google_mcp.credentials_file(), os.path.join(google_mcp.credentials_dir(), Path(new).name))
+            os.utime(new, (500, 500))
+            self.assertEqual(Path(google_mcp.credentials_file()).name, Path(old).name)
+
+    def test_he_says_where_the_owner_signs_in(self):
+        """The brain the desktop app runs has no terminal to be sent to."""
+        os.remove(google_mcp.credentials_file())
+        for own, where in (("", "scripts/setup.py --google"), (self.folder, "Settings › Google")):
+            with patch.object(fritz_utils, "FRITZ_GOOGLE_TOKENS", own), self.assertRaises(ValueError) as said:
+                self.tool().invoke({"query": "x"}, config=_config())
+            self.assertIn(where, str(said.exception))
 
     def test_nothing_is_asked_before_the_owner_has_signed_in(self):
         os.remove(google_mcp.credentials_file())
         with self.assertRaises(ValueError) as said:
             self.tool().invoke({"query": "x"}, config=_config())
-        self.assertEqual(str(said.exception), google_mcp.NOT_SIGNED_IN)
+        self.assertEqual(str(said.exception), google_mcp.NOT_SIGNED_IN.format(where=google_mcp.ON_ITS_COMPUTER))
         self.assertEqual(self.calls, [], "no server started: it would open a browser for a sign-in")
 
     def test_after_google_asks_for_a_sign_in_nothing_more_until_the_tokens_change(self):
-        self.answers = [answer("ACTION REQUIRED: Google Authentication Needed. Authorization URL: "
-                               "https://accounts.google.com/o/oauth2/auth?x", error=True)]
+        self.answers = [answer(WANTED, error=True)]
         with self.assertLogs(google_mcp.logger, "WARNING"), self.assertRaises(ValueError) as said:
             self.tool().invoke({"query": "x"}, config=_config())
-        self.assertEqual(str(said.exception), google_mcp.SIGN_IN_AGAIN)
+        self.assertEqual(str(said.exception), self.again(sure=False))
         with self.assertRaises(ValueError) as again:
             self.tool().invoke({"query": "x"}, config=_config())
-        self.assertEqual(str(again.exception), google_mcp.SIGN_IN_AGAIN)
+        self.assertEqual(str(again.exception), self.again(sure=False))
         self.assertEqual(len(self.calls), 1, "no second call")
         # Signed in again: the tokens are written anew.
         later = os.path.getmtime(google_mcp.credentials_file()) + 5
@@ -1859,8 +2171,8 @@ class AtAGlance(_Loaded):
         google_mcp.INBOX.tried -= google_mcp.INBOX_EVERY_S
         self.assertIsNone(google_mcp.INBOX.get())
         self.assertEqual(len(self.calls), 1, "no call in the pause")
-        asked, tokens = google_mcp._SIGN_IN_WANTED
-        google_mcp._SIGN_IN_WANTED = (asked - google_mcp.SIGN_IN_PAUSE_S - 1, tokens)
+        asked, tokens, pause = google_mcp._SIGN_IN_WANTED
+        google_mcp._SIGN_IN_WANTED = (asked - pause - 1, tokens, pause)
         google_mcp.INBOX.tried -= google_mcp.INBOX_EVERY_S
         self.answers = [answer(mail_text("x"))]
         self.assertEqual(google_mcp.INBOX.get().subjects, ["x"], "after it, a desk's look calls (opening no browser)")
@@ -2079,7 +2391,15 @@ class AtAGlance(_Loaded):
         google_mcp.AGENDA.payload = None
         with self.assertRaises(ValueError) as failed:
             google_mcp.tools()[google_mcp.GLANCE_TOOL][0].invoke({}, config=_config())
-        self.assertEqual(str(failed.exception), google_mcp.NOT_SIGNED_IN, "said once, not once a part")
+        self.assertEqual(str(failed.exception), google_mcp.NOT_SIGNED_IN.format(where=google_mcp.ON_ITS_COMPUTER),
+                         "said once, not once a part")
+        # Mail not allowed: the day all the same, and why there's no more.
+        self.sign_in(scopes=scopes("calendar"))
+        self.answers = [answer("No events found in calendar 'primary'.")]
+        google_mcp.INBOX.payload = None
+        said = google_mcp.tools()[google_mcp.GLANCE_TOOL][0].invoke({}, config=_config())
+        self.assertIn("nothing more.", said)
+        self.assertIn("didn't allow Gmail", said)
 
 
 
@@ -2189,7 +2509,8 @@ class TheDesktopAppsSteps(_Loaded):
 
     def test_status(self):
         status = google_mcp.STEPS["status"]
-        self.assertEqual(status({}, None), {"signed_in": False, "folder": os.path.abspath(self.folder), "missing": [],
+        self.assertEqual(status({}, None), {"signed_in": False, "not_allowed": [], "to_forget": False,
+                                            "folder": os.path.abspath(self.folder), "missing": [],
                                             "from_its_folder": False})
         with patch.object(fritz_utils, "FRITZ_GOOGLE", self.folder):
             self.assertTrue(status({}, None)["from_its_folder"])
@@ -2200,6 +2521,25 @@ class TheDesktopAppsSteps(_Loaded):
                 patch.object(fritz_utils, "GOOGLE_OAUTH_CLIENT_SECRET", None):
             self.assertEqual(status({}, None)["missing"], ["GOOGLE_USER_EMAIL", "GOOGLE_OAUTH_CLIENT_SECRET"])
             self.assertFalse(status({}, None)["signed_in"], "no address, no tokens of it")
+
+    def test_status_says_what_was_left_out_and_what_there_is_to_forget(self):
+        def standing():
+            status = google_mcp.STEPS["status"]({}, None)
+            return status["signed_in"], status["not_allowed"], status["to_forget"]
+
+        self.sign_in(scopes=scopes("gmail", "calendar"))
+        self.assertEqual(standing(), (True, ["Google Drive"], True))
+        # The client replaced: not signed in, and its tokens still there. In
+        # a folder of the owner's they are another brain's, and in use.
+        self.sign_in(client_id="the-one-before", scopes=scopes("gmail"))
+        self.assertEqual(standing(), (True, ["Google Drive", "Google Calendar"], True))
+        with patch.object(fritz_utils, "FRITZ_GOOGLE_TOKENS", self.folder):
+            self.assertEqual(standing(), (False, [], True))
+        # Another address's, in a folder of the owner's: not his to forget.
+        with patch.object(fritz_utils, "GOOGLE_USER_EMAIL", "new@example.com"):
+            self.assertEqual(standing(), (False, [], False))
+            with patch.object(fritz_utils, "FRITZ_GOOGLE_TOKENS", self.folder):
+                self.assertEqual(standing(), (False, [], True), "in his own, it is")
 
     def tokens(self, **held):
         path = Path(self.folder) / (quote(ADDRESS, safe="@._-") + ".json")
@@ -2245,6 +2585,46 @@ class TheDesktopAppsSteps(_Loaded):
         self.tokens(token="access")
         google_mcp.STEPS["forget"]({}, None)
         self.assertEqual(sent[-1][2], b"token=access")
+
+    def test_forget_takes_every_sign_in_of_his_own_folder(self):
+        """An address or a client from before, and what a sign-in ended
+        halfway left: nobody else's are there. oauth_states.json is no
+        token file."""
+        sent, _ = self.google()
+        (Path(self.folder) / "oauth_states.json").write_text('{"refresh_token": "no"}', encoding="utf-8")
+        left = Path(self.folder) / (google_mcp.SIGNING_IN + "x")
+        left.mkdir()
+        self.sign_in(refresh_token="now", client_id="client-id")
+        self.sign_in("before@example.com", refresh_token="before", client_id="another")
+        self.sign_in("before@example.com", str(left), refresh_token="halfway")
+        for settings in ({"GOOGLE_USER_EMAIL": ADDRESS}, {"GOOGLE_USER_EMAIL": None}):
+            with patch.object(fritz_utils, "FRITZ_GOOGLE_TOKENS", self.folder), \
+                    patch.multiple(fritz_utils, **settings):
+                forgot = google_mcp.STEPS["forget"]({}, None)
+            self.assertEqual(forgot["forgotten"], settings["GOOGLE_USER_EMAIL"] is not None)
+        self.assertEqual(sorted(body for _, _, body in sent), [b"token=before", b"token=halfway", b"token=now"])
+        self.assertEqual(sorted(os.listdir(self.folder)), ["oauth_states.json", left.name])
+        self.assertEqual(os.listdir(left), [])
+
+    def test_and_of_another_folder_the_addresss_alone(self):
+        """It may be one a brain of the owner's keeps: whatever its client."""
+        sent, _ = self.google(503)
+        theirs = self.sign_in("other@example.com", refresh_token="theirs")
+        self.sign_in(refresh_token="mine", client_id="the-one-before")
+        with patch.object(fritz_utils, "FRITZ_GOOGLE_TOKENS", os.path.join(self.folder, "his-own")):
+            self.assertEqual(google_mcp.STEPS["forget"]({}, None),
+                             {"forgotten": True, "revoked": False, "say": google_mcp.NOT_REVOKED})
+        self.assertEqual([body for _, _, body in sent], [b"token=mine"])
+        self.assertEqual(os.listdir(self.folder), [os.path.basename(theirs)])
+
+    def test_one_not_taken_back_is_said_whatever_became_of_the_others(self):
+        for held in (("refresh", ""), ("", "refresh")):
+            self.google()
+            for name, token in zip(("a@example.com", "b@example.com"), held):
+                self.sign_in(name, refresh_token=token)
+            with patch.object(fritz_utils, "FRITZ_GOOGLE_TOKENS", self.folder):
+                self.assertFalse(google_mcp.STEPS["forget"]({}, None)["revoked"], held)
+            self.assertEqual(os.listdir(self.folder), [])
 
     def test_one_google_no_longer_knows_is_taken_back(self):
         self.google(400, b'{"error": "invalid_token"}')
@@ -2351,8 +2731,8 @@ class TheDesktopAppsSteps(_Loaded):
                              timeout=120, env={**env, "FRITZ_HOME": str(home), "FRITZ_GOOGLE": self.folder})
         self.assertEqual(ran.returncode, 0, ran.stderr)
         lines = [json.loads(line) for line in ran.stdout.splitlines()]
-        self.assertEqual(lines, [{"event": "done", "signed_in": True, "folder": os.path.abspath(self.folder),
-                                  "missing": ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"],
+        self.assertEqual(lines, [{"event": "done", "signed_in": True, "not_allowed": [], "to_forget": True,
+                                  "folder": os.path.abspath(self.folder), "missing": ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"],
                                   "from_its_folder": True}])
         wrong = subprocess.run([sys.executable, script, "everything"], input="{}", capture_output=True, text=True,
                                timeout=120, env={**env, "FRITZ_HOME": str(home)})

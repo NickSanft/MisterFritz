@@ -155,6 +155,11 @@ class Judging(unittest.TestCase):
     def test_the_tools_he_offers_are_fifteen_none_of_them_withheld(self):
         self.assertEqual(len(trial.OFFERED), 15)
         self.assertFalse(trial.OFFERED & set(google_mcp.WITHHELD))
+        # Each is of one service, which the owner may not have allowed him.
+        of = {name: google_mcp._service(name) for name in trial.OFFERED}
+        self.assertEqual(set(of.values()), set(google_mcp.SERVICES), of)
+        self.assertEqual({name for name in of if of[name] == "calendar"},
+                         {"get_events", "list_calendars", "query_freebusy"})
         self.assertNotIn(self.GLANCE, trial.OFFERED)
 
     def test_he_loaded_the_tools_he_offers_by_name_with_his_glance_beside_them(self):

@@ -583,7 +583,8 @@ class TestGoogleKnobs(unittest.TestCase):
                          'GOOGLE_MCP_DEFAULT = "uvx"',
                          'os.environ.get("GOOGLE_MCP_COMMAND", "").strip() or GOOGLE_MCP_DEFAULT',
                          'os.environ.get("FRITZ_GOOGLE", "").strip()',
-                         'or os.environ.get("FRITZ_GOOGLE_TOKENS", "").strip()',
+                         'FRITZ_GOOGLE_TOKENS: str = os.environ.get("FRITZ_GOOGLE_TOKENS", "").strip()',
+                         "    or FRITZ_GOOGLE_TOKENS\n",
                          'os.environ.get("GOOGLE_USER_EMAIL", "").strip() or None',
                          '"com.divora.fritz", "google"'):
             with self.subTest(expected=expected):

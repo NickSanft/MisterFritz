@@ -478,21 +478,26 @@ class TestGoogleStep(unittest.TestCase):
         import types
         settings = {"GOOGLE_USER_EMAIL": "owner@example.com", "GOOGLE_OAUTH_CLIENT_ID": "id",
                     "GOOGLE_OAUTH_CLIENT_SECRET": "secret"}
-        for signed, said in ((True, "success"), (False, "err")):
+        for signed, said, left_out in ((True, "success", []), (True, "success", ["Gmail", "Google Drive"]),
+                                       (False, "err", ["Gmail"])):
             fake = types.SimpleNamespace(sign_in=lambda say: signed, SIGN_IN_WAIT_S=300.0,
-                                         credentials_dir=lambda: "folder")
+                                         credentials_dir=lambda: "folder", left_out=lambda: left_out)
             with patch.object(fritz_setup, "confirm", side_effect=[True, True]), \
                     patch.object(fritz_setup, "parse_env", return_value={"ROOT_USER": "r"}), \
                     patch.object(fritz_setup, "gather_google_settings", return_value=settings), \
                     patch.object(fritz_setup, "write_env") as written, \
                     patch.dict(fritz_setup.sys.modules, {"google_mcp": fake}), \
                     patch.dict(os.environ, {}, clear=False), \
+                    patch.object(fritz_setup, "warn") as warned, \
                     patch.object(fritz_setup, "success") as good, patch.object(fritz_setup, "err") as bad:
                 fritz_setup.google_setup()
                 self.assertEqual(os.environ["GOOGLE_OAUTH_CLIENT_ID"], "id")
             written.assert_called_once_with({"ROOT_USER": "r", **settings, "GOOGLE_MCP_ENABLED": "true"})
             (good if said == "success" else bad).assert_called_once()
             (bad if said == "success" else good).assert_not_called()
+            # What they didn't allow him is said, once signed in.
+            self.assertEqual(["Gmail, Google Drive" in str(call) for call in warned.call_args_list],
+                             [True] if signed and left_out else [])
 
     def test_not_in_production_and_not_going_on_stops_before_anything(self):
         with patch.object(fritz_setup, "confirm", side_effect=[False, False]), \

@@ -34,10 +34,14 @@ What the wrapping does:
   can be written to steer him to read the owner's own and repeat it), and
   such a turn books the owner no reminder (agent_tools' schedule_message:
   its turn would run later as them, with Google);
-- it makes no call before the owner has signed in (signed_in), and, after
-  Google has asked for a sign-in again (_asks_for_sign_in: not a file that
-  can't be read), none for SIGN_IN_PAUSE_S or until the tokens change: each
-  would only be told to sign in again. Nor does any call but sign_in's
+- it makes no call before the owner has signed in (signed_in; in his own
+  folder, with the client the settings have), nor for a service they didn't
+  allow him then (not_allowed: Google lets them tick some and not others),
+  which is said and leaves the others be; and, after Google has asked for a
+  sign-in again (_asks_for_sign_in: not a file that can't be read), none for
+  a while or until the tokens change: PASSING_PAUSE_S at first, as a moment
+  without network says the same, then twice as long each time, to
+  SIGN_IN_PAUSE_S. Nor does any call but sign_in's
   open a browser: workspace-mcp opens one for a sign-in whenever its tokens
   won't do, and every other server is given a BROWSER that opens nothing
   (no_browser), as its sign-in page would come up on this computer with
@@ -67,9 +71,17 @@ this brain's own Python runs it from there, shut off from everything else
 (LAUNCHER). The app sets Google up through this module's steps (plan 25),
 run as `python google_mcp.py status|sign-in|forget` with the brain's
 folder as FRITZ_HOME and FRITZ_GOOGLE as the brain is given it, on
-setup_steps.py's contract (STEPS): whether there are tokens, a sign-in
-whose link the app opens, and a sign-out that takes the tokens back from
-Google before it deletes them.
+setup_steps.py's contract (STEPS): whether there are tokens and what they
+allow, a sign-in whose link the app opens, and a sign-out that takes the
+tokens back from Google before it deletes them.
+
+A sign-in's server is given an empty folder of its own (SIGNING_IN) to write
+its tokens in, which are moved beside the brain's log once they are seen to
+be the owner's (_kept). So what is there is that sign-in's: the brain's own
+calls write the tokens in use anew every hour, and one of those would end a
+second sign-in before the owner had finished it. And Google asks for each
+permission again, where workspace-mcp, seeing tokens that work, would only
+have it ask which account.
 """
 from __future__ import annotations
 
@@ -83,7 +95,9 @@ import json
 import logging
 import os
 import re
+import secrets
 import shlex
+import shutil
 import sys
 import threading
 import time
@@ -107,6 +121,17 @@ logger = logging.getLogger(__name__)
 # names were read from it).
 PACKAGE = "workspace-mcp==2.8.0"
 SERVICES = ("gmail", "drive", "calendar")
+# Each as the owner knows it.
+SERVICE_NAMES = {"gmail": "Gmail", "drive": "Google Drive", "calendar": "Google Calendar"}
+# The scopes any of which lets it be read, as workspace-mcp judges them
+# (auth/scopes.py's hierarchy): the one a sign-in here asks for, and the wider
+# one that tokens from elsewhere may have.
+SCOPES = "https://www.googleapis.com/auth/"
+ALLOWED_BY = {"gmail": ("gmail.readonly", "gmail.modify"), "drive": ("drive.readonly", "drive"),
+              "calendar": ("calendar.readonly", "calendar")}
+# A tool's service, by a word of its name (each of the 15 has one).
+SERVICE_WORDS = (("gmail", "gmail"), ("drive", "drive"), ("calendar", "calendar"), ("event", "calendar"),
+                 ("freebusy", "calendar"))
 WITHHELD = ("start_google_auth", "get_gmail_attachment_content", "get_drive_file_download_url")
 EMAIL_ARG = "user_google_email"
 # Arguments the model is never shown, nor passed on: the address, the full
@@ -157,8 +182,15 @@ SIGN_IN_PORT = 8765
 # how often it looks.
 SIGN_IN_WAIT_S = 300.0
 SIGN_IN_POLL_S = 1.0
+# What a sign-in's own folder for its tokens is called, in credentials_dir(),
+# and when one left there (its process ended halfway) is no longer in use.
+SIGNING_IN = "signing-in-"
+SIGNING_IN_MAX_S = 3600.0
 # After Google asks for a sign-in again, how long no call is made unless the
-# owner signs in (a passing failure to refresh the tokens says the same).
+# owner signs in: a passing failure to refresh the tokens says the same, so a
+# minute at first, twice as long each time it is said again, and this at most
+# (at once, when it is Google's own 401 or 403).
+PASSING_PAUSE_S = 60.0
 SIGN_IN_PAUSE_S = 1800.0
 # What workspace-mcp says when a sign-in is wanted, its own words: no tokens
 # it can use (it has begun a sign-in), Google refusing to refresh them, or a
@@ -169,10 +201,24 @@ SIGN_IN_WANTED = ("ACTION REQUIRED: Google", "Token Expired/Revoked", "Authentic
 PASSED_ENV = ("PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "TEMP", "TMP", "HOME",
               "USERPROFILE", "HOMEDRIVE", "HOMEPATH", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA", "LANG", "LC_ALL")
 
-NOT_SIGNED_IN = ("Google isn't signed in for the owner's address (GOOGLE_USER_EMAIL) yet: the owner "
-                 "signs in on the brain's computer first (python scripts/setup.py --google). Nothing was read.")
-SIGN_IN_AGAIN = ("Google wants the owner to sign in again, on the brain's computer. Nothing was read, "
-                 "and nothing more will be asked of Google for half an hour, or until then.")
+# Where the owner signs in ({where}, by _where): in the desktop app, for the
+# brain it runs, else on the brain's own computer.
+IN_THE_APP = "in the desktop app, under Settings › Google"
+ON_ITS_COMPUTER = "on the brain's computer (python scripts/setup.py --google)"
+NOT_SIGNED_IN = ("Google isn't signed in for the owner's address (GOOGLE_USER_EMAIL) yet: the owner signs in {where} "
+                 "first. Nothing was read.")
+# With tokens there, but another client's (_anothers): what the brain knows of
+# its settings is from when it started.
+ANOTHERS_SIGN_IN = ("Google is signed in with another client than this brain was started with. If the owner has just "
+                    "changed it and signed in, the brain only needs a restart; if they haven't signed in since, they "
+                    "do that {where}. Nothing was read.")
+SIGN_IN_AGAIN = ("Google wants the owner to sign in again, {where}. Nothing was read, and nothing more will be "
+                 "asked of Google for half an hour, or until then.")
+# The same, while it may yet be a passing failure.
+PERHAPS_SIGN_IN_AGAIN = ("Google couldn't be read: either it can't be reached just now, or it wants the owner to sign "
+                         "in again, {where}. Nothing was read. It is asked again within {minutes}.")
+NOT_ALLOWED = ("The owner didn't allow {service} when they signed in to Google, so nothing in it can be read. They "
+               "can allow it by signing in again, {where}, and ticking every box on Google's page. Nothing was read.")
 NOT_RAW = ("A mail's raw source isn't read: it can hold the owner's address in ways past counting. Nothing "
            "was read. Its text (body_format text, with its headers' summary) can be.")
 NO_READING_ON = (f"Only the first {RESULT_MAX_CHARS:,} characters of a mail or a file are read: there's no "
@@ -233,9 +279,9 @@ _LOOP: asyncio.AbstractEventLoop | None = None
 _STARTED = False
 # Whether start's load is under way (begun, not yet ended): loading.
 _LOADING = False
-# When Google last asked for a sign-in, and the tokens' modification time
-# then: no call is made for SIGN_IN_PAUSE_S, or until they change.
-_SIGN_IN_WANTED: tuple[float, float | None] | None = None
+# When Google last asked for a sign-in, the tokens' modification time then,
+# and how long no call is made, unless they change. None once a call works.
+_SIGN_IN_WANTED: tuple[float, float | None, float] | None = None
 # One call at a time.
 _CALLING = threading.Lock()
 # A turn's two flags (untrusted, read_the_web), looked at and set together.
@@ -276,7 +322,7 @@ REVOKE_TIMEOUT_S = 15.0
 _LINK = re.compile(r"https://accounts\.google\.com/[^\s<>()\"'*`]+")
 # How a sign-in ended (_signed_in_how): SIGNED_IN, or one of these, which
 # the desktop app's step says (never workspace-mcp's own words, which can
-# hold the address).
+# hold the address; "another" names two, to the owner alone).
 SIGNED_IN = "done"
 NOT_REVOKED = ("Forgotten here, but Google hasn't said it took the access back, so it may still count him as "
                "allowed: take that back on your Google Account's Third-party apps & services page "
@@ -289,6 +335,12 @@ NOT_SIGNED_IN_BECAUSE = {
     "server": "workspace-mcp couldn't begin a sign-in. Its log, in the token folder, may say more.",
     "timeout": f"Nothing came back from Google within {SIGN_IN_WAIT_S / 60:.0f} minutes, so no tokens were "
                "written. If Google refused there, or you pressed Cancel, sign in again.",
+    "another": "You signed in to Google as {signed}, not as {asked}, so nothing of it was kept. Sign in again and "
+               "choose {asked}; or, if {signed} is Google's own name for that account, give it as your Google "
+               "address first.",
+    "nothing": "You signed in, but allowed him none of Gmail, Google Drive and Google Calendar, so nothing of it "
+               "was kept. Sign in again, and tick every box on Google's page.",
+    "folder": "Google's answer couldn't be kept: his token folder couldn't be written to.",
 }
 
 
@@ -338,16 +390,17 @@ def no_browser() -> str:
     return f"{shlex.quote(program)} -c '' %s"
 
 
-def server_env(signing_in: bool = False, browser: bool = True) -> dict[str, str]:
+def server_env(signing_in: bool = False, browser: bool = True, tokens: str | None = None) -> dict[str, str]:
     """The server's whole environment: PASSED_ENV's names from the brain's,
     and its own settings; a BROWSER that opens nothing unless it is for
     signing in (sign_in) with a browser of its own (not the desktop app's
-    sign-in, which opens the link itself)."""
+    sign-in, which opens the link itself). Its tokens are in `tokens`, a
+    sign-in's own folder, else in credentials_dir()."""
     env = {name: os.environ[name] for name in PASSED_ENV if os.environ.get(name)}
     if not (signing_in and browser):
         env["BROWSER"] = no_browser()
     where = credentials_dir()
-    env["WORKSPACE_MCP_CREDENTIALS_DIR"] = where
+    env["WORKSPACE_MCP_CREDENTIALS_DIR"] = tokens or where
     env["WORKSPACE_MCP_LOG_DIR"] = where
     # Anything it would save (an export, an attachment) stays in its folder.
     env["WORKSPACE_ATTACHMENT_DIR"] = os.path.join(where, "attachments")
@@ -362,22 +415,109 @@ def server_env(signing_in: bool = False, browser: bool = True) -> dict[str, str]
     return env
 
 
-def credentials_file() -> str | None:
-    """The owner's tokens once signed in: workspace-mcp names them for the
-    address, URL-quoted, and finds them whatever its case. None with no
-    address, or none there."""
-    address = fritz_utils.GOOGLE_USER_EMAIL
-    if not address:
-        return None
-    where = credentials_dir()
+def _where() -> str:
+    """Where the owner of this brain signs in."""
+    return IN_THE_APP if fritz_utils.FRITZ_GOOGLE_TOKENS else ON_ITS_COMPUTER
+
+
+def _all_his() -> bool:
+    """Whether the tokens are kept in his own folder (FRITZ_GOOGLE_TOKENS),
+    which no brain but the one the desktop app runs has."""
+    own = fritz_utils.FRITZ_GOOGLE_TOKENS
+    return bool(own) and os.path.normcase(os.path.abspath(own)) == os.path.normcase(credentials_dir())
+
+
+def _address_of(path: str) -> str:
+    """The address a token file is named for, URL-quoted, as workspace-mcp
+    names them; "" for any other file."""
+    name = os.path.basename(path)
+    address = unquote(name[:-5]) if name.lower().endswith(".json") else ""
+    # As it tells them apart: its oauth_states.json is beside them.
+    return address if "@" in address else ""
+
+
+def _mailbox(address: str) -> str:
+    """An address as Google knows whose it is: whatever its case, and one of
+    Gmail's whatever its dots, its +tag or googlemail.com."""
+    local, at, domain = address.strip().lower().rpartition("@")
+    if domain in GMAILS:
+        return local.split("+", 1)[0].replace(".", "") + "@" + GMAILS[0]
+    return local + at + domain
+
+
+def token_files(where: str) -> list[str]:
+    """The token files in `where`, whoever's, the newest first."""
+    def changed(path: str) -> float:
+        try:
+            return os.path.getmtime(path)
+        except OSError:
+            return 0.0
+
     try:
-        names = os.listdir(where)
+        return sorted((os.path.join(where, name) for name in os.listdir(where) if _address_of(name)),
+                      key=changed, reverse=True)
     except OSError:
+        return []
+
+
+def _held(path: str | None) -> dict:
+    """What a token file holds; nothing where it can't be read."""
+    try:
+        with open(path or "", encoding="utf-8") as f:
+            held = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return held if isinstance(held, dict) else {}
+
+
+def _anothers(path: str) -> bool:
+    """Whether these tokens, in his own folder, were given to another client
+    than the settings have: that sign-in was with the one before. A file that
+    doesn't say is taken for this one's. In any other folder they are used
+    whichever they were given to, as workspace-mcp goes on with the client in
+    the file: a brain of the owner's may have signed in there with its own."""
+    client = _held(path).get("client_id") if _all_his() else None
+    return bool(client and fritz_utils.GOOGLE_OAUTH_CLIENT_ID and client != fritz_utils.GOOGLE_OAUTH_CLIENT_ID)
+
+
+def _of_the_owner(path: str) -> bool:
+    return _mailbox(_address_of(path)) == _mailbox(fritz_utils.GOOGLE_USER_EMAIL or "")
+
+
+def credentials_file() -> str | None:
+    """The owner's tokens once signed in, and not with another client
+    (_anothers): named by workspace-mcp for the address as Google writes it,
+    which may not be how the owner did (_mailbox). None with no address, or
+    none there."""
+    if not fritz_utils.GOOGLE_USER_EMAIL:
         return None
-    for name in names:
-        if name.lower().endswith(".json") and unquote(name[:-5]).lower() == address.lower():
-            return os.path.join(where, name)
-    return None
+    return next((path for path in token_files(credentials_dir()) if _of_the_owner(path) and not _anothers(path)), None)
+
+
+def _none_to_use() -> str:
+    """What is said with no credentials_file."""
+    theirs = fritz_utils.GOOGLE_USER_EMAIL and any(_of_the_owner(path) for path in token_files(credentials_dir()))
+    return (ANOTHERS_SIGN_IN if theirs else NOT_SIGNED_IN).format(where=_where())
+
+
+def not_allowed(path: str | None = None) -> list[str]:
+    """Those of SERVICES the owner didn't allow him at the sign-in whose
+    tokens are in `path` (theirs now, if none is named): none where the file
+    doesn't say what they did."""
+    scopes = _held(path or credentials_file()).get("scopes")
+    if not isinstance(scopes, list):
+        return []
+    return [service for service in SERVICES if not any(SCOPES + scope in scopes for scope in ALLOWED_BY[service])]
+
+
+def left_out() -> list[str]:
+    """not_allowed's, as the owner knows them."""
+    return [SERVICE_NAMES[service] for service in not_allowed()]
+
+
+def _service(name: str) -> str | None:
+    """The service workspace-mcp's tool `name` reads."""
+    return next((service for word, service in SERVICE_WORDS if word in name), None)
 
 
 def _tokens_changed_at() -> float | None:
@@ -390,14 +530,43 @@ def _tokens_changed_at() -> float | None:
 
 def signed_in() -> bool:
     """Whether there are tokens to call Google with, and Google hasn't asked
-    for a sign-in since they were written (in the last SIGN_IN_PAUSE_S)."""
+    for a sign-in since they were written (or not lately: _wanted_again)."""
     at = _tokens_changed_at()
     if at is None:
         return False
     if _SIGN_IN_WANTED is None:
         return True
-    asked, tokens_then = _SIGN_IN_WANTED
-    return at != tokens_then or time.monotonic() - asked >= SIGN_IN_PAUSE_S
+    asked, tokens_then, pause = _SIGN_IN_WANTED
+    return at != tokens_then or time.monotonic() - asked >= pause
+
+
+def _wanted_again(by_google: bool, tokens: float | None) -> None:
+    """Google asked for a sign-in: `by_google`, in an answer of its own
+    (_HTTP_ERROR), else as workspace-mcp says of any refresh that failed.
+    How long no call is made: SIGN_IN_PAUSE_S for the first, a minute and
+    then twice as long each time for the other. `tokens`: when those it was
+    asked with were written, before the call, as the owner may have signed in
+    during it."""
+    global _SIGN_IN_WANTED
+    before = _SIGN_IN_WANTED
+    if by_google:
+        pause = SIGN_IN_PAUSE_S
+    elif before and before[1] == tokens:
+        pause = min(2 * before[2], SIGN_IN_PAUSE_S)
+    else:
+        pause = PASSING_PAUSE_S
+    _SIGN_IN_WANTED = (time.monotonic(), tokens, pause)
+    logger.warning("google_mcp: Google asked for a sign-in again, or its tokens couldn't be refreshed; no call is "
+                   "made for %.0f minutes, or until the owner signs in", pause / 60)
+
+
+def _again() -> str:
+    """What is said in that pause: that they are to sign in, once it is as
+    long as it gets, and until then that they may have to."""
+    pause = _SIGN_IN_WANTED[2] if _SIGN_IN_WANTED else PASSING_PAUSE_S
+    minutes = f"{pause / 60:.0f} minutes" if pause > 60 else "a minute"
+    return (SIGN_IN_AGAIN if pause >= SIGN_IN_PAUSE_S else PERHAPS_SIGN_IN_AGAIN).format(where=_where(),
+                                                                                         minutes=minutes)
 
 
 def _loop() -> asyncio.AbstractEventLoop:
@@ -447,16 +616,18 @@ def _server_log():
 
 
 @contextlib.asynccontextmanager
-async def _session(signing_in: bool = False, browser: bool = True):
+async def _session(signing_in: bool = False, browser: bool = True, tokens: str | None = None):
     """A session with a workspace-mcp of its own, ended (and the server with
-    it) as the block is left; the server's stderr to its own log."""
+    it) as the block is left; the server's stderr to its own log. Its tokens
+    as server_env has them."""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
     program, args = server_command(signing_in)
     where = credentials_dir()
     with _server_log() as errlog:
-        params = StdioServerParameters(command=program, args=args, env=server_env(signing_in, browser), cwd=where)
+        params = StdioServerParameters(command=program, args=args, env=server_env(signing_in, browser, tokens),
+                                       cwd=where)
         async with stdio_client(params, errlog=errlog) as (read, write), ClientSession(read, write) as session:
             await session.initialize()
             yield session
@@ -482,35 +653,114 @@ async def _call(name: str, args: dict):
 
 def sign_in(say=print, wait_s: float = SIGN_IN_WAIT_S) -> bool:
     """The owner's first sign-in (scripts/setup.py --google, at the owner's
-    keyboard): a workspace-mcp of its own, with start_google_auth, which
-    opens Google's consent page in a browser (`say` is given its words and
-    the link, for one it couldn't open) and waits on SIGN_IN_PORT for
-    Google's answer; kept running until the owner's tokens are written, or
-    `wait_s`. Whether they were."""
-    return _signed_in_how(say, wait_s)[0] == SIGNED_IN
+    keyboard), or another: a workspace-mcp of its own, with
+    start_google_auth, which opens Google's consent page in a browser (`say`
+    is given its words and the link, for one it couldn't open) and waits on
+    SIGN_IN_PORT for Google's answer; kept running until the owner's tokens
+    are written, or `wait_s`. Whether they were; if not, `say` hears why."""
+    how, more = _signed_in_how(say, wait_s)
+    if how not in (SIGNED_IN, "settings"):    # those it has said
+        say(_because(how, more))
+    return how == SIGNED_IN
+
+
+def _because(how: str, more: str | None) -> str:
+    """Why a sign-in ended as _signed_in_how says it did."""
+    if how == "another":
+        return NOT_SIGNED_IN_BECAUSE[how].format(signed=more, asked=fritz_utils.GOOGLE_USER_EMAIL)
+    return NOT_SIGNED_IN_BECAUSE[how] + (f" ({more})" if more else "")
 
 
 def _signed_in_how(say, wait_s: float, browser: bool = True) -> tuple[str, str | None]:
     """sign_in's, and the desktop app's (browser False: the app opens the
     link, and the sign-in begun needs one): SIGNED_IN, or which of
     NOT_SIGNED_IN_BECAUSE it wasn't; and, for a server that couldn't be run
-    or never answered, the kind of its failure (no words of its: they can
-    hold the address), which its log won't have."""
+    or never answered, or a folder that couldn't be written to, the kind of
+    its failure (no words of its: they can hold the address), which its log
+    won't have, or the address signed in as, for another's. The tokens there
+    before stay, unless it is SIGNED_IN."""
     if not (fritz_utils.GOOGLE_USER_EMAIL and fritz_utils.GOOGLE_OAUTH_CLIENT_ID
             and fritz_utils.GOOGLE_OAUTH_CLIENT_SECRET):
         say("Google's sign-in needs GOOGLE_USER_EMAIL, GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET.")
         return "settings", None
+    where = credentials_dir()
     try:
-        return _on_the_loop(_sign_in(say, _tokens_changed_at(), wait_s, browser), wait_s + LOAD_TIMEOUT_S), None
-    except Exception as e:
-        # The owner's own console: what went wrong, said whole (workspace-mcp
-        # not found, never answering).
-        say(f"workspace-mcp couldn't be run for the sign-in: {type(e).__name__}: {e}")
-        return "server", type(e).__name__
+        os.makedirs(where, mode=0o700, exist_ok=True)
+        _sweep(where)
+        own = os.path.join(where, SIGNING_IN + secrets.token_hex(4))
+        # On Windows with the permissions of the folder it is in, as the
+        # tokens keep theirs when they are moved: 0o700 (tempfile's too) gives
+        # it others there, which leave the owner out of what their
+        # administrator's terminal made.
+        os.mkdir(own, 0o777 if os.name == "nt" else 0o700)
+    except OSError as e:
+        return "folder", type(e).__name__
+    try:
+        try:
+            how = _on_the_loop(_sign_in(say, own, wait_s, browser), wait_s + LOAD_TIMEOUT_S)
+        except Exception as e:
+            # One that only ended badly, once the owner had signed in, is no
+            # matter.
+            if not _whole(own):
+                # The owner's own console: what went wrong, said whole
+                # (workspace-mcp not found, never answering).
+                say(f"workspace-mcp couldn't be run for the sign-in: {type(e).__name__}: {e}")
+                return "server", type(e).__name__
+            how = SIGNED_IN
+        return _kept(own) if how == SIGNED_IN else (how, None)
+    finally:
+        shutil.rmtree(own, ignore_errors=True)
 
 
-async def _sign_in(say, before: float | None, wait_s: float, browser: bool = True) -> str:
-    async with _session(signing_in=True, browser=browser) as session:
+def _signing_in(where: str) -> list[str]:
+    """The folders sign-ins were given in `where` (SIGNING_IN), whole or not."""
+    try:
+        return [path for name in os.listdir(where) if name.startswith(SIGNING_IN)
+                and os.path.isdir(path := os.path.join(where, name))]
+    except OSError:
+        return []
+
+
+def _sweep(where: str) -> None:
+    """Delete those of sign-ins that are long over: one whose process was
+    ended (the desktop app's Stop) had no time to."""
+    for path in _signing_in(where):
+        with contextlib.suppress(OSError):
+            if time.time() - os.path.getmtime(path) > SIGNING_IN_MAX_S:
+                shutil.rmtree(path, ignore_errors=True)
+
+
+def _whole(own: str) -> bool:
+    """Whether a sign-in's tokens are in `own`, and not half written."""
+    return any(_held(path).get("token") for path in token_files(own))
+
+
+def _kept(own: str) -> tuple[str, str | None]:
+    """The tokens a sign-in was given in `own`, moved to credentials_dir()
+    by the name they have, and SIGNED_IN; unless they are another account's,
+    or allow none of SERVICES (_signed_in_how's answer then). Those are only
+    deleted, with `own`, not taken back: Google takes back all an account
+    gave the client, and a brain of the owner's may be signed in with it."""
+    path = token_files(own)[0]
+    if not _of_the_owner(path):
+        return "another", _address_of(path)
+    if len(not_allowed(path)) == len(SERVICES):
+        return "nothing", None
+    to = os.path.join(credentials_dir(), os.path.basename(path))
+    for tries_left in range(9, -1, -1):
+        try:
+            os.replace(path, to)
+            break
+        except OSError as e:
+            # On Windows, not while a call's server reads the ones there.
+            if not tries_left:
+                return "folder", type(e).__name__
+            time.sleep(0.2)
+    return SIGNED_IN, None
+
+
+async def _sign_in(say, own: str, wait_s: float, browser: bool = True) -> str:
+    async with _session(signing_in=True, browser=browser, tokens=own) as session:
         started = await session.call_tool("start_google_auth", {"service_name": "Google",
                                                                 EMAIL_ARG: fritz_utils.GOOGLE_USER_EMAIL})
         said = _text(started.content)
@@ -525,8 +775,7 @@ async def _sign_in(say, before: float | None, wait_s: float, browser: bool = Tru
             return "server"
         waited = 0.0
         while waited < wait_s:
-            written = _tokens_changed_at()
-            if written is not None and written != before:
+            if _whole(own):
                 return SIGNED_IN
             await asyncio.sleep(SIGN_IN_POLL_S)
             waited += SIGN_IN_POLL_S
@@ -594,6 +843,10 @@ def _char(c: str) -> str:
     return "(?:" + "|".join(forms) + ")"
 
 
+# One mailbox of Gmail's, by either name.
+GMAILS = ("gmail.com", "googlemail.com")
+
+
 @functools.lru_cache(maxsize=8)
 def _address_forms(address: str) -> tuple[re.Pattern, re.Pattern]:
     """The owner's address in an answer, in any form that reaches their
@@ -611,12 +864,12 @@ def _address_forms(address: str) -> tuple[re.Pattern, re.Pattern]:
         itself = re.compile(re.escape(address.strip()), re.IGNORECASE)
         return itself, itself
     local = local.split("+", 1)[0]
-    if domain in ("gmail.com", "googlemail.com"):
+    if domain in GMAILS:
         # Its dots, each with as much unseen on either side as any other
         # character has.
         between = _BREAK + "(?:" + _char(".") + _BREAK + "){0,4}"
         mailbox = between.join(_char(c) for c in local.replace(".", ""))
-        domains = ("gmail.com", "googlemail.com")
+        domains = GMAILS
     else:
         mailbox = _BREAK.join(_char(c) for c in local)
         domains = (domain,)
@@ -730,19 +983,27 @@ class _GoogleTool(BaseTool):
                 raise ValueError(NOT_RAW)
         args.update(FORCED.get(self.name, {}))
         args.update(_by_his_clock(args))
-        args[EMAIL_ARG] = fritz_utils.GOOGLE_USER_EMAIL
         with _CALLING:
             # Checked as the call's turn comes: one before it may have found
             # that Google wants a sign-in. Nothing is read without a call.
-            if _tokens_changed_at() is None:
-                raise ValueError(NOT_SIGNED_IN)
+            tokens = credentials_file()
+            if tokens is None:
+                raise ValueError(_none_to_use())
+            # Not asked: workspace-mcp would say a sign-in is wanted, and the
+            # pause for that would keep the services they allowed out too.
+            service = _service(self.name)
+            if service in not_allowed(tokens):
+                raise ValueError(NOT_ALLOWED.format(service=SERVICE_NAMES[service], where=_where()))
             if not signed_in():
-                raise ValueError(SIGN_IN_AGAIN)
+                raise ValueError(_again())
+            # As its tokens are named: a refresh is held to Google's spelling.
+            args[EMAIL_ARG] = _address_of(tokens)
             # Before the call (one that fails may have read something too),
             # and with the web's flag looked at under the same lock: one
             # model step can call this and scrape_web at once.
             if not _reads_the_owners(flags):
                 raise ValueError(NOT_WITH_A_QUOTE if quotes(flags) else NOT_AFTER_THE_WEB)
+            written = _tokens_changed_at()
             started = time.monotonic()
             try:
                 result = _on_the_loop(_call(self.name, args), CALL_TIMEOUT_S)
@@ -752,10 +1013,10 @@ class _GoogleTool(BaseTool):
                 logger.info("google_mcp: %s ran in %.1f s", self.name, time.monotonic() - started)
             text = _without_the_address(_text(result.content)[:SCRUB_MAX_CHARS])
             if result.isError and _asks_for_sign_in(text):
-                _SIGN_IN_WANTED = (time.monotonic(), _tokens_changed_at())
-                logger.warning("google_mcp: Google asked for a sign-in again; no call is made for %.0f "
-                               "minutes, or until the owner signs in", SIGN_IN_PAUSE_S / 60)
-                raise ValueError(SIGN_IN_AGAIN)
+                _wanted_again(by_google=bool(_HTTP_ERROR.search(text)), tokens=written)
+                raise ValueError(_again())
+            if not result.isError:
+                _SIGN_IN_WANTED = None
         if result.isError:
             # Logged by its name alone (mister_fritz._words_tool), and counted
             # as Google's, by no name of its own.
@@ -917,7 +1178,8 @@ def load() -> int:
         _TOOLS.clear()
         _TOOLS.update(wrapped)
     logger.info("google_mcp: %d read-only Google tools, for ROOT_USER alone%s", google,
-                "" if signed_in() else " (not signed in yet)")
+                " (not signed in yet)" if not signed_in()
+                else f" (not allowed: {', '.join(out)})" if (out := left_out()) else "")
     return google
 
 
@@ -1398,20 +1660,28 @@ def _glance_tool() -> BaseTool:
 # FRITZ_HOME, so the settings are the brain's own; setup_steps.py's
 # contract: one JSON object in, JSON lines out, `done` or `failed`.
 
+def _standing() -> dict:
+    """Whether there are tokens to call Google with (credentials_file),
+    what the owner didn't allow him with them, whether there are any to
+    forget (_to_forget: an earlier client's too), and the folder they are
+    kept in."""
+    return {"signed_in": credentials_file() is not None, "not_allowed": left_out(), "to_forget": bool(_to_forget()),
+            "folder": credentials_dir()}
+
+
 def _step_status(asked: dict, progress) -> dict:
-    """Whether there are tokens for the address (credentials_file), the
-    folder they are kept in, which of the sign-in's settings are unset, and
-    whether workspace-mcp would be run from FRITZ_GOOGLE's folder."""
+    """_standing, which of the sign-in's settings are unset, and whether
+    workspace-mcp would be run from FRITZ_GOOGLE's folder."""
     missing = [name for name in ("GOOGLE_USER_EMAIL", "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET")
                if not getattr(fritz_utils, name)]
-    return {"signed_in": credentials_file() is not None, "folder": credentials_dir(), "missing": missing,
-            "from_its_folder": its_folder() is not None}
+    return {**_standing(), "missing": missing, "from_its_folder": its_folder() is not None}
 
 
 def _step_sign_in(asked: dict, progress) -> dict:
     """A sign-in whose link the app opens (progress, doing "browser", with
     it: never in a log, as it is the owner's), kept until the tokens are
-    written or SIGN_IN_WAIT_S; ending the process ends it, and the server."""
+    written or SIGN_IN_WAIT_S, and how he stands then (_standing); ending the
+    process ends it, and the server."""
     told = []
 
     def heard(said: str) -> None:
@@ -1419,30 +1689,42 @@ def _step_sign_in(asked: dict, progress) -> dict:
             told.append(link)
             progress({"doing": "browser", "link": link})
 
-    how, kind = _signed_in_how(heard, SIGN_IN_WAIT_S, browser=False)
+    how, more = _signed_in_how(heard, SIGN_IN_WAIT_S, browser=False)
     if how != SIGNED_IN:
-        raise setup_steps.Failed(how, NOT_SIGNED_IN_BECAUSE[how] + (f" ({kind})" if kind else ""))
-    return {"folder": credentials_dir()}
+        raise setup_steps.Failed(how, _because(how, more))
+    return _standing()
+
+
+def _to_forget() -> list[str]:
+    """The token files a Forget takes back and deletes, what a sign-in ended
+    halfway left among them: in his own folder all there are, as an address
+    or a client he had before left some too; in any other, which a brain of
+    the owner's may share, the present address's alone, whatever its client."""
+    where = credentials_dir()
+    paths = [path for folder in (where, *_signing_in(where)) for path in token_files(folder)]
+    return [path for path in paths if _all_his() or _of_the_owner(path)]
 
 
 def _step_forget(asked: dict, progress) -> dict:
-    """The owner's tokens taken back from Google (_revoke), then deleted;
+    """The tokens taken back from Google (_to_forget, _revoke), then deleted;
     with no answer from Google, deleted all the same, and said where to
     take the access back by hand. None there: nothing done. With no
-    address, whose they are can't be told: refused."""
-    if not fritz_utils.GOOGLE_USER_EMAIL:
+    address, whose they are can't be told: refused, but in his own folder."""
+    if not (fritz_utils.GOOGLE_USER_EMAIL or _all_his()):
         raise setup_steps.Failed("settings", NO_ADDRESS_TO_FORGET)
-    path = credentials_file()
-    if path is None:
+    paths = _to_forget()
+    if not paths:
         return {"forgotten": False, "revoked": False}
-    revoked = _revoke(path)
-    try:
-        os.remove(path)
-    except FileNotFoundError:
-        pass
-    except OSError as e:
-        raise setup_steps.Failed("delete", f"The tokens couldn't be deleted ({type(e).__name__}): "
-                                           f"they are in {credentials_dir()}.") from None
+    revoked = True
+    for path in paths:
+        revoked = _revoke(path) and revoked
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            raise setup_steps.Failed("delete", f"The tokens couldn't be deleted ({type(e).__name__}): "
+                                               f"they are in {credentials_dir()}.") from None
     return {"forgotten": True, "revoked": revoked} | ({} if revoked else {"say": NOT_REVOKED})
 
 
@@ -1451,12 +1733,8 @@ def _revoke(path: str) -> bool:
     else its access token), or no longer knew them; never raised, so that
     forget deletes them whatever Google said. No redirect is followed, as
     the token goes with it."""
-    try:
-        with open(path, encoding="utf-8") as f:
-            held = json.load(f)
-    except (OSError, ValueError):
-        return False
-    token = (held.get("refresh_token") or held.get("token")) if isinstance(held, dict) else None
+    held = _held(path)
+    token = held.get("refresh_token") or held.get("token")
     if not isinstance(token, str) or not token:
         return False
     request = urllib.request.Request(REVOKE_URL, data=urlencode({"token": token}).encode("ascii"), method="POST",

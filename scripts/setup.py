@@ -464,14 +464,17 @@ def google_setup() -> None:
     import google_mcp
 
     section("Signing in")
-    info("A browser opens on Google's consent page (or open the link below). Sign in, allow it,")
-    info(f"and come back: this waits {google_mcp.SIGN_IN_WAIT_S / 60:.0f} minutes for it.")
+    info("A browser opens on Google's consent page (or open the link below). Sign in, tick every box")
+    info("it shows (Gmail, Drive, Calendar: what isn't ticked, he can't read), allow it, and come back:")
+    info(f"this waits {google_mcp.SIGN_IN_WAIT_S / 60:.0f} minutes for it.")
     if google_mcp.sign_in(say=print):
         success(f"Signed in. Fritz's tokens are in {google_mcp.credentials_dir()}.")
+        if left_out := google_mcp.left_out():
+            warn(f"You didn't allow him: {', '.join(left_out)}. To change that, run this again and tick every box.")
         if on:
             info("Restart the brain for his Google tools.")
     else:
-        err("Not signed in: no tokens were written (the settings above are in .env). "
+        err("Not signed in: no new tokens were kept (the settings above are in .env). "
             "Run `python scripts/setup.py --google` again.")
 
 
