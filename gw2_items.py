@@ -39,7 +39,9 @@ few MB, all of it public.
 - **Searching** is by name, ignoring case and accents: exactly, then the
   start of a name, then anywhere in one; as asked, and in the singular
   ("mystic coins" finds Mystic Coin first); tradeable items first, then the
-  shortest.
+  shortest. Where that finds nothing, by its words alone, in any order and
+  without apostrophes, hyphens or small words: "scholar rune", "zojjas
+  claymore" (loosely).
 - **An id it lacks** (new since the last listing) is asked of ArenaNet by
   names(), and not kept: only a listing knows whether it trades.
 
@@ -551,6 +553,50 @@ def _singular(text: str) -> list[str]:
     return forms
 
 
+# Said of a name and in few of them where it matters: "rune of scholar".
+_SMALL = frozenset({"of", "the", "a", "an", "and"})
+# Apostrophes dropped and hyphens made spaces, of a `folded` column, with a
+# space before its first word.
+_LOOSE = "' ' || replace(replace({}, char(39), ''), '-', ' ')"
+
+
+def loose(text: str) -> str:
+    """`text` as loosely() matches it: folded, its apostrophes dropped and
+    its hyphens made spaces, as _LOOSE does a column."""
+    return " ".join(fold(text).replace("'", "").replace("-", " ").split())
+
+
+def _starts(asked: str) -> list[tuple[str, ...]]:
+    """For each word of `asked` a name has to hold, how a word of the name
+    may start: "runes" with "rune", "berries" with "berry" too. Punctuation
+    around a word is none of it, but for the + of "+9" and the % of
+    "100%"."""
+    words = [w for w in (word.strip(",.;:!?\"()[]") for word in loose(asked).split()) if w]
+    telling = [w for w in words if w not in _SMALL] or words
+    return [tuple(dict.fromkeys((w[:-1] if w.endswith("s") and len(w) > 3 else w,
+                                 *((w[:-3] + "y",) if w.endswith("ies") and len(w) > 4 else ()))))
+            for w in dict.fromkeys(telling)]
+
+
+def loosely(asked: str, column: str) -> tuple[str, list[str]] | None:
+    """An SQL condition, and its values, on names whose `column` (as fold()
+    leaves them) hold every telling word of `asked`, each at the start of a
+    word, in any order; None when it has none."""
+    starts = _starts(asked)
+    if not starts:
+        return None
+    name = _LOOSE.format(column)
+    return (" AND ".join("(" + " OR ".join([f"{name} LIKE ? ESCAPE '\\'"] * len(forms)) + ")" for forms in starts),
+            [f"% {_like(form)}%" for forms in starts for form in forms])
+
+
+def holds_words(asked: str, name: str) -> bool:
+    """Whether `name` holds every telling word of `asked`, as loosely()'s
+    condition has it."""
+    starts, held = _starts(asked), f" {loose(name)}"
+    return bool(starts) and all(any(f" {form}" in held for form in forms) for forms in starts)
+
+
 def _like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
@@ -558,7 +604,9 @@ def _like(text: str) -> str:
 def search(name: str, limit: int | None = None) -> list[Item]:
     """Items named `name`: exactly, then by the start of their name, then
     anywhere in it; in each, as asked before in the singular, then tradeable
-    first, then the shortest. Asks ArenaNet nothing."""
+    first, then the shortest. With none, those holding its words (loosely):
+    named so but for the marks first, then as before. Asks ArenaNet
+    nothing."""
     asked = fold(name) if isinstance(name, str) else ""
     if not asked:
         return []
@@ -582,6 +630,13 @@ def search(name: str, limit: int | None = None) -> list[Item]:
                 order = (tier, rank, -tradeable, len(item_name), item_name, item_id)
                 if item_id not in best or order < best[item_id][0]:
                     best[item_id] = (order, Item(item_id, item_name, bool(tradeable)))
+        words = None if best else loosely(asked, "folded")
+        if words is not None:
+            holding, values = words
+            return [Item(item_id, item_name, bool(tradeable)) for item_id, item_name, tradeable in conn.execute(
+                f"""SELECT id, name, tradeable FROM gw2_items WHERE {holding}
+                    ORDER BY {_LOOSE.format("folded")} <> ?, tradeable DESC, length(name), name, id LIMIT ?""",
+                (*values, f" {loose(asked)}", limit))]
     return [item for _, item in sorted(best.values(), key=lambda pair: pair[0])[:limit]]
 
 

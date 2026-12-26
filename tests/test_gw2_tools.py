@@ -144,7 +144,7 @@ class TestTheWallet(GW2Case):
         # Part of a name: the few that hold it.
         self.assertTrue(self.call(tool, currency="magic").startswith("Volatile Magic: 7\nUnbound Magic: 0\n"))
         said = self.call(tool, currency="Glory")
-        self.assertTrue(said.startswith("Guild Wars 2 has no currency called 'Glory'.\n"))
+        self.assertTrue(said.startswith("I know of no Guild Wars 2 currency called 'Glory'.\n"))
         self.assertIn("Your wallet, in the game's order:", said)
 
     def test_ten_then_how_many_more(self):
@@ -178,6 +178,21 @@ class TestTheWallet(GW2Case):
                         said)
         self.assertNotIn("Shard of C", said)
 
+    def test_by_its_words_in_any_order(self):
+        self.answer("/v2/currencies", _ok(_CURRENCIES + [
+            {"id": 26, "name": "WvW Skirmish Claim Ticket", "order": 20},
+            {"id": 24, "name": "Pristine Fractal Relic", "order": 21}, {"id": 7, "name": "Fractal Relic", "order": 22}]))
+        self.save()
+        tool = self.wallet()
+        for asked, first in (("skirmish tickets", "WvW Skirmish Claim Ticket: 0"), ("pristine relics", "Pristine "
+                             "Fractal Relic: 0"), ("tickets, wvw", "WvW Skirmish Claim Ticket: 0"),
+                             ("fractal relics", "Fractal Relic: 0")):
+            said = self.call(tool, currency=asked)
+            self.assertTrue(said.startswith(first + "\n"), (asked, said))
+        self.assertNotIn("know of no", self.call(tool, currency="magic, volatile magic"))
+        self.assertTrue(self.call(tool, currency="skirmish relics").startswith(
+            "I know of no Guild Wars 2 currency called 'skirmish relics'."))
+
     def test_coin_by_what_people_call_it(self):
         """Live, "gold" was told the game had no such currency."""
         self.save()
@@ -187,7 +202,7 @@ class TestTheWallet(GW2Case):
             said = self.call(tool, currency=asked)
             self.assertTrue(said.startswith("Coin: 123 gold, 45 silver, 67 copper\nAlso in your wallet:\nKarma: 50,000"), (asked, said))
         # Only the whole word: "golden" is no denomination.
-        self.assertTrue(self.call(tool, currency="golden").startswith("Guild Wars 2 has no currency called 'golden'."))
+        self.assertTrue(self.call(tool, currency="golden").startswith("I know of no Guild Wars 2 currency called 'golden'."))
 
     def test_a_currency_named_like_coin_is_that_currency(self):
         self.answer("/v2/currencies", _ok(_CURRENCIES + [{"id": 60, "name": "Gold", "order": 400}]))
@@ -223,7 +238,7 @@ class TestTheWallet(GW2Case):
         # three letters or fewer: "ins" is not the "in" of "Coin", nor "es"
         # the "e" in many names.
         for asked in ("lauren", "ins", "es"):
-            self.assertTrue(self.call(tool, currency=asked).startswith(f"Guild Wars 2 has no currency called '{asked}'."),
+            self.assertTrue(self.call(tool, currency=asked).startswith(f"I know of no Guild Wars 2 currency called '{asked}'."),
                             asked)
 
     def test_several_asked_about_together(self):
@@ -245,7 +260,7 @@ class TestTheWallet(GW2Case):
                                                                               "wallet:\nKarma: 50,000\n"))
         # One that names nothing is said so, and the others still answered.
         said = self.call(tool, currency="laurels, unicorns and karma")
-        self.assertTrue(said.startswith("Guild Wars 2 has no currency called 'unicorns'.\nLaurel: 0\nKarma: 50,000\n"
+        self.assertTrue(said.startswith("I know of no Guild Wars 2 currency called 'unicorns'.\nLaurel: 0\nKarma: 50,000\n"
                                         "Also in your wallet:\nCoin:"), said)
         # Separators alone ask about nothing.
         self.assertTrue(self.call(tool, currency=" , and ;").startswith("Your wallet, in the game's order:\n"))
@@ -274,12 +289,12 @@ class TestTheWallet(GW2Case):
                          "Only the first 6 names asked about were looked up: ask again for the rest.\n" + held)
         # Each name cut to the cap, and what is asked as a whole too.
         said = self.call(tool, currency="x" * 70 + ", karma")
-        self.assertTrue(said.startswith(f"Guild Wars 2 has no currency called '{'x' * 60}'.\nKarma: 50,000\n"), said)
+        self.assertTrue(said.startswith(f"I know of no Guild Wars 2 currency called '{'x' * 60}'.\nKarma: 50,000\n"), said)
         said = self.call(tool, currency="karma, " + "y" * 300)
-        self.assertTrue(said.startswith(f"Guild Wars 2 has no currency called '{'y' * 60}'.\nKarma: 50,000\n"), said)
+        self.assertTrue(said.startswith(f"I know of no Guild Wars 2 currency called '{'y' * 60}'.\nKarma: 50,000\n"), said)
         # Past 200 characters nothing more is asked about: not karma here.
         said = self.call(tool, currency="y" * 198 + ", karma")
-        self.assertTrue(said.startswith(f"Guild Wars 2 has no currency called '{'y' * 60}'.\nYour wallet, in the "
+        self.assertTrue(said.startswith(f"I know of no Guild Wars 2 currency called '{'y' * 60}'.\nYour wallet, in the "
                                         "game's order:\n"), said)
 
     def test_it_says_it_takes_several(self):
@@ -972,7 +987,47 @@ class TestTheVault(AccountCase):
             "Daily End of Dragons, today: Daily Echovald Wilds Forager",
             "Daily Fractals, tomorrow: Daily Tier 4 Aquatic Ruins",
             "Daily End of Dragons, tomorrow: Wandering Cantha"]))
-        self.assertEqual(len(self.keys_sent()), 3)
+        # When the game last saved the account, then each part.
+        self.assertEqual(len(self.keys_sent()), 4)
+
+    def saved(self, when, now="2026-12-09T12:00:00"):
+        self.save(permissions=_ALL)
+        self.answer("/v2/account", _ok({"id": "x", "last_modified": when}))
+        with patch.object(gw2_tools, "_utc_now", lambda: datetime.fromisoformat(now + "+00:00")), \
+                patch.object(fritz_utils, "SCHEDULE_TIMEZONE", "America/Chicago"):
+            return self.ask("vault").splitlines()
+
+    def test_not_since_the_daily_reset(self):
+        """Until they log in, ArenaNet's lists are those of the last day
+        played: never said to be today's."""
+        said = self.saved("2026-12-08T23:10:00Z")
+        self.assertEqual(said[:2], [
+            "The Wizard's Vault:",
+            "Nothing is shown for today's objectives: the game last saved your account on Tuesday at 5:10 PM CST, "
+            "before the reset, so its lists are from before it. They catch up once you log in."])
+        self.assertTrue(said[2].startswith("Weekly: 1 of 1 done."), said)
+        self.assertFalse([line for line in said if line.startswith("Daily:")])
+        self.assertEqual(self.sent_to("/v2/account/wizardsvault/daily"), [])
+
+    def test_nor_the_weekly_one(self):
+        said = self.saved("2026-11-02T18:00:00Z")
+        # The day named by its date, once it is no longer of this week.
+        self.assertTrue(said[1].startswith("Nothing is shown for today's objectives or this week's: the game last "
+                                           "saved your account on 2 November at 12:00 PM CST"), said[1])
+        self.assertTrue(said[2].startswith("Special: 2 of 4 done"), said)
+        self.assertEqual(self.sent_to("/v2/account/wizardsvault/weekly"), [])
+
+    def test_nor_the_weekly_one_alone(self):
+        said = self.saved("2026-12-07T05:00:00Z", now="2026-12-07T09:00:00")          # Monday, reset at 07:30
+        self.assertTrue(said[1].startswith("Nothing is shown for this week's objectives: the game last saved"), said[1])
+        self.assertTrue(said[2].startswith("Daily: 2 of 3"), said)
+
+    def test_saved_since_or_unknown(self):
+        for when in ("2026-12-09T00:00:00Z", None, "yesterday"):
+            with self.subTest(when=when):
+                said = self.saved(when)
+                self.assertEqual(said[0], "The Wizard's Vault, as of your last login (up to an hour old):")
+                self.assertTrue(said[1].startswith("Daily: 2 of 3"))
 
     def test_taken_before_a_later_part_fails(self):
         self.save(permissions=_ALL)
@@ -1054,7 +1109,7 @@ class TestTheVault(AccountCase):
                     if permissions == _ALL:
                         self.assertTrue(said.startswith("The Wizard's Vault, as of your last login"), said)
                         self.assertIn("\nSpecial: 2 of 4 done, 1 claimed.\n", said)
-                        self.assertEqual(len(self.keys_sent()), sent + 3)
+                        self.assertEqual(len(self.keys_sent()), sent + 4)
                     else:
                         self.assertEqual(said, str(gw2_client.ScopeMissing(("progression",)))
                                          + "\nArenaNet could not list the public dailies just now.")

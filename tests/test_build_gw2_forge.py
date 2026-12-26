@@ -484,6 +484,15 @@ class TestWalking(unittest.TestCase):
         self.assertEqual(self.data["stored"], [10, 11])
         self.assertIn("Mystic Clover", self.wiki.asked, "walked all the same: it is in EXPAND")
 
+    def test_what_people_buy_from_one_another_is_a_leaf_too(self):
+        with mock.patch.dict(build.LEAVES, {17: "Bloodstone", 99: "Not Here"}):
+            data, _, _, wiki = run(targets=(17,))
+        self.assertEqual(wiki.asked, [])
+        self.assertFalse(any(r["output"] == 17 for r in data["recipes"]))
+        self.assertIn(17, data["stored"])
+        self.assertNotIn(99, data["stored"])
+        self.assertTrue(gw2_forge.parse(json.loads(build.dump(data))).leaf(17))
+
     def test_a_container_is_followed_for_an_armory_item_only(self):
         self.assertEqual(route(self.data, 4)["source"], "container")
         self.assertFalse(any(r["output"] == 13 for r in self.data["recipes"]), "below a target, loot is a leaf")

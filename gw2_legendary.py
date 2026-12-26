@@ -39,7 +39,7 @@ import collections
 import math
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Iterable, Mapping
 
 import gw2_forge
@@ -94,6 +94,8 @@ class Tree:
     needs: Mapping[Key, tuple[tuple[Key, int | float], ...]]  # each made item's ingredients, summed
     cut: frozenset[Key]  # items a loop came back to, made leaves
     others: tuple[int, ...] = ()  # a set's other pieces, after target
+    # the made items a vendor sells one or several at a time (Forge.offers)
+    offers: Mapping[Key, tuple[gw2_forge.Recipe, ...]] = field(default_factory=dict)
 
     @property
     def root(self) -> Key:
@@ -158,7 +160,8 @@ def tree(forge: gw2_forge.Forge, target: int, *others: int) -> Tree:
     made = {key: recipe for key, recipe in recipes.items() if key in reached and key not in cut}
     return Tree(target=target, order=tuple(order), recipes=made,
                 needs={key: tuple(needs[key].items()) for key in made}, cut=frozenset(cut),
-                others=tuple(i for _, i in roots[1:]))
+                others=tuple(i for _, i in roots[1:]),
+                offers={key: offers for key in made if len(offers := forge.offers(key[1])) > 1})
 
 
 @dataclass(frozen=True)
@@ -167,6 +170,7 @@ class Plan:
     took: Mapping[Key, int | float]  # of that, what is held
     goes: Mapping[Key, int]  # how many goes of its recipe are still to make
     rough: frozenset[Key]  # counts that rest on a random result
+    by: Mapping[Key, gw2_forge.Recipe] = field(default_factory=dict)  # the offer taken, where not the route
 
     def left(self, key: Key) -> int | float:
         """What is still wanted beyond what is held."""
@@ -185,6 +189,7 @@ def net(tree: Tree, held: Mapping[Key, int | float]) -> Plan:
     took: dict[Key, int | float] = {}
     goes: dict[Key, int] = {}
     rough: set[Key] = set()
+    by: dict[Key, gw2_forge.Recipe] = {}
     for key in tree.order:
         want = wanted.get(key, 0)
         if want <= 0:
@@ -193,13 +198,21 @@ def net(tree: Tree, held: Mapping[Key, int | float]) -> Plan:
         recipe = tree.recipes.get(key)
         if recipe is None or want - took[key] <= 0:
             continue
-        goes[key] = whole((want - took[key]) / recipe.count)
+        short, needs = want - took[key], tree.needs[key]
+        if key in tree.offers:
+            # The cheapest for as many as are left, the most of two as cheap.
+            offer = min(tree.offers[key], key=lambda r, short=short: (
+                whole(short / r.count) * r.ingredients[0].count, -r.count))
+            if offer is not recipe:
+                by[key] = recipe = offer
+                needs = ((needs[0][0], offer.ingredients[0].count),)
+        goes[key] = whole(short / recipe.count)
         loose = key in rough or not recipe.guaranteed
-        for child, count in tree.needs[key]:
+        for child, count in needs:
             wanted[child] = wanted.get(child, 0) + goes[key] * count
             if loose:
                 rough.add(child)
-    return Plan(wanted=wanted, took=took, goes=goes, rough=frozenset(rough))
+    return Plan(wanted=wanted, took=took, goes=goes, rough=frozenset(rough), by=by)
 
 
 @dataclass(frozen=True)

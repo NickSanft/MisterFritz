@@ -722,8 +722,42 @@ class TestSearching(ItemsCase):
         self.assertEqual(len(self.found("i", limit=0)), 1)
         self.assertEqual(gw2_items.FOUND_MAX, 10)
 
+    def test_by_its_words_where_the_name_finds_nothing(self):
+        self.arenanet.items.update({
+            30: "Superior Rune of the Scholar", 31: "Minor Rune of the Scholar", 32: "Zojja's Claymore",
+            33: "+9 Agony Infusion", 34: "+10 Agony Infusion", 35: "Jug of Omnomberry Juice",
+            36: "Bloodstone-Warped Hide", 37: "Scholarly Tome", 38: "Superior Rune of Strength"})
+        self.arenanet.tradeable += [30, 31, 33, 34]
+        self.arenanet.build += 1
+        gw2_items.refresh()
+        for asked, found in (("scholar rune", [31, 30]), ("Superior Runes of Scholar", [30]),
+                             ("superior scholar rune", [30]), ("rune, scholar?", [31, 30]),
+                             ("zojjas claymore", [32]), ("claymore of zojja", [32]),
+                             ("agony infusion +9", [33]), ("omnomberries juice", [35]),
+                             ("bloodstone warped hide", [36]), ("coins mystic pile", [3]),
+                             # Each word begins one of the name's, and all of them are there.
+                             ("loymore zojjas", []), ("scholar unicorn", []), ("pure 100%", [8]), ("snow%flake x", [])):
+            with self.subTest(asked=asked):
+                self.assertEqual(self.found(asked), found)
+        # Named so but for the marks: first, tradeable or not.
+        self.arenanet.items[39] = "Bloodstone Warped Hide Box"
+        self.arenanet.tradeable.append(39)
+        self.arenanet.build += 1
+        gw2_items.refresh()
+        self.assertEqual(self.found("bloodstone warped hides", limit=1), [39])     # by its start, as before
+        self.assertEqual(self.found("warped-bloodstone hide"), [39, 36])
+        self.assertEqual(self.found("zojjas-claymore"), [32])
+
+    def test_the_same_words_in_a_list_and_in_the_index(self):
+        for asked, name, held in (("scholar rune", "Superior Rune of the Scholar", True), ("the", "The Bifrost", True),
+                                  ("of", "Gift of Battle", True), ("", "Anything", False), ("...", "Anything", False),
+                                  ("berries", "Omnom Berry", True), ("rose", "Primrose", False),
+                                  ("skirmish tickets", "WvW Skirmish Claim Ticket", True)):
+            with self.subTest(asked=asked, name=name):
+                self.assertIs(gw2_items.holds_words(asked, name), held)
+
     def test_nothing_asked_finds_nothing(self):
-        for asked in ("", "   ", None, 5):
+        for asked in ("", "   ", None, 5, "...", "?!"):
             self.assertEqual(gw2_items.search(asked), [], asked)
         self.assertEqual(self.found("unicorn"), [])
 

@@ -77,7 +77,7 @@ class Forge:
     items: Mapping[int, str]
     currencies: Mapping[int, str]
     recipes: Mapping[int, tuple[Recipe, ...]]  # by what they make
-    stored: frozenset[int]  # items with a place in material storage
+    stored: frozenset[int]  # items with a place in material storage, and the few bought or found like them
     expand: frozenset[int]  # stored items walked all the same
     targets: frozenset[int]  # the armory items the file covers
     unreached: Mapping[int, str]  # armory items it covers but couldn't place, and why
@@ -89,6 +89,17 @@ class Forge:
     def others(self, item: int) -> tuple[Recipe, ...]:
         """Its other recipes, for "or …"."""
         return tuple(r for r in self.recipes.get(item, ()) if not r.route)
+
+    def offers(self, item: int) -> tuple[Recipe, ...]:
+        """Its route, and where that is a vendor's price in one thing, the
+        vendors' others in the same: one Box o' Fun for 80 gems, or five
+        for 320."""
+        route = self.route(item)
+        if route is None or route.source != "vendor" or len(route.ingredients) != 1:
+            return () if route is None else (route,)
+        paid = (route.ingredients[0].kind, route.ingredients[0].id)
+        return (route, *(r for r in self.others(item) if r.source == "vendor" and r.guaranteed
+                         and [(i.kind, i.id) for i in r.ingredients] == [paid]))
 
     def leaf(self, item: int) -> bool:
         """Counted, never expanded: a stored material not in `expand`, or an

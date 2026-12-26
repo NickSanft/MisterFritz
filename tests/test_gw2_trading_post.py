@@ -11,6 +11,7 @@ import discord
 import httpx
 
 import bot_commands
+import fritz_utils
 import gw2_client
 import gw2_tools
 
@@ -95,6 +96,14 @@ class TestThePast(TradingPostCase):
             "- Glob of Ectoplasm: 150 for 38 gold, 75 silver, last on 2026-12-08",
             "- Vial of Powerful Blood: 5 for 20 gold, last on 2026-12-05",
             "- an item ArenaNet does not name: 1 for 1 silver, last on 2026-09-01"]))
+
+    def test_the_day_is_theirs_and_not_utc_s(self):
+        """Sold at 8:30 in the evening in Tennessee, 02:30 the next day in
+        UTC."""
+        rows = [{"item_id": 19721, "price": 100, "quantity": 1, "purchased": "2026-12-08T02:30:00+00:00"}]
+        for zone, day in (("America/Chicago", 7), ("UTC", 8)):
+            with self.subTest(zone=zone), patch.object(fritz_utils, "SCHEDULE_TIMEZONE", zone):
+                self.assertTrue(self.trade("sold", rows).endswith(f"last on 2026-12-0{day}"))
 
     def test_bought(self):
         said = self.trade("bought", PAST[1:2])

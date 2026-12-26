@@ -198,6 +198,22 @@ class TestTheCommittedFile(unittest.TestCase):
         self.assertIn("Version 1.3, 3 November 2008", licence)
         self.assertIn("ArenaNet", licence)
 
+    def test_what_is_bought_by_the_hundred_is_a_leaf(self):
+        """Not 500 laurels for the 100 dyes of a Gift of Color, nor 34 guild
+        commendations for blueprints."""
+        for item in (20323, 42004, 43766):
+            with self.subTest(item=self.f.name(item)):
+                self.assertTrue(self.f.leaf(item))
+
+    def test_the_offers_of_one_thing_at_one_kind_of_price(self):
+        """A Box o' Fun is 80 gems, and five are 320."""
+        self.assertEqual([(r.count, r.ingredients[0].count) for r in self.f.offers(20000)], [(1, 80), (5, 320)])
+        several = [i for i in self.f.recipes if len(self.f.offers(i)) > 1]
+        self.assertEqual(several, [20000])
+        self.assertEqual(self.f.offers(1), ())
+        crafted = next(i for i in self.f.recipes if self.f.route(i).source == "craft")
+        self.assertEqual(self.f.offers(crafted), (self.f.route(crafted),))
+
     def test_a_known_tree(self):
         # Twilight (30704): Dusk and three gifts in the Mystic Forge, one of
         # them Gift of Fortune's 77 clovers, which come about 0.31 a combine.

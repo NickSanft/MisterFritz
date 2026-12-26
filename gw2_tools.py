@@ -500,16 +500,19 @@ def _exactly(asked: str, names: dict) -> list[int]:
 def _named(asked: str, names: dict) -> list[int]:
     """The currencies `asked` names: by their whole name or as coin, then
     so in the singular ("laurels", "trader's keys", then "badges of honor",
-    "gold coins"), else a few whose name holds one of those."""
+    "gold coins"), else a few whose name holds one of those, or else its
+    words in any order ("skirmish tickets", "pristine relics")."""
     exact = _exactly(asked, names)
     if exact:
         return exact
+    def first(holds) -> list[int]:
+        return sorted((cid for cid, (name, _) in names.items() if holds(name)), key=lambda cid: names[cid][1])[:3]
+
     for form in _forms(asked):
-        held = sorted((cid for cid, (name, _) in names.items() if form in name.casefold()),
-                      key=lambda cid: names[cid][1])[:3]
+        held = first(lambda name, form=form: form in name.casefold())
         if held:
             return held
-    return []
+    return first(lambda name: gw2_items.holds_words(asked, name))
 
 
 def _wallet(key: str, currency: str, taken=lambda: None) -> str:
@@ -535,7 +538,7 @@ def _wallet(key: str, currency: str, taken=lambda: None) -> str:
     for part in parts[:WALLET_ASKED]:
         found = _named(part, names)
         if not found:
-            lines.append(f"Guild Wars 2 has no currency called {part!r}.")
+            lines.append(f"I know of no Guild Wars 2 currency called {part!r}.")
         named += [cid for cid in found if cid not in named]
     if len(parts) > WALLET_ASKED:
         lines.append(f"Only the first {WALLET_ASKED} names asked about were looked up: ask again for the rest.")
@@ -1402,9 +1405,36 @@ def _done(objective: dict) -> bool:
     return now is not None and needed is not None and now >= needed
 
 
+def _not_since(now: datetime, saved: datetime | None) -> tuple[bool, bool]:
+    """Whether the game last `saved` the account before today's reset, and
+    before this week's: until they log in, ArenaNet's lists of the day, or of
+    the week, are those of the last one played."""
+    if saved is None:
+        return False, False
+    return (saved < now.replace(hour=0, minute=0, second=0, microsecond=0),
+            saved < _next_weekly(now) - timedelta(days=7))
+
+
+def _old_news(what: str, now: datetime, saved: datetime) -> str:
+    """That nothing is shown for `what`, and why (_not_since)."""
+    here = saved.astimezone(_zone())
+    day = f"{here:%A}" if now - saved < timedelta(days=6) else f"{here.day} {here:%B}"
+    return (f"Nothing is shown for {what}: the game last saved your account on {day} at {_time_of(here)}, before "
+            "the reset, so its lists are from before it. They catch up once you log in.")
+
+
 def _vault(key: str, taken) -> str:
+    now = _utc_now()
+    saved = _last_save(key, taken)
+    old_day, old_week = _not_since(now, saved)
     lines = ["The Wizard's Vault, as of your last login (up to an hour old):"]
+    if old_day or old_week:
+        what = "today's objectives or this week's" if old_day and old_week else \
+            "today's objectives" if old_day else "this week's objectives"
+        lines = ["The Wizard's Vault:", _old_news(what, now, saved)]
     for period in ("daily", "weekly", "special"):
+        if old_day and period == "daily" or old_week and period == "weekly":
+            continue
         data = gw2_client.get(f"/v2/account/wizardsvault/{period}", key=key).data
         taken()
         part = data if isinstance(data, dict) else {}
@@ -1415,15 +1445,15 @@ def _vault(key: str, taken) -> str:
             claimed = sum(1 for o in objectives if o.get("claimed") is True)
             lines.append(f"Special: {finished} of {len(objectives)} done, {claimed} claimed.")
             continue
-        now, needed = _whole(part.get("meta_progress_current")), _whole(part.get("meta_progress_complete"))
+        counted, needed = _whole(part.get("meta_progress_current")), _whole(part.get("meta_progress_complete"))
         head = f"{period.capitalize()}: {finished} of {len(objectives)} done"
-        if now is not None and needed is not None:
+        if counted is not None and needed is not None:
             # Read live as "reward slots" when it said "N of M toward its
             # reward": the reward is one, and M objectives earn it. "Counted",
             # not "done": whether ArenaNet counts an objective when it is done
             # or when it is claimed is unknown, and the two counts may differ.
             reward = "claimed" if part.get("meta_reward_claimed") is True else "not claimed yet"
-            head += f". The {period} reward needs {needed} objectives, {min(now, needed)} counted so far: {reward}"
+            head += f". The {period} reward needs {needed} objectives, {min(counted, needed)} counted so far: {reward}"
         lines.append(head + ".")
         for o in objectives[:VAULT_LISTED]:
             track = _word(o.get("track"))
@@ -1640,8 +1670,7 @@ def _today(key: str, taken, granted: frozenset) -> str:
     reads, got = _Reads(key, granted, taken), {}
     now = _utc_now()
     saved = _last_save(key, taken)
-    old_day = saved is not None and saved < now.replace(hour=0, minute=0, second=0, microsecond=0)
-    old_week = saved is not None and saved < _next_weekly(now) - timedelta(days=7)
+    old_day, old_week = _not_since(now, saved)
 
     def keep(name: str):
         def read(data) -> bool:
@@ -1656,11 +1685,8 @@ def _today(key: str, taken, granted: frozenset) -> str:
         raise reads.errors[0]
     lines = [f"Today and this week, as of the game's last save (it can be up to an hour old). {_resets(now)}"]
     if old_day or old_week:
-        here = saved.astimezone(_zone())
         what = "today or this week's raids" if old_day and old_week else "today" if old_day else "this week's raids"
-        lines.append(f"Nothing is shown for {what}: the game last saved your account on {here:%A} at "
-                     f"{_time_of(here)}, before the reset, so its lists are from before it. They catch up once "
-                     "you log in.")
+        lines.append(_old_news(what, now, saved))
     if isinstance(got.get("worldbosses"), list):
         lines += _daily_lines("World bosses today", "killed", got["worldbosses"], _public_list("/v2/worldbosses"))
     if isinstance(got.get("mapchests"), list):
@@ -3036,7 +3062,7 @@ def _plan_lines(forge, tree, plan, *, wallet: bool, learned, unused: list[str], 
     if made:
         lines.append(MAKE_HEADING)
     for k in made:
-        recipe = tree.recipes[k]
+        recipe = plan.by.get(k) or tree.recipes[k]
         line = f"- {_amount(forge, k, plan.left(k), k in plan.rough)}: {_how(recipe)}"
         if recipe.count != 1:
             loose = k in plan.rough or not recipe.guaranteed
@@ -3908,8 +3934,9 @@ def _item_names(ids) -> dict[int, str]:
 
 
 def _trade_day(row, field: str) -> str:
+    """The day of it, where they are: ArenaNet's times are UTC's."""
     when = _when(row.get(field))
-    return f"{when:%Y-%m-%d}" if when is not None else ""
+    return f"{when.astimezone(_zone()):%Y-%m-%d}" if when is not None else ""
 
 
 def _open_orders(what: str, rows: list[dict]) -> list[str]:

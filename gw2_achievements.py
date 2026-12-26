@@ -504,9 +504,11 @@ def _ready(conn) -> bool:
 def search(name: str, *, within=None, limit: int | None = None) -> list[Found]:
     """Achievements named `name`, among `within` (ids) if given: exactly,
     then by the start of their name, then anywhere in it; in each, as asked
-    before in the singular, then the shortest. Exact are those named in
-    whole as asked, or if none is, in the singular. None while the index
-    has never been completed. Asks ArenaNet nothing."""
+    before in the singular, then the shortest. With none, those holding its
+    words (gw2_items.loosely): named so but for the marks first, then the
+    shortest. Exact are those named in whole as asked, or if none is, in the
+    singular, or but for the marks. None while the index has never been
+    completed. Asks ArenaNet nothing."""
     asked = gw2_items.fold(name) if isinstance(name, str) else ""
     if not asked:
         return []
@@ -529,6 +531,15 @@ def search(name: str, *, within=None, limit: int | None = None) -> list[Found]:
                 order = (tier, rank, len(achievement), achievement, i)
                 if i not in best or order < best[i][0]:
                     best[i] = (order, achievement)
+        words = None if best else gw2_items.loosely(asked, "folded")
+        if words is not None:
+            holding, values = words
+            plain = gw2_items.loose(asked)
+            for i, achievement, folded in conn.execute(
+                    f"SELECT id, name, folded FROM gw2_achievements WHERE {holding}", values):
+                if among is None or i in among:
+                    best[i] = ((0 if gw2_items.loose(folded) == plain else 3, 0, len(achievement), achievement, i),
+                               achievement)
         chosen = sorted(best.items(), key=lambda pair: pair[1][0])[:limit]
         categories = _first_category(conn, [i for i, _ in chosen])
     top = _top_rank(order for order, _ in best.values())
@@ -545,8 +556,9 @@ def _top_rank(orders) -> int | None:
 
 def places(name: str, limit: int | None = None) -> list[Place]:
     """The categories and groups named `name`, as search() matches (a
-    group first, of two matched as well). None while the index has never
-    been completed. Asks ArenaNet nothing."""
+    group first, of two matched as well), by its words too where that finds
+    none. None while the index has never been completed. Asks ArenaNet
+    nothing."""
     asked = gw2_items.fold(name) if isinstance(name, str) else ""
     if not asked:
         return []
@@ -561,24 +573,31 @@ def places(name: str, limit: int | None = None) -> list[Place]:
     group_names = {g: n for g, n, _ in groups}
     best: list[tuple[tuple, Place]] = []
 
-    def matched(text: str):
+    def by_name(text: str):
         orders = [(0 if text == form else 1 if text.startswith(form) else 2, rank)
                   for rank, form in enumerate(forms) if form in text]
         return min(orders) if orders else None
 
-    for g, group_name, group_folded in groups:
-        order = matched(group_folded)
-        if order is not None:
-            parts = tuple((n, tuple(listed)) for _, n, of, listed in categories if of == g)
-            ids = tuple(dict.fromkeys(i for _, listed in parts for i in listed))
-            best.append(((*order, 0, len(group_name), group_name),
-                         Place("group", group_name, ids, parts, exact=order[0] == 0)))
-    for c, category_name, of, listed in categories:
-        order = matched(folded.get(c, ""))
-        if order is not None:
-            best.append(((*order, 1, len(category_name), category_name),
-                         Place("category", category_name, tuple(listed), group=group_names.get(of, ""),
-                               exact=order[0] == 0)))
+    def by_words(text: str):
+        return (0 if gw2_items.loose(text) == gw2_items.loose(asked) else 3, 0) \
+            if gw2_items.holds_words(asked, text) else None
+
+    for matched in (by_name, by_words):
+        for g, group_name, group_folded in groups:
+            order = matched(group_folded)
+            if order is not None:
+                parts = tuple((n, tuple(listed)) for _, n, of, listed in categories if of == g)
+                ids = tuple(dict.fromkeys(i for _, listed in parts for i in listed))
+                best.append(((*order, 0, len(group_name), group_name),
+                             Place("group", group_name, ids, parts, exact=order[0] == 0)))
+        for c, category_name, of, listed in categories:
+            order = matched(folded.get(c, ""))
+            if order is not None:
+                best.append(((*order, 1, len(category_name), category_name),
+                             Place("category", category_name, tuple(listed), group=group_names.get(of, ""),
+                                   exact=order[0] == 0)))
+        if best:
+            break
     best.sort(key=lambda pair: pair[0])
     top = _top_rank(order for order, _ in best)
     return [replace(place, exact=order[:2] == (0, top)) for order, place in best[:limit]]

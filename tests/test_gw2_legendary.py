@@ -200,6 +200,21 @@ class TestNetting(unittest.TestCase):
         self.assertEqual((plan.left((CU, 70)), plan.left((CU, 23))), (1, 0))
         self.assertEqual(plan.left((IT, 12)), 0)
 
+    def test_the_cheaper_offer_for_as_many_as_are_left(self):
+        """The Moot takes five Boxes o' Fun: 80 gems each, or five for 320."""
+        forge = gw2_forge.load()
+        moot = gw2_legendary.tree(forge, next(i for i in forge.targets if forge.name(i) == "The Moot"))
+        for held, gems, goes in ((0, 320, 1), (1, 320, 1), (2, 240, 3), (3, 160, 2), (4, 80, 1), (5, None, None)):
+            with self.subTest(held=held):
+                plan = gw2_legendary.net(moot, {(IT, 20000): held})
+                self.assertEqual((plan.wanted.get((CU, 4)), plan.goes.get((IT, 20000))), (gems, goes))
+                said = "\n".join(gw2_tools._plan_lines(forge, moot, plan, wallet=True, learned=None, unused=[])[0])
+                bought = f"- {5 - held} Box o' Fun: " if gems else None
+                line = next((x for x in said.splitlines() if x.startswith("-") and "Box o' Fun: " in x), "")
+                self.assertTrue(line.startswith(bought) if bought else not line, line)
+                # So many at a time: said where the bundle is what to buy.
+                self.assertEqual("1 time" in line, held < 2, line)
+
     def test_the_target_held_is_the_end_of_it(self):
         plan = gw2_legendary.net(self.tree, {(IT, 1): 2})
         self.assertEqual((plan.goes, plan.wanted, plan.took), ({}, {(IT, 1): 1}, {(IT, 1): 1}))

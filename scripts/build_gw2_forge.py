@@ -32,7 +32,8 @@ an interrupted run picks up where it stopped.
 
 A stored material (one with a slot in material storage) is a leaf, never
 walked, unless it is one of EXPAND: account-bound materials made in steps of
-their own (clovers, the time-gated ascended materials). An item the walk
+their own (clovers, the time-gated ascended materials). So are LEAVES, which
+have no such slot and are had by the hundred all the same. An item the walk
 can't place is listed, never guessed. Every id is checked at ArenaNet before
 the file is written; a run that fails a check writes nothing.
 
@@ -83,6 +84,16 @@ EXPAND = {
     46736: "Spiritwood Plank",
     46739: "Elonian Leather Square",
     46741: "Bolt of Damask",
+}
+# Items with no slot in material storage that are leaves too, listed with the
+# stored: a legendary takes 100 or more of each, which people buy from one
+# another or have from playing. What the wiki's vendors ask for one (5
+# laurels for a dye) is not how, and a plan that said so asked for hundreds
+# of laurels, guild commendations or festival tokens.
+LEAVES = {
+    20323: "Unidentified Dye",
+    42004: "Catapult Blueprint",
+    43766: "Tome of Knowledge",
 }
 # Forge results that come in a random number: the wiki's own box of the
 # average, whose output qty. is what one combine gives on average.
@@ -636,7 +647,7 @@ def walk(api: Api, wiki: Wiki, targets: list[int], *, known: dict | None = None,
                 found.problems.append(f"item {item} is unknown to ArenaNet")
                 return None
             found.items[item] = got
-            if item in materials:
+            if item in materials or item in LEAVES:
                 found.stored.add(item)
         return found.items.get(item) or known_items.get(item)
 
@@ -672,7 +683,7 @@ def walk(api: Api, wiki: Wiki, targets: list[int], *, known: dict | None = None,
             return
         walked.add(item)
         label = name(item)
-        if label is None or item in known_done or (item in materials and item not in EXPAND):
+        if label is None or item in known_done or item in LEAVES or (item in materials and item not in EXPAND):
             return
         recipes: list[dict] = []
         # ArenaNet's crafting recipes: their authority.
@@ -794,7 +805,7 @@ def finish(api: Api, found: Found, armory: list[int], targets: list[int], *, ret
     one route marked for each item, and every armory item it covers but
     could not place listed."""
     items = dict(found.items)
-    stored = set(found.stored)
+    stored = found.stored | set(LEAVES)
     recipes_in = list(found.recipes)
     if known:
         fresh = {r["output"] for r in found.recipes}

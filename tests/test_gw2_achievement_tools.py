@@ -120,6 +120,10 @@ class TestLookingUp(ItemToolsCase):
         self.assertEqual([p.name for p in gw2_achievements.places("e", 50)][-1], "Collections")
         self.assertEqual(gw2_achievements.places("hidden")[0].group, "")
         self.assertEqual(gw2_achievements.places(""), [])
+        # By its words, where the whole of it finds none; named so but for the marks, exact.
+        for said, exact in (("thorns of the heart", False), ("heart-of-thorns", True), ("thorns zzz", None)):
+            self.assertEqual([(p.name, p.exact) for p in gw2_achievements.places(said)][:1],
+                             [] if exact is None else [("Heart of Thorns", exact)], said)
 
     def test_a_group_first_of_two_matched_as_well(self):
         index(groups=[*GROUPS, ("G-SLAYER", "Slayer", 3)])
@@ -263,6 +267,13 @@ class TestOne(AchievementToolCase):
 
 class TestWhichOne(AchievementToolCase):
     """A name it can't settle on sends no key."""
+
+    def test_by_its_words(self):
+        # One of them: it. Its words in a group's or category's name too.
+        self.assertEqual(self.ask(name="slayer of centaurs").splitlines()[0], "Centaur Slayer (Slayer)")
+        self.assertEqual([f.id for f in gw2_achievements.search("slayer of centaurs", within=(20,))], [])
+        self.assertEqual(self.ask(name="collection, ember", category="collections").splitlines()[0],
+                         self.ask(name="Ember Collection", category="collections").splitlines()[0])
 
     def test_none_by_that_name(self):
         self.assertEqual(self.ask(name="zzz"), "I know of no Guild Wars 2 achievement called 'zzz'.")
