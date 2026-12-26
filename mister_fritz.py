@@ -627,6 +627,22 @@ def threads_in_flight() -> list[str]:
         return list(_TURN_GATES)
 
 
+# How many messages stay in a conversation when it is trimmed, or half of
+# SUMMARIZE_THRESHOLD where that is fewer, so that a trim always takes some.
+# Two stayed once, the last question and its answer: every fifteenth exchange he
+# lost the talk he was in the midst of, though HISTORY_TOKEN_BUDGET had room for it.
+KEPT_AT_A_TRIM = 12
+
+
+def _kept_at_a_trim(messages: list) -> int:
+    """Where what stays of a conversation begins, as it is trimmed: at one of
+    the person's messages, never at a reply, which would be the answer to
+    nothing. The last question and its answer stay whatever the numbers say."""
+    most = max(2, min(KEPT_AT_A_TRIM, SUMMARIZE_THRESHOLD // 2))
+    first = max(0, len(messages) - most)
+    return next((i for i in range(first, len(messages)) if isinstance(messages[i], HumanMessage)), first)
+
+
 def summarize_conversation(state: EnhancedState, config: RunnableConfig):
     """Trim the message window, and summarise off the critical path.
 
@@ -641,9 +657,12 @@ def summarize_conversation(state: EnhancedState, config: RunnableConfig):
     user_id = metadata.get("user_id")
     since = metadata.get("memories_since")
     # Snapshot before the trim — the worker must not race the state update.
+    # Of what goes alone: the rest is in the next one.
     # Without Guild Wars 2: the summary is read back in every context. Nor
     # what he said of somebody else's words: nothing of those is remembered.
-    snapshot = _without_gw2(list(state["messages"]), marks=(*GATE_CLOSED_MARKS, _QUOTED_MARK))
+    kept = _kept_at_a_trim(state["messages"])
+    going = state["messages"][:kept]
+    snapshot = _without_gw2(list(going), marks=(*GATE_CLOSED_MARKS, _QUOTED_MARK))
 
     if not snapshot:
         # A thread that is all Guild Wars 2, or about what others wrote:
@@ -673,14 +692,7 @@ def summarize_conversation(state: EnhancedState, config: RunnableConfig):
     else:
         _summarize_and_profile(snapshot, user_id, since)
 
-    # Keep the last TWO, not the last one. The trim runs after the executor has
-    # appended its reply, so [:-1] left only Fritz's own AIMessage — and the
-    # very next turn opened its history window on a lone assistant message with
-    # no question attached. That is the same amnesia the window exists to fix,
-    # arriving on schedule every SUMMARIZE_THRESHOLD messages. [Human, AI] is
-    # the smallest slice that is still a conversation.
-    delete_messages = [RemoveMessage(id=m.id) for m in state["messages"][:-2]]
-    return {"messages": delete_messages}
+    return {"messages": [RemoveMessage(id=m.id) for m in going]}
 
 
 # Progress notices, in Fritz's voice rather than an assistant's. These are

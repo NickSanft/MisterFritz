@@ -14,7 +14,7 @@ import unittest
 from unittest.mock import ANY, AsyncMock, MagicMock, patch
 
 import discord
-from langchain_core.messages import AIMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
 import agent_tools
 import bot_commands
@@ -958,7 +958,9 @@ class TestSomebodyElsesWords(unittest.TestCase):
             self.ask("Is it raining?")
         self.ask(quoted=self.THEIRS)
         kept = mister_fritz.app.get_state({"configurable": {"thread_id": "gulls"}}).values["messages"][-4:]
-        with patch.object(mister_fritz, "_summarize_and_profile") as summed, patch.object(mister_fritz, "SUMMARIZE_ASYNC", False):
+        kept += [HumanMessage(content="Thank you.", id="h-last"), AIMessage(content="Not at all.", id="a-last")]    # these stay
+        with patch.object(mister_fritz, "_summarize_and_profile") as summed, patch.object(mister_fritz, "SUMMARIZE_ASYNC", False), \
+                patch.object(mister_fritz, "SUMMARIZE_THRESHOLD", 4):
             mister_fritz.summarize_conversation({"messages": kept}, {"metadata": {"user_id": "discord-7"}})
             self.assertEqual([m.content for m in summed.call_args.args[0]], ["Is it raining?", "Gulls will."])
             summed.reset_mock()

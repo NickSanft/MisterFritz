@@ -1,0 +1,130 @@
+"""
+What he still knows of a conversation as it goes on.
+"""
+import itertools
+import unittest
+from typing import Any
+from unittest.mock import patch
+
+from langchain.agents import create_agent
+from langchain_core.language_models.chat_models import BaseChatModel
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
+
+import fritz_utils
+import mister_fritz
+from fritz_utils import MessageSource
+
+_NUMBERS = itertools.count(1)
+CONTEXT = 32768
+
+
+def _said(messages) -> list[str]:
+    return [str(m.content) for m in messages]
+
+
+def _exchanges(n: int) -> list:
+    return [m for i in range(n) for m in (HumanMessage(content=f"q{i}", id=f"h{i}"), AIMessage(content=f"a{i}", id=f"a{i}"))]
+
+
+class _Model(BaseChatModel):
+    """Says what it is told to, and keeps what it was given each time, as
+    Ollama hands it on: what is past its context goes from the front, all but
+    the system prompt and the last message."""
+
+    says: list
+    given: Any = None
+    whole: Any = None
+
+    @property
+    def _llm_type(self) -> str:
+        return "keeps-what-it-was-given"
+
+    def bind_tools(self, tools, **kwargs):
+        return self
+
+    def _next(self, messages):
+        self.whole.append(list(messages))
+        fits = list(messages)
+        while len(fits) > 2 and sum(len(str(m.content)) for m in fits) / 4 > CONTEXT:
+            del fits[1 if isinstance(fits[0], SystemMessage) else 0]
+        self.given.append(fits)
+        said = self.says.pop(0) if self.says else "Very well, sir."
+        if isinstance(said, Exception):
+            raise said
+        return AIMessage(content=said) if isinstance(said, str) else said
+
+    def _generate(self, messages, stop=None, run_manager=None, **kwargs):
+        return ChatResult(generations=[ChatGeneration(message=self._next(messages))])
+
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+        said = self._next(messages)
+        yield ChatGenerationChunk(message=AIMessageChunk(content=said.content, tool_calls=said.tool_calls))
+
+
+class _Turns(unittest.TestCase):
+    """Whole turns, through the real graph and the real agent."""
+
+    def setUp(self):
+        self.thread = f"keeping-{next(_NUMBERS)}"
+        self.model = _Model(says=[], given=[], whole=[])
+        self.tools: list = []
+        for name, value in (("search_memories_internal", "{}"), ("get_user_profile", {}), ("extract_memories_background", None)):
+            p = patch.object(mister_fritz, name, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
+        p = patch.object(mister_fritz, "_summarize_and_profile")
+        self.summed = p.start()
+        self.addCleanup(p.stop)
+
+    def ask(self, words: str, *says, **kwargs) -> dict:
+        self.model.says[:] = says
+        agent = create_agent(self.model, tools=self.tools, middleware=mister_fritz._agent_middleware())
+        with patch.object(mister_fritz, "_get_conversation_agent", return_value=agent), \
+                patch.object(mister_fritz, "SUMMARIZE_ASYNC", False):
+            return mister_fritz.ask_stuff(words, MessageSource.LOCAL, "local-keeping", thread_id=self.thread, **kwargs)
+
+    def kept(self) -> list:
+        return mister_fritz.app.get_state({"configurable": {"thread_id": self.thread}}).values.get("messages", [])
+
+
+class TestATrimKeepsTheTalkUnderWay(_Turns):
+    def test_he_never_loses_the_last_few_exchanges(self):
+        """Every fifteenth exchange all but one was gone from what he read."""
+        for n in range(24):
+            self.ask(f"question {n}", f"answer {n}")
+            seen = " ".join(_said(self.model.given[-1]))
+            for before in range(max(0, n - 5), n):
+                self.assertIn(f"answer {before}", seen, f"as he was asked question {n}")
+        self.assertGreaterEqual(self.summed.call_count, 1)
+        self.assertLessEqual(len(self.kept()), fritz_utils.SUMMARIZE_THRESHOLD)
+
+    def test_what_goes_is_summed_up_once_and_what_stays_isnt_yet(self):
+        for n in range(27):
+            self.ask(f"question {n}", f"answer {n}")
+        summed = [m for call in self.summed.call_args_list for m in _said(call.args[0])]
+        self.assertGreaterEqual(self.summed.call_count, 2)
+        self.assertEqual(len(summed), len(set(summed)), "none twice")
+        self.assertEqual(summed + _said(self.kept()), [x for n in range(27) for x in (f"question {n}", f"answer {n}")])
+
+    def trimmed(self, messages, threshold=30) -> list[str]:
+        with patch.object(mister_fritz, "SUMMARIZE_THRESHOLD", threshold), patch.object(mister_fritz, "SUMMARIZE_ASYNC", False):
+            gone = {m.id for m in mister_fritz.summarize_conversation({"messages": messages}, {"metadata": {"user_id": "u"}})["messages"]}
+        return [m.id for m in messages if m.id not in gone]
+
+    def test_what_stays_begins_with_the_person(self):
+        self.assertEqual(self.trimmed(_exchanges(16)), [m.id for m in _exchanges(16)[-12:]])
+        # A question that failed has the pairs out of step.
+        odd = [*_exchanges(15), HumanMessage(content="lost", id="lost"), HumanMessage(content="q", id="h-last"), AIMessage(content="a", id="a-last")]
+        stays = self.trimmed(odd)
+        self.assertTrue(stays[0].startswith("h") and len(stays) <= 12, stays)
+
+    def test_a_small_threshold_still_trims(self):
+        """Else a summary would be made at every turn."""
+        for threshold, stay in ((4, 2), (8, 4), (1, 2), (0, 2), (200, 12)):
+            with self.subTest(threshold=threshold):
+                self.assertEqual(len(self.trimmed(_exchanges(110), threshold)), stay)
+
+
+if __name__ == "__main__":
+    unittest.main()

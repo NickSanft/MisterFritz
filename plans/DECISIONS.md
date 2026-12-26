@@ -98,6 +98,8 @@ The current value of 15 is aggressive because summarizing was expensive and bloc
 
 Suggested target 30-40, tuned by feel. Each summarization gets slower since it feeds the whole message list to the 20B model, but you no longer wait on it. Keep the trim-to-one-message behavior for now; revisit if continuity still feels short.
 
+**Revisited, December 2026.** A trim now keeps the newest twelve messages (half the threshold, where that is fewer), and the summary is of the others. The history is bounded by its token budget since, so the trim only has to bound what is stored.
+
 ---
 
 ## 9. `requirements.txt` stays a hand-reviewed freeze

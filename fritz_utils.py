@@ -258,9 +258,9 @@ def think_for(model: str) -> bool | None:
 # (SUMMARIZE_ASYNC): 15 was aggressive because each pass blocked the reply
 # behind three LLM calls, so the cost of summarising often had to be paid
 # sooner than the conversation warranted. In the background the trade flips —
-# a higher threshold buys longer in-thread memory, and the window the executor
-# replays is bounded by this value plus one. Each pass does get slower, since
-# it feeds the whole message list to the 20B model, but nobody waits for it.
+# a higher threshold buys longer in-thread memory. The newest dozen messages
+# stay (mister_fritz.KEPT_AT_A_TRIM; half of this, where that is fewer), and
+# the summary is of the others.
 SUMMARIZE_THRESHOLD: int = int(os.environ.get("SUMMARIZE_THRESHOLD", "30"))
 
 # Token budget for the slice of conversation history handed to the executor's

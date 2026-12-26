@@ -2344,8 +2344,10 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
     def test_the_summary_leaves_out_what_may_be_one(self):
         """It goes into what he remembers of them, wherever they ask."""
         said = [*self.thread()[:2], HumanMessage(content="is that enough?", id="h2"),
-                _gw2_reply("Your 12 gems will do.", mark="quoted_gw2", id="a2")]
-        with patch.object(mister_fritz, "_summarize_and_profile") as summed, patch.object(mister_fritz, "SUMMARIZE_ASYNC", False):
+                _gw2_reply("Your 12 gems will do.", mark="quoted_gw2", id="a2"),
+                HumanMessage(content="thanks", id="h3"), AIMessage(content="Not at all.", id="a3")]
+        with patch.object(mister_fritz, "_summarize_and_profile") as summed, patch.object(mister_fritz, "SUMMARIZE_ASYNC", False), \
+                patch.object(mister_fritz, "SUMMARIZE_THRESHOLD", 4):
             mister_fritz.summarize_conversation({"messages": said}, {"metadata": {"user_id": "discord-1"}})
         self.assertEqual([m.id for m in summed.call_args.args[0]], [m.id for m in said[:2]])
 
@@ -2606,11 +2608,11 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
 
     def test_the_summary_never_holds_it(self):
         captured = []
-        state = {"messages": self.thread()}
-        with patch.object(mister_fritz, "SUMMARIZE_ASYNC", False), \
+        state = {"messages": [*self.thread(), AIMessage(content="Good evening.", id="a3")]}
+        with patch.object(mister_fritz, "SUMMARIZE_ASYNC", False), patch.object(mister_fritz, "SUMMARIZE_THRESHOLD", 4), \
                 patch.object(mister_fritz, "_summarize_and_profile", lambda msgs, uid, since: captured.append(msgs)):
             out = mister_fritz.summarize_conversation(state, {"metadata": {"user_id": "discord-1"}})
-        self.assertEqual([m.id for m in captured[0]], ["h0", "a0", "h2", "a2", "h3"])
+        self.assertEqual([m.id for m in captured[0]], ["h0", "a0", "h2", "a2"])
         # The trim is what it was.
         self.assertEqual(len(out["messages"]), len(state["messages"]) - 2)
 
@@ -2621,6 +2623,7 @@ class TestHistoryFollowsTheGate(_ExecutorCase):
         self.assertEqual(mister_fritz._without_gw2(list(state["messages"])), [])
         for asynchronous in (False, True):
             with self.subTest(asynchronous=asynchronous), patch.object(mister_fritz, "SUMMARIZE_ASYNC", asynchronous), \
+                    patch.object(mister_fritz, "SUMMARIZE_THRESHOLD", 4), \
                     patch.object(mister_fritz, "_summarize_and_profile", lambda msgs, uid, since: captured.append(msgs)):
                 out = mister_fritz.summarize_conversation(state, {"metadata": {"user_id": "discord-1"}})
                 self.assertEqual(len(out["messages"]), len(state["messages"]) - 2)

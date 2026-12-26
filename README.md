@@ -464,7 +464,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 
 | Variable | Default | Description |
 |---|---|---|
-| `SUMMARIZE_THRESHOLD` | `30` | Messages in a conversation before the agent summarises and trims. This is what bounds the history window in practice: the window never holds more than `SUMMARIZE_THRESHOLD`+1 messages. |
+| `SUMMARIZE_THRESHOLD` | `30` | Messages in a conversation before the agent summarises and trims. The newest twelve stay (half of this, where that is fewer), and the summary is of the others. |
 | `SUMMARIZE_ASYNC` | `true` | Run summarisation on a background thread rather than blocking the reply that crossed the threshold. |
 | `HISTORY_TOKEN_BUDGET` | `4096` | Token budget for the conversation history fed to the agent each turn. `0` disables the window and sends only the latest message. |
 | `AGENT_RECURSION_LIMIT` | `40` | Super-steps allowed in one agent turn; a tool call costs two, so this allows about 19. It is the stop on a model that has started looping — LangGraph's own default is 10007. |
@@ -755,8 +755,9 @@ mister_fritz.py   ──  LangGraph state machine: START → executor → (summa
     │   └─ file tools (with a workspace; execute_command admin only) →  file_tools.py
     │   │                    (a search runs in a process of its own, ended in time: workspace_search.py;
     │   │                    so does a command, with all it starts: programs.py)
-    └─ SUMMARIZE  ──  trims at 30+ messages; the summary itself is written to
-                      Chroma on a background thread, off the critical path
+    └─ SUMMARIZE  ──  trims at 30+ messages to the newest dozen; the summary of
+                      the others is written to Chroma on a background thread,
+                      off the critical path
 ```
 
 Conversation state is checkpointed per-user in `chat_history.db` (SQLite). Each

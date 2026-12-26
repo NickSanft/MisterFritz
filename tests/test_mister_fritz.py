@@ -973,8 +973,14 @@ class TestOffPathSummarisation(unittest.TestCase):
             mister_fritz._summarize_inflight.clear()
         # Distinct user per test, so even a straggler cannot collide.
         self._user = f"user_{self._testMethodName[:24]}"
+        # The threads here are five messages long: a trim keeps two of those.
+        short = patch.object(mister_fritz, "SUMMARIZE_THRESHOLD", 4)
+        short.start()
+        self.addCleanup(short.stop)
 
-    tearDown = setUp
+    def tearDown(self):
+        with mister_fritz._summarize_lock:
+            mister_fritz._summarize_inflight.clear()
 
     def _await_worker(self, timeout=5):
         """Block until the background summariser has fully finished.
