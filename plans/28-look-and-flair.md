@@ -1,0 +1,790 @@
+# 28. A bolder desk, and a livelier Fritz on Discord: research and recommendations
+
+_2026-12-26, at a57d23f (desktop 0.11.0). Research and mockups only: nothing
+here is built, and nothing in it overrides [DECISIONS.md](DECISIONS.md) or the
+other plans. Where a recommendation would revisit a decision, it says which.
+Paths starting `src/` or `src-tauri/` are under `desktop/`._
+
+On 2026-12-26 you asked for deep research into improving the desktop app's look,
+and into flairs and additions for the Discord side, with efficiency kept in
+view. You then answered eight questions, and this plan holds to the answers:
+
+| Asked | You chose |
+|---|---|
+| How far the desktop may go | Bolder, same identity |
+| Where | The study scene and its cards; Settings and the first run |
+| What it may cost | A little ambient motion, measured, and it can be turned off |
+| Discord | A stronger identity; better-looking answers; games and fun |
+| The scene | Two or three mockups to pick from |
+| Artwork | Drawn by code, or rendered from his 3D model |
+| Speaking up on Discord | Only where a server manager switches it on for a channel |
+| Games | Tabletop, readings, quick table games, Guild Wars 2 |
+
+It builds on [plan 22](22-desktop-ux-research.md) (R1 to R35), [plan
+23](23-discord-api-research.md) and [plan 24](24-desktop-style-research.md) (S1
+to S22). Plan 24 is mostly unbuilt, and it is the base for the desktop half
+here: "builds on S6" means S6 first or in the same commit.
+
+**The mockups run in a private gallery** (Claude gave you its link that day).
+All three scenes are live there, with an hour slider and weather buttons.
+
+## How this was made
+
+- **Ten research reports**, four on the desk (today's code, the craft and cost
+  of living scenes, cards, Settings and first run), one on small delights, four
+  on Discord (today's code, layout, games, identity) and one on drawing it all
+  by code. They made 89 proposals between them, with a file and line or a web
+  source for each claim.
+- **Three checkers** then tried to break every proposal against the code, the
+  documents and, where they could, a real run. **14 held as written (✔), 73
+  needed correcting (◐), 2 were refuted.** What follows is the corrected
+  version, with overlapping proposals merged.
+- **A last reviewer** then looked for what everybody had missed, measured some
+  of it again, and settled where the reports disagreed. Its points are worked in
+  below.
+- **Mockups** by code: three running scenes, new cards, Settings, the first run
+  and three Discord sheets. Each was photographed and redrawn until it held up.
+- **Measurements** of the scenes on this PC (below).
+- **What wasn't done.** Nothing ran inside the app, and nothing was sent to
+  Discord. Only one of the 18 looks was drawn: dark, ink, with the brand accent.
+  How cards look on phones, how an event's cover is cropped, and what the scenes
+  cost in watts are still to be seen.
+
+### What was measured
+
+Each scene ran alone in Edge at 3772×2206, ten seconds a run, two runs or more.
+The figures are the share of this PC's Intel graphics chip.
+
+| Scene | As first drawn, 10 changes a second | One small change at a time, about 5 to 10 a second |
+|---|---|---|
+| Today's scene, with him | 3.2-3.7% | - |
+| The study, dry night | 2.0% | **0.8%** |
+| The study, rain | 3.4-3.5% | **1.7%** |
+| The orrery | 1.6-1.7% | **0.9%** |
+| The light, by moon | 2.8-2.9% | **1.3-1.5%** |
+| The light, by candle | 3.7-3.8% | **1.7-1.9%** |
+
+A whole room costs less than half of what today's circle does, because the room
+is a still picture and only small pieces change. The still version costs nothing
+(0.0%). Plan 26 found the app's own figures higher than the test page's (8.2%
+for the scene and him together), so compare the rows with each other and check
+watts once it is built.
+
+The last reviewer measured the trap underneath all this. One small patch, ten
+times a second, costs 0.6%. Two patches in opposite corners taking turns cost
+the same 0.6%. Both in the same tick cost 3.5%. Waking up ten times a second
+costs about 0.5% before anything is drawn, so sleeping longer saves as much as
+drawing less.
+
+### Where the reports disagreed
+
+- **His Discord picture on holidays.** One report wanted a new avatar on six
+  days a year; another said a face people look for shouldn't change. *Kept the
+  face still.* The banner, status and seals carry the season.
+- **What the lamp means.** Lit by your first question of the day, or by his link
+  to his brain? *The link.* An unlit room until you speak would look like
+  neglect.
+- **Colours per server.** *Refused:* four liveries work against one identity,
+  and each would hide the moon on his banner.
+- **A status that follows the hours.** "The lamps are lit" each evening would
+  tell every server your time zone. *Refused:* the moon and the solstices are
+  the same for everybody.
+- **One deck or two.** One report named 22 cards of his own, another drew the
+  traditional 22. *You chose the traditional 22* (F35).
+- **Three art kits** were proposed. *One* (F38).
+- **How to draw the room.** Two reports would render it in Blender. *The mockup
+  settled it:* canvas drawing alone gets there, stays sharp at any size, and its
+  still parts would ship as about 200 KB.
+
+### How to read the recommendations
+
+✔ held up when checked, and ◐ was corrected first; one made from several
+proposals gets ◐ if any of them needed correcting. **S** is one commit, **M**
+two or three, and **L** a slice of its own that needs your eye along the way.
+*Still* is what you see with motion turned off. *Touches* names an earlier
+decision or plan it would change.
+
+## The short version
+
+1. **The study can become a real room and cost less than it does now.** This is
+   the largest change you can make, and the measurements say it is safe.
+2. **The desk already receives facts that it never draws:** weather code, day or
+   night, how long events last. Small drawings of them do more than decoration.
+3. **On Discord his colour can't be seen.** The brown stripe is 1.3 to 1.8:1
+   against Discord's dark grounds. One violet, one gold and his own small seals
+   fix most of his identity cheaply.
+4. **Messages that must reach a phone stay plain text.** Discord's new card
+   messages send an empty notification today, and Discord says a fix is coming
+   without a date. So reminders and relays get buttons, and only answers you
+   asked for get cards.
+5. **Games run on code.** The model never rolls, deals or keeps score. There are
+   no chips, coins or streaks.
+
+### The ten to do first
+
+| # | Change | Size | Rec |
+|---|---|---|---|
+| 1 | The study: a room with the real hour, moon and weather | L | F1-F4 |
+| 2 | Reminders you can answer: Done, 10 minutes, an hour, tomorrow at 9 | S-M | F27 |
+| 3 | One violet, one gold, and his six-mark face as avatar | S | F22, F23 |
+| 4 | His own seals in place of stock emoji | M | F24 |
+| 5 | Cards that draw what they know: weather, day, evening | M | F8-F12 |
+| 6 | One card kit for Discord, with a plain twin | S-M | F26 |
+| 7 | `/roll` with real dice notation, and `/draw` mended | M | F31, F32 |
+| 8 | The first run draws his circle | M | F19 |
+| 9 | Scenes and moods chosen from pictures | M | F17 |
+| 10 | `/oracle`, the 22 old cards in his own hand | L | F35 |
+
+### Faults found on the way
+
+These are worth fixing whatever you decide about looks:
+
+- **`/draw` can say "No failures, phew."** after three or four Jokers, when the
+  deck refills midway (`cards.py:83-88`).
+- **A restart gives everybody a new deck.** Decks live in memory only
+  (`cards.py:28`).
+- **The tray icon is a stretched 16 px picture** on a high-density screen. Tauri
+  takes the first size in `icon.ico`, and 16 px comes first.
+- **A test that isn't there.** `relay_format.py:36` says a test holds the
+  relay's colour equal to his. None does.
+- **"Ask Fritz about this" can't read his own card messages**
+  (`discord_reading._written`, `discord_reading.py:299`). It must learn before
+  he sends more of them.
+
+## Recommendations
+
+Sizes: **S** is one commit, **M** two or three, **L** a slice of its own with
+your eye on it along the way. ✔ means the checkers confirmed it as written. ◐
+means they corrected it, and the text here is the corrected version. "Still"
+says what someone sees with motion reduced, on energy saver, or with nobody at
+the desk.
+
+### A. The study scene
+
+**F1 ◐ The scene's budget comes first: layers that say when they're due** (M).
+Today the page wakes ten times a second and redraws the circle each time. A
+bolder scene mustn't mean more of that.
+
+- Each layer says when it next needs drawing, and the timer sleeps until the
+  soonest (`src/wallpaper/scene.ts`, `src/wallpaper/main.ts`,
+  `src/wallpaper/repaint.ts`). The large picture is drawn when the minute, the
+  weather or the look changes. Only small patches move between.
+- One small patch changes per tick. Chromium joins everything that changed in a
+  frame into one box, so a flame on the left and an ember on the right redraw
+  everything between them. This alone more than halved the study's cost when I
+  tried it.
+- Each moving part has a small canvas of its own. Plan 26 measured the same
+  patch at 3.2% on a large canvas and 1.3% on a small one.
+- A test counts the layers' ticks and their changed pixels per second, and fails
+  above the budget. The budget is **half of what today's scene costs**, which
+  all three mockups come close to or beat (see [What was
+  measured](#what-was-measured)).
+- Then the same check as plan 26's in the real app, by watts and on this PC's
+  Intel chip.
+- **On battery the scene holds still.** You allowed a little motion when plugged
+  in, and today battery alone changes nothing (`src-tauri/src/easy.rs:4`): only
+  Windows' energy saver does. The shell's power watch
+  (`src-tauri/src/power.rs:50`) must ask for the mains notice too. This goes in
+  before any new motion.
+
+*Still:* one finished frame, drawn again every ten minutes so that its hour
+stays true. *Touches:* decision 77 (nothing is drawn under fullscreen) stands.
+
+**F2 ✔ The real sky** (S). First, since F3, F6, F10 and F11 all need it. A scene
+stays interesting when it is true and a little different tomorrow.
+
+- `src/shared/sky.ts` works out the sun, the moon with its lit part and tilt,
+  and the planets. The research script does it in 1.6 microseconds and was
+  checked against NASA's Horizons tables: the sun to 0.01°, the moon's lit part
+  to 0.2 points. The usual shortcut of counting 29.5-day months is up to 10
+  points out.
+- The page doesn't know where it is. The brain already sends the weather, so it
+  adds the place's coordinates rounded to a degree, plus sunrise, sunset and
+  cloud, to the same Open-Meteo call (`widgets.py:134`,
+  `companion_protocol.py:328`). Tried with a public city, the answer grows from
+  677 to 1,623 bytes, with no new request. With no town set, the moon is still
+  right and the day runs from six to six by the PC's clock.
+- Weather code and day or night reach the page now and are drawn nowhere
+  (`src/shared/protocol.ts:312`).
+
+**F3 ◐ The scene itself: the study, with today's kept as "Quiet"** (L; the
+others would be M each). All three mockups run live in the gallery, with an hour
+slider and weather buttons. Each is drawn by code, with no picture files.
+
+- **The study.** A dark room with bookcases, a writing desk, a tall clock and a
+  gothic window. His seal is the rose window, and its light falls on the floor
+  where he stands. The window has the real sun, moon and weather.
+- **The orrery.** He stands where the Sun would. The ring around him is the
+  24-hour day, with the real sun, moon and planets on it, and threads run to his
+  cards. It is the closest to today's circle and the cheapest to run.
+- **The light on the wall.** You see only what an unseen window throws: its
+  tracery by sun or moon, or his shadow by candlelight, which does things he
+  isn't doing.
+
+**You chose the study.** It becomes the default. The orrery could follow as a
+second choice, since most of it is the sky code and the circle that already
+exist. The third's best idea, the shadow, can come into the study as a rare
+moment (F6).
+
+What the mockups don't settle:
+
+- *He moves, and he starts smaller.* He first stands about 460 px tall in the
+  bottom right corner (`src-tauri/src/lib.rs:107`), and you can put him anywhere
+  at any size. The mockups place him by hand and draw him about one and a half
+  times that. The room must look right with him small, elsewhere, or hidden.
+- *Icons.* The left strip stays dark, so white icon names keep at least 7:1. A
+  test measures that strip at every hour and in every weather.
+- *He looks a little pasted on.* The mockup lights his edges with a filter. The
+  app would light his 3D model from the scene's own window and candles.
+- *A covered window.* The page keeps its last picture under a covering window,
+  and the shell notices the uncovering up to 0.6 seconds late. Any "arrival"
+  must prepare that kept picture first, or it blinks.
+- *Light theme.* The study stays a dim room in both themes and only its cards
+  follow the theme. The orrery could invert to ink on parchment.
+- *The other 17 looks.* Draw the study once under Abyssal and once under Ember,
+  and the cards on the light theme, before building.
+- *Screen shares.* Windows can't keep the scene out of a shared screen
+  (`src-tauri/src/sharing.rs:15`). So it never shows a personal fact as words,
+  and a mark that stands for one obeys its card's switch.
+- *People who have the app already.* An update shouldn't change somebody's
+  desktop by itself. They stay on "Quiet", and he offers the new room once, with
+  pictures.
+- *Rain.* It is the dearest part. Give it its own turn, apart from the flames.
+- *Several monitors.* Each one draws its own picture and holds its own memory,
+  37 MB at 3840×2400.
+
+*Touches:* your 28 November wish for a circle "faint, like a watermark", and
+plan 24's "considered and not taken" nos. 9 and 10. Your answers today replace
+them.
+
+**F4 ◐ The candles are his link to his brain** (S, with F3). Lit when he can
+think, out when he can't, by day as well as by night, so that dark candles
+always mean the same thing. (The mockup only lights them after dark.) Today
+every thread flips at once and nobody would know why
+(`src/wallpaper/main.ts:94`). The first time in a day they kindle over a second;
+after that they are simply lit, or it would tire you. The existing ten-second
+rule keeps a flapping link from flickering. The desk card still says it in
+words. *Still:* lit or out, at once.
+
+**F5 ✔ The room notices what he does** (M). While he listens, thinks or speaks,
+the light near him changes slowly: the core warms, or the flames lean. The scene
+knows where he stands and not what he is doing. His state would follow the route
+the avatar's `avatar_stoppable` already takes to the shell
+(`src/avatar/main.ts:349`). Changes take at least a third of a second and stay
+soft, because a long answer mustn't pull your eye for minutes. Do this last in
+the scene, and only if the still room feels empty. *Touches:* plan 24's "not
+taken" no. 9.
+
+**F6 ◐ The house almanac: rare moments** (M). One table of moments, shared by
+the desk and Discord, with one switch: *All*, *Still only*, *None*.
+
+- **On the desk:** the first snow of the winter; one shooting star on the three
+  best meteor nights, if the sky is clear; the solstices and equinoxes, when the
+  tree outside changes with the season.
+- **The visitor**, on its own tick: one night in ten or so, something very large
+  passes the window, or his shadow does something he isn't doing. You said yes
+  to it. It is the only moment without a real cause, and the last reviewer
+  thought it would look like a fault after three times. Tying it to the moonless
+  nights, about a dozen a year, would cure that. Decide when it is built.
+- **When a legendary is finished** in Guild Wars 2, its mark could stay on a
+  shelf in gold. Low value for the work: the brain must learn the result and
+  send it, and few people would see it. Leave it for last.
+- **The rules that keep it good.** At most one moving moment a day and none for
+  two days after. Seconds long. Never a sound, never a badge. Silent in Quiet
+  mode and under fullscreen. He never mentions how long you were away. No named
+  holidays.
+- Meteor nights move each year and a full moon hides them (December 2027 is
+  one), so they come from a small yearly table, and a missing year says nothing.
+
+*Cost:* seconds of motion on a few days a year, on small patches, and no
+requests. *Still:* the tree changes and nothing moves.
+
+**F7 ◐ The accent reaches the scene** (S; this is S2). Under Abyssal or Ember
+the threads, glows and card edges stay violet today. Do this before the mood
+pictures of F17, or they will show the fault. Write the values as plain `rgba()`
+and not `color-mix()`: the contrast tests can't read the latter
+(`src/shared/testContrast.ts:54`). *Touches:* `src/shared/inks.css:6` says on
+purpose that the circle keeps the lifted violet, so its comment changes too.
+
+### B. The cards
+
+**F8 ✔ One engraved plate, in two sizes** (M; builds on S6, S16, S19). Scooped
+corners, a double hairline, his gold (`#D9B46A`, and `#855A08` on light, at 60%
+strength or more, since the 32% first proposed is a muddy 2:1), and 92% opaque
+fill so the words hold over a richer scene. Main figures go up to 40-44 px. A
+*small* size drops the drawings first and keeps the facts, for short screens. It
+is static CSS with `corner-shape: scoop`, which this PC's WebView2 has; older
+ones show round corners. Gold needs a token of its own for each mood and theme,
+since today it is only the ink mood's line colour. The corners look right at 125
+and 150% scaling. *Touches:* PR 13's quiet cards and plan 24's question 5.
+
+**F9 ✔ Show or hide each card first** (M; this is R12, planned and not built).
+New cards and larger ones aren't fair until any of them can be turned off, and
+until the agenda and inbox can show times and counts only.
+
+**F10 ✔ Weather: one useful sentence and the next twelve hours** (M). "Rain from
+about nine", or "No rain likely", since a forecast can't promise dry. Under it
+is a temperature curve, with rain bars only when there is rain. The sentence is
+written by code, not by the model. The chance of rain that Open-Meteo gives is
+for the hour *before* its time, so the sentence takes one hour off. One set of
+eight to ten weather sigils serves this card and the scene, with a plain one for
+a code it doesn't know.
+
+**F11 ◐ Clock and agenda as small drawings** (S). The clock gets the day's
+length, where the sun is in it, and the true moon. The agenda gets a ruler from
+now to midnight with each event at its real length, and "in 40 min" in large
+type. Event ends already reach the page and are used only to drop finished
+events (`src/wallpaper/widgets/text.ts:298`). When the clock's zone and the
+weather's town differ, the day's drawing is left out.
+
+**F12 ✔ A wax seal and a calling card** (S). The unread count is pressed into
+wax, and with nothing unread there is no seal. His note comes first on his desk,
+as a calling card: a dark plate with a gold edge, and parchment only on the
+light theme. The gallery shows parchment, but on a dark desktop pale paper would
+be the brightest thing there all day. The words always stay beside the ornament.
+
+**F13 ◐ Ink that dries** (S). A new fact has a mark beside it in the accent
+colour, which fades in two steps over six seconds. Nothing slides. It says "this
+changed" without a loop. The accent must stay off the small words themselves:
+the brand violet is only 3.3 to 3.9:1 on dark cards.
+
+**F14 ◐ New cards, all off until you want them** (M each).
+1. **Bells:** what he will remind you of next, and the last one if you missed
+   it. The most useful of the three. Needs F9, since reminder words would be on
+   the desktop.
+2. **The day's omen:** today's card from the deck (F35). It is the same one he
+   draws for you on Discord if you have linked the two.
+3. **Tyria:** the vault's daily as pips and the time to reset. It would look at
+   your Guild Wars 2 account by itself every so often, which nothing does today,
+   so its switch must say that.
+
+### C. His mark, Settings and the first run
+
+**F15 ◐ One mark everywhere** (M; this is S1, corrected). White on the brand
+gradient: the bow tie alone at 16 and 20 px, the tie in its ring from 24 px, and
+his six marks round it from 48 px. Tried at real size, the ring turned to mush
+at 16. The tray icon says more: no tie when he is hidden, a stroke when the
+microphone is off, today's amber dot when his brain is away
+(`src-tauri/src/tray.rs:218`). While models or an update download, the taskbar
+button fills; the shell can set that itself. Pillow always sorts an icon file by
+size, so the script writes the file by hand to put 32 px first, and the tray
+picks a size for the screen's scale. That also cures the stretched tray icon.
+*Touches:* plan 24's question 1, still open.
+
+**F16 ◐ One place for all motion in Settings** (S). Before the pretty parts, the
+rule and its test: nothing moves at rest, except key capture and loading, by
+name; changes take at most 300 ms; three ceremonies (opening, changing colours,
+summoning) at most 900 ms; and nothing animates for a keyboard press. One trap
+found: the *Functional* setting doesn't reach view transitions
+(`src/divora/components.css:272`), so that rule must name them.
+
+**F17 ◐ Pictures where today there are words** (M). Scene, mood and accent are
+chosen from small pictures of the real thing, drawn by the same code as the
+scene. Picking one spreads the new light from that picture across the window in
+450 ms. The same row serves the first run's look step. The controls stay
+ordinary radio buttons underneath. The looks you aren't wearing must be read
+from the stylesheet, not copied, so that the pictures can't drift.
+
+**F18 ✔ His name bar shows how he stands** (M; builds on S1, S9, S10, R4). His
+face as a drawn disc, one line ("On duty, on this PC"), and one button that fits
+the moment. Ring whole and tie lit: connected. Ring dotted: starting. Ring
+broken: can't reach his brain. The same states as the tray, so you learn them
+once.
+
+**F19 ◐ The first run draws his circle** (M; builds on S15). Each step is a mark
+on the ring. Finishing one lights it, with a thread to him. At *Summon Fritz*
+the ring closes, the window goes, and he appears on the desktop and bows, which
+he already does the first time he is seen. Any key skips it. The named list of
+steps stays as the real control. There are four steps or up to eight, so the
+marks are worked out, not placed by hand. On a narrow window the rail is 56 px
+and the ring is left out. If someone kept their own wallpaper, the last line is
+one that is true for them too.
+
+**F20 ◐ What he promises, on one page** (M). The first run's last step becomes a
+single document: what is ready, three true promises, and *What leaves this PC*.
+That list must be complete or not there at all: Discord, web searches and pages
+read, weather and the town search, Google and Guild Wars 2 if linked, update
+checks, and downloads of models and voices. A test ties it to the tools, so a
+new one can't be forgotten. A small card in About says how long he has been in
+your service, where the first day is known.
+
+**F21 ◐ Small finish** (M). Settings' five groups get a hairline and their sigil
+in the margin. Notes about something wrong look like his notes and say the plain
+sentence first. The tour's panel gets the card's frame (S12 first).
+
+### D. Discord: his identity
+
+**F22 ✔ Violet you can see, and gold that means something** (S). The stripe on
+his cards is `#5B3F30`, which is 1.3:1 and 1.8:1 against two of Discord's dark
+grounds. Use `#8B6EF8` for ordinary cards, and gold `#E9B14C` for something
+finished or won. Never a third: errors stay plain text, and red lives only
+inside the seal for a refusal. Gold is 1.9:1 on white, so it stays inside a dark
+seal or on a card's edge. One small module holds them for `bot_commands.py:69`
+and `relay_format.py:37`, with the test that was thought to exist. Relays are
+recognised by their footer, so their colour is free to change. The web admin
+page keeps its brown until you say otherwise, so the comment that ties them
+changes too.
+
+**F23 ◐ His face as his picture, and a banner with tonight's moon** (S, then S).
+The avatar is his ringed bow tie with his six marks round it. At 32 px the ring
+and tie still read and the marks become a glow. You upload it once in Discord's
+portal, and the bot never touches it. One thing changed while I checked it: the
+spire's faint crossbar vanishes at that size and leaves a bare up arrow, which
+is close to the Tyr rune, on the ADL's list of hate symbols. In a public picture
+its crossbar is drawn at full strength, and the moon sits on top. The same goes
+for the rose window and the banner. The banner shows him in gold line before a
+circle with the real moon. Eight ready-made pictures, about 1 MB in all, are
+swapped every 3.7 days. Everybody's bot is their own, so this is a button in
+Settings with a preview. It keeps the old banner to put back, never replaces one
+you put there yourself, and changes nothing at start.
+
+**F24 ◐ His own seals in place of stock emoji** (M). A dark disc with a violet
+rim and one of his sigils: a tome while he consults the library, a bell on
+reminders, a tick or cross on results. Discord lets a bot keep 2,000 of its own,
+and no server has to allow them. The dark disc matters, because bare violet
+marks wash out on Discord's light theme.
+
+- About twenty first. The coins, dice and cards come with the features that use
+  them. A dozen sigils must be drawn; the rest exist.
+- They keep in step by themselves. At start he fetches the list once, compares
+  it with a small table, and adds what is missing. A redrawn one gets a new name
+  and the old one stays for a while, since old messages point at it. A failure
+  never delays his start.
+- Two traps. A half-finished answer is recognised after a restart by its status
+  line (`discord_turns.py:153`), so that check must know both forms. And
+  anything he reads back must turn `<:name:id>` into its name before the model
+  sees it.
+
+**F25 ◐ A status that knows the moon** (S). "At your service", and on their
+nights a line for the full moon, the solstices and the equinoxes. Nothing that
+follows your hours or your sunset, which would tell every server roughly where
+you live. *Waking up*, *Attending to somebody* and *Indisposed* never change.
+His cards keep one colour all year, because gold already means "finished". Built
+with F6's table.
+
+### E. Discord: answers
+
+**F26 ✔ One card kit, each card with a plain twin** (S-M). A heading with a
+seal, the body, one row of buttons at most, one small line. The same strings
+also make a plain message, sent when Discord refuses the card or it would be too
+large (38 parts, 3,800 characters or 9,000 bytes). Three things come first or
+with it:
+
+- `discord_answers.say` must clear the old text when it edits an answer into a
+  card. Tried offline with discord.py 2.7.1: without that, his "Queued" line
+  stays and Discord refuses the edit.
+- `discord_reading._written` must read cards.
+- Never mix a button that survives a restart with an ordinary one in one
+  message. When such a message times out, the first kind stops working
+  everywhere (discord.py issue 10560, reproduced). That would silently break the
+  relay's buttons.
+
+What must reach somebody's phone stays a plain message, because card messages
+send an empty notification today (Discord's issue 7854). Refusals and errors
+stay plain too. *Touches:* plan 23's "not taken" on Components V2, for answers
+somebody asked for. Streamed answers and relays stay as they are.
+
+**F27 ◐ Reminders you can answer** (S-M). Under the words: *Done*, *In 10
+minutes*, *In an hour*, *Tomorrow at 9*. A press turns the message into one
+quiet line. The best value in this half. One-off reminders are already posted
+word for word with no model turn, so a snooze reads the words back, less the
+mention and any "this was for" note, and calls `schedule_once`
+(`scheduler.py:920`). Only the person it was for may press. A reminder too long
+for one message has no snooze. The same reminder also rings on every connected
+desk, so either copy closes both, and a snooze rings once in each place.
+
+**F28 ◐ Guild Wars 2 answers as ledgers** (M, then M). First `/gw2 vault`,
+`today` and `wallet`: a heading with when it resets, sections parted by thin
+rules, seals for done and open, and what is left to do instead of every line.
+Then `/gw2 legendary` with a drawn plate: his circle with one arc for each part,
+and the five nearest things to get beneath it.
+
+- The makers return rows beside their text. The model reads that text, so it
+  must not change by a letter.
+- The middle of the plate says "1 of 4 parts in hand". An overall percentage
+  would count one precursor like a stack of ore.
+- When its time is up, `_GW2Under` must send the card again without its buttons.
+  Clearing the view, as now, would leave an empty message.
+- Pictures use the fonts in `admin_static/fonts`, which ship with him. About 60
+  ms of CPU and 40 KB each, with nothing extra asked of ArenaNet.
+
+**F29 ◐ Library answers that name their source** (S). `/lore` ends with "From
+Boiler manual.pdf, page 14" and a button that shows you the passage. The lookup
+already returns both. The prompt's own rule to cite inline goes when the footer
+comes, or he would say it twice. The question must be escaped before it becomes
+a public heading, or a typed link would read as his.
+
+**F30 ◐ A front desk: `/help`, `/health`, `/about`** (M). `/help` opens with
+three things people really ask and a menu of topics. `/health` says "I am quite
+well" and then lists his mind, voice, pictures and reminders in plain words,
+each from a check that exists, with the figures behind a button. `/about` has
+his picture and ArenaNet's notice, which is in no command today. *Touches:* plan
+23's "embeds do the job". With it, small lines get his voice: nobody should read
+"Here is your file!" from a butler.
+
+### F. Discord: something to play
+
+Every game follows the same rules: code rolls, deals and scores with the
+system's own randomness; no stake, currency or streak; every picture's words are
+also in the text; and whatever is kept for a person is covered by `/forget all`,
+`/export` and `merge_identity.py`. No remark from the model on a roll either. A
+short prompt of another kind pushes his long one out of memory, and the next
+person to speak waits about four seconds. A bank of written lines does the job,
+about one time in five and never the same one twice running. A weekly table
+would know them by heart otherwise.
+
+**F31 ◐ `/roll`** (M). `1d20+7 adv; 1d8+4 slashing` shows every die, the dropped
+ones struck through, and the total in bold. *Again* adds a line and never
+overwrites, so no roll can be hidden. His own small parser speaks the notation
+people know from Avrae: keep, drop, reroll, explode, Fate dice, success counts.
+It also replaces the model's `roll_dice` tool (`agent_tools.py:421`), so the two
+can't disagree. A drawn die appears for a natural 20 or a small roll, at 8 to 28
+ms each. Saved rolls and a chart of your luck come after.
+
+**F32 ◐ `/draw`, mended and dealt as a hand** (S for the mending, M with faces).
+First the fault with three Jokers, and decks kept in his database, with an
+expiry, so that a restart doesn't end a session. Then the hand as one picture,
+with the tally in words and *Draw one more* and *Reshuffle* under it. Your house
+rules stay exactly as they are. Only the deck's owner may press.
+
+**F33 ◐ The daily lock** (S-M). One small puzzle a day for everybody: find four
+sigils of seven, in order, in seven tries. Each try answers "2 in place, 1
+elsewhere". It is Bulls and Cows, an old folk game, with none of what the New
+York Times claims for Wordle. In 1,500 simulated games a careful player needed
+4.5 tries on average and never failed; one who forgets a third of the clues
+still opened it 92% of the time. *Show the room* adds one line with no spoilers.
+
+**F34 ◐ One post, where a server manager asks for it** (M). `/almanac here`
+switches on one silent post in one channel, daily or weekly. There is only ever
+one: he replaces the last. After eight weeks it asks to go on, and lapses if
+nobody answers. Every post has *Stop*. What it can hold:
+
+- *The week:* the moon, a solstice, and the server's own events. He gets no word
+  of event changes, so he asks Discord as he posts, and leaves out events from
+  channels that not everybody there can see.
+- *The Tyria board:* today's fractals, bounties and dailies, tonight's world
+  bosses in each reader's own time, and *Count me in*. The game's day ends at
+  00:00 UTC, which is early evening in the US, so the board turns over just
+  after that and shows the new day as "tonight".
+
+*Touches:* plan 15 keeps Guild Wars 2 away from people without a key. You
+allowed this one exception.
+
+**F35 ◐ `/oracle`: the 22 old cards in his own hand** (L with its art). You
+chose the traditional 22, from The Fool to The World, which people already know
+how to read. A card a day, the same all day; three for a question; or five laid
+as a table, with a covered dish whose lid you lift. The written meanings show
+without the model. *Have him read it* is a button, and if you sit in a voice
+channel he says it aloud.
+
+- The faces are drawn by code in gold line on violet. About ten are sky or
+  objects and come easily. About nine are a figure, and that figure is him,
+  posed from his own model. The rest are recast as what code draws well: the
+  lion and the Moon's dogs as constellations, the Lovers as two pairs of gloves,
+  the Devil as his empty coat on a stand. The gallery shows two and the back.
+- Every picture is ours. The names are centuries old and free, but nothing is
+  traced from the Rider-Waite pictures, and that name isn't used.
+- Five first, then stop for your eye. The deck comes to about 0.9 MB.
+- The card of the day is dealt without putting cards back: your own order of the
+  22, shuffled anew every 22 days. Drawn by pure chance, it would more likely
+  than not repeat by the sixth day. The order comes from the date, the person
+  and a small secret in `fritz.db`, which doesn't exist yet. Neither the card
+  nor the question is kept.
+- The moon may tilt how often a card comes reversed, and the small print says
+  so. That never touches `/draw`.
+- Card names are always in the text. On a phone, three cards in one picture
+  leave their printed titles about 5 px tall.
+- Readings stay light: nothing that sounds like advice on health or money.
+
+**F36 ◐ Games for the table** (M each, in this order). They share one table: a
+row in the database, buttons that survive a restart, and an end by itself.
+
+1. **Which of you is Fritz?** He puts a question, everybody writes an answer in
+   private, and his own is hidden among them. The only game that needs him: one
+   short call, told the question and never what people wrote.
+2. **Where in Tyria?** A painted piece of the map and four names. ArenaNet's map
+   does cover Cantha, Janthir and the newest zones, whatever the wiki says.
+3. **`/initiative`**, one message that keeps the turn order.
+4. **The Butler's Cups**, liar's dice, and **The Ritual**, a word guessed
+   together against a filling circle. Any bot has these, so build them only if
+   your servers ask.
+
+**F37 ◐ Covers for the events he makes** (S, after F23). His circle with that
+night's moon and the hour marked. Shown on the proposal too, since he promises
+that what you see is what is made. If the picture fails, the event is made
+without it.
+
+### G. Drawing it all
+
+**F38 ✔ One art kit in the repository** (M). `art/build.py` draws every seal,
+card, icon and banner from data with numpy and Pillow, which he already needs.
+The sigils are read from `src/divora/sigils/Sigil.tsx`, so that stays their one
+source (all 72 were read in a trial). A test redraws and compares, as
+`tests/test_model_clips.py` does for his movements. The budget is 2 MB in the
+repository.
+
+*What everybody forgets:* the installed app ships only the modules named in
+`pyproject.toml` and four folders (`scripts/build_brain_pack.py:104`). A new
+picture folder must be added there, new modules must be flat files, the fonts
+and their licences go with them, and the licence notice for his face goes beside
+anything drawn from it. All of this belongs in the first art commit, with a
+test, or it works here and not from the installer.
+
+**F39 ◐ Him, drawn from his own model** (M). A script poses `fritz.vrm` and
+draws him as gold line on black in about a second, with no Blender. It suits
+cards, the banner and `/about`. In the app he can stand there himself.
+*Touches:* plan 18 and `desktop/model/README.md:291` keep pictures of him out of
+the repository. You lifted that for finished pictures on 26 December, with the
+all-rights-reserved notice beside them. Drafts and review pictures still stay
+out.
+
+## Considered and not taken
+
+1. **Colours chosen per server** ("livery"). Refuted: see the disagreements
+   above.
+2. **A framed `/gen`** with *Once more*. Refuted: `/gen` can't run in the
+   desktop app or in your own set-up today, so nobody here would see it.
+3. **A holiday avatar.** People look for his face. Changing it for six days a
+   year isn't worth that.
+4. **A moving avatar.** Discord freezes animated WebP, a GIF is 1 MB, and it
+   says little more than the still.
+5. **Chips, coins, balances or streaks.** Discord added a *Gambling* age label
+   on 10 December 2026. Games without stakes stay well clear, and are kinder.
+6. **Cards for reminders and relayed messages.** Their phone notification would
+   be empty.
+7. **Folding sections** (new in Discord this month). discord.py can't make them
+   yet, and folded text counts against the same 4,000 characters. Wait for its
+   release.
+8. **A light that wanders for its own sake, parallax with the mouse, video
+   loops, a 3D room, or a room that reacts to sound.** Each redraws the whole
+   screen, needs input the page may not take, or listens all day.
+9. **A random "eldritch script" on the scene.** Enlarged, it came close to real
+   runes, some of which are used as hate symbols. His own six marks do the job,
+   with the care F23 takes over the spire.
+10. **The room waiting in the dark for your first question.** It reads as
+    neglect.
+11. **Soundboard, birthdays, welcome notes, recaps.** You ruled these out.
+12. **A seal of the day as a fourth scene.** Lovely, costs nothing, and is new
+    each morning, but three to choose from is enough. It could become a card
+    back.
+
+## What would tire you by the tenth day
+
+The last reviewer read every idea with that question in mind. These rules are
+now in the recommendations above:
+
+- Sparks running along threads every few seconds. *Move only when something
+  happened.*
+- The room lighting up at every sign-in and reconnect. *Once a day.*
+- Sigils that redraw themselves on each click in Settings. *They don't.*
+- A quip on every roll. *One in five.*
+- A changing status, seasonal seals and a turning banner all at once. *The moon,
+  and little else.*
+
+The engraved plate, the weather sentence, the agenda's ruler, his seals and the
+reminder buttons aren't decoration. They tell you something every day.
+
+## Your answers
+
+On 26 December 2026, with the gallery to look at, you chose:
+
+1. **Scene:** the study first.
+2. **Pictures of him in the repository:** yes, with the notice.
+3. **The deck:** the traditional 22, not his own household.
+4. **His face as icon and avatar:** yes.
+5. **The visitor:** yes, with its own switch.
+6. **He may pretend to be a person** in "Which of you is Fritz?", and only
+   there: yes.
+7. **The Tyria board** where some have no Guild Wars 2 key: yes, once a server
+   manager switches it on.
+
+Smaller things I'd simply do, unless you say otherwise: decks survive a restart;
+`/cards_remaining` and `/reload_deck` become buttons once the hand has them;
+snoozes of 10 minutes, an hour and tomorrow at 9; no Guild Wars 2 item icons for
+now; the web admin page keeps its brown.
+
+## A suggested order
+
+Slices of a few commits, each ending in something you can see. **If you want one
+first step and no more, take H1 and the start of H3:** about eight commits, felt
+on both sides, with no art to judge. The two halves don't depend on each other
+and can be swapped freely, as long as H2 comes before anything drawn on Discord.
+
+1. **H1 Quick wins on Discord:** the `/draw` fault and lasting decks, the
+   colours and their test (F22), the status (F25), reminders you can answer
+   (F27).
+2. **H2 The art kit** (F38), the mark and tray (F15), the avatar (F23) and the
+   first twenty seals (F24).
+3. **H3 The ground for the scene:** the sky (F2), layers with a due list and
+   stillness on battery (F1), the accent (F7). Then measure today's scene again,
+   which should already cost less.
+4. **H4 The study** (F3, F4), with the choice between it and "Quiet".
+5. **H5 The cards:** show and hide (F9), the plate (F8), then weather, clock,
+   agenda, seal, ink (F10-F13).
+6. **H6 Cards on Discord:** the kit and its three fixes (F26), ledgers (F28),
+   `/lore` (F29), front desk (F30).
+7. **H7 Dice:** `/roll` (F31), the hand (F32), the daily lock (F33).
+8. **H8 Settings and first run:** the motion rule (F16), pictures (F17), name
+   bar (F18), first run (F19, F20), finish (F21).
+9. **H9 The 22 old cards** (F39, F35): five cards, your eye, then the rest.
+10. **H10 The board and the table** (F34, F36), covers and the moon's banner
+    (F37, F23).
+11. **H11 The almanac and the rest** (F6, F5, F14), and perhaps the orrery as a
+    second scene.
+
+Never needed, however pleasant: F5, F21, F37, and the last two games of F36.
+
+A new desktop version is needed for H2's icon, H3 to H5, H8 and H11. The Discord
+slices need only a restart of his brain.
+
+## Decisions this would add
+
+For [DECISIONS.md](DECISIONS.md), once you agree. The last number in use is 78.
+
+- **79.** The study scene may be bold. This replaces "faint, like a watermark".
+- **80.** The scene has a budget: half of what the scene of 26 December 2026
+  cost, one small change at a time, one still frame that is complete without
+  motion.
+- **81.** He speaks unasked on Discord only in a channel where a server manager
+  switched it on, silently, and it lapses.
+- **82.** Games have no stake, currency or streak, and the model never decides
+  one.
+- **83.** What must reach a phone is plain text.
+- **84.** Nothing on Discord follows your sunset, weather or time of day.
+- **85.** Finished pictures of him may be in the repository, with the
+  all-rights-reserved notice. Drafts stay out.
+- **86.** On battery the scene holds still.
+
+## Key sources
+
+- **Scenes:** ambient displays, Skog, Ljungblad and Holmquist, InfoVis 2003
+  (redirect.cs.umbc.edu, *2AmbientVis.pdf*); Mankoff's heuristics, CHI 2003
+  (cs4760.csl.mtu.edu, *HE2.pdf*); Mark Ferrari's palettes through a day,
+  http://www.effectgames.com/effect/article-Q_A_with_Mark_J_Ferrari.html; how
+  Chromium joins damage,
+  https://raw.githubusercontent.com/chromium/chromium/main/cc/trees/damage_tracker.h
+- **Sky and weather:** https://aa.usno.navy.mil/faq/sun_approx,
+  https://stjarnhimlen.se/comp/ppcomp.html,
+  https://ssd.jpl.nasa.gov/planets/approx_pos.html,
+  https://open-meteo.com/en/docs,
+  https://www.imo.net/files/meteor-shower/cal2027.pdf
+- **Cards and icon:**
+  https://developer.apple.com/design/human-interface-guidelines/widgets,
+  https://learn.microsoft.com/en-us/windows/apps/design/widgets/widgets-design-fundamentals,
+  https://developer.mozilla.org/en-US/docs/Web/CSS/Reference/Properties/corner-shape,
+  https://learn.microsoft.com/en-us/windows/apps/design/style/iconography/app-icon-construction
+- **Discord:** https://docs.discord.com/developers/components/reference,
+  https://docs.discord.com/developers/resources/emoji,
+  https://docs.discord.com/developers/resources/user,
+  https://github.com/discord/discord-api-docs/issues/7854 (empty notifications),
+  https://github.com/Rapptz/discord.py/issues/10560 (mixed buttons)
+- **Marks:** https://www.adl.org/resources/hate-symbol/tyr-rune
+- **Games:** https://github.com/avrae/d20 (dice notation),
+  https://en.wikipedia.org/wiki/Bulls_and_cows,
+  https://en.wikipedia.org/wiki/Liar%27s_dice,
+  https://wiki.guildwars2.com/wiki/API:Tile_service,
+  https://wiki.guildwars2.com/wiki/Event_timers
+- **Delight:** https://www.nngroup.com/articles/peak-end-rule/,
+  https://visualstudiomagazine.com/Articles/2019/12/20/santagate.aspx
+- Plans 12, 14, 15, 18, 22, 23, 24 and 26, and [DECISIONS.md](DECISIONS.md), in
+  this repository.
