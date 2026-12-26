@@ -987,8 +987,9 @@ class TestReindexDocumentMutation(unittest.TestCase):
         self.assertEqual(r.headers["location"], "/documents")
         fake_queue.put.assert_called_once()
         action, path = fake_queue.put.call_args.args[0]
-        self.assertEqual(action, "update")
-        self.assertTrue(path.endswith("alpha.txt"))
+        self.assertEqual(action, "reindex")
+        # As the folder's walk names it: by its full path it was a second one.
+        self.assertEqual(path, os.path.join(admin_panel.DOC_FOLDER, "alpha.txt"))
 
     def test_rejects_path_outside_doc_folder(self):
         client = _build_client()

@@ -16,6 +16,8 @@ import openpyxl  # noqa: F401  — capability probe for xlsx support
 
 # Concurrency imports
 import concurrent.futures
+import multiprocessing
+from concurrent.futures.process import BrokenProcessPool
 
 # Watchdog for Live Sync
 from watchdog.observers import Observer
@@ -61,6 +63,17 @@ READERS_AT_ONCE = min(4, os.cpu_count() or 1)
 # How many pieces of one are embedded and stored in one go. Chroma takes 5,461
 # at most, and refused a whole folder that came to more.
 PIECES_AT_ONCE = 500
+# How long the worker waits for a save to settle: one is several events.
+SETTLES_IN = 1.0
+# A document that couldn't be read or stored is tried again after a minute,
+# then two, four and so on up to an hour, for a day or so in all.
+TRY_AGAIN_AFTER = 60.0
+MOST_TRIES = 30
+# How long a search waits for the index while another one has it built, which
+# takes as long as it takes: every thread there is could be waiting for it.
+WAITS_FOR_IT = 60.0
+STILL_READING = ("I am still reading the documents that are new here, and answer from none of them until I am "
+                 "through. Ask me again in a few minutes.")
 
 # --- GLOBAL VARS ---
 # Changed from GLOBAL_RETRIEVER to GLOBAL_VECTORSTORE to allow add/delete operations
@@ -69,6 +82,9 @@ GLOBAL_VECTORSTORE: Optional[Chroma] = None
 # main thread both touch it; without a lock, an in-flight initialize_vectorstore()
 # could race with an ingestion event and leave the reference dangling.
 VECTORSTORE_LOCK = threading.RLock()
+# Held from the first search until the index is up to date (_opened), which can
+# be minutes. Not the one above: the worker and every search take that.
+_OPENING = threading.Lock()
 INGESTION_QUEUE = queue.Queue()
 MANIFEST_LOCK = threading.Lock()
 
@@ -76,6 +92,14 @@ MANIFEST_LOCK = threading.Lock()
 _SHUTDOWN_SENTINEL = ("__shutdown__", None)
 _OBSERVER = None
 _WORKER_THREAD: Optional[threading.Thread] = None
+# Set by shutdown: the worker leaves the rest of what it has in hand.
+_STOP = threading.Event()
+# The documents that couldn't be read or stored: how often each was tried, and
+# when (time.monotonic()) its next turn is. The worker's, once it runs.
+_OWED: dict[str, tuple[int, float]] = {}
+# Which folder DOC_FOLDER was when its watch began: its device and its number,
+# which is None once the watch may have ended by itself.
+_WATCHED: tuple[Optional[int], Optional[int]] = (None, None)
 
 init_logging()
 logger = logging.getLogger(__name__)
@@ -225,6 +249,11 @@ def load_document_by_extension(file_path: str) -> Optional[List[Document]]:
 
 # --- LIVE SYNC INFRASTRUCTURE ---
 
+def _is_document(path: str) -> bool:
+    """By its name. Not Office's own note beside a document that is open."""
+    return path.lower().endswith(SUPPORTED_EXTENSIONS) and not os.path.basename(path).startswith("~$")
+
+
 class DocumentEventHandler(FileSystemEventHandler):
     """
     Watchdog Event Handler.
@@ -232,26 +261,31 @@ class DocumentEventHandler(FileSystemEventHandler):
     """
 
     def on_created(self, event):
-        if not event.is_directory and event.src_path.lower().endswith(SUPPORTED_EXTENSIONS):
+        if not event.is_directory and _is_document(event.src_path):
             logger.info("[WATCHER] File Created: %s", event.src_path)
             INGESTION_QUEUE.put(("add", event.src_path))
 
     def on_modified(self, event):
-        if not event.is_directory and event.src_path.lower().endswith(SUPPORTED_EXTENSIONS):
+        if not event.is_directory and _is_document(event.src_path):
             logger.info("[WATCHER] File Modified: %s", event.src_path)
             INGESTION_QUEUE.put(("update", event.src_path))
 
     def on_deleted(self, event):
-        if not event.is_directory and event.src_path.lower().endswith(SUPPORTED_EXTENSIONS):
+        if not event.is_directory and _is_document(event.src_path):
             logger.info("[WATCHER] File Deleted: %s", event.src_path)
             INGESTION_QUEUE.put(("delete", event.src_path))
+        else:
+            # A folder moved out, or into the Recycle Bin, is one event for all
+            # that was in it, and Windows doesn't say that it was a folder.
+            INGESTION_QUEUE.put(("gone", event.src_path))
 
     def on_moved(self, event):
+        # A folder's own event says nothing of its files: each has one too.
         if not event.is_directory:
-            if event.src_path.lower().endswith(SUPPORTED_EXTENSIONS):
+            if _is_document(event.src_path):
                 logger.info("[WATCHER] File Moved (Delete old): %s", event.src_path)
                 INGESTION_QUEUE.put(("delete", event.src_path))
-            if event.dest_path.lower().endswith(SUPPORTED_EXTENSIONS):
+            if _is_document(event.dest_path):
                 logger.info("[WATCHER] File Moved (Add new): %s", event.dest_path)
                 INGESTION_QUEUE.put(("add", event.dest_path))
 
@@ -322,10 +356,67 @@ def _keep(vectorstore, file_path: str, docs: List[Document], text_splitter, seen
         vectorstore.add_documents(splits[i:i + PIECES_AT_ONCE])
     if before:
         vectorstore.delete(ids=before)
-    # Not one that was too large to read: the limit may be raised.
+    # Not one that was too large to read: the limit may be raised, or what it
+    # was before put back.
     if seen["size"] <= DOC_MAX_FILE_MB * 1024 * 1024:
         _update_manifest("add", file_path, seen)
+    else:
+        _update_manifest("delete", file_path)
     return len(splits)
+
+
+def _owe(file_path: str) -> None:
+    """`file_path` couldn't be read or stored: open in another program, or with
+    Ollama away. It has another turn later, and what was stored of it stays."""
+    tries = _OWED.pop(file_path, (0, 0.0))[0] + 1
+    if not os.path.exists(file_path):
+        return
+    if tries > MOST_TRIES:
+        logger.warning("   - Given up on %s until it changes, or the next start", os.path.basename(file_path))
+        return
+    _OWED[file_path] = (tries, time.monotonic() + TRY_AGAIN_AFTER * min(2 ** (tries - 1), 60))
+
+
+def _until_the_next_try() -> Optional[float]:
+    """Seconds until one of _OWED has its turn; None with none owed."""
+    if not _OWED:
+        return None
+    return max(0.0, min(due for _, due in _OWED.values()) - time.monotonic())
+
+
+def _try_one_again() -> None:
+    """Give the one of _OWED whose turn it is another try."""
+    with VECTORSTORE_LOCK:
+        vectorstore = GLOBAL_VECTORSTORE
+    try:
+        # Asked first: with Ollama away none of them can be stored, and that
+        # isn't theirs to answer for. Nothing is read for it.
+        vectorstore.embeddings.embed_query("Are you there?")
+    except Exception as e:
+        logger.debug("%d document(s) wait for the embedder: %s", len(_OWED), e)
+        later = time.monotonic() + TRY_AGAIN_AFTER
+        for file_path, (tries, due) in list(_OWED.items()):
+            _OWED[file_path] = (tries, max(due, later))
+        return
+    file_path = min(_OWED, key=lambda path: _OWED[path][1])
+    try:
+        seen = _get_file_signature(file_path)
+    except OSError:
+        _owe(file_path)
+        return
+    # By a reader of its own, as at the start: one may have failed because it
+    # takes down whoever reads it.
+    _ingest(vectorstore, {file_path: seen})
+
+
+def _forget_the_gone(vectorstore) -> None:
+    """Take out every document that is stored and no longer there. Not where
+    the whole folder isn't: it may be on a drive that is away (_opened)."""
+    if not os.path.isdir(DOC_FOLDER):
+        return
+    for file_path in _load_index_manifest():
+        if not os.path.exists(file_path):
+            _process_one_ingestion(vectorstore, "delete", file_path, None)
 
 
 def _process_one_ingestion(vectorstore, action: str, file_path: str, text_splitter) -> None:
@@ -346,38 +437,53 @@ def _process_one_ingestion(vectorstore, action: str, file_path: str, text_splitt
             logger.warning("   - Error deleting %s: %s", file_path, e)
         return
 
-    if action in ("add", "update"):
+    if action in ("add", "update", "reindex"):
         try:
             seen = _get_file_signature(file_path)
+            # Stored as it is: one event of a save that came late, or a sync
+            # program that marked it. The panel's button reads it all the same.
+            if action != "reindex" and _load_index_manifest().get(file_path) == seen:
+                _OWED.pop(file_path, None)
+                return
             docs = load_document_by_extension(file_path)
             if docs is not None:
                 kept = _keep(vectorstore, file_path, docs, text_splitter, seen)
+                _OWED.pop(file_path, None)
                 logger.info("   - Added %d chunks for %s", kept, os.path.basename(file_path))
+                return
         except Exception as e:
             METRICS.record_error("document_engine.ingest", e)
             logger.warning("   - Error ingesting %s: %s", file_path, e)
+        _owe(file_path)
 
 
 def ingestion_worker():
     """
     Background daemon that consumes the queue.
-    Handles 'add', 'update', and 'delete' operations on the global VectorStore.
-    Exits cleanly when it receives _SHUTDOWN_SENTINEL.
+    Handles 'add', 'update', 'reindex' (the admin panel's), 'delete' and 'gone'
+    (a folder) on the global VectorStore. With nothing queued, it gives those
+    that failed another try. Exits cleanly when it receives _SHUTDOWN_SENTINEL.
 
     Phase 14: after pulling the first event, the worker waits ~1s for the
     burst to settle, then drains every queued event and coalesces by
     file_path (last-write-wins). A LibreOffice save that emits 4 'modified'
     events for one file now produces a single ingest instead of four.
     """
+    global _WATCHED
+    _STOP.clear()
     text_splitter = _text_splitter()
 
     while True:
         try:
             # Block until at least one event arrives.
-            first_item = INGESTION_QUEUE.get()
+            try:
+                first_item = INGESTION_QUEUE.get(timeout=_until_the_next_try())
+            except queue.Empty:
+                _try_one_again()
+                continue
 
             # Brief debounce — let burst events arrive.
-            time.sleep(1.0)
+            time.sleep(SETTLES_IN)
 
             # Drain everything currently in the queue. Non-blocking — we just
             # take whatever's already there at this moment.
@@ -397,7 +503,9 @@ def ingestion_worker():
             # dramatically faster.
             pending: dict[str, str] = {}
             for action, file_path in real_items:
-                pending[file_path] = action
+                # The panel's button stands, whatever else is said of the file.
+                if pending.get(file_path) != "reindex" or action not in ("add", "update"):
+                    pending[file_path] = action
 
             coalesced = len(real_items) - len(pending)
             if coalesced > 0:
@@ -408,9 +516,17 @@ def ingestion_worker():
             with VECTORSTORE_LOCK:
                 vectorstore = GLOBAL_VECTORSTORE
 
+            if pending.get(DOC_FOLDER) == "gone":
+                _WATCHED = (_WATCHED[0], None)      # its watch went with it: the next search begins another
             if vectorstore is not None:
                 for file_path, action in pending.items():
-                    _process_one_ingestion(vectorstore, action, file_path, text_splitter)
+                    if _STOP.is_set():
+                        break           # the next start sees what is left
+                    if action != "gone":
+                        _OWED.pop(file_path, None)     # changed: its tries begin anew
+                        _process_one_ingestion(vectorstore, action, file_path, text_splitter)
+                if {"gone", "delete"} & set(pending.values()):
+                    _forget_the_gone(vectorstore)
 
             # Mark every consumed item done so queue.join() works.
             for _ in items:
@@ -430,42 +546,168 @@ def ingestion_worker():
 def _ingest(vectorstore, files: dict[str, dict]) -> None:
     """Read `files`, several at once, and store each as it is read: each path
     with its signature, from before it is read (_keep's `seen`). Only what
-    was stored is written down: the rest is tried again at the next start,
-    when what it needed may be there."""
+    was stored is written down: the rest is owed another try (_owe)."""
     text_splitter = _text_splitter()
-    with concurrent.futures.ProcessPoolExecutor(max_workers=READERS_AT_ONCE) as executor:
-        future_to_file = {executor.submit(load_document_by_extension, fp): fp for fp in files}
+    left = set(files)
+    try:
+        # Each a new Python, on Linux too: a copy of this one, with its many
+        # threads, may be made while one holds a lock, and hangs on it.
+        with concurrent.futures.ProcessPoolExecutor(
+                max_workers=READERS_AT_ONCE, mp_context=multiprocessing.get_context("spawn")) as executor:
+            future_to_file = {executor.submit(load_document_by_extension, fp): fp for fp in files}
 
-        for i, future in enumerate(concurrent.futures.as_completed(future_to_file), 1):
-            fp = future_to_file.pop(future)
-            try:
-                docs = future.result()
-                if docs is None:
-                    # Its own warning says why.
-                    logger.info("   [%d/%d] Couldn't be read: %s", i, len(files), os.path.basename(fp))
-                    continue
-                kept = _keep(vectorstore, fp, docs, text_splitter, files[fp])
-                logger.info("   [%d/%d] Added %d chunks for %s", i, len(files), kept, os.path.basename(fp))
-            except Exception as exc:
-                METRICS.record_error("document_engine.load", exc)
-                logger.warning("   [%d/%d] Failed: %s generated %s", i, len(files), fp, exc)
+            for i, future in enumerate(concurrent.futures.as_completed(future_to_file), 1):
+                fp = future_to_file.pop(future)
+                try:
+                    docs = future.result()
+                    if docs is None:
+                        # Its own warning says why.
+                        logger.info("   [%d/%d] Couldn't be read: %s", i, len(files), os.path.basename(fp))
+                        continue
+                    kept = _keep(vectorstore, fp, docs, text_splitter, files[fp])
+                    left.discard(fp)
+                    _OWED.pop(fp, None)
+                    logger.info("   [%d/%d] Added %d chunks for %s", i, len(files), kept, os.path.basename(fp))
+                except Exception as exc:
+                    METRICS.record_error("document_engine.load", exc)
+                    logger.warning("   [%d/%d] Failed: %s generated %s", i, len(files), fp, exc)
+                    if isinstance(exc, BrokenProcessPool) and len(files) == 1:
+                        # Read by itself, so it was this one that took its
+                        # reader down, with the PC's memory perhaps.
+                        left.discard(fp)
+                        _OWED.pop(fp, None)
+                        logger.warning("   - Not tried again until it changes, or the next start")
+    finally:
+        for fp in left:
+            _owe(fp)
     logger.info("--- INGESTION COMPLETE ---")
+
+
+class _CantEmbed(RuntimeError):
+    """There are documents to index, and the embedder doesn't answer."""
+
+
+class _StillReading(RuntimeError):
+    """The index is being built, and it takes long."""
+
+    def __init__(self):
+        super().__init__(STILL_READING)
+
+
+def _is_away() -> bool:
+    """Whether DOC_FOLDER is on a drive that isn't there for now: with where it
+    was gone too, or, as Linux has it, an empty folder of another drive's in
+    its place or its parent's."""
+    try:
+        return os.stat(DOC_FOLDER).st_dev != _WATCHED[0] and not os.listdir(DOC_FOLDER)
+    except OSError:
+        pass
+    try:
+        return os.stat(os.path.dirname(os.path.abspath(DOC_FOLDER))).st_dev != _WATCHED[0]
+    except OSError:
+        return True
+
+
+def _open_already() -> Optional[Chroma]:
+    """The index, if DOC_FOLDER is still the folder that is watched. The watch
+    of one that was moved, into the Recycle Bin too, goes with it and says
+    nothing. On a drive that is away, it is as it was; once back, watched anew."""
+    global _WATCHED
+    with VECTORSTORE_LOCK:
+        vectorstore = GLOBAL_VECTORSTORE
+    if vectorstore is None:
+        return None
+    try:
+        now = os.stat(DOC_FOLDER)
+        if (now.st_dev, now.st_ino) == _WATCHED:
+            return vectorstore
+    except OSError:
+        pass
+    if not _is_away():
+        return None
+    _WATCHED = (_WATCHED[0], None)
+    return vectorstore
+
+
+def _empty_the_queue() -> None:
+    """What was said of the folder before the index is built anew, which sees
+    for itself how things are. Only the panel's button is still to be done."""
+    kept = []
+    while True:
+        try:
+            item = INGESTION_QUEUE.get_nowait()
+        except queue.Empty:
+            break
+        INGESTION_QUEUE.task_done()
+        if item[0] == "reindex":
+            kept.append(item)
+    for item in kept:
+        INGESTION_QUEUE.put(item)
+
+
+def _opened() -> Chroma:
+    """The index, up to date and watched. Whoever asks first sees to that, and
+    whoever asks meanwhile waits a while: two at it stored every new document
+    twice, and each later change too. Where it failed, or the whole folder is
+    another, the next to ask begins again."""
+    global GLOBAL_VECTORSTORE
+    vectorstore = _open_already()
+    if vectorstore is not None:
+        return vectorstore
+    if not _OPENING.acquire(timeout=WAITS_FOR_IT):
+        raise _StillReading
+    try:
+        vectorstore = _open_already()
+        if vectorstore is not None:
+            return vectorstore
+        with VECTORSTORE_LOCK:
+            GLOBAL_VECTORSTORE = None
+        shutdown()          # what watched the folder before
+        if _WORKER_THREAD is not None:
+            # It is at a long one, a scan perhaps. Beside it, what it is at
+            # would be stored in the new index, of a folder that is gone.
+            raise _StillReading
+        _empty_the_queue()
+        try:
+            return initialize_vectorstore()
+        except Exception:
+            shutdown()      # none of a start that failed goes on beside the next
+            raise
+    finally:
+        _OPENING.release()
+
+
+def _watch() -> None:
+    """Have what changes in DOC_FOLDER queued for the worker, from now on."""
+    global _OBSERVER, _WATCHED
+    folder = os.stat(DOC_FOLDER)
+    _WATCHED = (folder.st_dev, folder.st_ino)
+    try:
+        observer = Observer()
+        observer.schedule(DocumentEventHandler(), DOC_FOLDER, recursive=True)
+        observer.start()
+    except Exception as e:
+        # A drive that can't be watched, or Linux out of inotify watches. What
+        # is there is indexed and searched all the same.
+        METRICS.record_error("document_engine.watch", e)
+        logger.warning("--- %s CAN'T BE WATCHED, what changes is seen at the next start: %s ---", DOC_FOLDER, e)
+        return
+    _OBSERVER = observer
 
 
 def initialize_vectorstore():
     """
     Ingests documents using Multiprocessing and returns the VectorStore.
-    Also starts the background Watchdog observer.
+    Also starts the background Watchdog observer. For _opened alone, which
+    has one at it at a time.
     """
-    global GLOBAL_VECTORSTORE, _OBSERVER, _WORKER_THREAD
+    global GLOBAL_VECTORSTORE, _WORKER_THREAD
 
     embeddings = embedder()
 
     # Ensure directories exist
-    if not os.path.exists(DOC_FOLDER):
-        os.makedirs(DOC_FOLDER)
-    if not os.path.exists(CHROMA_DB_PATH):
-        os.makedirs(CHROMA_DB_PATH)
+    os.makedirs(DOC_FOLDER, exist_ok=True)
+    os.makedirs(CHROMA_DB_PATH, exist_ok=True)
 
     # 1. Connect to VectorStore
     vectorstore = Chroma(
@@ -475,8 +717,11 @@ def initialize_vectorstore():
     )
     refuse_stored_embedders(vectorstore._collection,
                             f"the document index at {CHROMA_DB_PATH}")
-    with VECTORSTORE_LOCK:
-        GLOBAL_VECTORSTORE = vectorstore
+
+    # Before the folder is looked through, which may take minutes to index:
+    # what changes meanwhile waits in the queue for the worker.
+    logger.info("--- STARTING LIVE DOC WATCHER ---")
+    _watch()
 
     # 2. Identify New Files
     manifest = _load_index_manifest()
@@ -484,10 +729,16 @@ def initialize_vectorstore():
     current_files = {}
     for root, dirs, files in os.walk(DOC_FOLDER):
         for file in files:
-            if file.startswith("~$"): continue
-            if file.lower().endswith(SUPPORTED_EXTENSIONS):
+            if _is_document(file):
                 path = os.path.join(root, file)
-                current_files[path] = _get_file_signature(path)
+                try:
+                    current_files[path] = _get_file_signature(path)
+                except FileNotFoundError:       # gone since the folder was listed
+                    continue
+                except OSError as e:            # out of his reach: what is stored of it stays
+                    logger.warning("--- CAN'T LOOK AT %s: %s ---", path, e)
+                    if path in manifest:
+                        current_files[path] = manifest[path]
 
     current_paths = set(current_files.keys())
     deleted_files = list(indexed_files - current_paths)
@@ -522,6 +773,14 @@ def initialize_vectorstore():
         if updated_files:
             logger.info("--- DETECTED %d UPDATED DOCUMENTS ---", len(updated_files))
 
+        # With Ollama away the search this is for fails in any case. Asked
+        # now, before they are all read for nothing, and the next search
+        # begins again, with several of them read at once.
+        try:
+            embeddings.embed_query("Are you there?")
+        except Exception as e:
+            raise _CantEmbed(str(e)) from e
+
         try:
             _ingest(vectorstore, {path: current_files[path] for path in files_to_ingest})
         except Exception as e:
@@ -532,18 +791,12 @@ def initialize_vectorstore():
     else:
         logger.info("--- NO DOCUMENT CHANGES TO INGEST ---")
 
-    # 4. Start Background Sync (Watchdog)
-    logger.info("--- STARTING LIVE DOC WATCHER ---")
-
-    # Start Worker Thread
-    _WORKER_THREAD = threading.Thread(target=ingestion_worker, name="ingestion-worker", daemon=True)
-    _WORKER_THREAD.start()
-
-    # Start Observer
-    event_handler = DocumentEventHandler()
-    _OBSERVER = Observer()
-    _OBSERVER.schedule(event_handler, DOC_FOLDER, recursive=True)
-    _OBSERVER.start()
+    # 4. Search it, and keep it up to date
+    worker = threading.Thread(target=ingestion_worker, name="ingestion-worker", daemon=True)
+    with VECTORSTORE_LOCK:      # which the worker asks for it by: it is there by then
+        worker.start()
+        GLOBAL_VECTORSTORE = vectorstore
+    _WORKER_THREAD = worker
 
     return vectorstore
 
@@ -564,23 +817,18 @@ def shutdown(timeout: float = 5.0) -> None:
         _OBSERVER = None
 
     if _WORKER_THREAD is not None and _WORKER_THREAD.is_alive():
+        _STOP.set()
         INGESTION_QUEUE.put(_SHUTDOWN_SENTINEL)
         _WORKER_THREAD.join(timeout=timeout)
         if _WORKER_THREAD.is_alive():
             logger.warning("Ingestion worker did not exit within %.1fs", timeout)
+            return          # still known of, so that no other is started beside it
     _WORKER_THREAD = None
 
 
 def get_retriever(k=2):
     """Returns a retriever interface from the current global vectorstore."""
-    with VECTORSTORE_LOCK:
-        vectorstore = GLOBAL_VECTORSTORE
-    if vectorstore is None:
-        initialize_vectorstore()
-        with VECTORSTORE_LOCK:
-            vectorstore = GLOBAL_VECTORSTORE
-
-    return vectorstore.as_retriever(
+    return _opened().as_retriever(
         search_type="mmr",
         search_kwargs={"k": k, "fetch_k": 20, "lambda_mult": 0.5}
     )
@@ -773,16 +1021,22 @@ def query_documents(user_input: str, include_sources: bool = False):
     # Run the graph
     config = {"recursion_limit": 25}
     # Ensure DB is initialized before first query
-    with VECTORSTORE_LOCK:
-        needs_init = GLOBAL_VECTORSTORE is None
-    if needs_init:
-        initialize_vectorstore()
+    try:
+        _opened()
+    except _CantEmbed as e:
+        METRICS.record_error("document_engine.query", e)
+        logger.warning("Query error: %s", e)
+        return f"Error: {e}" if not include_sources else {"error": str(e)}
+    except _StillReading:
+        return STILL_READING if not include_sources else {"error": STILL_READING}
 
     try:
         # We iterate through the stream to print progress, but we need the final state
         for output in app.stream(inputs, config=config):
             for key, value in output.items():
                 final_state = value
+    except _StillReading:       # the folder was replaced as he looked
+        return STILL_READING if not include_sources else {"error": STILL_READING}
     except Exception as e:
         METRICS.record_error("document_engine.query", e)
         logger.warning("Query error: %s", e)

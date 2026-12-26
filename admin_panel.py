@@ -659,7 +659,10 @@ async def reindex_document_action(request: Request) -> Response:
     if os.path.isfile(full_path):
         try:
             import document_engine
-            document_engine.INGESTION_QUEUE.put(("update", full_path))
+            # Named as the folder's walk and the watcher name it, or what is
+            # stored of it isn't found, and a second copy is put beside it.
+            named = os.path.join(DOC_FOLDER, os.path.relpath(full_path, doc_folder_abs))
+            document_engine.INGESTION_QUEUE.put(("reindex", named))
             enqueued = True
         except Exception as e:
             logger.warning("admin reindex(%s) failed: %s", full_path, e)

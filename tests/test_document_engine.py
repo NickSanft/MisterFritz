@@ -19,9 +19,15 @@ import time
 import types
 import unittest
 import pathlib
+import shutil
 import tempfile
 import unittest.mock
 from unittest.mock import MagicMock, patch
+
+
+def _threads_for_readers(max_workers, mp_context):
+    """In place of ProcessPoolExecutor: in this process, where the stubs are."""
+    return document_engine.concurrent.futures.ThreadPoolExecutor(max_workers)
 
 
 def _real_module_stub(name: str):
@@ -144,6 +150,36 @@ class TestShutdownSentinelStopsWorker(unittest.TestCase):
         document_engine.INGESTION_QUEUE.put(document_engine._SHUTDOWN_SENTINEL)
         worker.join(timeout=5.0)
         self.assertFalse(worker.is_alive())
+
+
+    def test_it_leaves_what_it_hasnt_begun(self):
+        """A folder of scans would keep him for an hour. The next start sees them."""
+        at, go_on, done = threading.Event(), threading.Event(), []
+
+        def process(_store, _action, path, _splitter):
+            done.append(path)
+            at.set()
+            go_on.wait(timeout=10)
+
+        worker = threading.Thread(target=document_engine.ingestion_worker, daemon=True)
+        with patch.object(document_engine, "_process_one_ingestion", process), \
+                patch.object(document_engine, "GLOBAL_VECTORSTORE", MagicMock()), \
+                patch.object(document_engine, "SETTLES_IN", 0.1), \
+                patch.object(document_engine, "_OBSERVER", None), \
+                patch.object(document_engine, "_WORKER_THREAD", worker):
+            for name in ("one.pdf", "two.pdf", "three.pdf"):
+                document_engine.INGESTION_QUEUE.put(("add", name))
+            worker.start()
+            self.assertTrue(at.wait(timeout=10))
+            document_engine.shutdown(timeout=0.1)
+            self.assertIs(document_engine._WORKER_THREAD, worker, "it is still at the first")
+            go_on.set()
+            document_engine.shutdown(timeout=10)
+            self.assertIsNone(document_engine._WORKER_THREAD)
+        self.assertEqual(done, ["one.pdf"])
+        while not document_engine.INGESTION_QUEUE.empty():      # the second sentinel
+            document_engine.INGESTION_QUEUE.get_nowait()
+            document_engine.INGESTION_QUEUE.task_done()
 
 
 class TestShutdownIdempotent(unittest.TestCase):
@@ -450,7 +486,7 @@ class TestTheParsersAreNotHandedUnboundedInput(unittest.TestCase):
                                             "_update_manifest") as manifest:
                 document_engine._process_one_ingestion(
                     vectorstore, "add", big, unittest.mock.MagicMock())
-        manifest.assert_not_called()
+        manifest.assert_called_once_with("delete", big)
         vectorstore.add_documents.assert_not_called()
 
     def test_a_vanished_file_is_still_handled_before_the_size_check(self):
@@ -485,9 +521,8 @@ class TestAFileThatWasntReadIsTriedAgain(unittest.TestCase):
             patcher = patch.object(document_engine, name, stub)
             patcher.start()
             self.addCleanup(patcher.stop)
-        # In this process, where the stubs are.
         patcher = patch.object(document_engine.concurrent.futures, "ProcessPoolExecutor",
-                               side_effect=document_engine.concurrent.futures.ThreadPoolExecutor)
+                               side_effect=_threads_for_readers)
         self.readers = patcher.start()
         self.addCleanup(patcher.stop)
         self.unreadable = {"sums.xlsx": None}
@@ -513,7 +548,10 @@ class TestAFileThatWasntReadIsTriedAgain(unittest.TestCase):
 
     def test_a_few_are_read_at_once_however_many_there_are(self):
         self.start(*(f"{n}.txt" for n in range(9)))
-        self.readers.assert_called_once_with(max_workers=document_engine.READERS_AT_ONCE)
+        self.readers.assert_called_once()
+        self.assertEqual(self.readers.call_args.kwargs["max_workers"], document_engine.READERS_AT_ONCE)
+        # Not a copy of a Python with many threads, which is Linux's own way.
+        self.assertEqual(self.readers.call_args.kwargs["mp_context"].get_start_method(), "spawn")
         self.assertIn(document_engine.READERS_AT_ONCE, range(1, 5))
 
     def test_one_that_failed_is_read_at_a_later_start(self):
@@ -579,6 +617,579 @@ class TestAFileThatWasntReadIsTriedAgain(unittest.TestCase):
         self.store.add_documents.reset_mock()
         self.start()
         self.assertEqual(self.added(), {"sums.xlsx"})
+
+class _RealFolder(unittest.TestCase):
+    """A folder that is really watched, named as it is by default, and a real
+    Chroma. The readers are threads, and what takes a minute takes a moment."""
+
+    def setUp(self):
+        from chromadb.api.shared_system_client import SharedSystemClient
+        from langchain_core.embeddings import DeterministicFakeEmbedding
+        SharedSystemClient.clear_system_cache()
+        self.addCleanup(SharedSystemClient.clear_system_cache)
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.input = self.tmp / "input"
+        self.input.mkdir()
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.tmp)
+        self.away = False
+        case = self
+
+        class Embedder(DeterministicFakeEmbedding):
+            """Ollama, which may be away."""
+
+            def embed_documents(self, texts):
+                if case.away:
+                    raise ConnectionError("Ollama is away")
+                return super().embed_documents(texts)
+
+            def embed_query(self, text):
+                if case.away:
+                    raise ConnectionError("Ollama is away")
+                return super().embed_query(text)
+
+        while not document_engine.INGESTION_QUEUE.empty():
+            document_engine.INGESTION_QUEUE.get_nowait()
+            document_engine.INGESTION_QUEUE.task_done()
+        for name, stub in {
+            "DOC_FOLDER": "./input", "INDEXED_FILES_PATH": str(self.tmp / "indexed_files.txt"),
+            "CHROMA_DB_PATH": str(self.tmp / "store"), "embedder": lambda: Embedder(size=4),
+            "GLOBAL_VECTORSTORE": None, "_OBSERVER": None, "_WORKER_THREAD": None, "_OWED": {}, "_WATCHED": (None, None),
+            "SETTLES_IN": 0.2, "TRY_AGAIN_AFTER": 0.3,
+        }.items():
+            patcher = patch.object(document_engine, name, stub)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        patcher = patch.object(document_engine.concurrent.futures, "ProcessPoolExecutor",
+                               side_effect=_threads_for_readers)
+        self.readers = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.addCleanup(document_engine.shutdown)
+
+    def write(self, name, words):
+        path = self.input / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(words, encoding="utf-8")
+        return path
+
+    def stored(self):
+        return sorted(document_engine._opened().get(include=["documents"])["documents"])
+
+    @staticmethod
+    def named(*parts):
+        """As the folder's walk names it, and as it is stored."""
+        return os.path.join("./input", *parts)
+
+    def until(self, true):
+        ends = time.monotonic() + 15
+        while not true() and time.monotonic() < ends:
+            time.sleep(0.02)
+        self.assertTrue(true())
+
+    def soon(self, files):
+        """He knows these and nothing else, before long: {name: words}."""
+        names, words = sorted(files), sorted(files.values())
+        ends = time.monotonic() + 15
+        while time.monotonic() < ends:
+            if self.stored() == words and sorted(document_engine._load_index_manifest()) == names and not document_engine._OWED:
+                return
+            time.sleep(0.05)
+        self.assertEqual((self.stored(), sorted(document_engine._load_index_manifest()), document_engine._OWED),
+                         (words, names, {}))
+
+
+class TestWhatIsTakenAwayIsForgotten(_RealFolder):
+    def test_a_folder_moved_out(self):
+        """One event for the folder, and none for what was in it: he answered
+        from it until the next start, to whoever may ask."""
+        self.write("taxes/2025.txt", "my salary is 100")
+        self.write("taxes/older/2024.txt", "my salary was 90")
+        self.write("recipe.txt", "flour and water")
+        self.assertEqual(len(self.stored()), 3)
+        os.rename(self.input / "taxes", self.tmp / "elsewhere")
+        self.soon({self.named("recipe.txt"): "flour and water"})
+
+    def test_a_folder_named_like_a_document(self):
+        self.write("letters.txt/one.txt", "Dear Sir")
+        self.assertEqual(self.stored(), ["Dear Sir"])
+        os.rename(self.input / "letters.txt", self.tmp / "elsewhere")
+        self.soon({})
+
+    def test_a_folder_renamed_is_known_by_its_new_name(self):
+        self.write("old/notes.txt", "the gate code")
+        self.assertEqual(self.stored(), ["the gate code"])
+        os.rename(self.input / "old", self.input / "new")
+        self.soon({self.named("new", "notes.txt"): "the gate code"})
+
+    def test_the_whole_folder_and_a_new_one_in_its_place(self):
+        """Its watch goes with it, into the Recycle Bin too, of which nothing
+        is said at all: what was put into the new one was not noticed."""
+        for number, away in enumerate((lambda: os.rename(self.input, self.tmp / "recycled"),
+                                       lambda: shutil.rmtree(self.input))):
+            old, new = f"the old ones {number}", f"the new ones {number}"
+            self.write("old/notes.txt", old)
+            self.soon({self.named("old", "notes.txt"): old})
+            worker, watch = document_engine._WORKER_THREAD, document_engine._OBSERVER
+            away()
+            self.assertEqual(self.stored(), [])
+            self.assertTrue(self.input.is_dir())
+            for thread in (worker, watch):
+                thread.join(timeout=15)
+                self.assertFalse(thread.is_alive(), "two more threads for each folder deleted")
+            self.write("notes.txt", new)
+            self.soon({self.named("notes.txt"): new})
+            (self.input / "notes.txt").unlink()
+            self.soon({})
+
+    def test_a_drive_that_is_away_takes_nothing_with_it(self):
+        """Windows says of it that the folder was deleted. Hours of reading
+        scans went with it, for a cable that came loose."""
+        (self.tmp / "drive").mkdir()
+        os.rename(self.input, self.tmp / "drive" / "input")
+        self.input = self.tmp / "drive" / "input"
+        with patch.object(document_engine, "DOC_FOLDER", os.path.join(".", "drive", "input")):
+            self.write("a.txt", "a long scan")
+            self.assertEqual(self.stored(), ["a long scan"])
+            document_engine._OBSERVER.stop()
+            document_engine._OBSERVER.join()
+            os.rename(self.tmp / "drive", self.tmp / "loose")
+            document_engine.INGESTION_QUEUE.put(("gone", document_engine.DOC_FOLDER))
+            document_engine.INGESTION_QUEUE.join()
+            self.assertEqual(self.stored(), ["a long scan"])
+            os.rename(self.tmp / "loose", self.tmp / "drive")
+            with patch.object(document_engine, "load_document_by_extension") as read:
+                self.assertEqual(self.stored(), ["a long scan"])
+                read.assert_not_called()
+            self.write("b.txt", "and another")
+            self.until(lambda: self.stored() == ["a long scan", "and another"])
+            # Away and back between two questions: its watch has ended all the same.
+            document_engine.INGESTION_QUEUE.join()
+            before = document_engine._OBSERVER
+            document_engine.INGESTION_QUEUE.put(("gone", document_engine.DOC_FOLDER))
+            document_engine.INGESTION_QUEUE.join()
+            self.assertEqual(self.stored(), ["a long scan", "and another"])
+            self.assertIsNot(document_engine._OBSERVER, before)
+
+    def test_nor_where_an_empty_place_is_left_of_it(self):
+        """Linux has a drive in a folder of another, which is there without it."""
+        self.write("a.txt", "a long scan")
+        self.assertEqual(self.stored(), ["a long scan"])
+        here, number = document_engine._WATCHED
+        for gone, there in ((lambda: os.rename(self.input, self.tmp / "loose"), None),      # and its parent stands
+                            (self.input.mkdir, self.input.rmdir)):                          # or it is one itself
+            gone()
+            with patch.object(document_engine, "_WATCHED", (here + 1, number)):             # on another drive, then
+                self.assertEqual(self.stored(), ["a long scan"])
+                self.assertEqual(document_engine._WATCHED, (here + 1, None), "watched anew once it is back")
+            if there:
+                there()
+        os.rename(self.tmp / "loose", self.input)
+        # Another drive's, with something in it, is another folder.
+        with patch.object(document_engine, "_WATCHED", (here + 1, number)):
+            before = document_engine._OBSERVER
+            self.assertEqual(self.stored(), ["a long scan"])
+            self.assertIsNot(document_engine._OBSERVER, before)
+
+    def test_what_he_is_at_as_the_folder_goes_isnt_stored_after(self):
+        """A scan takes minutes. The one who read it stored it in the new index,
+        or took the new documents of the same names out of it."""
+        self.write("a.txt", "words")
+        self.assertEqual(self.stored(), ["words"])
+        reading, go_on, real = threading.Event(), threading.Event(), document_engine.load_document_by_extension
+
+        def load(path):
+            docs = real(path)
+            if path.endswith("scan.txt"):
+                reading.set()
+                go_on.wait(timeout=30)
+            return docs
+
+        first, stop = document_engine._WORKER_THREAD, document_engine.shutdown
+        with patch.object(document_engine, "load_document_by_extension", load), \
+                patch.object(document_engine, "shutdown", lambda: stop(timeout=0.1)):
+            self.write("scan.txt", "my salary is 100")
+            self.assertTrue(reading.wait(timeout=15))
+            # Of the old folder, and not to be taken for the new one's.
+            document_engine.INGESTION_QUEUE.put(("delete", self.named("a.txt")))
+            os.rename(self.input, self.tmp / "elsewhere")
+            self.input.mkdir()
+            self.write("a.txt", "new words")
+            try:
+                for _ in range(2):
+                    self.assertEqual(document_engine.query_documents("My salary?"), document_engine.STILL_READING)
+                self.assertIs(document_engine._WORKER_THREAD, first)
+            finally:
+                go_on.set()
+            first.join(timeout=15)
+            self.soon({self.named("a.txt"): "new words"})
+            self.assertTrue(document_engine._WORKER_THREAD.is_alive())
+            self.write("b.txt", "and more")
+            self.soon({self.named("a.txt"): "new words", self.named("b.txt"): "and more"})
+
+
+class TestADocumentThatFailedHasAnotherTry(_RealFolder):
+    def test_with_ollama_away_at_the_first_search_the_next_one_finds_it(self):
+        self.write("will.txt", "the house goes to Ann")
+        self.away = True
+        with self.assertLogs("document_engine", "WARNING"):
+            self.assertIn("Ollama is away", document_engine.query_documents("Who has the house?"))
+            self.assertEqual(document_engine.query_documents("Who has the house?", include_sources=True),
+                             {"error": "Ollama is away"})
+        self.readers.assert_not_called()           # nothing is read for it
+        self.assertIsNone(document_engine._OBSERVER, "a watcher for every search that failed")
+        self.away = False
+        self.assertEqual(self.stored(), ["the house goes to Ann"])
+        self.write("more.txt", "and the car to Ben")
+        self.soon({self.named("will.txt"): "the house goes to Ann", self.named("more.txt"): "and the car to Ben"})
+
+    def test_a_store_that_is_refused_still_says_so_aloud(self):
+        """An answer would carry the PC's own paths to whoever asked."""
+        with patch.object(document_engine, "refuse_stored_embedders", side_effect=RuntimeError("not ours")), \
+                self.assertRaises(RuntimeError):
+            document_engine.query_documents("Who has the house?")
+
+    def test_one_saved_with_ollama_away_is_stored_once_it_is_back(self):
+        path = self.write("price.txt", "it costs 20")
+        self.assertEqual(self.stored(), ["it costs 20"])
+        self.away = True
+        with self.assertLogs("document_engine", "WARNING"):
+            path.write_text("it costs 30, from May", encoding="utf-8")
+            self.until(lambda: self.named("price.txt") in document_engine._OWED)
+        time.sleep(1)                                      # several of its turns
+        self.assertEqual(document_engine._OWED[self.named("price.txt")][0], 1, "Ollama's absence isn't its failure")
+        self.assertEqual(self.stored(), ["it costs 20"])
+        self.away = False
+        self.soon({self.named("price.txt"): "it costs 30, from May"})
+
+    def test_one_held_shut_as_it_was_saved_is_read_when_it_is_let_go(self):
+        path = self.write("rent.csv", "what,much\nrent,900\n")
+        self.assertIn("900", "".join(self.stored()))
+        real = document_engine.CSVLoader
+        with patch.object(document_engine, "CSVLoader", side_effect=PermissionError("open in Excel")), \
+                self.assertLogs("document_engine", "WARNING"):
+            path.write_text("what,much\nrent,950 now\n", encoding="utf-8")
+            self.until(lambda: document_engine._OWED.get(self.named("rent.csv"), (0,))[0] >= 2)
+            self.assertIn("900", "".join(self.stored()))
+        self.assertIs(document_engine.CSVLoader, real)
+        self.soon({self.named("rent.csv"): "what: rent\nmuch: 950 now"})
+
+    def test_one_that_failed_as_the_index_was_built_too(self):
+        self.write("a.csv", "what,much\nrent,900\n")
+        self.write("b.txt", "words")
+        with patch.object(document_engine, "CSVLoader", side_effect=PermissionError("open in Excel")), \
+                self.assertLogs("document_engine", "WARNING"):
+            self.assertEqual(self.stored(), ["words"])
+        self.soon({self.named("a.csv"): "what: rent\nmuch: 900", self.named("b.txt"): "words"})
+
+    def test_nor_do_readers_that_wont_start_leave_it_for_a_restart(self):
+        self.write("a.txt", "words")
+        self.readers.side_effect = OSError("no more processes")
+        with self.assertLogs("document_engine", "WARNING"):
+            document_engine._opened()
+        self.readers.side_effect = _threads_for_readers
+        self.soon({self.named("a.txt"): "words"})
+
+    def test_one_that_is_too_large_by_then_is_owed_nothing(self):
+        """It isn't written down as read, so it was tried again at once, and
+        again, with no end."""
+        self.write("a.txt", "words")
+        store = document_engine._opened()
+        path = self.named("b.txt")
+        with patch.object(document_engine, "DOC_MAX_FILE_MB", 0), self.assertLogs("document_engine", "WARNING"):
+            document_engine._OWED[path] = (1, time.monotonic() + 1000)
+            self.write("b.txt", "too many words")
+            document_engine._process_one_ingestion(store, "update", path, document_engine._text_splitter())
+            self.assertNotIn(path, document_engine._OWED)
+
+    def test_one_saved_again_begins_its_tries_anew(self):
+        """Given up on, or down to a try an hour, it is another document now."""
+        path = self.write("rent.csv", "what,much\nrent,900\n")
+        self.stored()
+        with patch.object(document_engine, "CSVLoader", side_effect=PermissionError("open in Excel")), \
+                self.assertLogs("document_engine", "WARNING"):
+            document_engine._OWED[self.named("rent.csv")] = (9, time.monotonic() + 1000)
+            path.write_text("what,much\nrent,950 now\n", encoding="utf-8")
+            self.until(lambda: document_engine._OWED.get(self.named("rent.csv"), (9,))[0] < 9)
+
+
+class TestHowOftenItIsTried(unittest.TestCase):
+    def setUp(self):
+        patcher = patch.object(document_engine, "_OWED", {})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        with tempfile.NamedTemporaryFile(delete=False) as f:
+            self.path = f.name
+
+    def test_less_and_less_and_then_no_more(self):
+        waits = []
+        with patch.object(document_engine.time, "monotonic", return_value=1000.0):
+            for _ in range(document_engine.MOST_TRIES):
+                document_engine._owe(self.path)
+                waits.append(document_engine._until_the_next_try() / 60)
+            self.assertEqual(waits[:8], [1, 2, 4, 8, 16, 32, 60, 60])
+            self.assertTrue(20 < sum(waits) / 60 < 30, "about a day")
+            with self.assertLogs("document_engine", "WARNING") as told:
+                document_engine._owe(self.path)
+        self.assertIn("Given up on", told.output[0])
+        self.assertIsNone(document_engine._until_the_next_try())
+
+    def test_one_that_is_gone_is_owed_nothing(self):
+        document_engine._owe(self.path)
+        os.unlink(self.path)
+        document_engine._owe(self.path)
+        self.assertEqual(document_engine._OWED, {})
+
+    def test_with_ollama_away_they_all_wait(self):
+        away = MagicMock()
+        away.embeddings.embed_query.side_effect = ConnectionError("away")
+        document_engine._OWED.update({"soon": (3, 0.0), "later": (5, 1e12)})
+        with patch.object(document_engine, "GLOBAL_VECTORSTORE", away), \
+                patch.object(document_engine, "_get_file_signature", return_value={"size": 1}), \
+                patch.object(document_engine, "_ingest") as tried:
+            document_engine._try_one_again()
+            tried.assert_not_called()
+            self.assertEqual(document_engine._OWED["later"], (5, 1e12))
+            self.assertEqual(document_engine._OWED["soon"][0], 3)
+            self.assertGreater(document_engine._until_the_next_try(), 50)
+            away.embeddings.embed_query.side_effect = None
+            document_engine._try_one_again()
+            tried.assert_called_once_with(away, {"soon": {"size": 1}})
+
+    def test_one_that_went_while_it_waited_is_dropped(self):
+        """Its turn would never pass, and the worker would do nothing else."""
+        document_engine._OWED["nowhere.txt"] = (2, 0.0)
+        with patch.object(document_engine, "GLOBAL_VECTORSTORE", MagicMock()):
+            document_engine._try_one_again()
+        self.assertEqual(document_engine._OWED, {})
+
+    def test_one_that_takes_its_reader_down_is_left_alone(self):
+        """Which one it was isn't known until each is read by itself. That it
+        has a reader of its own then keeps the rest of him standing."""
+        broken = document_engine.BrokenProcessPool("the process was ended")
+        with patch.object(document_engine.concurrent.futures, "ProcessPoolExecutor", _threads_for_readers), \
+                patch.object(document_engine, "load_document_by_extension", side_effect=broken), \
+                self.assertLogs("document_engine", "WARNING"):
+            document_engine._ingest(MagicMock(), {self.path: {}, __file__: {}})
+            self.assertEqual(set(document_engine._OWED), {self.path, __file__})
+            document_engine._ingest(MagicMock(), {self.path: {}})
+        self.assertEqual(set(document_engine._OWED), {__file__})
+
+
+class TestTwoFirstSearchesAtOnce(_RealFolder):
+    def test_build_one_index_between_them(self):
+        self.write("notes.txt", "the gate code")
+        started, real = [], document_engine.initialize_vectorstore
+
+        def slowly():
+            started.append(1)
+            time.sleep(0.3)
+            return real()
+
+        with patch.object(document_engine, "initialize_vectorstore", slowly):
+            with document_engine.concurrent.futures.ThreadPoolExecutor(4) as people:
+                found = [f.result() for f in [people.submit(self.stored) for _ in range(4)]]
+        self.assertEqual((len(started), found), (1, [["the gate code"]] * 4))
+
+    def test_the_second_is_told_where_that_takes_long(self):
+        """A reader that hangs, or a thousand documents: each search that waits
+        has a thread, and there are eight for all of Discord."""
+        self.write("notes.txt", "the gate code")
+        reading, go_on = threading.Event(), threading.Event()
+        real = document_engine._keep
+
+        def keep(*args):
+            reading.set()
+            go_on.wait(timeout=30)
+            return real(*args)
+
+        with patch.object(document_engine, "_keep", keep), patch.object(document_engine, "WAITS_FOR_IT", 0.1):
+            first = threading.Thread(target=self.stored)
+            first.start()
+            try:
+                self.assertTrue(reading.wait(timeout=15))
+                self.assertEqual(document_engine.query_documents("The gate?"), document_engine.STILL_READING)
+                self.assertEqual(document_engine.query_documents("The gate?", include_sources=True),
+                                 {"error": document_engine.STILL_READING})
+            finally:
+                go_on.set()
+                first.join(timeout=15)
+            self.assertEqual(self.stored(), ["the gate code"])
+
+    def test_one_told_so_as_he_looks_hears_it_as_it_is(self):
+        with patch.object(document_engine, "_opened"), \
+                patch.object(document_engine.app, "stream", side_effect=document_engine._StillReading):
+            self.assertEqual(document_engine.query_documents("The gate?"), document_engine.STILL_READING)
+            self.assertEqual(document_engine.query_documents("The gate?", include_sources=True),
+                             {"error": document_engine.STILL_READING})
+
+    def test_the_panels_button_before_the_first_search_is_kept(self):
+        self.write("a.txt", "words")
+        for item in (("delete", self.named("a.txt")), ("reindex", self.named("a.txt")), document_engine._SHUTDOWN_SENTINEL):
+            document_engine.INGESTION_QUEUE.put(item)
+        with patch.object(document_engine, "_process_one_ingestion") as done:
+            document_engine._opened()
+            document_engine.INGESTION_QUEUE.join()
+        self.assertEqual([call.args[1:3] for call in done.call_args_list], [("reindex", self.named("a.txt"))])
+        document_engine._WORKER_THREAD.join(timeout=0.5)
+        self.assertTrue(document_engine._WORKER_THREAD.is_alive(), "ended by what was meant for another")
+
+    def test_a_worker_that_wont_start_isnt_taken_for_one(self):
+        self.write("notes.txt", "the gate code")
+        real = threading.Thread
+
+        def thread(*args, **more):
+            made = real(*args, **more)
+            if more.get("name") == "ingestion-worker":
+                made.start = MagicMock(side_effect=RuntimeError("can't start new thread"))
+            return made
+
+        with patch.object(document_engine.threading, "Thread", thread), self.assertRaises(RuntimeError):
+            document_engine._opened()
+        self.assertEqual(self.stored(), ["the gate code"])
+        self.assertTrue(document_engine._WORKER_THREAD.is_alive())
+
+    def test_one_that_is_built_is_not_searched_before_it_is_whole(self):
+        self.write("notes.txt", "the gate code")
+        seen, real = [], document_engine._keep
+
+        def keep(*args):
+            seen.append(document_engine.GLOBAL_VECTORSTORE)
+            return real(*args)
+
+        with patch.object(document_engine, "_keep", keep):
+            document_engine._opened()
+        self.assertEqual(seen, [None])
+
+
+class TestWhatChangesIsReadOnce(_RealFolder):
+    def test_one_replaced_by_a_new_file_keeps_nothing_of_the_old(self):
+        path = self.write("price.txt", "it costs 20")
+        self.assertEqual(self.stored(), ["it costs 20"])
+        new = self.write("price.tmp", "it costs 30, from May")
+        os.replace(new, path)
+        self.soon({self.named("price.txt"): "it costs 30, from May"})
+
+    def test_one_that_came_while_the_others_were_read(self):
+        self.write("a.txt", "the first")
+        real = document_engine._keep
+
+        def keep(*args):
+            if not (self.input / "b.txt").exists():
+                self.write("b.txt", "the second")
+                time.sleep(0.5)
+            return real(*args)
+
+        with patch.object(document_engine, "_keep", keep):
+            document_engine._opened()
+        self.soon({self.named("a.txt"): "the first", self.named("b.txt"): "the second"})
+
+    def test_one_that_goes_as_the_folder_is_listed(self):
+        self.write("a.txt", "words")
+        self.write("b.txt", "gone in a moment")
+        real = document_engine._get_file_signature
+
+        def looked_at(path):
+            if path.endswith("b.txt") and os.path.exists(path):
+                os.unlink(path)
+            return real(path)
+
+        with patch.object(document_engine, "_get_file_signature", looked_at):
+            self.assertEqual(self.stored(), ["words"])
+
+    def test_one_out_of_reach_keeps_its_words_and_stops_nobody(self):
+        self.write("a.txt", "words")
+        self.write("b.txt", "more words")
+        self.stored()
+        document_engine.shutdown()
+        self.write("c.txt", "never seen")
+        real = document_engine._get_file_signature
+
+        def looked_at(path):
+            if not path.endswith("a.txt"):
+                raise PermissionError("not yours")
+            return real(path)
+
+        with patch.object(document_engine, "GLOBAL_VECTORSTORE", None), \
+                patch.object(document_engine, "_get_file_signature", looked_at), \
+                self.assertLogs("document_engine", "WARNING"):
+            self.assertEqual(self.stored(), ["more words", "words"])
+
+    def test_offices_note_beside_an_open_document_is_none(self):
+        self.write("a.txt", "words")
+        self.stored()
+        with patch.object(document_engine, "load_document_by_extension",
+                          side_effect=document_engine.load_document_by_extension) as read:
+            self.write("~$rent.txt", "Nick has it open")
+            self.write("b.txt", "more words")
+            self.soon({self.named("a.txt"): "words", self.named("b.txt"): "more words"})
+        self.assertEqual({call.args[0] for call in read.call_args_list}, {self.named("b.txt")})
+
+    def test_one_too_large_and_then_as_it_was(self):
+        """Put back from a backup, with the time it had: it was taken for stored."""
+        path = self.write("a.txt", "words")
+        was = path.stat().st_mtime
+        self.assertEqual(self.stored(), ["words"])
+        with patch.object(document_engine, "DOC_MAX_FILE_MB", 0), self.assertLogs("document_engine", "WARNING"):
+            path.write_text("far too many words", encoding="utf-8")
+            self.soon({})
+        self.write("a.tmp", "words")
+        os.utime(self.input / "a.tmp", (was, was))
+        os.replace(self.input / "a.tmp", path)
+        self.soon({self.named("a.txt"): "words"})
+
+    def test_the_panels_button_stands(self):
+        """With Ollama away, and with the file's own events beside it."""
+        self.write("a.txt", "words")
+        self.stored()
+        path = self.named("a.txt")
+        with patch.object(document_engine, "load_document_by_extension",
+                          side_effect=document_engine.load_document_by_extension) as read:
+            for action in ("reindex", "update"):
+                document_engine.INGESTION_QUEUE.put((action, path))
+            document_engine.INGESTION_QUEUE.join()
+            self.assertEqual(read.call_count, 1)
+            self.away = True
+            with self.assertLogs("document_engine", "WARNING"):
+                document_engine.INGESTION_QUEUE.put(("reindex", path))
+                document_engine.INGESTION_QUEUE.join()
+            self.assertEqual((read.call_count, list(document_engine._OWED)), (2, [path]))
+            self.away = False
+            self.until(lambda: read.call_count == 3)
+            self.soon({path: "words"})
+
+    def test_one_stored_as_it_is_isnt_read_again_unless_told(self):
+        self.write("a.txt", "words")
+        path = self.named("a.txt")
+        self.stored()
+        with patch.object(document_engine, "load_document_by_extension",
+                          side_effect=document_engine.load_document_by_extension) as read:
+            for action, times in (("update", 0), ("add", 0), ("reindex", 1)):
+                document_engine._process_one_ingestion(document_engine._opened(), action, path,
+                                                       document_engine._text_splitter())
+                self.assertEqual(read.call_count, times, action)
+        self.assertEqual(self.stored(), ["words"])
+
+    def test_a_folder_that_cant_be_watched_is_searched(self):
+        self.write("a.txt", "words")
+        with patch.object(document_engine, "Observer", side_effect=OSError("inotify watch limit reached")), \
+                self.assertLogs("document_engine", "WARNING"):
+            self.assertEqual(self.stored(), ["words"])
+
+    def test_the_panels_button_reads_it_again_and_adds_no_second(self):
+        import admin_panel
+        self.write("sub/a.txt", "words")
+        self.assertEqual(self.stored(), ["words"])
+        with patch.object(admin_panel, "DOC_FOLDER", "./input"), patch.object(admin_panel, "audit_log"):
+            app = admin_panel.create_app(password="test-pw", chat_password=None)
+            from starlette.testclient import TestClient
+            with patch.object(document_engine, "_process_one_ingestion",
+                              side_effect=document_engine._process_one_ingestion) as done:
+                TestClient(app).post("/documents/reindex", data={"name": os.path.join("sub", "a.txt")},
+                                     auth=("admin", "test-pw"), follow_redirects=False)
+                self.until(lambda: done.called)
+        self.assertEqual(done.call_args.args[1:3], ("reindex", self.named("sub", "a.txt")))
+        document_engine.INGESTION_QUEUE.join()
+        self.soon({self.named("sub", "a.txt"): "words"})
 
 
 @unittest.skipUnless(sys.platform == "win32", "python-magic is used as it is elsewhere")
