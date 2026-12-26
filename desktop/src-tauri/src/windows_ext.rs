@@ -32,6 +32,7 @@ use windows::Win32::System::RemoteDesktop::{
     WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK,
 };
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
+use windows::Win32::System::Threading::SetProcessShutdownParameters;
 use windows::Win32::UI::HiDpi::{
     GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, SetProcessDpiAwarenessContext,
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
@@ -96,6 +97,20 @@ pub(crate) fn hwnd(h: isize) -> HWND {
 pub fn set_dpi_awareness() {
     // SAFETY: a process-wide setting with a predefined context.
     let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+}
+
+/// Where this app comes as Windows ends the session: before the programs that
+/// say nothing of it (0x280), the brain he runs among them, so that he is
+/// still there to be asked to stop. The first of the levels that are an
+/// app's to take for that.
+const ENDS_AT: u32 = 0x300;
+
+/// See [`ENDS_AT`]. Refused, his brain may be ended first, as it was.
+pub fn end_before_his_brain() {
+    // SAFETY: a process-wide setting, and numbers alone.
+    if let Err(e) = unsafe { SetProcessShutdownParameters(ENDS_AT, 0) } {
+        crate::logs::startup(&format!("his brain may be ended before him at a shutdown: {e}"));
+    }
 }
 
 /// The window that has the foreground, as an integer; 0 when none.
@@ -1963,6 +1978,19 @@ mod under_the_mouse {
         let me = unsafe { windows::Win32::System::Threading::GetCurrentThreadId() };
         assert!(!super::our_menu_at(me, (50, 50)));
         assert!(!super::our_menu_at(0, (50, 50)));
+    }
+
+    #[test]
+    fn he_is_told_of_a_shutdown_before_his_brain() {
+        use windows::Win32::System::Threading::GetProcessShutdownParameters;
+        let (mut level, mut flags) = (0, 0);
+        // SAFETY: this process's own, and places of ours.
+        unsafe { GetProcessShutdownParameters(&mut level, &mut flags) }.unwrap();
+        assert_eq!(level, 0x280, "what a program has that says nothing, as his brain does");
+        super::end_before_his_brain();
+        // SAFETY: as above.
+        unsafe { GetProcessShutdownParameters(&mut level, &mut flags) }.unwrap();
+        assert!((0x300..=0x3FF).contains(&level), "{level:#x}: the higher go first, and these are an app's to take");
     }
 
     #[test]

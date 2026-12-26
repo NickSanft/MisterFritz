@@ -1343,15 +1343,20 @@ pub fn is_up() -> bool {
     DESK.get().is_some_and(|d| d.host.status().state != Standing::Off)
 }
 
-/// As Fritz quits, off the main thread: stop his brain, and wait until it
-/// has gone. The setting stays as it is.
-pub fn see_out() {
+/// How long he waits for his brain as he quits: for as long as it may take
+/// to stop, and to be ended after that.
+pub const SEE_OUT: Duration = Duration::from_secs(15);
+
+/// As Fritz quits, off the main thread, or as Windows ends the session, on
+/// it: stop his brain, and wait until it has gone, `most` at most. The
+/// setting stays as it is.
+pub fn see_out(most: Duration) {
     if let Some(d) = DESK.get() {
         d.host.ask(Event::Want(false));
         if let Some(job) = &*lock(&d.moving) {
             job.end();
         }
-        if !d.host.wait_until(WAITS.stop + Duration::from_secs(5), |s| s.state == Standing::Off) {
+        if !d.host.wait_until(most, |s| s.state == Standing::Off) {
             tracing::warn!("his brain hadn't stopped as Fritz quit: the job ends it");
         }
     }

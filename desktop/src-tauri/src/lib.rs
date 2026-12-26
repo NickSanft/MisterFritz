@@ -294,7 +294,7 @@ fn leave(app: &AppHandle, why: &str, last: Option<Last>) {
             // goes.
             hotkeys::release(&h);
             if up {
-                brain_host::see_out();
+                brain_host::see_out(brain_host::SEE_OUT);
             }
             if let Some(last) = last {
                 last();
@@ -309,6 +309,26 @@ fn leave(app: &AppHandle, why: &str, last: Option<Last>) {
         return;
     }
     app.exit(0);
+}
+
+/// How long his brain has to stop as Windows ends the session: it ends an app
+/// that hasn't answered it in five seconds.
+const SESSION_ENDS: Duration = Duration::from_secs(4);
+
+/// The app is ending, and not by Quit: the person signs out, or shuts the PC
+/// down, which is how he ends on most days. His brain is asked to stop as it
+/// is at a quit, or it would be ended in the middle of whatever it is at.
+/// Main thread, inside Windows' own message, and it is waited for there: what
+/// the brain's stop tells the windows is only posted (brain_host's `heard`).
+fn session_ends(app: &AppHandle) {
+    if QUITTING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    logs::startup("Windows is ending the session");
+    avatar_state::save_now(app);
+    if brain_host::is_up() {
+        brain_host::see_out(SESSION_ENDS);
+    }
 }
 
 /// Main thread, inside WM_HOTKEY (presses) or global-hotkey's poller
@@ -3041,6 +3061,7 @@ pub fn run() {
         return;
     }
     windows_ext::set_dpi_awareness();
+    windows_ext::end_before_his_brain();
     // Before the app is built, so a window's first get_settings sees them.
     let (loaded, repaired) = settings::load();
     logs::startup(&format!("settings: {}", loaded.describe()));
@@ -3324,13 +3345,16 @@ pub fn run() {
         })
         .build(tauri::generate_context!())
         .expect("Mister Fritz couldn't start");
-    app.run(|_app, event| match event {
+    app.run(|app, event| match event {
         // The avatar window closing (Alt+F4 in Arrange) leaves the tray up;
         // only Quit ends the app.
         RunEvent::ExitRequested {
             code: None, api, ..
         } => api.prevent_exit(),
-        RunEvent::Exit => logs::startup("stopped"),
+        RunEvent::Exit => {
+            session_ends(app);
+            logs::startup("stopped");
+        }
         _ => {}
     });
 }
@@ -4943,7 +4967,7 @@ mod tests {
         assert!(at("label == OVERLAY_LABEL { window.destroy() } else { window.hide() }") < at("tray::hide(app);"));
         // On the worker: letting go of a key waits on the main thread.
         // An update's installer goes on with his brain gone, as its files do.
-        let order = [".spawn(move || {", "hotkeys::release(&h);", "if up {\n                brain_host::see_out();", "last();", "h.exit(0);", "    app.exit(0);"];
+        let order = [".spawn(move || {", "hotkeys::release(&h);", "if up {\n                brain_host::see_out(brain_host::SEE_OUT);", "last();", "h.exit(0);", "    app.exit(0);"];
         assert!(quit.ends_with("        return;\n    }\n    app.exit(0);"), "{quit}");
         assert!(order.windows(2).all(|w| at(w[0]) < at(w[1])), "{quit}");
         let keys = body(&all, "fn on_shortcut(");
@@ -4957,6 +4981,28 @@ mod tests {
         let wall = include_str!("wallpaper.rs").replace("\r\n", "\n");
         let home = body(&wall, "fn home_on_main(");
         assert!(home.find("if STOPPING.load(Ordering::SeqCst) {").unwrap() < home.find("crate::host::create(").unwrap());
+    }
+
+    /// Signing out or shutting the PC down never comes by Quit: the app is
+    /// told as it ends, and sees his brain out there, sooner than Windows
+    /// gives up on it. After a Quit there is nothing left to do.
+    #[test]
+    fn windows_ending_the_session_sees_his_brain_out() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let code = &all[..all.find("#[cfg(test)]").unwrap()];
+        let arm = &code[code.find("        RunEvent::Exit => {").expect("its arm")..];
+        assert!(arm.starts_with("        RunEvent::Exit => {\n            session_ends(app);\n"), "{arm}");
+        let f = &code[code.find("fn session_ends(").unwrap()..];
+        let f = &f[..f.find("\n}\n").unwrap()];
+        let at = |what: &str| f.find(what).unwrap_or_else(|| panic!("no {what}: {f}"));
+        assert!(at("if QUITTING.swap(true, Ordering::SeqCst) {\n        return;") < at("avatar_state::save_now(app);"));
+        assert!(at("avatar_state::save_now(app);") < at("brain_host::see_out(SESSION_ENDS);"));
+        // Windows calls an app hung after five seconds without an answer.
+        assert!(super::SESSION_ENDS < std::time::Duration::from_secs(5));
+        assert!(super::SESSION_ENDS < crate::brain_host::SEE_OUT);
+        // Told before his brain is ended, and before anything can go wrong.
+        let run = &code[code.find("pub fn run() {").unwrap()..];
+        assert!(run.find("windows_ext::end_before_his_brain();").unwrap() < run.find("tauri::Builder::default()").unwrap());
     }
 
     /// A shape is kept only for his window as it stands: open, and not on

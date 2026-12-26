@@ -606,7 +606,9 @@ made for it, not this PC's. If it dies he starts it again, after 2, 5, 15 and
 why, with the last it printed, and *Restart* starts it afresh. Asked to stop,
 it has ten seconds; then a Windows job ends it, with all it started, as it
 does if Fritz himself dies. Quit waits for that with his windows, his icon
-and his hotkeys already gone.
+and his hotkeys already gone. When you sign out, or shut the PC down, it is
+asked to stop as well, and has four seconds: Windows ends an app that
+keeps it waiting for five.
 
 | In `%LOCALAPPDATA%\com.divora.fritz\brain\` | What |
 |---|---|
