@@ -548,19 +548,26 @@ class TestAWriteThatFails(_InAFolder):
     def test_who_may_read_it_and_where_it_is_from_stay(self):
         def access():
             said = subprocess.run(["icacls", self.path("f.txt")], capture_output=True, check=True).stdout
-            return said.count(b":(")
+            return sorted(line.split(b"f.txt")[-1].strip() for line in said.splitlines() if b":(" in line)
 
-        self.put(b"a\n")
-        with open(self.path("f.txt") + ":Zone.Identifier", "wb") as f:
-            f.write(b"[ZoneTransfer]\r\nZoneId=3\r\n")
-        whom = os.environ["USERNAME"]
-        subprocess.run(["icacls", self.path("f.txt"), "/inheritance:r", "/grant:r", f"{whom}:F"], capture_output=True, check=True)
-        self.assertEqual(access(), 1)
-        self.assertIn("Edited", self.edit("a", "b"))
-        self.assertIn("Updated", self.write("c\n"))
-        self.assertEqual((self.held(), access()), (b"c\n", 1))
-        self.assertIn(b"ZoneId=3", self.held("f.txt:Zone.Identifier"))
-        self.assertEqual(os.listdir(self.tmp), ["f.txt"])
+        # What its folder gives a file taken away, or made its own: how many
+        # that leaves isn't the same on every Windows.
+        for folders in ("/inheritance:r", "/inheritance:d"):
+            with self.subTest(folders=folders):
+                self.put(b"a\n")
+                as_new = access()
+                with open(self.path("f.txt") + ":Zone.Identifier", "wb") as f:
+                    f.write(b"[ZoneTransfer]\r\nZoneId=3\r\n")
+                for change in ([folders], ["/grant:r", f"{os.environ['USERNAME']}:F"]):
+                    subprocess.run(["icacls", self.path("f.txt"), *change], capture_output=True, check=True)
+                was = access()
+                self.assertNotEqual(was, as_new, "it would have these if it were made anew")
+                self.assertIn("Edited", self.edit("a", "b"))
+                self.assertIn("Updated", self.write("c\n"))
+                self.assertEqual((self.held(), access()), (b"c\n", was))
+                self.assertIn(b"ZoneId=3", self.held("f.txt:Zone.Identifier"))
+                self.assertEqual(os.listdir(self.tmp), ["f.txt"])
+                os.remove(self.path("f.txt"))
 
     @unittest.skipUnless(os.name == "nt", "Windows' own")
     def test_a_program_that_really_has_it_open(self):
