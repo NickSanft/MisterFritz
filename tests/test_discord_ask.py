@@ -144,7 +144,7 @@ class TestWhoSeesIt(AskCase):
         self.assertEqual((turn["workspace"], turn["schedules"]), ("C:/theirs", self.cog.schedule_manager))
         self.assertEqual(turn["about"], 'This is the channel "general" in the server "The Harbour", but only they see your '
                                         "answer: nobody else there has it, nor what they asked.\n"
-                                        + discord_reading.REMINDS_BY_DM)
+                                        + discord_reading.REMINDS_BY_DM + "\n" + discord_reading.not_from_a_command(True))
         self.assertFalse(self.dms)
 
     async def test_everybody_if_they_say_so(self):
@@ -153,7 +153,7 @@ class TestWhoSeesIt(AskCase):
         self.assertEqual((turn["private"], turn["channel"], turn["channel_key"], turn["polls"], turn["events"]),
                          (False, CHANNEL, str(CHANNEL), None, None))
         self.assertEqual(turn["about"], 'This is the channel "general" in the server "The Harbour": others there have your '
-                                        "answer too.")
+                                        "answer too.\n" + discord_reading.not_from_a_command(True))
         self.http.start_private_message.assert_not_awaited()
 
     async def test_in_a_dm_it_stays(self):
@@ -191,6 +191,17 @@ class TestWhoSeesIt(AskCase):
             self.assertIsNone(self.turns[0]["channel"], "no tool to set one with, and never the channel")
             self.assertNotIn("reminder", self.turns[0]["about"])
 
+    async def test_what_takes_a_message_he_is_told_of(self):
+        """Asked for a poll here he might say it was up."""
+        for relay, server, these in ((False, True, "can't make a poll or propose a server event. Only"),
+                                     (True, True, "can't make a poll or propose a server event or carry a message to anybody. Only"),
+                                     (True, False, "can't carry a message to anybody. Only"), (False, False, None)):
+            with self.subTest(relay=relay, server=server), patch.object(fritz_utils, "RELAY_AGENT_TOOL_ENABLED", relay):
+                await self.ask(server=server)
+                [turn] = self.turns
+                self.assertEqual("They used a command" in turn["about"], these is not None)
+                self.assertIn(these or "", turn["about"])
+
     async def test_nor_is_it_set_where_he_can_only_answer(self):
         """A command he can answer where he may not write: a reminder is a
         message like any other, and would be lost."""
@@ -199,7 +210,7 @@ class TestWhoSeesIt(AskCase):
                 self.assertEqual(await self.ask(private=False, may=may), [self.shown(ABOVE + ANSWER)])
                 [turn] = self.turns
                 self.assertEqual((turn["channel"], turn["channel_key"], turn["private"]), (DM, str(CHANNEL), False))
-                self.assertTrue(turn["about"].endswith("answer too.\n" + discord_reading.REMINDS_BY_DM), turn["about"])
+                self.assertIn("answer too.\n" + discord_reading.REMINDS_BY_DM + "\n", turn["about"])
 
     def test_a_private_thread_he_is_not_in(self):
         """Its parent's permissions are all he is told of."""

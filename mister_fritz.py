@@ -1683,6 +1683,11 @@ GW2_GATE = "gw2"
 RELAY_LINE = "Carry a message by Discord DM to someone the person names in their message."
 
 
+def relay_tool_on() -> bool:
+    """Whether he carries messages himself, for those who ask in one."""
+    return fritz_utils.RELAY_ENABLED and fritz_utils.RELAY_AGENT_TOOL_ENABLED
+
+
 def _relay_offered(metadata: dict, soon: bool = False) -> bool:
     """Whether the relay tool (agent_tools.make_relay_tool) is offered this
     turn: a Discord text turn (main_discord passes "relay"; /voice, the
@@ -1690,7 +1695,7 @@ def _relay_offered(metadata: dict, soon: bool = False) -> bool:
     switched on, and the bot there to send, or to be there `soon`. The
     settings are read now, so tests can set them."""
     turn = metadata.get("relay")
-    return (fritz_utils.RELAY_ENABLED and fritz_utils.RELAY_AGENT_TOOL_ENABLED
+    return (relay_tool_on()
             and metadata.get("surface") == "discord"
             and isinstance(turn, dict) and bool(turn.get("sender"))
             and (soon or relay_service.can_carry()))
@@ -1921,6 +1926,20 @@ class _Offered(NamedTuple):
     key: tuple                                  # what an agent made for the turn is kept under
 
 
+def _sets_reminders(surface: str | None, channel_id, schedule_manager) -> bool:
+    """A desk has no channel: a reminder set there shows there (plan 22). The
+    web chat hands a schedule_manager too, and has nowhere to show one."""
+    return schedule_manager is not None and (channel_id is not None or surface == "desk")
+
+
+# Where he is asked for one all the same: he might say that it was set.
+NO_REMINDERS = ("You can set no reminder here. Only if they ask for one: say that none is set{instead}.")
+_REMINDERS_INSTEAD = {"discord": ", and that they can ask you for it in a message on Discord",
+                      "web": ", and that they can ask you for it in a message on Discord, or at their desk",
+                      # Whoever runs him there has him there alone.
+                      "telegram": ""}
+
+
 def _offered_to(metadata: dict, soon: bool = False) -> _Offered:
     """The tools of a turn with this `metadata` (ask_stuff's), which follow
     from where it is and whose: not from what is said, or each message would
@@ -1934,10 +1953,8 @@ def _offered_to(metadata: dict, soon: bool = False) -> _Offered:
     with_files = metadata.get("workspace_root") is not None
 
     extra_tools: dict = {}
-    # A desk has no channel: a reminder set there shows there (plan 22). The
-    # web chat hands a schedule_manager too, and has nowhere to show one.
     at_the_desk = metadata.get("surface") == "desk"
-    if schedule_manager is not None and (channel_id is not None or at_the_desk):
+    if _sets_reminders(metadata.get("surface"), channel_id, schedule_manager):
         if at_the_desk:
             extra_tools["schedule_message"] = (
                 make_desk_reminder_tool(user_id, schedule_manager),
@@ -2820,7 +2837,10 @@ def ask_stuff(
     # and the display name) but NOT folded into the message content — the
     # executor re-applies it to the current turn on its way to the model. See
     # format_turn for why the transcript keeps the user's actual words.
-    turn_context = "\n        ".join([get_source_info(source, who, user_id_clean), *(about or "").splitlines()])
+    notes = (about or "").splitlines()
+    if surface in _REMINDERS_INSTEAD and not _sets_reminders(surface, channel_id, schedule_manager):
+        notes.append(NO_REMINDERS.format(instead=_REMINDERS_INSTEAD[surface]))
+    turn_context = "\n        ".join([get_source_info(source, who, user_id_clean), *notes])
 
     # NOTE: this used to rebuild the entire tool registry and system prompt on
     # every single request purely to feed a logger.debug — whose argument is

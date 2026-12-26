@@ -1204,6 +1204,23 @@ class TestCheckpointStoresWhatTheUserSaid(unittest.TestCase):
         self.assertIn("nick", kw["ctx"])
         self.assertIn("ts", kw)
 
+    def test_where_he_can_set_no_reminder_he_is_told(self):
+        """He has no tool for one there, and might say that it was set."""
+        manager = MagicMock()
+        for surface, channel, schedules, told in (
+                ("discord", None, None, "None is set, ask in a message on Discord"), ("discord", None, manager, "their direct messages are shut"),
+                ("telegram", None, None, "nowhere else either"), ("web", None, manager, "Discord, or their desk"),
+                ("discord", 5, manager, None), ("desk", None, manager, None), ("scheduler", 5, None, None), (None, None, None, None)):
+            with self.subTest(surface=surface, channel=channel, told=told):
+                ctx = self._captured_inputs("remind me at nine", surface=surface, channel_id=channel,
+                                            schedule_manager=schedules)["messages"][0].additional_kwargs["ctx"]
+                self.assertEqual("You can set no reminder here." in ctx, told is not None)
+                self.assertNotIn("{", ctx)
+                offered = mister_fritz._offered_to({"user_id": "discord-1", "surface": surface, "channel_id": channel,
+                                                    "schedule_manager": schedules})
+                if surface not in ("scheduler", None):
+                    self.assertEqual("schedule_message" in offered.tools, told is None)
+
     def test_a_reminder_is_kept_as_one(self):
         """Nobody typed it, so no later turn is told they asked it."""
         for surface, by in (("scheduler", mister_fritz.BY_REMINDER), ("discord", None)):

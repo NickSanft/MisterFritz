@@ -52,7 +52,7 @@ from fritz_utils import (
     validate_config,
 )
 import identity_store
-from mister_fritz import INTERRUPTED_MARK, ask_stuff, read_his_prompt, stop_turns
+from mister_fritz import INTERRUPTED_MARK, ask_stuff, read_his_prompt, relay_tool_on, stop_turns
 from observability import METRICS, init_logging, start_metrics_server
 from prewarm import configured_models, let_go_at_the_end, prewarm_models
 import relay_agent
@@ -1192,6 +1192,8 @@ async def _answer_command(interaction: discord.Interaction, words: str, alone: b
                     # where all would see it, nor where he can only answer.
                     channel_id = await _dm_of(interaction.user)
                     about += [discord_reading.REMINDS_BY_DM] if channel_id else []
+                if cannot := discord_reading.not_from_a_command(not in_a_dm, relay_tool_on()):
+                    about.append(cannot)
                 # A picture in the message they chose isn't one they sent.
                 sent = bool(read.images) and chosen is None
                 await _write(handler, read, turn, user_id, author, request_id,

@@ -840,6 +840,18 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
             shown = [c.kwargs["file"].filename for c in interaction.said.await_args_list if "file" in c.kwargs]
             self.assertEqual(shown, ["test_bot_commands.py"] * 2)
 
+    async def test_he_is_told_what_takes_a_message(self):
+        """As with /ask: he has no tool for a poll here, nor to carry one."""
+        for relay in (False, True):
+            with unittest.mock.patch.object(fritz_utils, "RELAY_AGENT_TOOL_ENABLED", relay), self._sending():
+                await self.ask(_fake_interaction("someone"))
+                self.assertEqual("you can't carry a message to anybody" in self.asked.call_args.kwargs["about"], relay)
+                help_shown = _fake_interaction("someone")
+                cog = _make_cog()
+                await cog.help_slash.callback(cog, help_shown)
+                shown = str(help_shown.response.send_message.await_args.kwargs["embed"].to_dict())
+                self.assertEqual("as does my carrying one" in shown, relay)
+
     async def test_one_cut_short_as_he_is_stopped_says_so(self):
         """Nobody else can stop it. Half of it isn't said aloud, and Discord
         would have him thinking of it for a quarter of an hour."""

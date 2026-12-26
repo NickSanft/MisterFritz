@@ -45,7 +45,7 @@ import identity_store
 # who never runs /gen or /voice. They are deferred to the point of use; see
 # gen_slash below and speech.load. This mirrors what
 # agent_tools.generate_image already does.
-from mister_fritz import ask_stuff
+from mister_fritz import ask_stuff, relay_tool_on
 from observability import METRICS, audit_log, get_health_snapshot
 import gw2_client
 import gw2_store
@@ -1631,7 +1631,8 @@ class FritzCommands(commands.Cog):
         )
         embed.add_field(name="How to talk to me", value=(
             "• DM or `@mention` — the full agent\n"
-            + linked("• `/ask` — the same, and in a channel only you see it\n") +
+            + linked("• `/ask` — much the same, and in a channel only you see it. "
+                     "A poll or a server event takes a message" + (", as does my carrying one\n" if relay_tool_on() else "\n")) +
             "• **Apps → Ask Fritz about this**, on any message — I read it, and only you see what I say\n"
             + ("• **Apps → Tell through Fritz**, on a person in a server — I carry them your exact words\n"
                if fritz_utils.RELAY_ENABLED else "") +
@@ -1753,7 +1754,9 @@ class FritzCommands(commands.Cog):
                     # Never private: the reply is spoken, or posted to the
                     # channel (gw2_tools.gate).
                     surface="discord", private=False,
-                    about=discord_reading.place(interaction.channel, interaction.guild),
+                    about="\n".join(filter(None, (
+                        discord_reading.place(interaction.channel, interaction.guild),
+                        discord_reading.not_from_a_command(interaction.guild is not None, relay_tool_on())))),
                 )
                 original_response = response_data["text"]
             if response_data.get("interrupted"):

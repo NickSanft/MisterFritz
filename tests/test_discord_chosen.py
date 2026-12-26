@@ -147,7 +147,7 @@ class TestTheTurn(ChosenCase):
                          ("discord-7", ASKER, True, None, MessageSource.DISCORD_TEXT))
         self.assertEqual((turn["channel"], turn["channel_key"]), (DM, f"{CHANNEL}-private"))
         self.assertEqual(turn["about"], discord_reading.place(self.used("").channel, self.bot.get_guild(SERVER), alone=True)
-                         + "\n" + discord_reading.REMINDS_BY_DM)
+                         + "\n" + discord_reading.REMINDS_BY_DM + "\n" + discord_reading.not_from_a_command(True))
         self.assertEqual(self.bot._connection._view_store._modals, {})
 
     async def test_with_no_question(self):

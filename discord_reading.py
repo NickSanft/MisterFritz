@@ -102,6 +102,20 @@ KEY_IN_THAT = ("There is a Guild Wars 2 API key in that message, sir, and I have
 ONLY_THEM = "This is a direct message: nobody else has your answer."
 REMINDS_BY_DM = ("A reminder you set for them now comes to them as a direct message, not in the channel, and only if their "
                  "direct messages are open to you: tell them so.")
+# What takes a message, to reply to or to read their very words in. Without
+# the tool for a thing a model may say all the same that it did it.
+_NOT_FROM_A_COMMAND = ("They used a command, and in your answer to one you can't {these}. Only if they ask for that: say that you "
+                       "have not done it, and that they can ask you for it in a message {where}.")
+
+
+def not_from_a_command(in_a_server: bool, relays: bool = False) -> str | None:
+    """What he does for a message and not for /ask or a form of his; `relays`,
+    if he carries messages at all (mister_fritz.relay_tool_on)."""
+    these = ["make a poll", "propose a server event"] if in_a_server else []
+    if relays:
+        these.append("carry a message to anybody")
+    where = "in a channel, one that mentions you" if in_a_server else "here, without a command"
+    return _NOT_FROM_A_COMMAND.format(these=" or ".join(these), where=where) if these else None
 
 _MENTION = re.compile(r"<@[!&]?([0-9]+)>")
 _CHANNEL = re.compile(r"<#[0-9]+>")
