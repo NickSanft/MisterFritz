@@ -614,6 +614,37 @@ night's moon and the hour marked. Shown on the proposal too, since he promises
 that what you see is what is made. If the picture fails, the event is made
 without it.
 
+**F40 `/watch`, a YouTube video together** (S). You asked for this after the
+rest, so the checkers haven't seen it. He can't play the video himself (see "not
+taken", 13), but Discord's own *Watch Together* can, and it plays in step for
+everybody who is in it. `/watch <link>` answers with the video's link, ready to
+copy, and a button that opens Watch Together. Somebody then pastes the link
+there.
+
+- The button is a plain link,
+  `https://discord.com/activities/880218394199220334`. He needs no permission for
+  it, it never runs out, and it lets nobody into the server. Whoever presses it
+  needs *Use Activities*, which everybody has unless a server takes it away.
+- **Tried on 26 December 2026.** He sent you that link and a server invite made
+  for the same app (`target_type` 2), and both opened it. The link is the
+  simpler, so the invite is only the second choice: it needs *Create Invite*,
+  lets people in, and would have to run out.
+- Still to see, with two people in a voice channel: whether the link starts it
+  in that channel, for both. The invite names its channel. If the link doesn't
+  bring them together, use the invite, and only for somebody who may make
+  invites themselves.
+- Discord lets such a link carry a word to the app (`?custom_id=`). Nothing says
+  that Watch Together takes a video that way. It is worth one try, as it would
+  save the pasting.
+- Discord's limits: three hours at a time in a group, half an hour alone, then
+  a ten-minute break. Nobody can sign in to YouTube there, so Premium doesn't
+  count. No server boost is needed.
+- It pairs well with the events he already makes: "film night, Friday at 8",
+  with `/watch` when the time comes.
+
+What it saves is small: pressing the rocket in a voice channel does the same.
+Build it only if you would use it.
+
 ### G. Drawing it all
 
 **F38 ✔ One art kit in the repository** (M). `art/build.py` draws every seal,
@@ -667,6 +698,21 @@ out.
 12. **A seal of the day as a fourth scene.** Lovely, costs nothing, and is new
     each morning, but three to choose from is enough. It could become a card
     back.
+
+13. **Playing YouTube himself.** Looked into on 26 December 2026, at your
+    asking.
+    - *With the picture:* Discord gives bots sound and no video. The programs
+      that manage it sign in as a person, which Discord forbids and closes
+      accounts for.
+    - *In an app of his own inside Discord:* those can't load YouTube's player.
+      A developer wrote in November that Discord's support makes no exceptions,
+      and that what Watch Together is allowed isn't open to others.
+    - *Sound alone:* it would work, and his voice code could carry it. But it
+      means taking the sound out of YouTube, which its terms don't allow.
+      Groovy and Rythm were closed for that in 2021, and the tools for it break
+      whenever YouTube changes something.
+
+    F40 is what is left.
 
 ## What would tire you by the tenth day
 
@@ -732,7 +778,8 @@ and can be swapped freely, as long as H2 comes before anything drawn on Discord.
 11. **H11 The almanac and the rest** (F6, F5, F14), and perhaps the orrery as a
     second scene.
 
-Never needed, however pleasant: F5, F21, F37, and the last two games of F36.
+Never needed, however pleasant: F5, F21, F37, F40, and the last two games of
+F36. F40 stands alone and fits in anywhere.
 
 A new desktop version is needed for H2's icon, H3 to H5, H8 and H11. The Discord
 slices need only a restart of his brain.
@@ -778,6 +825,17 @@ For [DECISIONS.md](DECISIONS.md), once you agree. The last number in use is 78.
   https://docs.discord.com/developers/resources/user,
   https://github.com/discord/discord-api-docs/issues/7854 (empty notifications),
   https://github.com/Rapptz/discord.py/issues/10560 (mixed buttons)
+- **YouTube on Discord:**
+  https://docs.discord.com/developers/activities/development-guides/growth-and-referrals
+  (links that open an app),
+  https://docs.discord.com/developers/resources/channel (the invite),
+  https://github.com/discord/discord-api-docs/issues/1995 (no video for bots),
+  https://github.com/discord/discord-api-docs/discussions/8725 (no YouTube
+  player in other apps),
+  https://support.discord.com/hc/en-us/articles/115002192352-Automated-User-Accounts-Self-Bots,
+  https://support-apps.discord.com/hc/en-us/articles/26502500234519-Watch-Together-FAQ,
+  https://www.youtube.com/t/terms,
+  https://developers.google.com/youtube/terms/developer-policies
 - **Marks:** https://www.adl.org/resources/hate-symbol/tyr-rune
 - **Games:** https://github.com/avrae/d20 (dice notation),
   https://en.wikipedia.org/wiki/Bulls_and_cows,
