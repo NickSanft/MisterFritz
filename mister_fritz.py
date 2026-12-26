@@ -662,7 +662,7 @@ def summarize_conversation(state: EnhancedState, config: RunnableConfig):
     # what he said of somebody else's words: nothing of those is remembered.
     kept = _kept_at_a_trim(state["messages"])
     going = state["messages"][:kept]
-    snapshot = _without_gw2(list(going), marks=(*GATE_CLOSED_MARKS, _QUOTED_MARK))
+    snapshot = _closed(_without_gw2(list(going), marks=(*GATE_CLOSED_MARKS, _QUOTED_MARK)))
 
     if not snapshot:
         # A thread that is all Guild Wars 2, or about what others wrote:
@@ -981,6 +981,32 @@ def _history_window(messages: list) -> list:
         len(window), len(messages), count_tokens_approximately(window),
     )
     return window
+
+
+# Said for him, to the model, after a question that no answer follows.
+NEVER_ANSWERED = ("I'm afraid something went wrong on my side, and I never answered that. Do ask me again if you "
+                  "still want it.")
+
+
+def _closed(messages: list) -> list:
+    """`messages`, with NEVER_ANSWERED after each of the person's that no
+    reply follows, the last one too.
+
+    A turn that fails, with Ollama away say, leaves their message in the
+    conversation and no reply, and so does one that ended with the brain. The
+    next message then reached the model behind them all, as so many questions
+    still open: "Good evening" had an old one answered, or carried out. The
+    question stays, for "try again" to mean something.
+
+    For the model alone, as its input is made: were it kept, it would count as
+    an exchange (_gw2_recent, _just_asked). Always in the same words, or all
+    that follows is read anew (KNOWN_NOTE)."""
+    closed: list = []
+    for msg, after in zip(messages, [*messages[1:], None]):
+        closed.append(msg)
+        if isinstance(msg, HumanMessage) and not isinstance(after, AIMessage):
+            closed.append(AIMessage(content=NEVER_ANSWERED))
+    return closed
 
 
 # ── Streaming callback plumbing ───────────────────────────────────────────────
@@ -2182,7 +2208,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     latest = (_framed_for_model(messages[-1], just_asked, turn_flags.quoted, seen, turn_flags.answering, "\n".join(filter(None, known)),
                                 "\n".join(rules))
               if messages else ("user", ""))
-    inputs = {"messages": [("system", system_prompt), *history[:-1], latest]}
+    inputs = {"messages": [("system", system_prompt), *_closed(history[:-1]), latest]}
 
     final_state = None
     bound_hit: list[bool] = []

@@ -1,5 +1,6 @@
 """
-What he still knows of a conversation as it goes on.
+What he still knows of a conversation as it goes on: after a trim, and after a
+turn that failed.
 """
 import itertools
 import unittest
@@ -14,6 +15,7 @@ from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResu
 import fritz_utils
 import mister_fritz
 from fritz_utils import MessageSource
+from mister_fritz import NEVER_ANSWERED
 
 _NUMBERS = itertools.count(1)
 CONTEXT = 32768
@@ -124,6 +126,51 @@ class TestATrimKeepsTheTalkUnderWay(_Turns):
         for threshold, stay in ((4, 2), (8, 4), (1, 2), (0, 2), (200, 12)):
             with self.subTest(threshold=threshold):
                 self.assertEqual(len(self.trimmed(_exchanges(110), threshold)), stay)
+
+    def test_a_question_that_failed_goes_into_the_summary_as_one(self):
+        self.trimmed([HumanMessage(content="lost", id="lost"), *_exchanges(16)])
+        said = _said(self.summed.call_args.args[0])
+        self.assertEqual(said[:3], ["lost", NEVER_ANSWERED, "q0"])
+
+
+class TestAQuestionThatWasNeverAnswered(_Turns):
+    def fails(self, words: str) -> None:
+        with self.assertRaises(ConnectionError):
+            self.ask(words, ConnectionError("Ollama is away"))
+
+    def test_the_next_message_doesnt_come_behind_open_questions(self):
+        self.ask("Good morning", "Good morning, sir.")
+        for words in ("Add milk to my list", "Fritz?", "What's the weather?"):
+            self.fails(words)
+        self.ask("Good evening", "Good evening, sir.")
+        given = self.model.given[-1][1:]
+        self.assertEqual([m.type for m in given], ["human", "ai"] * 4 + ["human"])
+        self.assertEqual(_said(given)[2:8], ["Add milk to my list", NEVER_ANSWERED, "Fritz?", NEVER_ANSWERED, "What's the weather?", NEVER_ANSWERED])
+        self.assertIn("Good evening", given[-1].content)
+
+    def test_try_again_still_has_something_to_mean(self):
+        self.fails("Add milk to my list")
+        self.ask("Try again, please")
+        self.assertIn("Add milk to my list", _said(self.model.given[-1]))
+
+    def test_it_is_told_and_not_kept(self):
+        """Kept, it would count as an exchange, and close a Guild Wars 2 follow-up."""
+        self.fails("Add milk to my list")
+        self.ask("Good evening", "Good evening, sir.")
+        self.assertEqual(_said(self.kept()), ["Add milk to my list", "Good evening", "Good evening, sir."])
+
+    def test_the_same_words_each_time(self):
+        """Or he reads the whole of what follows anew at every message."""
+        self.fails("Add milk to my list")
+        self.ask("Good evening", "Good evening, sir.")
+        self.ask("How are you?", "Well, sir.")
+        first, second = (_said(given) for given in self.model.given[-2:])
+        self.assertEqual(second[:3], first[:3])
+        self.assertEqual(second[2], NEVER_ANSWERED)
+
+    def test_nothing_is_added_to_a_conversation_that_went_well(self):
+        self.assertEqual(mister_fritz._closed(_exchanges(3)), _exchanges(3))
+        self.assertEqual(mister_fritz._closed([]), [])
 
 
 if __name__ == "__main__":

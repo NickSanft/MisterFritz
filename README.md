@@ -770,7 +770,9 @@ through the Chroma memory store, which the summariser writes to: the few
 memories nearest to what you said go with your message (at most
 `MEMORY_INJECT_MAX_CHARS`), and the agent can search for more — long-term
 recall. Set `HISTORY_TOKEN_BUDGET=0` to disable the window and send only the
-latest message.
+latest message. A question whose turn failed stays in the conversation, and
+he is told that it was never answered, so that the next one isn't taken for a
+second of two.
 
 What changes from one message to the next goes last. The system prompt is his
 character and his tools, the same for a whole conversation; the memories, your
