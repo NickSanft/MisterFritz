@@ -109,9 +109,15 @@ class _StoreCase(unittest.TestCase):
 
     @staticmethod
     def _end(proc: subprocess.Popen) -> None:
-        if proc.poll() is None:
+        """By the end of its input, which it waits for. Killed, a venv's
+        launcher goes at once and the interpreter it started a moment later,
+        with the lock's file still open as its folder is deleted."""
+        proc.stdin.close()
+        try:
+            proc.wait(10)
+        except subprocess.TimeoutExpired:
             proc.kill()
-        proc.wait(10)
+            proc.wait(10)
         for stream in (proc.stdin, proc.stdout, proc.stderr):
             stream.close()
 

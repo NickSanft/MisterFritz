@@ -231,6 +231,22 @@ class TestTheTestedEnvironmentIsTheShippedOne(unittest.TestCase):
         self.assertEqual(step["env"].get("AUTO_DOWNLOAD_NLTK"), "false")
 
 
+    def test_the_brain_is_tested_on_windows_as_it_is_on_linux(self):
+        """Every installed Fritz runs there, and no job did: ten tests were
+        skipped on GitHub, and what he does another way on Windows was tried
+        by whoever had one (plan 27)."""
+        linux, windows = self.jobs["test"], self.jobs["brain-on-windows"]
+        self.assertEqual(windows["runs-on"], "windows-latest")
+        self.assertEqual(self._install_step(windows), self._install_step(linux))
+        [there], [here] = ([s for s in job["steps"] if "pytest" in str(s.get("run", ""))] for job in (windows, linux))
+        self.assertIn("pytest tests/", there["run"])
+        self.assertEqual(there["env"], here["env"])
+        steps = [str(s.get("run") or s.get("uses")) for s in windows["steps"]]
+        self.assertEqual(steps[0], "git config --global core.autocrlf false")
+        self.assertIn("actions/checkout@", steps[1])
+        self.assertEqual(windows["if"], self.jobs["full-deps"]["if"])
+
+
 class TestABuildThatExportsACacheCanExportACache(unittest.TestCase):
     """Four tagged releases, four failures, no image ever pushed — and the
     cause was two lines of cache configuration with no builder behind them.

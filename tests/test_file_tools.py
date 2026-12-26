@@ -591,11 +591,12 @@ class TestAWriteThatFails(_InAFolder):
 
     @unittest.skipUnless(os.name == "nt", "Windows' own")
     def test_in_a_folder_as_deep_as_windows_goes(self):
-        deep = self.tmp
+        # As it is, and not by a short name, which GitHub's Windows has it by.
+        at = deep = os.path.realpath(self.tmp)
         while len(deep) < 230:
             deep = os.path.join(deep, "d" * min(20, 239 - len(deep)))
         os.makedirs(deep)
-        name = os.path.relpath(os.path.join(deep, "a.txt"), self.tmp)
+        name = os.path.relpath(os.path.join(deep, "a.txt"), at)
         self.assertIn("Created", self.write("a", name))
         self.assertIn("Edited", self.edit("a", "b", name))
 
@@ -1066,7 +1067,9 @@ class TestLinksOut(unittest.TestCase):
     passed containment, and each tool read, wrote or ran through it."""
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp()
+        # As it is, and not by a short name, which GitHub's Windows has it by:
+        # that of a link to nothing isn't made long again.
+        self.tmp = os.path.realpath(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)   # links removed, not followed
         self.ws, self.out = os.path.join(self.tmp, "ws"), os.path.join(self.tmp, "out")
         os.makedirs(os.path.join(self.ws, "sub"))
