@@ -5,7 +5,8 @@ import fixture from "../../avatar/wire.fixture.json";
 import type { GoogleAccount, GoogleClient, GooglePartsStatus } from "../api";
 import { A_WEB_CLIENT } from "../google";
 import {
-  FORGET_DESC, Google, IF_GOOGLE_REFUSES, LET_HIM_READ, OWN_BRAIN, SIGN_IN_STARTING, SIGN_IN_WAITING, WHAT_HE_READS, type GoogleProps,
+  FORGET_DESC, FORGET_EARLIER, Google, IF_GOOGLE_REFUSES, LET_HIM_READ, OWN_BRAIN, SIGN_IN_ENDED, SIGN_IN_STARTING, SIGN_IN_WAITING, WHAT_HE_READS,
+  type GoogleProps,
 } from "./Google";
 import { waits } from "../waits";
 
@@ -403,7 +404,7 @@ describe("Settings › Google's sign-in, switch and Forget", () => {
 
   it("signed in: the switch, the restart his settings wait for, and Forget, asked first", async () => {
     const m = mount({ client: KEPT, account: account("in") });
-    expect(m.view.getByText("As owner@example.com.")).toBeTruthy();
+    expect(m.view.getByText(`As owner@example.com. ${SIGN_IN_ENDED}`)).toBeTruthy();
     expect(m.view.getByText(LET_HIM_READ)).toBeTruthy();
     const toggle = m.view.getByRole("switch", { name: "Let him read it" });
     expect(toggle).toHaveAttribute("aria-checked", "true");
@@ -425,6 +426,43 @@ describe("Settings › Google's sign-in, switch and Forget", () => {
     fireEvent.click(m.button("Forget the client too"));
     expect(m.forget).toHaveBeenLastCalledWith(true);
     expect(m.forget).toHaveBeenCalledTimes(2);
+  });
+
+  it("signs in again while signed in, as Google can have ended it", () => {
+    const m = mount({ client: KEPT, account: account("in") });
+    expect(m.view.queryByRole("button", { name: "Sign in" })).toBeNull();
+    fireEvent.click(m.button("Sign in again"));
+    expect(m.signIn).toHaveBeenCalledTimes(1);
+    m.view.unmount();
+    // Why the last one failed is said beside the one still there.
+    const failed = mount({ client: KEPT, account: account("in", { failed: fixture.googleAccountSamples.failed.failed }) });
+    expect(alertOf(failed.view, "Signed in")).toBe(fixture.googleAccountSamples.failed.failed.say);
+    expect(failed.button("Sign in again")).toBeTruthy();
+    failed.view.unmount();
+    // With no client or parts to sign in with, there is nothing to press.
+    for (const without of [mount({ account: account("in") }), mount({ client: KEPT, account: account("in") }, parts("none"))]) {
+      expect(without.view.getByText("Signed in", { selector: ".row-title" })).toBeTruthy();
+      expect(without.view.queryByRole("button", { name: "Sign in again" })).toBeNull();
+      without.view.unmount();
+    }
+  });
+
+  it("says what he wasn't allowed, and how to change it", () => {
+    const m = mount({ client: KEPT, account: account("inPart") });
+    const row = m.view.getByText("Signed in", { selector: ".row-title" }).closest(".row")!;
+    expect(row.querySelector(".row-desc")).toHaveTextContent(
+      "As owner@example.com. He wasn't allowed Gmail and Google Drive: to change that, sign in again and tick every box on Google's page.",
+    );
+    expect(m.button("Sign in again")).toBeTruthy();
+  });
+
+  it("forgets what an earlier client or address left, though he isn't signed in", () => {
+    const m = mount({ client: KEPT, account: account("replaced") });
+    expect(m.button("Sign in")).toBeTruthy();
+    expect(m.view.getByText(FORGET_EARLIER)).toBeTruthy();
+    fireEvent.click(m.button("Forget"));
+    fireEvent.click(m.view.getAllByRole("button", { name: "Forget" }).at(-1)!);
+    expect(m.forget).toHaveBeenLastCalledWith(false);
   });
 
   it("keeps the switch while it is on, signed in or not, and says what Forget said", () => {

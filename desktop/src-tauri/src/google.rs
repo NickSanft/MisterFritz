@@ -19,7 +19,9 @@
 //!   client's, as his, and *Forget* would take that brain's access away. A
 //!   folder his settings name wins, as he reads them himself: *Bring him
 //!   over* names the one his sign-in was in, with his client. Another
-//!   client empties it, as the sign-in there was the one before's.
+//!   client empties it, as the sign-in there was the one before's. What is
+//!   in his own then stays, and isn't taken for the new one's (each token
+//!   file names its client: google_mcp.py), until a sign-in or a *Forget*.
 
 use std::ffi::OsString;
 use std::path::Path;

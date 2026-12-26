@@ -2989,10 +2989,10 @@ describe("the first run in the control window", () => {
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(asked("google_account").length).toBeGreaterThanOrEqual(2));
     emit("google:sign-in", signedIn);
-    await waitFor(() => expect(inside().getByText("As owner@example.com.")).toBeInTheDocument());
+    await waitFor(() => expect(inside().getByText(/^As owner@example\.com\./)).toBeInTheDocument());
     late(out);
     await new Promise((r) => setTimeout(r, 0));
-    expect(inside().getByText("As owner@example.com.")).toBeInTheDocument();
+    expect(inside().getByText(/^As owner@example\.com\./)).toBeInTheDocument();
     // The switch, and the restart.
     // A read asked while it is under way, answered after it, doesn't undo
     // it either.
@@ -3087,7 +3087,42 @@ describe("the first run in the control window", () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(inside().queryByText("Signed in", { selector: ".row-title" })).toBeNull();
     reading[before](fixture.googleAccountSamples.in);
-    await waitFor(() => expect(inside().getByText("As owner@example.com.")).toBeInTheDocument());
+    await waitFor(() => expect(inside().getByText(/^As owner@example\.com\./)).toBeInTheDocument());
+    // Nor is another client, at the same address: its sign-in was the one
+    // before's.
+    fireEvent.click(inside().getByRole("button", { name: "Replace" }));
+    fireEvent.input(inside().getByLabelText("Your Google client's ID"), { target: { value: "987654321098-zyxwvutsrqponmlkjihgfedcba543210.apps.googleusercontent.com" } });
+    fireEvent.input(inside().getByLabelText("Your Google client's secret"), { target: { value: "GOCSPX-abcdefghijklmnopqrstu-wxYz" } });
+    fireEvent.input(inside().getByLabelText("Your Google address"), { target: { value: "owner@example.com" } });
+    fireEvent.click(inside().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(inside().getByRole("button", { name: "Sign in" })).toBeInTheDocument());
+    await waitFor(() => expect(reading).toHaveLength(before + 2));
+    reading[before + 1](fixture.googleAccountSamples.replaced);
+    await waitFor(() => expect(inside().getByRole("button", { name: "Forget" })).toBeInTheDocument());
+    expect(inside().queryByText("Signed in", { selector: ".row-title" })).toBeNull();
+  });
+
+  /** Another sign-in, given up or refused: the one before it is still there. */
+  it("asks again whether he is signed in once a sign-in came to nothing", async () => {
+    const { in: signedIn, failed, waiting } = fixture.googleAccountSamples;
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    answers.google_parts_status = () => fixture.googlePartsSamples.here;
+    answers.google_client = () => fixture.googleClientSamples.set;
+    answers.google_account = () => signedIn;
+    answers.sign_in_to_google = () => ({ ...signedIn, signingIn: true });
+    const view = render(() => <App />);
+    const inside = () => within(view.container.querySelector("section#google") as HTMLElement);
+    fireEvent.click(await waitFor(() => inside().getByRole("button", { name: "Sign in again" })));
+    await waitFor(() => expect(asked("sign_in_to_google")).toHaveLength(1));
+    const reads = asked("google_account").length;
+    emit("google:sign-in", { ...waiting, signedIn: null });
+    await waitFor(() => expect(inside().getByRole("button", { name: "Open it again" })).toBeInTheDocument());
+    expect(asked("google_account"), "not while it is under way").toHaveLength(reads);
+    answers.google_account = () => ({ ...signedIn, failed: failed.failed });
+    emit("google:sign-in", failed);
+    await waitFor(() => expect(inside().getByText("Signed in", { selector: ".row-title" })).toBeInTheDocument());
+    expect(asked("google_account")).toHaveLength(reads + 1);
+    expect(inside().getByRole("alert")).toHaveTextContent(failed.failed.say);
   });
 
   it("says on Settings › Google's row when his client couldn't be read, until it is kept", async () => {

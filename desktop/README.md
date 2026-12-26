@@ -835,17 +835,25 @@ shown only by its last four characters, as Google shows it.
 ([`google_account.rs`](src-tauri/src/google_account.rs)), and opens Google's
 page in your browser itself, so the page stays open whatever becomes of the
 step; *Open it again* opens it again, and *Stop* ends it. It waits five
-minutes. Google says some refusals only on its own page, so the row names
+minutes. Google's page has a box each for Gmail, Drive and Calendar: what
+you don't tick he can't read, and the row says which those are. Google says
+some refusals only on its own page, so the row names
 the two likeliest (`client_user_mismatch`: an account other than the one
 that made a personal client; `invalid_client`: a client gone, as Google
 deletes one unused for six months), and says that *Cancel* there leaves it
 waiting. Signing in turns on *Let him read it* (`GOOGLE_MCP_ENABLED`). He
 reads all of this as he starts, so that row has *Restart his brain*, and
 nothing here restarts him by itself, as that could cut short an answer on
-Discord. *Forget*, asked first, has Google take back his access, deletes
+Discord. *Signed in* has *Sign in again* beside it: Google can end a sign-in
+(a changed password, six months unused) without a word to this app, and only
+his next look then finds out. It is also how you allow him more, and the
+sign-in there stays until the new one is whole. *Forget*, asked first, has
+Google take back his access, deletes
 his tokens (and if Google doesn't answer, says where to take the access
 back by hand), and turns the switch off; *Forget the client too* empties
-the three settings as well. His tokens are his own: in `google-tokens` in
+the three settings as well. It is there too when he isn't signed in but an
+earlier address's or client's tokens, or a stopped sign-in's, are still
+here. His tokens are his own: in `google-tokens` in
 his folder (`FRITZ_GOOGLE_TOKENS`), unless his `.env` names a folder
 (`GOOGLE_MCP_CREDENTIALS_DIR`). A brain you run yourself keeps its own in
 `%APPDATA%\com.divora.fritz\google`, which this section shows and forgets
@@ -854,9 +862,10 @@ with its client, so its sign-in comes along). Saving a client other than
 the one there (a first one too), or *Forget the client too*, empties a
 folder his `.env` names, as its sign-in was another client's. *Forget* asks Google to take back the client's
 access to your account, which may end it for a brain of yours signed in
-with the same client too. Whether he is signed in is the brain's `status`
-step's word, asked again once his settings change, or after half a minute,
-as each asking starts Python. If *Fetch again* after an update says the
+with the same client too. Whether he is signed in, with the client and the
+address there are now, is the brain's `status` step's word, asked again once
+his settings change, or after half a minute, as each asking starts Python.
+If *Fetch again* after an update says the
 old parts couldn't be moved aside, workspace-mcp was running from them at
 that moment (a desk's inbox starts it every two minutes): try again a
 moment later. The first run leaves all of this to Settings, and says so on

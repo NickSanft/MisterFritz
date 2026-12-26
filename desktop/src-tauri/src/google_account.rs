@@ -12,9 +12,11 @@
 //!   job, so the browser outlives the step, and is kept for *Open it
 //!   again*. Nothing logs it or answers with it: it names the owner's
 //!   address. Only Google's own sign-in pages are opened.
-//! - **Signed in** is the `status` step's word, asked again once his
-//!   settings change, or half a minute after it was heard: each asking
-//!   starts Python.
+//! - **Signed in** is the `status` step's word, with the client his settings
+//!   have, asked again once his settings change, or half a minute after it
+//!   was heard: each asking starts Python. Google can have ended a sign-in
+//!   without its knowing, so another can always be begun: the one there
+//!   stays until the new one is whole.
 //! - **Nothing here starts him again**: he reads these settings as he
 //!   starts, and Settings leaves that to the owner, as it could cut short an
 //!   answer on Discord.
@@ -53,9 +55,15 @@ const BROWSER_WOULDNT: &str = "Windows couldn't open Google's page in your brows
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Account {
-    /// There are tokens for his address, as the `status` step last said;
-    /// None until it has.
+    /// There are tokens for his address and client, as the `status` step
+    /// last said; None until it has.
     pub signed_in: Option<bool>,
+    /// What the owner didn't allow him as they signed in, by its name
+    /// ("Gmail").
+    pub not_allowed: Vec<String>,
+    /// There are tokens a Forget would take back: an earlier address's or
+    /// client's, where he isn't signed in.
+    pub to_forget: bool,
     /// He reads Google as he starts (`GOOGLE_MCP_ENABLED`).
     pub enabled: bool,
     /// A sign-in is under way.
@@ -118,7 +126,7 @@ struct Signing {
 struct State {
     /// The `status` step's word, when it was heard, and the settings it
     /// was heard with.
-    heard: Option<(bool, Instant, String)>,
+    heard: Option<(Status, Instant, String)>,
     /// Counted up as a sign-in ends or a Forget is done: a `status` step
     /// begun before either is older than what they heard.
     changes: u64,
@@ -167,6 +175,11 @@ fn settings_of(home: &Path) -> Result<String, String> {
     env_file::read(home).map_err(|e| format!("His settings file couldn't be read: {e}"))
 }
 
+/// The client and the address `env` has: a sign-in is with those.
+fn signs_in_with(env: &str) -> [Option<String>; 2] {
+    [google::ID, google::ADDRESS].map(|name| env_file::get(env, name))
+}
+
 /// Whether `env` lets him read Google, as fritz_utils reads it.
 fn enabled_in(env: &str) -> bool {
     env_file::get(env, ENABLED).is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
@@ -174,8 +187,13 @@ fn enabled_in(env: &str) -> bool {
 
 /// How it all stands now, `env` being his settings.
 fn now(state: &State, env: &str) -> Account {
+    let status = state.heard.as_ref().map(|(status, ..)| status.clone());
+    let signed_in = status.as_ref().map(|s| s.signed_in);
+    let Status { not_allowed, to_forget, .. } = status.unwrap_or_default();
     Account {
-        signed_in: state.heard.as_ref().map(|(signed_in, ..)| *signed_in),
+        signed_in,
+        not_allowed,
+        to_forget,
         enabled: enabled_in(env),
         signing_in: state.signing.is_some(),
         linked: state.signing.as_ref().is_some_and(|s| s.link.is_some()),
@@ -184,10 +202,15 @@ fn now(state: &State, env: &str) -> Account {
     }
 }
 
-/// What the `status` step answers, of what Settings uses.
-#[derive(Deserialize)]
+/// What the `status` step answers, and `sign-in` at its end, of what
+/// Settings uses.
+#[derive(Debug, Clone, Default, Deserialize)]
 struct Status {
     signed_in: bool,
+    #[serde(default)]
+    not_allowed: Vec<String>,
+    #[serde(default)]
+    to_forget: bool,
 }
 
 /// What the `forget` step answers.
@@ -223,16 +246,17 @@ impl Accounts {
                 let status: Status = said.and_then(setup::read).map_err(|f| f.say)?;
                 let mut s = lock(&self.state);
                 if s.changes == since {
-                    s.heard = Some((status.signed_in, Instant::now(), env));
+                    s.heard = Some((status, Instant::now(), env));
                 }
             }
         }
         self.account_now()
     }
 
-    /// Begin a sign-in: how it stands as it begins. `told` hears how it
-    /// goes on, on a thread of its own: its page opened, and its end, which
-    /// turns the switch on.
+    /// Begin a sign-in, the first or another: how it stands as it begins.
+    /// `told` hears how it goes on, on a thread of its own: its page opened,
+    /// and its end, which turns the switch on, or leaves how he stands to be
+    /// asked again.
     pub fn sign_in(&self, told: impl Fn(&Account) + Send + 'static) -> Result<Account, String> {
         {
             let mut s = lock(&self.state);
@@ -254,6 +278,7 @@ impl Accounts {
                     signing.job = Some(job);
                 }
             };
+            let with = signs_in_with(&settings_of(&home).unwrap_or_default());
             let got = steps.take("sign-in", &json!({}), Some(SIGN_IN_MOST), &began, &mut |p| {
                 let Some(link) = p["link"].as_str().filter(|l| p["doing"] == "browser" && l.starts_with(GOOGLES)) else { return };
                 let opened = open(link);
@@ -264,15 +289,19 @@ impl Accounts {
                 s.failed = (!opened).then(|| Failed { why: "browser".to_owned(), say: BROWSER_WOULDNT.to_owned() });
                 tell(&s);
             });
-            let came_to = got.and_then(|_| {
-                setup::write(&home, &desk(), |_| Ok(vec![(ENABLED, "true".to_owned())])).map_err(Failed::from)
+            let came_to = got.and_then(setup::read::<Status>).and_then(|status| {
+                setup::write(&home, &desk(), |_| Ok(vec![(ENABLED, "true".to_owned())])).map_err(Failed::from)?;
+                Ok(status)
             });
             let mut s = lock(&state);
             let stopped = s.signing.take().is_some_and(|signing| signing.stopped);
             s.changes += 1;
             match &came_to {
-                Ok(()) => {
-                    s.heard = Some((true, Instant::now(), settings_of(&home).unwrap_or_default()));
+                Ok(status) => {
+                    // As it was with the client and the address it began with:
+                    // of others since saved, the status step is asked.
+                    let env = settings_of(&home).unwrap_or_default();
+                    s.heard = (signs_in_with(&env) == with).then(|| (status.clone(), Instant::now(), env));
                     s.failed = None;
                 }
                 Err(f) => {
@@ -353,9 +382,9 @@ impl Accounts {
             Ok(off)
         })
             .map_err(|e| format!("His tokens are forgotten, but his settings couldn't be changed: {e}"))?;
-        // Nothing of his is left for the address: no step need say so.
+        // Nothing of his is left to forget: no step need say so.
         let env = settings_of(&self.home)?;
-        lock(&self.state).heard = Some((false, Instant::now(), env));
+        lock(&self.state).heard = Some((Status::default(), Instant::now(), env));
         self.account_now()
     }
 }
@@ -458,6 +487,16 @@ mod tests {
         }
     }
 
+    /// How the `sign-in` step ends, everything allowed.
+    fn signed() -> Result<Value, Failed> {
+        done(json!({ "signed_in": true, "not_allowed": [], "to_forget": true, "folder": "x" }))
+    }
+
+    /// And how it all stands then.
+    fn signed_in() -> Account {
+        Account { signed_in: Some(true), to_forget: true, enabled: true, ..Account::default() }
+    }
+
     fn done(mut v: Value) -> Result<Value, Failed> {
         v["event"] = json!("done");
         Ok(v)
@@ -542,6 +581,84 @@ mod tests {
         assert_eq!(set.asked(), ["status", "status", "status", "status"]);
     }
 
+    /// What the owner didn't allow him, and what an earlier client left.
+    #[test]
+    fn what_was_left_out_and_what_there_is_to_forget_are_said() {
+        let set = Set::new("left-out", Told::default());
+        set.answer(done(json!({ "signed_in": true, "not_allowed": ["Gmail", "Google Drive"], "to_forget": true })));
+        let a = set.accounts.account().unwrap();
+        assert_eq!((a.signed_in, a.not_allowed, a.to_forget), (Some(true), vec!["Gmail".to_owned(), "Google Drive".to_owned()], true));
+        // Signing in again allows it.
+        set.answer(signed());
+        let (tell, told) = mpsc::channel();
+        set.accounts.sign_in(move |a| tell.send(a.clone()).unwrap()).unwrap();
+        assert_eq!(set.ended(&told), signed_in());
+        // The client replaced: not signed in, with tokens to forget.
+        set.accounts.set_enabled(false).unwrap();
+        set.answer(done(json!({ "signed_in": false, "not_allowed": [], "to_forget": true })));
+        let a = set.accounts.account().unwrap();
+        assert_eq!(a, Account { signed_in: Some(false), to_forget: true, ..Account::default() });
+        set.answer(done(json!({ "forgotten": true, "revoked": true })));
+        assert_eq!(set.accounts.forget(false).unwrap(), Account { signed_in: Some(false), ..Account::default() });
+    }
+
+    /// The client replaced while Google's page was open: that sign-in was
+    /// with the one before, and how he stands now is asked.
+    #[test]
+    fn a_sign_in_with_a_client_since_replaced_is_not_this_ones() {
+        let save = |set: &Set, id: &str, address: &str| {
+            google::set_client(&set.accounts.home, "test-pc", id, Some("GOCSPX-abcdefghijklmnopqrstu-wxYz"), address).unwrap();
+        };
+        let (old, new) = ("1.apps.googleusercontent.com", "2.apps.googleusercontent.com");
+        for (id, address, stands) in [(new, "owner@example.com", None), (old, "other@example.com", None), (old, "owner@example.com", Some(true))] {
+            let set = Set::new("replaced", Told::default());
+            save(&set, old, "owner@example.com");
+            let (go, going) = mpsc::channel();
+            *lock(&set.steps.going) = Some(going);
+            set.answer(signed());
+            let (tell, told) = mpsc::channel();
+            set.accounts.sign_in(move |a| tell.send(a.clone()).unwrap()).unwrap();
+            // The step has begun with the one there then.
+            let begun = Instant::now();
+            while set.asked().is_empty() && begun.elapsed() < Duration::from_secs(10) {
+                thread::sleep(Duration::from_millis(5));
+            }
+            save(&set, id, address);
+            go.send(()).unwrap();
+            let end = set.ended(&told);
+            assert_eq!((end.signed_in, end.enabled, end.failed), (stands, true, None), "{id} {address}");
+            if stands.is_none() {
+                set.answer(done(json!({ "signed_in": false, "to_forget": true })));
+                assert_eq!(set.accounts.account().unwrap().signed_in, Some(false));
+            }
+        }
+    }
+
+    /// Another sign-in, given up: how he stands is asked again, as the one
+    /// before it is still there; and one whose end can't be read is a
+    /// failure, the switch as it was.
+    #[test]
+    fn another_sign_in_that_fails_leaves_the_one_before() {
+        let set = Set::new("another", Told::default());
+        set.answer(done(json!({ "signed_in": true, "to_forget": true })));
+        assert_eq!(set.accounts.account().unwrap().signed_in, Some(true));
+        let timeout = Failed { why: "timeout".into(), say: "Nothing came back from Google.".into() };
+        for (ends, why) in [(Err(timeout), "timeout"), (done(json!({ "folder": "x" })), "broken")] {
+            set.answer(ends);
+            let (go, going) = mpsc::channel();
+            *lock(&set.steps.going) = Some(going);
+            let (tell, told) = mpsc::channel();
+            assert_eq!(set.accounts.sign_in(move |a| tell.send(a.clone()).unwrap()).unwrap().signed_in, Some(true), "said meanwhile");
+            go.send(()).unwrap();
+            let end = set.ended(&told);
+            assert_eq!((end.signed_in, end.failed.map(|f| f.why)), (None, Some(why.to_owned())));
+            set.answer(done(json!({ "signed_in": true, "to_forget": true })));
+            let a = set.accounts.account().unwrap();
+            assert_eq!((a.signed_in, a.enabled, a.failed.map(|f| f.why)), (Some(true), false, Some(why.to_owned())));
+        }
+        assert_eq!(set.asked(), ["status", "sign-in", "status", "sign-in", "status"]);
+    }
+
     #[test]
     fn the_switch_is_his_settings_as_fritz_utils_reads_them() {
         for (value, on) in [("true", true), ("1", true), ("YES", true), (" True ", true), ("false", false), ("0", false), ("on", false), ("", false)] {
@@ -566,7 +683,7 @@ mod tests {
             json!({ "event": "progress", "doing": "browser", "link": LINK }),
         ];
         let set = Set::new("sign-in", Told { says, going: Mutex::new(Some(going)), ..Told::default() });
-        set.answer(done(json!({ "folder": "x" })));
+        set.answer(signed());
         let (tell, told) = mpsc::channel();
         let first = set.accounts.sign_in(move |a| tell.send(a.clone()).unwrap()).unwrap();
         // Its page may be had already.
@@ -584,7 +701,7 @@ mod tests {
         assert!(!format!("{:?}", set.accounts.open_again()).contains("accounts.google"), "never the link");
         go.send(()).unwrap();
         let end = set.ended(&told);
-        assert_eq!(end, Account { signed_in: Some(true), enabled: true, ..Account::default() });
+        assert_eq!(end, signed_in());
         assert_eq!(set.env(ENABLED).as_deref(), Some("true"));
         assert_eq!(set.accounts.account().unwrap(), end, "heard: no step asked");
         assert_eq!(set.asked(), ["sign-in"]);
@@ -600,7 +717,7 @@ mod tests {
         let says = vec![json!({ "event": "progress", "doing": "browser", "link": LINK })];
         let set = Set::new("unopened", Told { says, going: Mutex::new(Some(going)), ..Told::default() });
         *lock(&set.opens) = false;
-        set.answer(done(json!({ "folder": "x" })));
+        set.answer(signed());
         let (tell, told) = mpsc::channel();
         set.accounts.sign_in(move |a| tell.send(a.clone()).unwrap()).unwrap();
         assert_eq!(told.recv_timeout(Duration::from_secs(10)).unwrap().failed.unwrap().why, "browser");
@@ -611,7 +728,7 @@ mod tests {
         // Signed in all the same (from a link copied, say): nothing failed.
         lock(&set.accounts.state).failed = Some(Failed { why: "browser".into(), say: BROWSER_WOULDNT.into() });
         go.send(()).unwrap();
-        assert_eq!(set.ended(&told), Account { signed_in: Some(true), enabled: true, ..Account::default() });
+        assert_eq!(set.ended(&told), signed_in());
     }
 
     #[test]
@@ -721,7 +838,7 @@ mod tests {
         let (begun, has_begun) = mpsc::channel();
         let (go, going) = mpsc::channel();
         *lock(&set.steps.held) = Some((begun, going));
-        set.answer(done(json!({ "folder": "x" })));
+        set.answer(signed());
         set.answer(done(json!({ "signed_in": false })));
         thread::scope(|scope| {
             let asking = scope.spawn(|| set.accounts.account().unwrap());
@@ -746,7 +863,9 @@ mod tests {
             ("starting", Account { signed_in: Some(false), signing_in: true, ..Account::default() }),
             ("waiting", Account { signed_in: Some(false), signing_in: true, linked: true, ..Account::default() }),
             ("failed", Account { signed_in: None, failed, ..Account::default() }),
-            ("in", Account { signed_in: Some(true), enabled: true, ..Account::default() }),
+            ("in", signed_in()),
+            ("inPart", Account { not_allowed: vec!["Gmail".into(), "Google Drive".into()], ..signed_in() }),
+            ("replaced", Account { signed_in: Some(false), to_forget: true, enabled: true, ..Account::default() }),
             ("forgotten", Account { signed_in: Some(false), said: Some("Forgotten here, but Google hasn't said it took the access back, so it may still count him as allowed: take that back on your Google Account's Third-party apps & services page (myaccount.google.com/connections).".into()), ..Account::default() }),
         ] {
             assert_eq!(serde_json::to_value(a).unwrap(), samples[name], "{name}");

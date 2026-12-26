@@ -417,11 +417,14 @@ export function parseGoogleClient(v: unknown): GoogleClient | null {
 
 /** How Settings › Google's last rows stand, as `google_account` reports it
  * (the shell's google_account::Account): signed in (null until the brain's
- * status step has said), whether he reads Google as he starts, a sign-in
- * under way and whether it has Google's page, why the last one failed,
- * and what Forget said. */
+ * status step has said), what wasn't allowed him then, by its name, whether
+ * there is a sign-in to forget (an earlier client's, say), whether he reads
+ * Google as he starts, a sign-in under way and whether it has Google's page,
+ * why the last one failed, and what Forget said. */
 export interface GoogleAccount {
   signedIn: boolean | null;
+  notAllowed: string[];
+  toForget: boolean;
   enabled: boolean;
   signingIn: boolean;
   linked: boolean;
@@ -431,8 +434,9 @@ export interface GoogleAccount {
 
 export function parseGoogleAccount(v: unknown): GoogleAccount | null {
   const o = obj(v);
-  if (!o || Object.keys(o).sort().join() !== "enabled,failed,linked,said,signedIn,signingIn") return null;
+  if (!o || Object.keys(o).sort().join() !== "enabled,failed,linked,notAllowed,said,signedIn,signingIn,toForget") return null;
   if (o.signedIn !== null && typeof o.signedIn !== "boolean") return null;
+  if (!Array.isArray(o.notAllowed) || !o.notAllowed.every((x) => typeof x === "string") || typeof o.toForget !== "boolean") return null;
   if (typeof o.enabled !== "boolean" || typeof o.signingIn !== "boolean" || typeof o.linked !== "boolean") return null;
   if (o.said !== null && typeof o.said !== "string") return null;
   let failed: GoogleAccount["failed"] = null;
@@ -441,7 +445,7 @@ export function parseGoogleAccount(v: unknown): GoogleAccount | null {
     if (!f || Object.keys(f).sort().join() !== "say,why" || typeof f.why !== "string" || typeof f.say !== "string") return null;
     failed = { why: f.why, say: f.say };
   }
-  return { signedIn: o.signedIn, enabled: o.enabled, signingIn: o.signingIn, linked: o.linked, failed, said: o.said };
+  return { signedIn: o.signedIn, notAllowed: o.notAllowed, toForget: o.toForget, enabled: o.enabled, signingIn: o.signingIn, linked: o.linked, failed, said: o.said };
 }
 
 export const UPDATE_STAGES = ["idle", "looking", "newest", "found", "fetching", "ready", "waiting", "updating"] as const;

@@ -52,13 +52,20 @@ export const OWN_BRAIN =
   "Google is set up on the computer that runs his brain: there, python scripts/setup.py --google walks you through it, as the README says.";
 export const SIGN_IN_STARTING = "Getting Google's page ready…";
 export const SIGN_IN_WAITING =
-  "A browser opened on Google's page. Choose your account and allow read-only access. This waits five minutes.";
+  "A browser opened on Google's page. Choose your account, and tick every box it shows: what isn't ticked, he can't read. This waits five minutes.";
 export const IF_GOOGLE_REFUSES =
   "If Google warns that the app isn't verified, it's your own client: choose Advanced, then go on. client_user_mismatch means another account than the one that made the client: sign in as that one. invalid_client means the client is gone, as Google deletes one unused for six months: make another. Cancel there leaves this waiting: press Stop, then sign in again.";
 export const LET_HIM_READ =
   "He reads these settings, your client and his parts as he starts: restart his brain for a change to count.";
 export const FORGET_DESC =
   "Google is asked to take back his access, and his tokens here are deleted. Your client stays, so signing in again is one click.";
+/** With no sign-in in use. */
+export const FORGET_EARLIER =
+  "Tokens of a sign-in not in use are still here: one from before you changed the client or the address, or one you stopped. Google is asked to take them back, and they are deleted.";
+/** Google can have ended a sign-in, which only a read then finds. */
+export const SIGN_IN_ENDED = "If he says that Google wants you to sign in again, do it here.";
+export const leftOut = (them: readonly string[]): string =>
+  `He wasn't allowed ${listed(them)}: to change that, sign in again and tick every box on Google's page.`;
 
 export function Google(props: GoogleProps): JSX.Element {
   return (
@@ -283,7 +290,18 @@ function SignIn(props: {
         </Show>
       </Match>
       <Match when={a()?.signedIn === true}>
-        <Row title="Signed in" desc={`As ${props.address ?? "your Google address"}.`} alert={alert()} act="google.signIn" />
+        <Row
+          title="Signed in"
+          desc={`As ${props.address ?? "your Google address"}. ${a()!.notAllowed.length > 0 ? leftOut(a()!.notAllowed) : SIGN_IN_ENDED}`}
+          alert={alert()}
+          act="google.signIn"
+        >
+          <Show when={props.ready}>
+            <Act class="btn btn-secondary" onClick={() => props.signIn()}>
+              Sign in again
+            </Act>
+          </Show>
+        </Row>
       </Match>
       <Match when={props.ready && a() === null && props.unread === null}>
         <Row title="Sign in" desc="Not known yet." />
@@ -320,7 +338,7 @@ function LetHimRead(props: { account: GoogleAccount | null; setEnabled(on: boole
 }
 
 /** Forget his sign-in, once asked, and the client with it if the owner
- * says: greyed until he is signed in, and while he signs in again. */
+ * says: greyed until there is one, and while he signs in again. */
 function Forget(props: { account: GoogleAccount | null; forget: GoogleProps["forget"] }): JSX.Element {
   const [asking, setAsking] = createSignal(false);
   const [forgetting, setForgetting] = createSignal(false);
@@ -332,13 +350,13 @@ function Forget(props: { account: GoogleAccount | null; forget: GoogleProps["for
   };
   return (
     <Show
-      when={props.account?.signedIn === true && !props.account.signingIn}
+      when={(props.account?.signedIn === true || props.account?.toForget === true) && !props.account.signingIn}
       fallback={<Row waiting title="Forget" desc={props.account?.signingIn ? "Once the sign-in ends." : "Once he is signed in."} act="google.forget" />}
     >
       <Show
         when={asking()}
         fallback={
-          <Row title="Forget" desc={FORGET_DESC} act="google.forget">
+          <Row title="Forget" desc={props.account?.signedIn === false ? FORGET_EARLIER : FORGET_DESC} act="google.forget">
             <Act ref={button} class="btn btn-secondary" can={!forgetting()} onClick={() => setAsking(true)}>
               {forgetting() ? "Forgetting…" : "Forget"}
             </Act>

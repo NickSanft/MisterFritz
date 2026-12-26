@@ -564,6 +564,8 @@ function Page(props: { failures: Failures }): JSX.Element {
       setAccountUnread(null);
       failures.clear("google.signIn");
       setAccount(a);
+      // One that came to nothing: he may be signed in as he was before it.
+      if (a.signedIn === null && !a.signingIn) readAccount();
     }));
     unlisten.push(listen<unknown>(UPDATE_STATUS_EVENT, (e) => {
       const u = parseUpdateStatus(e.payload);
@@ -784,14 +786,15 @@ function Page(props: { failures: Failures }): JSX.Element {
     clientUnread: clientUnread(),
     saveClient: async (id, secret, address) => {
       try {
-        const before = client()?.address ?? null;
+        const before = client();
         const c = await setGoogleClient(id, secret, address);
         clientChanges += 1;
         setClientUnread(null);
         if (c) setClient(c);
-        // Signed in is of the address: another isn't known until asked.
+        // Signed in is of the address and the client: another isn't known
+        // until asked.
         accountEvents += 1;
-        if (c && c.address !== before) setAccount((a) => a && { ...a, signedIn: null });
+        if (c && (c.address !== before?.address || c.id !== before?.id)) setAccount((a) => a && { ...a, signedIn: null, notAllowed: [] });
         readAccount();
         return null;
       } catch (e) {
