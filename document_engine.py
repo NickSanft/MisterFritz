@@ -41,6 +41,8 @@ from langchain_core.documents import Document
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
 from langgraph.graph import END, StateGraph, START
+from pypdf import PdfReader
+from pypdf.errors import LimitReachedError
 
 from fritz_utils import CHROMA_DB_PATH, INDEXED_FILES_PATH, CHROMA_COLLECTION_NAME, DOC_FOLDER, FAST_OLLAMA_MODEL, \
     THINKING_OLLAMA_MODEL, refuse_stored_embedders, \
@@ -136,6 +138,21 @@ def get_ocr_reader():
 
 # --- DOCUMENT LOADING FUNCTIONS ---
 
+def _all_but_the_crowded(file_path: str) -> List[Document]:
+    """A PDF's pages, with nothing on each that has more in it than pypdf goes
+    through: a detailed map or drawing is a million lines and more. PyPDFLoader
+    stops at the first, and gives none of the others."""
+    docs = []
+    for number, page in enumerate(PdfReader(file_path).pages):
+        try:
+            text = page.extract_text().strip()
+        except LimitReachedError as e:
+            logger.warning("Page %d of %s is left out: there is too much in it (%s)", number + 1, os.path.basename(file_path), e)
+            text = ""
+        docs.append(Document(page_content=text, metadata={"source": file_path, "page": number}))
+    return docs
+
+
 def load_pdf_with_ocr_fallback(file_path: str) -> Optional[List[Document]]:
     """
     Loads a PDF file. First tries PyPDFLoader for embedded text.
@@ -143,8 +160,10 @@ def load_pdf_with_ocr_fallback(file_path: str) -> Optional[List[Document]]:
     """
     try:
         # Try standard PDF loading first
-        loader = PyPDFLoader(file_path)
-        docs = loader.load()
+        try:
+            docs = PyPDFLoader(file_path).load()
+        except LimitReachedError:
+            docs = _all_but_the_crowded(file_path)
 
         # Check if we got meaningful text
         total_text = "".join([doc.page_content for doc in docs]).strip()

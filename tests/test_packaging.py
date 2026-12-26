@@ -607,8 +607,8 @@ class TestTheParsersAreNotTheVulnerableReleases(unittest.TestCase):
     # package -> (lowest release clearing every CVE that applied to the old
     #             pin, how many unique CVEs that was)
     CLEARED = {
-        "pypdf": ((6, 19, 0), 45),
-        "nltk": ((3, 10, 3), 43),
+        "pypdf": ((7, 2, 0), 45 + 19),
+        "nltk": ((3, 10, 4), 43 + 33),
         "PyNaCl": ((1, 6, 2), 1),
     }
 

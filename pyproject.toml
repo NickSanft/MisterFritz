@@ -30,7 +30,7 @@ dependencies = [
     "davey>=0.1.7,<0.2",
     # discord.py's own HTTP client, and no other use of it: main_discord names
     # its errors to tell a Discord that can't be reached from a refusal.
-    "aiohttp>=3.11",
+    "aiohttp>=3.14.4",
     # Discord voice. 1.6.2 is the first release without CVE-2025-69277, which
     # is introduced=0 — every earlier release is affected. Deliberately above
     # the `PyNaCl<1.6` ceiling discord.py's own voice extra declares; see the
@@ -47,8 +47,8 @@ dependencies = [
     # plan 14 PR 15): the MCP client, driven directly, as langchain-mcp-adapters
     # can't keep the server's stderr out of the brain's log.
     "mcp>=1.30,<2",
-    "langgraph>=1.2.11",          # what langchain 1.4 requires
-    "langgraph-checkpoint-sqlite>=3.1.1",
+    "langgraph>=1.2.14",          # above what langchain 1.4 requires
+    "langgraph-checkpoint-sqlite>=3.1.2",
     # Lower bound: the first INSTALLABLE release whose telemetry client cannot
     # send (1.5.3 was first but is yanked). Upper bound: that is a property of
     # the 1.5 line, checked against it — a 1.6 that revived telemetry would
@@ -64,7 +64,7 @@ dependencies = [
     "httpcore>=1.0,<2",
     # Guild Wars 2 keys sealed at rest (secret_box.py, plan 15). It arrived
     # only through other packages before; declared now that Fritz imports it.
-    "cryptography>=46",
+    "cryptography>=50",
     "beautifulsoup4>=4.14",
     "ddgs>=9.10",
     "pytz>=2025.2",
@@ -104,18 +104,22 @@ dependencies = [
     # ever appears, which is the condition under which this ceiling would have
     # to be revisited.
     #
+    # And CVE-2026-104250, fixed only in 0.24.1: the HTML it makes of a web page
+    # or of what a vision model reads keeps that page's scripts. He has it read
+    # Word and Excel files, and shows nobody any HTML of its making.
+    #
     # Upstream's own reason for moving was CVE-2025-14009, nltk's Downloader
     # unpacking a zip without validating paths. nltk 3.9.3 patched that two
-    # days later, and this lock carries 3.10.3.
+    # days later, and this lock carries 3.10.4.
     #
     # The FLOOR moves for its own reason: CVE-2025-64712, an arbitrary file
     # write from a crafted .msg attachment, is fixed in 0.18.18, and a bare
     # `>=0.18` admitted thirteen releases below that.
     "unstructured>=0.18.21,<0.19",
     "python-docx>=1.2",
-    # 6.19.0 is the lowest release clearing all forty-five CVEs that apply to
-    # 6.4.2, and there is no 6.4.x release after it. See requirements.txt.
-    "pypdf>=6.19",
+    # 7.2.0 is the lowest release clearing the nineteen CVEs that apply to
+    # 6.19.0, and the forty-five to 6.4.2 before it. See requirements.txt.
+    "pypdf>=7.2",
     # pandas is required by unstructured[xlsx], which UnstructuredExcelLoader
     # imports lazily. It is ALSO a nipype dep — do not remove it while purging
     # that chain, or .xlsx ingestion breaks silently at load time.
@@ -150,7 +154,7 @@ dependencies = [
     # codehilite, and without it the highlight extension raises at render time.
     # Neither appears in any plan-era dependency list — they landed later.
     "nh3>=0.3,<0.4",
-    "Pygments>=2.17",
+    "Pygments>=2.20",
     # Pillow is CORE, not an extra. admin_panel._sniff_image_format decodes an
     # upload to prove it really is an image rather than trusting the declared
     # Content-Type — that is the security control on chat image uploads. Without
@@ -159,9 +163,9 @@ dependencies = [
     # reachable from exactly those untrusted bytes.
     # upload: fails closed, but the feature is simply dead. Caught by running
     # the suite in a genuinely core-only venv, where four tests went red.
-    "pillow>=12.3",
+    "pillow>=13",
     # config + observability
-    "python-dotenv>=1.2",
+    "python-dotenv>=1.2.2",
     "prometheus-client>=0.20",
 ]
 
@@ -170,13 +174,13 @@ dependencies = [
 voice = ["coqui-tts>=0.27", "faster-whisper>=1.0"]
 # SDXL image generation (image_generator.py). Pulls torch + CUDA wheels.
 image = [
-    "diffusers>=0.36",
+    "diffusers>=0.38",
     "torch>=2.9",
     "xformers>=0.0.33",
-    "accelerate>=1.12",
-    "safetensors>=0.7",
+    "accelerate>=1.15",
+    "safetensors>=0.8",
     "transformers>=4.57",
-    "pillow>=12.3",
+    "pillow>=13",
 ]
 # Scanned-PDF OCR fallback (document_engine.py).
 #
@@ -189,7 +193,7 @@ image = [
 # Uninstalling it is also a trap: `fitz`'s RECORD lists fitz/__init__.py, so
 # `pip uninstall fitz` DELETES PyMuPDF's shim. Force-reinstall PyMuPDF after.
 # tests/test_packaging.py guards both halves of this.
-ocr = ["easyocr>=1.7", "PyMuPDF>=1.26", "pillow>=12.3"]
+ocr = ["easyocr>=1.7", "PyMuPDF>=1.26", "pillow>=13"]
 telegram = ["python-telegram-bot>=20.0"]
 dev = [
     "pytest>=8.0",

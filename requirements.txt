@@ -9,6 +9,10 @@
 # dev. This file is the pinned closure of those roots. Add a dependency there
 # first, then pin it here.
 #
+# scripts/check_advisories.py says which of these have a hole known by now. One
+# that is mended moves to the first line of versions without it, at its last
+# fix; one that can't be is looked at there, and says why it isn't ours.
+#
 # This was a raw `pip freeze` carrying a 2016-era neuroimaging stack. Removed:
 # the whole fitz -> nipype chain (nibabel, nipype, pyxnat, traits, prov, rdflib,
 # simplejson, configobj, configparser, acres, ci-info, etelemetry, looseversion,
@@ -42,17 +46,17 @@
 #              render time and every chat reply 500s.
 
 absl-py==2.3.1
-accelerate==1.12.0
+accelerate==1.15.0
 aiohappyeyeballs==2.6.1
 # 3.14.x, not 3.13.x: fourteen advisories are fixed only there, including a
 # heap read in the C HTTP parser (GHSA-cq5v-8q36-5273) on exactly the path
 # discord.py runs the gateway over. discord.py 2.7.1 allows aiohttp<4.
-aiohttp==3.14.3
+aiohttp==3.14.5
 aiosignal==1.4.0
 aiosqlite==0.22.0
 annotated-types==0.7.0
 anyascii==0.3.3
-anyio==4.12.0
+anyio==4.14.2
 attrs==25.4.0
 audioop-lts==0.2.2; python_version >= "3.13"
 audioread==3.1.0
@@ -62,7 +66,7 @@ bcrypt==5.0.0
 beautifulsoup4==4.14.3
 build==1.3.0
 cachetools==6.2.3
-certifi==2025.11.12
+certifi==2026.11.20
 cffi==2.0.0
 charset-normalizer==3.4.4
 # 1.5.9, with the floor in pyproject at 1.5.4, for one reason beyond currency.
@@ -121,7 +125,7 @@ contourpy==1.3.3
 coqpit-config==0.2.2
 coqui-tts==0.27.3
 coqui-tts-trainer==0.3.2
-cryptography==46.0.3
+cryptography==50.0.2
 cycler==0.12.1
 dataclasses-json==0.6.7
 dateparser==1.1.8
@@ -139,7 +143,7 @@ decorator==5.2.1
 # New with nltk 3.10.3, and not incidental: the Downloader parses a remote XML
 # index, and parsing it defensively is part of how CVE-2026-33236 was closed.
 defusedxml==0.7.1
-diffusers==0.36.0
+diffusers==0.38.0
 discord.py==2.7.1
 docopt==0.6.2
 durationpy==0.10
@@ -149,12 +153,12 @@ emoji==2.15.0
 encodec==0.1.1
 et_xmlfile==2.0.0
 fake-useragent==2.2.0
-filelock==3.20.0
+filelock==4.3.3
 filetype==1.2.0
 flatbuffers==25.9.23
 fonttools==4.61.1
 frozenlist==1.8.0
-fsspec==2025.12.0
+fsspec==2026.6.0
 google-auth==2.41.1
 googleapis-common-protos==1.72.0
 greenlet==3.3.0
@@ -173,7 +177,7 @@ httpx==0.28.1
 httpx-sse==0.4.3
 huggingface-hub==0.36.0
 humanfriendly==10.0
-idna==3.11
+idna==3.15
 ImageIO==2.37.2
 importlib_metadata==8.7.0
 importlib_resources==6.5.2
@@ -195,10 +199,8 @@ kubernetes==36.0.3
 langchain==1.4.3
 langchain-chroma==1.1.0
 # A transitive of langchain-community, with no import site here. 1.0.8 puts
-# GHSA-3644-q5cj-c5c7 (LangSmith prompt pull) behind us for THIS package. The
-# same advisory also names langsmith, which is pinned below at 0.4.59 and
-# inside its range: nothing here imports langsmith either, and moving it pulls
-# in httpx2 and three more rows, so a scanner will keep flagging that one.
+# GHSA-3644-q5cj-c5c7 (LangSmith prompt pull) behind us, and so does langsmith
+# below, which the same advisory names and nothing here imports either.
 langchain-classic==1.0.8
 # SUNSET upstream as of 0.4.2 — see github.com/langchain-ai/langchain-community
 # issue 674. document_engine.py:27-34 is the only consumer: five loaders plus
@@ -211,45 +213,51 @@ langchain-ollama==1.1.0
 langchain-protocol==0.0.19
 langchain-text-splitters==1.1.2
 langdetect==1.0.9
-langgraph==1.2.12
+langgraph==1.2.25
 # 4.x hardened the msgpack/lc:2 revival path. Verified against a copy of a real
 # fritz.db: all 28 existing checkpoints across both threads still revive, with
 # the same messages and no new warnings. The checkpoints/writes schema is
 # byte-identical to 3.0.1's, so migrate_db.py needs no change FOR THIS BUMP.
 # (Its hand-rolled DDL has a separate, older problem: see the task filed about
 # the `writes` table's column names.)
-langgraph-checkpoint==4.2.0
-langgraph-checkpoint-sqlite==3.1.1
+# 4.3.1 is what langgraph-checkpoint-sqlite 3.1.3 asks for, and that one adds a
+# column to `writes`, task_path, to a table there already too. Passed between
+# the old pair and this one four times over, a conversation stays whole both
+# ways, so going back works. Nothing here copies those tables by position.
+langgraph-checkpoint==4.3.1
+langgraph-checkpoint-sqlite==3.1.3
 # Moves WITH langgraph, always: prebuilt declares no langgraph floor (it would
 # be circular), so pip will happily pair a prebuilt that imports a name the
 # pinned langgraph does not have, and the agent then fails at import. 1.0.9
 # against langgraph 1.0.x was exactly that. If either moves, import the agent
 # before trusting the resolve.
-langgraph-prebuilt==1.1.0
-langgraph-sdk==0.4.5
-langsmith==0.4.59
+langgraph-prebuilt==1.1.3
+langgraph-sdk==0.4.14
+langsmith==0.8.18
 lazy_loader==0.4
 librosa==0.11.0
 llvmlite==0.46.0
-lxml==6.0.2
+lxml==6.1.3
 Markdown==3.10
 markdown-it-py==4.0.0
 MarkupSafe==3.0.3
-marshmallow==3.26.1
+marshmallow==3.26.2
 matplotlib==3.10.8
 mdurl==0.1.2
 mmh3==5.2.0
 monotonic-alignment-search==0.2.1
 more-itertools==10.8.0
 mpmath==1.3.0
-msgpack==1.1.2
+msgpack==1.2.4
 msoffcrypto-tool==5.4.2
-multidict==6.7.0
+multidict==6.9.1
 mypy_extensions==1.1.0
 networkx==3.6.1
 ninja==1.13.0
-# 3.9.2 → 3.10.3. Forty-three unique CVEs apply to 3.9.2 and every one of
-# them is fixed by 3.10.3. Counted by walking OSV's introduced/fixed events
+# 3.9.2 → 3.10.3 → 3.10.4. Forty-three unique CVEs apply to 3.9.2 and every one
+# of them is fixed by 3.10.3; 3.10.4 fixes 33 found since, and on Linux and a
+# Mac reads no corpora that other accounts could have changed (README,
+# AUTO_DOWNLOAD_NLTK). Counted by walking OSV's introduced/fixed events
 # against the pinned version and deduplicating by CVE: OSV's own version filter
 # returns every advisory for a package whatever version you ask about, and it
 # lists the same CVE several times under GHSA and PYSEC ids.
@@ -264,43 +272,46 @@ ninja==1.13.0
 # nltk is not imported anywhere in this repo. It arrives under `unstructured`,
 # which the Word and Excel loaders use, and it is `unstructured` that reaches
 # for the corpora — see AUTO_DOWNLOAD_NLTK in .env.example.
-nltk==3.10.3
+nltk==3.10.4
 num2words==0.5.14
 numba==0.63.1
 numpy==2.3.5
-oauthlib==3.3.1
+oauthlib==4.0.1
 olefile==0.47
 ollama==0.6.3
 onnxruntime==1.23.2
 opencv-python-headless==4.13.0.92
 openpyxl==3.1.5
-opentelemetry-api==1.39.1
-opentelemetry-exporter-otlp-proto-common==1.39.1
-opentelemetry-exporter-otlp-proto-grpc==1.39.1
-opentelemetry-proto==1.39.1
-opentelemetry-sdk==1.39.1
-opentelemetry-semantic-conventions==0.60b1
-orjson==3.11.5
+opentelemetry-api==1.45.3
+opentelemetry-exporter-otlp-common==0.66b3
+opentelemetry-exporter-otlp-proto-common==1.45.3
+opentelemetry-exporter-otlp-proto-grpc==1.45.3
+opentelemetry-proto==1.45.3
+opentelemetry-sdk==1.45.3
+opentelemetry-semantic-conventions==0.66b3
+# The last of 3.11, on purpose: 3.12 and 3.13 are open to all that 3.11.9 is,
+# and to one thing more. Look at both again when a release mends them.
+orjson==3.11.9
 ormsgpack==1.12.0
 overrides==7.7.0
 packaging==25.0
 pandas==2.3.3
-pillow==12.3.0
+pillow==13.0.0
 platformdirs==4.5.1
 pooch==1.8.2
 primp==0.15.0
 propcache==0.4.1
-protobuf==6.33.2
+protobuf==6.33.6
 psutil==7.1.3
-pyasn1==0.6.1
+pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pybase64==1.4.3
 pyclipper==1.4.0
 pycparser==2.23
 pydantic==2.12.5
-pydantic-settings==2.12.0
+pydantic-settings==2.14.2
 pydantic_core==2.41.5
-Pygments==2.19.2
+Pygments==2.20.0
 PyMuPDF==1.26.7
 # 1.6.1 → 1.6.2, and ABOVE the ceiling discord.py declares, deliberately.
 #
@@ -325,12 +336,16 @@ pyparsing==3.3.0
 # way as nltk above. There is no release in the 6.4.x line after 6.4.2, so this
 # cannot be taken as a patch bump.
 #
+# 7.2.0 clears the 19 found in 6.19.0 since. 7 goes through two million numbers
+# and commands of a page and no more, and PyPDFLoader gives up a whole PDF for
+# one such page: document_engine._all_but_the_crowded reads the others.
+#
 # The cluster is homogeneous and reads like a fuzzing campaign against
 # malformed PDFs: infinite loops on unterminated inline images, unbounded
 # allocation on crafted cross-reference tables, recursion limits. Which is the
 # shape that matters here, because document_engine feeds this parser whatever
 # turns up in the watched folder — see DOC_MAX_FILE_MB.
-pypdf==6.19.0
+pypdf==7.2.0
 PyPika==0.48.9
 pyproject_hooks==1.2.0
 pyreadline3==3.5.4
@@ -339,7 +354,7 @@ python-bidi==0.6.7
 python-crfsuite==0.9.12
 python-dateutil==2.9.0.post0
 python-docx==1.2.0
-python-dotenv==1.2.1
+python-dotenv==1.2.2
 python-iso639==2025.11.16
 python-magic==0.4.27
 python-oxmsg==0.0.2
@@ -348,13 +363,13 @@ PyYAML==6.0.3
 RapidFuzz==3.14.3
 referencing==0.37.0
 regex==2025.11.3
-requests==2.32.5
+requests==2.33.1
 requests-oauthlib==2.0.0
 requests-toolbelt==1.0.0
 rich==14.2.0
 rpds-py==0.30.0
 rsa==4.9.1
-safetensors==0.7.0
+safetensors==0.8.0
 scikit-image==0.26.0
 scikit-learn==1.8.0
 scipy==1.16.3
@@ -363,7 +378,7 @@ shapely==2.1.2
 shellingham==1.5.4
 six==1.17.0
 soundfile==0.13.1
-soupsieve==2.8
+soupsieve==4.0.1
 soxr==1.0.0
 SQLAlchemy==2.0.45
 sqlite-vec==0.1.6
@@ -400,12 +415,12 @@ uuid_utils==0.12.0
 uvicorn==0.38.0
 webencodings==0.5.1
 websocket-client==1.9.0
-websockets==15.0.1         # langgraph-sdk 0.4.5 requires it; declared core since plan 14 P0 (uvicorn serves /companion with it)
-Werkzeug==3.1.4
+websockets==15.0.1         # langgraph-sdk requires it; declared core since plan 14 P0 (uvicorn serves /companion with it)
+Werkzeug==3.1.9
 wrapt==2.0.1
 xformers==0.0.33.post2
 xxhash==3.6.0
-yarl==1.22.0
+yarl==1.25.1
 zipp==3.23.0
 watchdog==6.0.0
 pydub==0.25.1

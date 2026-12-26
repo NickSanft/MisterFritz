@@ -24,6 +24,8 @@ import tempfile
 import unittest.mock
 from unittest.mock import MagicMock, patch
 
+import pypdf
+
 
 def _threads_for_readers(max_workers, mp_context):
     """In place of ProcessPoolExecutor: in this process, where the stubs are."""
@@ -498,6 +500,64 @@ class TestTheParsersAreNotHandedUnboundedInput(unittest.TestCase):
         removed rather than tuned, which would leave nothing."""
         import fritz_utils
         self.assertGreaterEqual(fritz_utils.DOC_MAX_FILE_MB, 50)
+
+
+class TestAPageWithTooMuchInIt(unittest.TestCase):
+    """pypdf 7 reads two million numbers and commands of a page and no more,
+    which a detailed map has, and PyPDFLoader then gives nothing of the PDF."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        limit = pypdf.apply_configuration(stream_parsing_work_maximum_count=500)
+        limit.__enter__()
+        self.addCleanup(limit.__exit__, None, None, None)
+
+    def _pdf(self, *pages: str) -> str:
+        """A PDF with these words on its pages: "map" has a thousand lines
+        drawn there too. (pypdf passes over a page without a word on it.)"""
+        objects = ["<</Type/Catalog/Pages 2 0 R>>",
+                   f"<</Type/Pages/Count {len(pages)}/Kids[{' '.join(f'{4 + 2 * n} 0 R' for n in range(len(pages)))}]>>",
+                   "<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>"]
+        for n, words in enumerate(pages):
+            drawn = f"BT /F1 12 Tf 72 720 Td ({words}) Tj ET" + " 0 0 m 9 9 l S" * 1000 * (words == "map")
+            objects += [f"<</Type/Page/Parent 2 0 R/MediaBox[0 0 612 792]/Contents {5 + 2 * n} 0 R/Resources<</Font<</F1 3 0 R>>>>>>",
+                        f"<</Length {len(drawn)}>>stream\n{drawn}\nendstream"]
+        out, places = "%PDF-1.7\n", []
+        for number, body in enumerate(objects, 1):
+            places.append(len(out))
+            out += f"{number} 0 obj{body}endobj\n"
+        table = "".join(f"{place:010} 00000 n \n" for place in places)
+        out += (f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n{table}"
+                f"trailer<</Size {len(objects) + 1}/Root 1 0 R>>\nstartxref\n{len(out)}\n%%EOF")
+        path = self.tmp / "atlas.pdf"
+        path.write_bytes(out.encode("latin-1"))
+        return str(path)
+
+    FIRST, LAST = "The butler keeps the keys to the cellar.", "The spoons are counted on Fridays."
+
+    def test_the_others_are_read(self):
+        path = self._pdf(self.FIRST, "map", self.LAST)
+        with self.assertRaises(pypdf.errors.LimitReachedError):
+            document_engine.PyPDFLoader(path).load()
+        with self.assertLogs("document_engine", "WARNING") as said:
+            docs = document_engine.load_document_by_extension(path)
+        self.assertEqual([(d.page_content, d.metadata["page"], d.metadata["source"]) for d in docs],
+                         [(self.FIRST, 0, path), ("", 1, path), (self.LAST, 2, path)])
+        [line] = said.output
+        self.assertIn("Page 2 of atlas.pdf is left out", line)
+
+    def test_one_without_such_a_page_is_read_as_ever(self):
+        path = self._pdf(self.FIRST, self.LAST)
+        with patch.object(document_engine, "_all_but_the_crowded", side_effect=AssertionError):
+            docs = document_engine.load_document_by_extension(path)
+        self.assertEqual([(d.page_content, d.metadata["page"]) for d in docs], [(self.FIRST, 0), (self.LAST, 1)])
+
+    def test_one_that_is_no_pdf_still_couldnt_be_read(self):
+        path = self.tmp / "junk.pdf"
+        path.write_bytes(b"%PDF-1.7 and nothing more")
+        with self.assertLogs("document_engine", "WARNING"):
+            self.assertIsNone(document_engine.load_document_by_extension(str(path)))
 
 
 class TestAFileThatWasntReadIsTriedAgain(unittest.TestCase):

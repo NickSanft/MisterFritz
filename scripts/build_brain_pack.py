@@ -132,7 +132,8 @@ Lib\site-packages\win32\lib
 
 # Packages that mention the GPL or the LGPL, or are partly under them, and
 # what a look at that version found. One that isn't here stops the build.
-# davey's is here for what its parts ask: to say where their source is.
+# davey's and orjson's are here for what their parts ask: to say where their
+# source is.
 _NAMED = "Its licence text only names the GPL: no part of it is under it."
 LOOKED_AT = {
     "aiohappyeyeballs==2.6.1": _NAMED,
@@ -141,13 +142,15 @@ LOOKED_AT = {
               "The source is at https://crates.io/crates/hpke-rs/0.6.1."),
     "et-xmlfile==2.0.0": _NAMED,
     "grpcio==1.76.0": _NAMED,
-    "lxml==6.0.2": ("Its build for Windows has GNU libiconv 1.17 in it, which is under the LGPL 2.1 or later "
+    "lxml==6.1.3": ("Its build for Windows has GNU libiconv 1.17 in it, which is under the LGPL 2.1 or later "
              "(the text is below, under pywin32). The sources are at https://ftp.gnu.org/gnu/libiconv/ "
              "and https://github.com/lxml/lxml. The GPL test.py it speaks of isn't here."),
     "numpy==2.3.5": ("Its OpenBLAS has parts of GCC's runtime in it, which are under the GPL with the exception "
               "that lets any program carry them."),
     "onnxruntime==1.23.2": _NAMED,
-    "pillow==12.3.0": ("FreeType, which is in it, is used under the FreeType licence and not the GPL. Of XZ Utils "
+    "orjson==3.11.9": ("Part of it is under the Mozilla Public License 2.0, whose text only names the GPL. It is "
+                       "unchanged, and its source is at https://github.com/ijl/orjson/tree/3.11.9."),
+    "pillow==13.0.0": ("FreeType, which is in it, is used under the FreeType licence and not the GPL. Of XZ Utils "
                "it has only liblzma, which isn't under the GPL."),
     "pywin32==312": "adodbapi, its one part under the LGPL, isn't here.",
     "typing-extensions==4.15.0": _NAMED,

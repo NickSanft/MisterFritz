@@ -276,7 +276,8 @@ pip install torch==2.9.1 torchvision==0.24.1 torchaudio==2.9.1 --index-url https
 
 On a Mac, `image` can't be installed, nor `all`, which has it: xformers has no
 build for one. PyTorch has none for an Intel Mac, so `voice` and `ocr` need
-Apple silicon there.
+Apple silicon there. Nor has cryptography, which he can't do without: on an
+Intel Mac pip builds it, for which it needs Rust and OpenSSL.
 
 Without an extra its feature is unavailable, and nothing else is: he offers no
 pictures, `/gen` tells whoever asks what it takes, and scanned-PDF OCR is
@@ -504,7 +505,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `DOC_FOLDER` | `./input` | Directory watched for RAG documents |
 | `DOCUMENTS_SHARED` | `false` | Whether everybody who can talk to him may have those documents searched, or you alone (`ROOT_USER`, by any account linked to it). Shared, whoever asks may be told what is in them, on Discord too. Not shared, `/lore` in a server is answered for your eyes only, and refuses everybody else; what you ask him yourself in a channel he still answers there, but not in the same turn as reading a page, or with somebody else's message (a reply to it, or *Ask Fritz about this*): that could have been written to have him read them out. |
 | `DOC_MAX_FILE_MB` | `100` | Largest file the watched folder will hand to a document parser. The parsers are the only place Fritz reads a format he did not write, and pypdf's advisory history is almost entirely malformed-input denial of service — so this bounds what an unknown document can make one allocate. An over-sized file is skipped and logged, and is **not** recorded as indexed, so shrinking it is enough to have it picked up. It does not stop a small crafted file from sending a parser into a loop. |
-| `AUTO_DOWNLOAD_NLTK` | unset (`unstructured` treats that as true) | Read by `unstructured`, not by Fritz. Importing its tokenizer downloads two nltk corpora, so ingesting one `.docx` reaches the network. The Docker image bakes the corpora and sets this to `false`. Set it `false` natively only if you already have `punkt_tab` and `averaged_perceptron_tagger_eng` — without them, ingesting a `.docx` or `.xlsx` raises `LookupError`. |
+| `AUTO_DOWNLOAD_NLTK` | unset (`unstructured` treats that as true) | Read by `unstructured`, not by Fritz. Importing its tokenizer downloads two nltk corpora, so ingesting one `.docx` reaches the network. The Docker image bakes the corpora and sets this to `false`. Set it `false` natively only if you already have `punkt_tab` and `averaged_perceptron_tagger_eng` — without them, ingesting a `.docx` or `.xlsx` raises `LookupError`. So it does, since nltk 3.10.4, on Linux or a Mac where other accounts can write to the folder they are in: the log says *Refused, writable by other accounts*, and `chmod -R go-w ~/nltk_data` mends it. |
 | `CHROMA_DB_PATH` | `./chroma_store` | ChromaDB persistence path. Treat it as code rather than data: Chroma builds an embedding function named in a collection's own schema and calls it on every write, so a store from somewhere else can decide where your text is sent. Fritz refuses one that names an embedder. |
 | `CHROMA_COLLECTION_NAME` | `word_docs_rag` | Collection holding the document index. |
 | `ANONYMIZED_TELEMETRY` | `FALSE` (set in `.env.example`) | Chroma's own product telemetry, read by Chroma directly. The pinned chromadb cannot send anything — its telemetry client is a no-op and the `posthog` dependency is gone — so this matters only if you pin an older one yourself. |
