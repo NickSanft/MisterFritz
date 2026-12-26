@@ -827,12 +827,24 @@ class TestWhatIsTakenAwayIsForgotten(_RealFolder):
             self.soon({self.named("a.txt"): "new words", self.named("b.txt"): "and more"})
 
 
+class TestWhyItFailedIsForTheLog(unittest.TestCase):
+    def test_whoever_asked_is_shown_no_path_of_this_pc(self):
+        """Ollama may name the model's file, in its owner's folder."""
+        why = "unable to load model: C:\\Users\\somebody\\.ollama\\models\\blobs\\sha256-1"
+        for opened, streamed in ((document_engine._CantEmbed(why), None), (None, RuntimeError(why))):
+            with self.subTest(opened=opened), patch.object(document_engine, "_opened", side_effect=opened), \
+                    patch.object(document_engine, "app") as app, self.assertLogs("document_engine", "WARNING") as logged:
+                app.stream.side_effect = streamed
+                self.assertEqual(document_engine.query_documents("The gate?"), document_engine.COULD_NOT_LOOK)
+            self.assertIn("somebody", logged.output[0])
+
+
 class TestADocumentThatFailedHasAnotherTry(_RealFolder):
     def test_with_ollama_away_at_the_first_search_the_next_one_finds_it(self):
         self.write("will.txt", "the house goes to Ann")
         self.away = True
         with self.assertLogs("document_engine", "WARNING"):
-            self.assertIn("Ollama is away", document_engine.query_documents("Who has the house?"))
+            self.assertEqual(document_engine.query_documents("Who has the house?"), document_engine.COULD_NOT_LOOK)
             self.assertEqual(document_engine.query_documents("Who has the house?", include_sources=True),
                              {"error": "Ollama is away"})
         self.readers.assert_not_called()           # nothing is read for it

@@ -613,6 +613,11 @@ def _exec_denied_reason(user_id: str) -> Optional[str]:
     )
 
 
+def may_run_programs(user_id: str) -> bool:
+    """Whether execute_command would run any for `user_id`, a turn's own."""
+    return bool(EXEC_ALLOWED_COMMANDS) and _exec_denied_reason(user_id) is None
+
+
 def _is_rooted(path: str) -> bool:
     """True if `path` is anchored somewhere other than the current directory.
 

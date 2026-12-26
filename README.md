@@ -61,7 +61,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/health` | Show system health and metrics, and whether he would be heard in a voice channel *(ephemeral — only you see it)* |
 | `/help` | What he can do, with the commands that are yours to use (Guild Wars 2's once you have registered a key). Press one to have it put in your message box |
 | `/about` | His version, his models and where your data is |
-| `/workspace enable` | Create a sandboxed workspace and turn on file tools for yourself |
+| `/workspace enable` | Create a sandboxed workspace and turn on file tools for yourself. Where on the PC it is, admins alone are told |
 | `/workspace disable` / `status` | Manage your workspace |
 | `/workspace set <path>` | (Admin only) Register an arbitrary host path as your workspace |
 | `/forget memories` / `conversation` / `schedules` / `all` | Delete stored data Fritz has about you |

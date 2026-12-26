@@ -698,10 +698,11 @@ def analyze_image(config: RunnableConfig, question: str = "What is in this image
 
             return _ask_of_pictures(encoded_images, question)
         except Exception as e:
-            # time_tool already recorded the error; squash it into a user-facing string.
-            error_msg = f"Error analyzing image: {str(e)}"
-            logger.warning(error_msg)
-            return error_msg
+            # In the log alone: Ollama's own words may name a path on this PC,
+            # and what is returned he may repeat to whoever asked.
+            METRICS.record_error("analyze_image", e)
+            logger.warning("Error analyzing image: %s", e)
+            return "The images couldn't be looked at just now."
 
 
 # ── Skill auto-loader ─────────────────────────────────────────────────────────

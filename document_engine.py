@@ -74,6 +74,9 @@ MOST_TRIES = 30
 WAITS_FOR_IT = 60.0
 STILL_READING = ("I am still reading the documents that are new here, and answer from none of them until I am "
                  "through. Ask me again in a few minutes.")
+# Why is in the log alone: /lore shows this as it is, and Ollama's own words
+# may name a path on this PC.
+COULD_NOT_LOOK = "I could not look through the documents just now. My log says why."
 
 # --- GLOBAL VARS ---
 # Changed from GLOBAL_RETRIEVER to GLOBAL_VECTORSTORE to allow add/delete operations
@@ -1026,7 +1029,7 @@ def query_documents(user_input: str, include_sources: bool = False):
     except _CantEmbed as e:
         METRICS.record_error("document_engine.query", e)
         logger.warning("Query error: %s", e)
-        return f"Error: {e}" if not include_sources else {"error": str(e)}
+        return COULD_NOT_LOOK if not include_sources else {"error": str(e)}
     except _StillReading:
         return STILL_READING if not include_sources else {"error": STILL_READING}
 
@@ -1040,7 +1043,7 @@ def query_documents(user_input: str, include_sources: bool = False):
     except Exception as e:
         METRICS.record_error("document_engine.query", e)
         logger.warning("Query error: %s", e)
-        return f"Error: {e}" if not include_sources else {"error": str(e)}
+        return COULD_NOT_LOOK if not include_sources else {"error": str(e)}
 
     # Extract final generation
     final_answer = final_state.get("generation", "No answer generated.")

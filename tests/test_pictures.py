@@ -240,6 +240,14 @@ class TestLookingOnceMore(Pictures):
             self.assertIn("Could not read", self.ask(self.broken()))
         self.model.assert_not_called()
 
+    def test_why_it_failed_is_for_the_log(self):
+        """Ollama may name the model's file, in its owner's folder, and he
+        repeats to whoever asked what he is told."""
+        self.model.side_effect = RuntimeError("unable to load model: C:\\Users\\somebody\\.ollama\\models\\blobs\\sha256-1")
+        with self.assertLogs("agent_tools", "WARNING") as logged:
+            self.assertEqual(self.ask(self.picture()), "The images couldn't be looked at just now.")
+        self.assertIn("somebody", logged.output[-1])
+
 
 class TestHowHeIsTold(unittest.TestCase):
     def told(self, count, seen, unseen=(), no_eyes=False) -> list[str]:

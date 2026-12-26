@@ -10,6 +10,7 @@ a fake Interaction object. That sidesteps the need for a live Discord client.
 """
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import sqlite3
@@ -25,6 +26,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 # / image_generator / tts. All are stubbed in tests/conftest.py.
 
 import discord  # noqa: E402
+import file_tools  # noqa: E402
 import fritz_utils  # noqa: E402
 import gw2_client  # noqa: E402
 import gw2_store  # noqa: E402
@@ -537,9 +539,53 @@ class TestWorkspaceEnableOpenToAll(unittest.IsolatedAsyncioTestCase):
             await cog.workspace_enable.callback(cog, interaction)
         enable_mock.assert_called_once_with(FAKE_IDENTITY)
         interaction.response.send_message.assert_called_once()
-        # Confirm the response is ephemeral (workspace path is sensitive).
         _, kwargs = interaction.response.send_message.call_args
         self.assertTrue(kwargs.get("ephemeral"))
+
+    HOST = "C:\\Users\\somebody\\fritz\\workspaces\\discord-424242"
+
+    async def said(self, command: str, **admins) -> str:
+        cog, interaction = _make_cog(), _fake_interaction("someone")
+        with _patch_admins(**admins), \
+             unittest.mock.patch("bot_commands.workspace_store.enable_sandboxed", return_value=self.HOST), \
+             unittest.mock.patch("bot_commands.workspace_store.get", return_value=self.HOST):
+            await getattr(cog, command).callback(cog, interaction)
+        [sent] = interaction.response.send_message.call_args_list
+        self.assertTrue(sent.kwargs["ephemeral"])
+        return sent.args[0]
+
+    async def test_a_strangers_answer_holds_no_path_of_this_pc(self):
+        """It has its owner's Windows name in it, and they can't go there."""
+        for command in ("workspace_enable", "workspace_status"):
+            said = await self.said(command)
+            for secret in ("somebody", "C:\\", "workspaces"):
+                self.assertNotIn(secret, said, command)
+            self.assertIn("a folder of your own", said)
+        said = await self.said("workspace_enable")
+        self.assertIn("attach a short text file", said)
+        self.assertNotIn("run programs", said)
+
+    async def test_an_admins_does_and_so_does_one_linked_to_an_admin(self):
+        for links, admins in (({}, {"root": FAKE_IDENTITY}), ({}, {"extras": (FAKE_IDENTITY,)}),
+                              ({FAKE_IDENTITY: "web-owner"}, {"root": "web-owner"})):
+            with self.subTest(admins=admins), patch.dict(fritz_utils.IDENTITY_LINKS, links):
+                said = await self.said("workspace_enable", **admins)
+                self.assertIn(f"`{self.HOST}`", said)
+                self.assertIn("run programs", said)
+                self.assertIn(f"`{self.HOST}`", await self.said("workspace_status", **admins))
+
+    async def test_programs_are_named_only_where_they_may_be_run(self):
+        """As file_tools has it, for whom his conversation is."""
+        with patch.object(file_tools, "EXEC_REQUIRE_ADMIN", False):
+            self.assertIn("run programs", await self.said("workspace_enable"))
+            with patch.object(file_tools, "EXEC_ALLOWED_COMMANDS", frozenset()):
+                self.assertNotIn("run programs", await self.said("workspace_enable", root=FAKE_IDENTITY))
+        # An admin by the account they type from alone, whose conversation is
+        # another's, runs none; but /workspace set, which names paths, is theirs.
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {FAKE_IDENTITY: "web-somebody"}):
+            said = await self.said("workspace_enable", root=FAKE_IDENTITY)
+        self.assertNotIn("run programs", said)
+        self.assertIn(self.HOST, said)
 
     async def test_anyone_can_disable_their_workspace(self):
         cog = _make_cog()
@@ -1849,6 +1895,17 @@ class TestAnIncompleteExportSaysSo(unittest.IsolatedAsyncioTestCase):
     COMPLETE = {"user_id": "discord-1", "display_name": "Nick", "memories": [],
                 "schedules": [], "conversation_checkpoint_count": 0,
                 "workspace_path": None, "relays": {}, "failed": []}
+
+    async def test_their_workspace_is_in_it_and_where_it_is_for_admins_alone(self):
+        kept = dict(self.COMPLETE, workspace_path="C:\\Users\\somebody\\workspaces\\discord-424242")
+        with _patch_admins():
+            theirs = json.loads((await self._export(dict(kept))).kwargs["file"].fp.read())
+        self.assertEqual(theirs, dict(kept, workspace_path="a folder of your own on the PC I run on"))
+        with _patch_admins(root=FAKE_IDENTITY):
+            self.assertEqual(json.loads((await self._export(dict(kept))).kwargs["file"].fp.read()), kept)
+        with _patch_admins():
+            none = json.loads((await self._export(dict(self.COMPLETE))).kwargs["file"].fp.read())
+        self.assertIsNone(none["workspace_path"])
 
     async def _export(self, data):
         cog = _make_cog()

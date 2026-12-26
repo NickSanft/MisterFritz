@@ -26,6 +26,7 @@ import discord_status
 import discord_turns
 import discord_voice
 from discord_answers import linked, say
+import file_tools
 import fritz_utils
 from fritz_utils import (
     FAST_OLLAMA_MODEL,
@@ -425,6 +426,19 @@ async def _require_admin(interaction: discord.Interaction) -> bool:
         "You do not have permission to use this command.", ephemeral=True
     )
     return False
+
+
+# A workspace, to those who aren't told where on this PC it is.
+_SOMEWHERE_HERE = "a folder of your own on the PC I run on"
+
+
+def _shown_paths(interaction: discord.Interaction) -> bool:
+    """Whether they may see where something is on this PC: his admins, by the
+    account they type from or by whom it is linked to. A path has the name of
+    the owner's Windows account in it."""
+    typed = canonical_user_id("discord", interaction.user.id)
+    return (fritz_utils.is_admin(typed, display_name=interaction.user.name)
+            or fritz_utils.is_admin(fritz_utils.resolve_identity(typed)))
 
 
 # ── Guild Wars 2 (plans/15-guild-wars-2.md, G4) ───────────────────────────────
@@ -1505,6 +1519,8 @@ class FritzCommands(commands.Cog):
         user_id = _identity(interaction)
         await interaction.response.defer(ephemeral=True, thinking=True)
         data = await run_blocking(privacy.export_user_data, user_id, self.schedule_manager)
+        if data.get("workspace_path") and not _shown_paths(interaction):
+            data["workspace_path"] = _SOMEWHERE_HERE
         # ensure_ascii=False: relayed bodies are whatever people typed, and an
         # emoji escaped as \ud83d\ude00 is three times its UTF-8 size.
         payload = json.dumps(data, indent=2, default=str, ensure_ascii=False).encode("utf-8")
@@ -1932,7 +1948,8 @@ class FritzCommands(commands.Cog):
         current = workspace_store.get(author)
         if current:
             await interaction.response.send_message(
-                f"Your workspace: `{current}`", ephemeral=True
+                f"Your workspace: `{current}`" if _shown_paths(interaction) else
+                f"You have a workspace, {_SOMEWHERE_HERE}. Ask me what is in it.", ephemeral=True
             )
         else:
             await interaction.response.send_message(
@@ -1952,12 +1969,15 @@ class FritzCommands(commands.Cog):
         except Exception as e:
             await _reply_error(interaction, "discord_commands.workspace_enable", e)
             return
-        await interaction.response.send_message(
-            f"✅ Workspace ready at `{path}`.\n"
-            "File tools (read, write, edit, search, list, run) are now active in "
-            "your conversations. Drop files in that directory to give Fritz access.",
-            ephemeral=True,
-        )
+        runs = file_tools.may_run_programs(fritz_utils.resolve_identity(author))
+        can = ("In your conversations I can now list, read, write, change and search files there"
+               f"{', and run programs' if runs else ''}. ")
+        if _shown_paths(interaction):
+            said = f"✅ Workspace ready at `{path}`, on the PC I run on. {can}What you put in that folder, I can reach."
+        else:
+            said = (f"✅ Your workspace is ready: {_SOMEWHERE_HERE}. {can}To put one there, ask me to write it, "
+                    "or attach a short text file and ask me to keep it there.")
+        await interaction.response.send_message(said, ephemeral=True)
 
     @workspace.command(name="disable", description="Forget your workspace (files on disk are kept)")
     async def workspace_disable(self, interaction: discord.Interaction):
