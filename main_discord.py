@@ -60,7 +60,7 @@ import relay_format
 import relay_router
 import relay_service
 import relay_store
-from scheduler import ScheduleManager, may_write_in
+from scheduler import ScheduleManager, may_write_there
 import speech
 # stt is safe at module level: it imports pydub (core) and defers the Whisper
 # model itself. tts is NOT — see speech.Xtts, which imports it.
@@ -1187,7 +1187,7 @@ async def _answer_command(interaction: discord.Interaction, words: str, alone: b
                     # Where each channel has its own conversation, that of what
                     # he says to all there isn't this one.
                     channel_key += "-private"
-                if ephemeral or not (in_a_dm or _may_write_there(interaction)):
+                if ephemeral or not (in_a_dm or may_write_there(interaction)):
                     # A reminder he sets is posted in the turn's channel: not
                     # where all would see it, nor where he can only answer.
                     channel_id = await _dm_of(interaction.user)
@@ -1206,15 +1206,6 @@ async def _answer_command(interaction: discord.Interaction, words: str, alone: b
                 await running_out
             else:
                 running_out.cancel()
-
-
-def _may_write_there(interaction: discord.Interaction) -> bool:
-    """Whether he may write where the command was used: an answer to it takes
-    no leave of his, but a message does."""
-    channel, may = interaction.channel, interaction.app_permissions
-    if isinstance(channel, discord.Thread) and channel.is_private() and channel.me is None and not may.manage_threads:
-        return False            # nobody has added him to it
-    return may_write_in(channel, may)
 
 
 async def _dm_of(user) -> int | None:

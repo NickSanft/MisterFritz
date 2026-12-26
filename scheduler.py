@@ -350,6 +350,15 @@ def may_write_in(channel, may: discord.Permissions) -> bool:
     return may.send_messages
 
 
+def may_write_there(interaction: discord.Interaction) -> bool:
+    """Whether he may write where a command was used: an answer to it takes no
+    leave of his, but a message does."""
+    channel, may = interaction.channel, interaction.app_permissions
+    if isinstance(channel, discord.Thread) and channel.is_private() and channel.me is None and not may.manage_threads:
+        return False            # nobody has added him to it
+    return may_write_in(channel, may)
+
+
 class DiscordChannelSink:
     """The schedule's Discord channel: he is seen typing there while the turn
     runs, then the answer comes as a new message, in chunks Discord takes.

@@ -379,6 +379,26 @@ class TestSchedulesOnDiscord(unittest.IsolatedAsyncioTestCase):
     def mine(self):
         return self.manager.list_schedules(FAKE_IDENTITY)
 
+    async def test_none_is_made_where_he_may_not_write(self):
+        """It was made, with a ✅, and never heard of."""
+        thread = MagicMock(spec=discord.Thread, me=None, locked=False)
+        thread.is_private.return_value = True
+        may = discord.Permissions(view_channel=True, send_messages=True, send_messages_in_threads=True)
+        for channel, may, server, made in ((MagicMock(), discord.Permissions(view_channel=True), 67890, False),
+                                           (thread, may, 67890, False), (MagicMock(), may, 67890, True),
+                                           # A private message has none to ask for.
+                                           (MagicMock(), discord.Permissions.none(), None, True)):
+            interaction = _fake_interaction("someone")
+            interaction.channel, interaction.app_permissions, interaction.guild_id = channel, may, server
+            with self.subTest(made=made, server=server, private=channel is thread):
+                before = len(self.mine())
+                await self.cog.schedule_add.callback(self.cog, interaction, every="1h", prompt="the weather")
+                call = interaction.response.send_message.await_args
+                self.assertTrue(call.kwargs["ephemeral"])
+                self.assertEqual((len(self.mine()) - before, call.args[0].startswith("✅")), (int(made), made))
+                if not made:
+                    self.assertIn("No schedule was made", call.args[0])
+
     async def test_when_it_next_runs_where_the_reader_is(self):
         said = await self.add("0 9 * * 1-5")
         [made] = self.mine()

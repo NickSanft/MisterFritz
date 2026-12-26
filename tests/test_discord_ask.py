@@ -16,6 +16,7 @@ import discord_status
 import discord_turns
 import fritz_utils
 import main_discord
+import scheduler
 from fritz_utils import MessageSource
 from stand_ins import as_synced
 from test_discord_answers import COMMAND, PRESS, DiscordCase
@@ -209,7 +210,7 @@ class TestWhoSeesIt(AskCase):
             thread.is_private.return_value = private
             there = MagicMock(channel=thread, app_permissions=may | discord.Permissions(**more))
             with self.subTest(private=private, him=him, more=more):
-                self.assertIs(main_discord._may_write_there(there), writes)
+                self.assertIs(scheduler.may_write_there(there), writes)
 
     async def test_where_each_channel_has_its_own_conversation(self):
         """The one he has with somebody alone isn't the one before them all."""

@@ -1099,6 +1099,10 @@ _PRESETS = (
 )
 
 
+_NOT_HERE = ("❌ I may not write in this channel, sir, so nothing I was to say here would arrive. No schedule was made. "
+             "Use `/schedule add` in a channel I may write in, or in a private message to me.")
+
+
 def _next_line(manager, schedule: dict) -> str | None:
     """When a schedule next runs, as each reader's Discord shows a moment."""
     due = scheduler.due(schedule["schedule"])
@@ -1269,6 +1273,10 @@ class FritzCommands(commands.Cog):
             await interaction.response.send_message(
                 "Scheduler is not available.", ephemeral=True
             )
+            return
+        if interaction.guild_id is not None and not scheduler.may_write_there(interaction):
+            # Each would be written here, as a message like any other.
+            await interaction.response.send_message(_NOT_HERE, ephemeral=True)
             return
         try:
             schedule_id = self.schedule_manager.add_schedule(
