@@ -816,7 +816,7 @@ class TestPython3OnWindows(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         with patch.object(file_tools, "_WINDOWS", True), \
                 patch.object(fritz_utils, "ROOT_USER", _ROOT), \
-                patch.object(file_tools.subprocess, "run", wraps=file_tools.subprocess.run) as run:
+                patch.object(file_tools.programs, "run", wraps=file_tools.programs.run) as run:
             result = execute_command.invoke(
                 {"command": 'python3 -c "print(\'ran\')"', "timeout": 5},
                 config=_config(tmp),
@@ -860,6 +860,22 @@ class TestExecuteCommand(unittest.TestCase):
                 config=_config(self.tmp),
             )
         self.assertIn("timed out", result.lower())
+        # He would tell them that the server he started is up.
+        self.assertIn("everything it had started", result)
+
+    def test_their_stop_ends_it(self):
+        """It was looked at only between the model's words: a command they
+        had stopped ran its thirty seconds out."""
+        config = _config(self.tmp)
+        config["metadata"]["cancel_event"] = stopped = threading.Event()
+        threading.Timer(0.5, stopped.set).start()
+        began = time.monotonic()
+        with patch.object(fritz_utils, "ROOT_USER", _ROOT), patch.object(file_tools, "audit_log") as audited:
+            result = execute_command.invoke({"command": 'python -c "import time; time.sleep(60)"', "timeout": 30},
+                                            config=config)
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertEqual(result, "Error: Command stopped before it was done, as this turn was.")
+        self.assertEqual(audited.call_args.kwargs["result"], "stopped")
 
     def test_max_timeout_capped(self):
         # Passing timeout > MAX_EXEC_TIMEOUT should be silently capped
@@ -1203,7 +1219,7 @@ class TestExecEnvScrub(unittest.TestCase):
                 if looked_up:
                     self.assertTrue(google_mcp.reads_the_web(config))
                 with patch.object(fritz_utils, "ROOT_USER", _ROOT), patch.object(file_tools, "EXEC_AFTER_THE_WEB", setting), \
-                        patch.object(file_tools.subprocess, "run", wraps=file_tools.subprocess.run) as run:
+                        patch.object(file_tools.programs, "run", wraps=file_tools.programs.run) as run:
                     said = execute_command.invoke({"command": "python --version"}, config=config)
                     self.assertEqual(run.called, runs)
                     if runs:

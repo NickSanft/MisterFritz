@@ -81,6 +81,7 @@ CORE = [
     "web_page",
     "traces",
     "uploads",
+    "programs",
     "workspace_search",
     "storage",
     "workspace_store",

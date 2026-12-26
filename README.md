@@ -93,7 +93,7 @@ In a server, ask him for a poll ("a poll, please: Friday or Saturday, for two da
 
 Ask him there for an event ("put the raid on the calendar, Friday at 8 pm, in the Bridge") and he shows you one for the server's own calendar: what it is, when, where, and until when. It is made once you press **Make it**, just as it stands there, and nobody else can press that; tell him what is wrong with it, and he shows you another. Where it is can be one of the server's voice channels, by its name, or any place in up to 100 characters. Unless you say, it is *Here on Discord*, or in the voice channel whose chat you ask in. One in a voice channel begins once you press **Start it** beneath it, which Discord doesn't do by itself, and drops one that never began some hours after its time; it ends once everybody has left, whatever end it has on the calendar. Any other begins at its time, and ends two hours later, unless you say. You give the time by his clock (`SCHEDULE_TIMEZONE`), and Discord shows it to each of you by your own. **Call it off**, beneath it too, is for you, whoever may manage the server's events and his admins, as *Start it* is; to change it, call it off and ask for another. His role needs *Create Events* and *Embed Links*, and for a voice channel *View Channel* and *Connect* there; so do you, but for *Embed Links*. He makes none on a turn on which he has read your mail, files or diary, nor in a direct message, or for `/ask`, `/voice` or a schedule, and he doesn't know what else is on the calendar. For a reminder of your own, ask for a reminder.
 
-While he works on an answer to a message, to `/ask` or about a message, there is a **Stop** button beneath it (on those last two for the first fourteen minutes), for whoever asked and for his admins. He stops at the next word and leaves what he had written; a model that is still being loaded, or a tool he is using, he finishes with first. Delete the message you asked with, or the one you forwarded with it, and he stops as well and takes his answer away. Either way the conversation keeps what was asked and what he had said by then, unless he hadn't begun on it.
+While he works on an answer to a message, to `/ask` or about a message, there is a **Stop** button beneath it (on those last two for the first fourteen minutes), for whoever asked and for his admins. He stops at the next word and leaves what he had written; a model that is still being loaded, or a tool he is using, he finishes with first, but for a command, which is ended. Delete the message you asked with, or the one you forwarded with it, and he stops as well and takes his answer away. Either way the conversation keeps what was asked and what he had said by then, unless he hadn't begun on it.
 
 His status says whether he can answer: *At your service*, *Attending to a request* while he answers somebody on Discord, *Waking up* while his models load, and *Indisposed* when Ollama can't be reached. Everybody who shares a server with him sees the same one, and it names nobody.
 
@@ -538,7 +538,7 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 | `EXEC_AFTER_THE_WEB` | `false` | Whether he may still run a command in a turn in which he has read a web page or searched the web. A page can be written to have him run one, so without it he writes the command out, and runs it if you ask for it in your next message. |
 | `EXEC_ENV_PASSTHROUGH` | platform-specific | Environment variables passed to child processes. Everything else — the bot token, panel password, cookie secret — is dropped. Think twice about proxy and index URLs, which often carry credentials. |
 | `EXEC_OUTPUT_TRUNCATE` | `10000` | Truncation length for `execute_command` output passed back to the model. |
-| `EXEC_TIMEOUT_MAX` | `30` | Ceiling in seconds on the per-command timeout. Requests are clamped to `[1, this]`. |
+| `EXEC_TIMEOUT_MAX` | `30` | Ceiling in seconds on the per-command timeout. Requests are clamped to `[1, this]`. A command out of time, or whose answer is stopped, is ended with every program it started. |
 
 ### Voice and transcription
 
@@ -751,7 +751,8 @@ mister_fritz.py   ──  LangGraph state machine: START → executor → (summa
     │   ├─ analyze_image     →  Ollama, VISION_MODEL (a closer look: the first four pictures are looked at before the agent runs)
     │   ├─ desk_note (the owner's alone)  →  widgets.py  →  his desk
     │   └─ file tools (with a workspace; execute_command admin only) →  file_tools.py
-    │   │                    (a search runs in a process of its own, ended in time: workspace_search.py)
+    │   │                    (a search runs in a process of its own, ended in time: workspace_search.py;
+    │   │                    so does a command, with all it starts: programs.py)
     └─ SUMMARIZE  ──  trims at 30+ messages; the summary itself is written to
                       Chroma on a background thread, off the critical path
 ```

@@ -14,6 +14,7 @@ from typing import Optional
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool
 
+import programs
 import workspace_search
 from fritz_utils import (
     EXEC_AFTER_THE_WEB,
@@ -733,8 +734,8 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
     workspace = _get_workspace(config)
     user_id, workspace_root = _audit_identity(config)
 
-    # Clamped at both ends: subprocess.run(timeout=0) raises TimeoutExpired
-    # immediately, so an unclamped 0 or negative request could never succeed.
+    # Clamped at both ends: with no time at all it is ended as it starts, so
+    # an unclamped 0 or negative request could never succeed.
     timeout = max(1, min(timeout, MAX_EXEC_TIMEOUT))
 
     try:
@@ -771,17 +772,17 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
     argv = _as_run(argv)
     logger.info("Executing command in %s: %s", workspace, argv)
     try:
-        result = subprocess.run(
+        result = programs.run(
             argv,
-            shell=False,
+            within=timeout,
+            # The turn's, which its person may stop as this runs.
+            stopped=(config.get("metadata") or {}).get("cancel_event"),
             cwd=workspace,
-            capture_output=True,
             # Not this PC's code page, text=True's own choice: a byte that has
             # no letter in it (one of a curly quote's, in Windows') ends the
             # thread that reads, and all of the output is lost without a word.
             encoding="utf-8",
             errors="replace",
-            timeout=timeout,
             env=_build_exec_env(),
         )
 
@@ -815,7 +816,13 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
             "exec", user_id=user_id, workspace=workspace_root,
             argv=argv, timeout=timeout, result="timeout",
         )
-        return f"Error: Command timed out after {timeout} seconds."
+        return f"Error: Command timed out after {timeout} seconds. It was ended, and everything it had started with it."
+    except programs.Stopped:
+        audit_log(
+            "exec", user_id=user_id, workspace=workspace_root,
+            argv=argv, result="stopped",
+        )
+        return "Error: Command stopped before it was done, as this turn was."
     except Exception as e:
         METRICS.record_error("execute_command", e)
         audit_log(

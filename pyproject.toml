@@ -233,6 +233,7 @@ py-modules = [
     "web_page",
     "traces",
     "uploads",
+    "programs",
     "workspace_search",
     "document_engine",
     "file_tools",
