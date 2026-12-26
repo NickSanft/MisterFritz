@@ -130,7 +130,7 @@ class TestWhichVoice(Voices):
         self.fetch()
         with patch.object(fritz_utils, "VOICE_ENGINE", "xtts"):
             self.assertIsNone(speech.voice())
-            self.assertIn('pip install ".[voice]"', speech.lacking())
+            self.assertIn('pip install -c requirements.txt -e ".[voice]"', speech.lacking())
             self.xtts.side_effect = ImportError("No module named 'torch'")
             with self.assertLogs("speech", "WARNING") as log:
                 speech.load()

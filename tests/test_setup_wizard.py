@@ -22,6 +22,31 @@ fritz_setup = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(fritz_setup)
 
 
+class TestWhichPython(unittest.TestCase):
+    def said(self, *version) -> str:
+        with patch.object(fritz_setup.sys, "version_info", version), patch("sys.stdout", new_callable=io.StringIO) as out, \
+                patch("sys.stderr", out):
+            fritz_setup.check_python()
+        return out.getvalue()
+
+    def test_one_he_runs_on_is_ok(self):
+        for minor in (12, 13):
+            self.assertIn(f"Python 3.{minor} OK", self.said(3, minor, 1))
+
+    def test_one_too_new_for_what_he_is_pinned_to_is_told_and_goes_on(self):
+        for minor in (14, 15):
+            said = self.said(3, minor, 0)
+            self.assertNotIn("OK", said)
+            self.assertIn("not him yet", said)
+            self.assertIn("with 3.12 or 3.13", said)
+
+    def test_one_too_old_is_the_end_of_it(self):
+        """And isn't sent for one that is too new."""
+        with patch.object(fritz_setup, "err") as said, self.assertRaises(SystemExit):
+            self.said(3, 11, 9)
+        self.assertIn("Install 3.12, or one after it but before 3.14", said.call_args.args[0])
+
+
 class TestParseEnv(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

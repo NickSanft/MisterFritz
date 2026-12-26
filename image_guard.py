@@ -25,9 +25,9 @@ REFUSAL = ("I must decline, sir. I conjure nothing of that sort: there are stand
 # gigabytes, which the desktop app comes without.
 _NEEDS = ("diffusers", "torch", "xformers")
 _NOT_IN_THE_APP = ("I regret that I make no pictures here: what it takes is too large to come with the desktop app. "
-                   "Run from my repository, with `pip install \".[image]\"`, I would.")
+                   "Run from my repository, with `pip install -c requirements.txt -e \".[image]\"`, I would.")
 _NO_EXTRA = ("I regret that I make no pictures on this instance. Install the optional image dependencies with "
-             "`pip install \".[image]\"` and restart me.")
+             "`pip install -c requirements.txt -e \".[image]\"` and restart me.")
 
 # Short: a long prompt's own words and these share the room the model reads
 # at once (image_generator.encode_prompt_xl), and these have to fit whole.

@@ -179,8 +179,14 @@ it holds, and the most it may.
 
 These are for running him from this repository. The [installer](#install) needs none of them but Ollama, and its setup helps with that.
 
-### 1. Python 3.12+
-Download from [python.org](https://www.python.org/downloads/).
+### 1. Python 3.12 or 3.13
+Not 3.14 or later yet: some of the packages, at the versions he is pinned to,
+have nothing for it. He is tested on 3.12, and all of them are there for 3.13
+too. [python.org](https://www.python.org/downloads/)'s first button gives a
+newer one, so ask for it by name:
+- **Windows**: `winget install Python.Python.3.12`
+- **macOS**: `brew install python@3.12`
+- **Linux**: `python3.12` and `python3.12-venv`, or what your distribution calls them
 
 ### 2. Ollama (required — run natively on your host)
 Ollama is **not** included in Docker Compose. Install it directly:
@@ -213,19 +219,6 @@ He hears a voice note without it too, with faster-whisper's own decoder, and nee
 - **Windows**: `winget install Gyan.FFmpeg`, or put `ffmpeg.exe` and `ffprobe.exe` in the folder Fritz is started in. Docker builds install FFmpeg via `apt-get`.
 - **macOS/Linux**: `brew install ffmpeg` or `apt-get install -y ffmpeg`
 
-### 4. PyTorch with CUDA (optional — for GPU-accelerated image generation and XTTS)
-
-Only needed if you install the `image` or `voice` extras. Install torch *first*,
-from the index matching your hardware, so pip does not pull generic CUDA wheels:
-
-```bash
-# CUDA (Windows/Linux)
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu121
-
-# CPU-only / macOS
-pip install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cpu
-```
-
 ---
 
 ## Installation
@@ -236,18 +229,20 @@ pip install torch torchvision torchaudio --index-url https://download.pytorch.or
 git clone <repository-url>
 cd MisterFritz
 
-python -m venv .venv
 # Windows:
+py -3.12 -m venv .venv
 .venv\Scripts\activate
 # macOS/Linux:
+python3.12 -m venv .venv
 source .venv/bin/activate
 
-pip install -r requirements.txt
+pip install -c requirements.txt -e .
 ```
 
-That installs the pinned production set. **The core is deliberately torch-free** —
-Discord, the agent, memory, document RAG and the admin/chat panel, with none of
-the multi-GB GPU stack. Optional features live in extras:
+That installs the core, at the versions `requirements.txt` pins. **It is
+deliberately torch-free** — Discord, the agent, memory, document RAG and the
+admin/chat panel, with none of the multi-GB GPU stack. Run it again after each
+`git pull`, with the extras you have. Optional features live in extras:
 
 | Extra | Enables | Pulls torch |
 |---|---|---|
@@ -258,10 +253,30 @@ the multi-GB GPU stack. Optional features live in extras:
 | `dev` | pytest, coverage, ruff | no |
 
 ```bash
-pip install ".[voice]"          # one extra
-pip install ".[voice,image]"    # several
-pip install ".[all]"            # everything
+pip install -c requirements.txt -e ".[voice]"          # one extra
+pip install -c requirements.txt -e ".[voice,image]"    # several
+pip install -c requirements.txt -e ".[all]"            # everything
 ```
+
+`pip install -r requirements.txt` installs all of that but `dev`, as the Docker
+image does: on Linux about 4.5 GiB to fetch, and 8.5 GiB on disk.
+
+**An extra that pulls torch needs the right torch first.** PyPI's own is for the
+processor alone on Windows, and on Linux brings CUDA, wanted or not. So on
+Windows with an NVIDIA card, or on Linux without one, install it before the
+extra, and at the version he is pinned to: any other, the extra replaces.
+
+```bash
+# Windows, with an NVIDIA card
+pip install torch==2.9.1 torchvision==0.24.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/cu128
+
+# Linux, without one
+pip install torch==2.9.1 torchvision==0.24.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+```
+
+On a Mac, `image` can't be installed, nor `all`, which has it: xformers has no
+build for one. PyTorch has none for an Intel Mac, so `voice` and `ocr` need
+Apple silicon there.
 
 Without an extra its feature is unavailable, and nothing else is: he offers no
 pictures, `/gen` tells whoever asks what it takes, and scanned-PDF OCR is
@@ -591,7 +606,7 @@ A voice note sent to him is answered in writing, and then with the same words as
 | `DISCORD_ERROR_DETAIL` | `0` | Append the exception type and text to user-facing Discord errors. Development only — normally users get butler copy plus a log reference, and the traceback stays in the log. |
 | `FRITZ_HOME` | — | One folder for all he keeps: give its whole path, and make it first (one that isn't there is refused). He moves into it as he starts, so every relative path above is in it, from `fritz.db` and `./chroma_store` to `./input` and `audit.log`, wherever he is started from; its `.env` is the only one read. `gw2_store.py`, `merge_identity.py` and `scripts/setup.py` find his things there when it is set for them too. Set it in the environment: in a `.env` it does nothing, and Fritz warns. Unset, his things are in the folder he is started in, and `.env` is looked for beside his code and then in each folder above. |
 | `FRITZ_STOP_WITH_STDIN` | `false` | For a program that runs him as its hidden child, as the desktop app does ([plan 19](plans/19-one-installer.md)): `main_discord.py` and `main_local.py` stop, as for Ctrl+C, when their standard input closes. Anywhere else leave it off: a service's standard input is often closed from the start, and he would stop at once. |
-| `FRITZ_HEARING` | — | Set by the desktop app for the brain it runs, once Settings › Voice has fetched what he hears with: the folder it is in. faster-whisper is looked for there after his own packages, and the `small` model is the one there. Leave it alone elsewhere: `pip install ".[voice]"` does the same. |
+| `FRITZ_HEARING` | — | Set by the desktop app for the brain it runs, once Settings › Voice has fetched what he hears with: the folder it is in. faster-whisper is looked for there after his own packages, and the `small` model is the one there. Leave it alone elsewhere: `pip install -c requirements.txt -e ".[voice]"` does the same. |
 | `FRITZ_WRITE_DIAGRAMS` | `1` | Set `0` to skip writing the graph-diagram PNGs at import. `tests/conftest.py` sets it so a test run does not dirty the tracked images. |
 
 The web chat has its own settings, documented under [Chat UI](#chat-ui).
@@ -794,7 +809,7 @@ of it is read as he starts, as it is where he is asked in most
 ## Testing
 
 ```bash
-pip install -e ".[dev]"
+pip install -c requirements.txt -e ".[dev]"
 pytest tests/ -v --cov=. --cov-report=term-missing
 ```
 
@@ -1026,7 +1041,7 @@ Two ways of running the brain cannot serve the desk today: `main_telegram.py` ne
 
 ### Talking to him
 
-Hold push-to-talk (Ctrl+Alt+V) and speak, and the brain hears you with the same Whisper speech to text a Discord voice note goes through (faster-whisper, set by the `WHISPER_*` settings). It needs faster-whisper installed in the brain's environment, `pip install ".[voice]"` or just `pip install -c requirements.txt faster-whisper` (about 48 MiB, no torch); until it is, the brain's welcome doesn't offer `audio-in`, so the desk keeps the microphone shut and says to type instead. For the brain the installed app runs, Settings › Voice › *Let him hear you* fetches it with its model. The first clip loads the Whisper model, downloading it first if it isn't cached (`small` is about 464 MiB from Hugging Face), so that one takes a while; later ones are heard in a second or two on the CPU.
+Hold push-to-talk (Ctrl+Alt+V) and speak, and the brain hears you with the same Whisper speech to text a Discord voice note goes through (faster-whisper, set by the `WHISPER_*` settings). It needs faster-whisper installed in the brain's environment, `pip install -c requirements.txt -e ".[voice]"` or just `pip install -c requirements.txt faster-whisper` (about 48 MiB, no torch); until it is, the brain's welcome doesn't offer `audio-in`, so the desk keeps the microphone shut and says to type instead. For the brain the installed app runs, Settings › Voice › *Let him hear you* fetches it with its model. The first clip loads the Whisper model, downloading it first if it isn't cached (`small` is about 464 MiB from Hugging Face), so that one takes a while; later ones are heard in a second or two on the CPU.
 
 What you said is answered as a spoken question (he keeps a spoken answer short), in the bubble as a typed one is, with what the brain heard (`stt`) in quotes over it. With `COMPANION_TTS=local` (the default) the brain sends the answer for the desk to say aloud as well, a sentence at a time as it is written, so he starts speaking before he has finished thinking; a typed question's answer is spoken only with *Read typed answers aloud* on, in Settings › Voice (off at first). It sends them only to a desk that says it voices text itself: the desktop app does once his voice is fetched (Settings › Voice, about 122 MB, or `python desktop\scripts\fetch_voice.py` from the repo; [desktop/README.md](desktop/README.md#his-voice)), from the next answer after a fetch in Settings. Pressing push-to-talk, asking him something, or the link dropping stops him mid-sentence. A clip with no speech in it, or one Whisper couldn't make out, is said in the bubble instead. Esc, before you let go, throws away what you were saying, and nothing is sent. He takes in 30 seconds at once: the bubble counts the last five, and says when that is all he took in. It says when he can hardly hear you, too, while you speak; *Try it* in Settings › Voice shows how loudly he does, and *Your microphone* there chooses which one he hears you with. Only how long a clip was is logged, never what was said (the words reach the log only at `LOG_LEVEL=DEBUG`), and its WAV is deleted once heard.
 
@@ -1242,7 +1257,7 @@ In a server he answers what mentions him, and nothing else: he is never sent the
 While *Public Bot* is on, under *Bot* on his page in the [Discord Developer Portal](https://discord.com/developers/applications), anyone who has his id can add him to a server they manage, and use him there on your PC. His log says so at each start, setup and the desktop app's Settings › Discord do too, and `ROOT_USER` gets a private message naming any server he is added to while he is running. Turn it off, and only you can add him; if Discord refuses, set *Installation* › *Install Link* to *None* first. To have him out of the servers that aren't yours, put the ids of those that are in `DISCORD_ALLOWED_GUILDS` (his log lists them all with their ids at each start) and start him again.
 
 **He won't join a voice channel, or joins and is silent**
-He says nothing for the first five seconds, as he may not be heard before that. `/join` says what is in the way, and `/health` whether a part is missing: *Voice channels* there, and in the log at every start. Discord takes only voice calls encrypted from end to end since 1 March 2026, which need discord.py 2.7.1 and `davey`, so after an update run `pip install -r requirements.txt` (or `pip install .`) again. `davey` has to stay below 0.2: with a later one he joins, and all he plays is silence. His role needs *Connect* and *Speak*, and *Send Voice Messages* to send one, which a server that invited him before has to grant by hand. On Linux he also needs the system's Opus (`apt install libopus0`); on Windows it comes with discord.py. `python scripts/try_discord_voice.py` lists the channels he could join; with a channel's number after it, and you in that channel, he joins it, waits a few seconds, plays some notes and says whether they were encrypted. With `--message` before the number of any channel he can write in, he sends the notes there as a voice message under a line of words, and says whether Discord took it for one. Neither needs his voice.
+He says nothing for the first five seconds, as he may not be heard before that. `/join` says what is in the way, and `/health` whether a part is missing: *Voice channels* there, and in the log at every start. Discord takes only voice calls encrypted from end to end since 1 March 2026, which need discord.py 2.7.1 and `davey`, so after an update run `pip install -c requirements.txt -e .` again. `davey` has to stay below 0.2: with a later one he joins, and all he plays is silence. His role needs *Connect* and *Speak*, and *Send Voice Messages* to send one, which a server that invited him before has to grant by hand. On Linux he also needs the system's Opus (`apt install libopus0`); on Windows it comes with discord.py. `python scripts/try_discord_voice.py` lists the channels he could join; with a channel's number after it, and you in that channel, he joins it, waits a few seconds, plays some notes and says whether they were encrypted. With `--message` before the number of any channel he can write in, he sends the notes there as a voice message under a line of words, and says whether Discord took it for one. Neither needs his voice.
 
 **No documents found by `/lore`**
 Add supported files (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`) to the `input/` folder. The engine watches for changes and indexes automatically, from the first search after a start on; that search waits until what is new is read. A document he couldn't read or store, because it is open in Excel, say, or Ollama is away, is tried again after a minute, then less and less often for about a day, and the log says why. If he says they are his owner's own, or in the web chat finds nothing, he doesn't know you for the owner there: link that account to yours with `IDENTITY_LINKS`, or share them (`DOCUMENTS_SHARED`). Link a web chat name only if you alone have `CHAT_PASSWORD`: whoever has it can sign in under that name, and is you.
@@ -1254,10 +1269,10 @@ Another process is holding the Chroma store — usually a previous bot instance 
 Set `FFMPEG_PATH` and `FFPROBE_PATH` in `.env` to the absolute paths of your installs, or put them on `PATH`. On Linux/macOS use `which ffmpeg` to find the path. On Windows, `ffmpeg.exe` and `ffprobe.exe` in the folder Fritz is started in are used when there are none on `PATH`; the repository doesn't ship them. Hearing a voice note does without: with none to be found, faster-whisper's own decoder reads it.
 
 **Image generation is slow or fails**
-The first run downloads Stable Diffusion XL (~7 GB). GPU (CUDA) is strongly recommended. Check: `python -c "import torch; print(torch.cuda.is_available())"`.
+The first run downloads Stable Diffusion XL (~7 GB). GPU (CUDA) is strongly recommended. Check: `python -c "import torch; print(torch.cuda.is_available())"`. If that says `False` on a Windows PC with an NVIDIA card, torch is PyPI's, which is for the processor alone there. Put the one with CUDA in its place: `pip install --force-reinstall --no-deps torch==2.9.1 torchvision==0.24.1 torchaudio==2.9.1 --index-url https://download.pytorch.org/whl/cu128`.
 
 **OCR not working for scanned PDFs**
-Install the OCR extra: `pip install ".[ocr]"`.
+Install the OCR extra: `pip install -c requirements.txt -e ".[ocr]"`.
 
 If `import fitz` fails or `fitz.open` is missing, a distribution named `fitz`
 has been installed alongside PyMuPDF — it is unrelated neuroimaging software

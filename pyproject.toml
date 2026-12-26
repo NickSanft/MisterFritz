@@ -14,7 +14,9 @@ build-backend = "setuptools.build_meta"
 name = "misterfritz"
 version = "0.0.0"          # the real version is fritz_utils.__version__
 description = "Sardonic English-butler AI assistant for Discord, Telegram and the web"
-requires-python = ">=3.12"
+# Below 3.14 for the lock's sake: coqui-tts 0.27.3 refuses it, and
+# onnxruntime 1.23.2 has no wheel for it (README, Prerequisites).
+requires-python = ">=3.12,<3.14"
 
 # Core = what is needed to import and run the non-optional surface: Discord,
 # the LangGraph agent, Chroma memory, document RAG, and the admin/chat panel.

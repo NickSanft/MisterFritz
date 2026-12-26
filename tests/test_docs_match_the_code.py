@@ -18,6 +18,7 @@ The cost is a handful of false positives, listed in NOT_SETTINGS with reasons.
 """
 import ast
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -456,6 +457,66 @@ class TestTheAnotherPCWalkthroughIsTheDesks(unittest.TestCase):
         brain = (REPO / "companion_bind.py").read_text(encoding="utf-8")
         self.assertIn('"Desktop companion also at %s (COMPANION_BIND)"', brain)
         self.assertIn('return f"ws://', brain, "url() no longer gives a ws:// address")
+
+
+class TestTheInstallCommandsWork(unittest.TestCase):
+    """The README's own steps failed on the Python its link gives, put a torch
+    without CUDA in the place of the one it had just had installed, and called
+    the whole lock, GPU stack and all, a core without torch (plan 27)."""
+
+    # Wherever somebody is told what to type.
+    TOLD = ("README.md", "CONTRIBUTING.md", "scripts/setup.py", "speech.py", "image_guard.py", "discord_voice.py")
+    HIM = re.compile(r"""pip install ((?:-\S+ (?:requirements\.txt )?)*)\\?["']?\.(?=[\s`"'\\\[]|$)""", re.M)
+
+    def setUp(self):
+        self.text = {name: (REPO / name).read_text(encoding="utf-8") for name in self.TOLD}
+        with open(REPO / "pyproject.toml", "rb") as f:
+            self.project = tomllib.load(f)["project"]
+
+    def test_he_is_installed_at_the_versions_he_ships_with(self):
+        """Without the lock, `.[image]` takes the newest xformers, and with it
+        another torch."""
+        for name, text in self.text.items():
+            with self.subTest(name):
+                found = [match[1] for match in self.HIM.finditer(text)]
+                self.assertTrue(found, "it tells nobody how, so it needn't be in TOLD")
+                self.assertEqual(set(found), {"-c requirements.txt -e "})
+
+    def test_the_core_isnt_the_whole_lock(self):
+        """`-r requirements.txt` is, torch and all: 8.5 GiB of it on Linux."""
+        option_a = self.text["README.md"].split("### Option A")[1].split("### Option B")[0]
+        first = option_a.split("```bash")[1].split("```")[0]
+        self.assertEqual(re.findall(r"pip install .*", first), ["pip install -c requirements.txt -e ."])
+
+    def test_the_torch_it_names_is_where_it_says(self):
+        """Each of PyTorch's indexes stops at some version: cu121, which this
+        gave, at 2.5.1. When the pin moves, look that these two have the new
+        one, for each Python he can be installed on, and only then change it."""
+        self.assertEqual(set(re.findall(r"download\.pytorch\.org/whl/(\w+)", self.text["README.md"])), {"cu128", "cpu"})
+        self.assertRegex((REPO / "requirements.txt").read_text(encoding="utf-8"), r"(?m)^torch==2\.9\.1\b")
+
+    def test_the_torch_it_names_is_the_one_he_is_pinned_to(self):
+        lock = dict(re.findall(r"(?m)^(torch(?:vision|audio)?)==(\S+)", (REPO / "requirements.txt").read_text(encoding="utf-8")))
+        self.assertEqual(len(lock), 3)
+        commands = re.findall(r"pip install [^`\n]*download\.pytorch\.org\S*", self.text["README.md"])
+        self.assertGreater(len(commands), 2)
+        for command in commands:
+            with self.subTest(command):
+                self.assertEqual(dict(re.findall(r"(torch\w*)==(\S+)", command)), lock)
+
+    def test_the_pythons_it_names_are_the_ones_he_can_be_installed_on(self):
+        allowed = re.fullmatch(r">=3\.(\d+),<3\.(\d+)", self.project["requires-python"])
+        first, after = map(int, allowed.groups())
+        every = [f"3.{minor}" for minor in range(first, after)]
+        self.assertIn(f"### 1. Python {' or '.join(every)}\n", self.text["README.md"])
+        self.assertIn(f"Not 3.{after} or later yet", self.text["README.md"])
+        for name in ("README.md", "CONTRIBUTING.md"):
+            made = re.findall(r"(\S+(?: -\S+)?) -m venv", self.text[name])
+            with self.subTest(name):
+                self.assertTrue(made)
+                self.assertLessEqual(set(made), {f"{how}{one}" for one in every for how in ("py -", "python")},
+                                     "a bare `python` is whichever comes first, and python.org's button gives one too new")
+        self.assertIn(f"MIN_PYTHON = (3, {first})\nTOO_NEW = (3, {after})", self.text["scripts/setup.py"])
 
 
 if __name__ == "__main__":                    # pragma: no cover

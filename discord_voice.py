@@ -290,7 +290,7 @@ async def _join(channel, *, stays: bool) -> str:
     except RuntimeError as e:
         # The library's, for PyNaCl or davey that isn't installed.
         raise CannotJoin("Voice channels need a part I was installed without. My log says which: "
-                         "`pip install -r requirements.txt`, or `pip install .`, puts it in.") from e
+                         "`pip install -c requirements.txt -e .` puts it in.") from e
     except discord.DiscordException as e:
         raise CannotJoin(f"Discord would not have me in {channel.name}. My log has what it said.") from e
     # Of the call he has made, whichever the library knows of by now.

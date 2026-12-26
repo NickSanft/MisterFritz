@@ -52,7 +52,7 @@ _NO_KOKORO_ELSEWHERE = ("I have no voice on this instance yet. Fetch it with `py
 _NO_ESPEAK = ("My voice is on this instance, but not `espeak-ng`, which it needs. Install the system's; "
               "then only ask me again.")
 _NO_XTTS = ("I regret that I have no voice on this instance. Install the optional speech dependencies with "
-            "`pip install \".[voice]\"` and restart me.")
+            "`pip install -c requirements.txt -e \".[voice]\"` and restart me.")
 
 
 class Voice(Protocol):

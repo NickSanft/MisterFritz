@@ -9,15 +9,17 @@ others can use; pull requests are welcome.
 git clone https://github.com/NickSanft/MisterFritz.git
 cd MisterFritz
 
-python -m venv .venv
 # Windows
+py -3.12 -m venv .venv
 .venv\Scripts\activate
 # macOS / Linux
+python3.12 -m venv .venv
 source .venv/bin/activate
 
 # Core + dev tooling. Deliberately torch-free — the GPU stack lives in
 # the [voice] and [image] extras and the test suite does not need it.
-pip install -e ".[dev]"
+# `-c requirements.txt`: at the versions he ships with, as CI installs them.
+pip install -c requirements.txt -e ".[dev]"
 ```
 
 You will also need [Ollama](https://ollama.com) running locally. See

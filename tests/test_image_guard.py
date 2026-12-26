@@ -89,7 +89,7 @@ class TestWhetherHeCanAtAll(unittest.TestCase):
             with self.subTest(module):
                 self.there = set(image_guard._NEEDS) - {module}
                 image_guard.lacking.cache_clear()
-                self.assertIn('pip install ".[image]"', image_guard.lacking())
+                self.assertIn('pip install -c requirements.txt -e ".[image]"', image_guard.lacking())
                 offered, prompt = self.prompt()
                 self.assertFalse(offered)
                 self.assertNotIn("generate_image", prompt)

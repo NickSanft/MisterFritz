@@ -5,7 +5,7 @@ Run from the repo root:
 
     python scripts/setup.py
 
-Stdlib-only — safe to run before `pip install -r requirements.txt`.
+Stdlib-only — safe to run before `pip install`.
 Idempotent: re-running skips work that's already done. The questions are
 here; Ollama, the models and Discord are asked by setup_steps.py, which the
 desktop app's setup runs too.
@@ -45,6 +45,7 @@ ENV_EXAMPLE = REPO_ROOT / ".env.example"
 ENV_PATH = Path(os.environ.get("FRITZ_HOME", "").strip() or REPO_ROOT) / ".env"
 
 MIN_PYTHON = (3, 12)
+TOO_NEW = (3, 14)          # as pyproject's requires-python has it, and why
 
 sys.path.insert(0, str(REPO_ROOT))
 import setup_steps  # noqa: E402  (beside the code, not beside this script)
@@ -121,9 +122,16 @@ def check_python() -> None:
         err(
             f"Python {MIN_PYTHON[0]}.{MIN_PYTHON[1]}+ is required, "
             f"you have {actual[0]}.{actual[1]}. "
-            "Install a newer Python from https://www.python.org/downloads/"
+            f"Install {MIN_PYTHON[0]}.{MIN_PYTHON[1]}, or one after it but before {TOO_NEW[0]}.{TOO_NEW[1]}, "
+            "from https://www.python.org/downloads/ (not its first button, which gives a newer one)."
         )
         sys.exit(1)
+    if actual >= TOO_NEW:
+        # This needs nothing of what is pinned, and serves the Docker image
+        # too, which has a Python of its own.
+        warn(f"Python {actual[0]}.{actual[1]} runs this, but not him yet: some of the packages he is pinned to have "
+             f"nothing for {TOO_NEW[0]}.{TOO_NEW[1]} or later. Make his environment with 3.12 or 3.13.")
+        return
     success(f"Python {actual[0]}.{actual[1]} OK")
 
 
@@ -369,7 +377,7 @@ def cuda_hint() -> None:
         # Expected on a core install: torch lives in the [image] and [voice]
         # extras, not the core set. Not a problem unless you want those.
         info("PyTorch is not installed — the core set is deliberately torch-free.")
-        info('Only needed for /gen, and for /voice with XTTS: pip install ".[image,voice]"')
+        info('Only needed for /gen, and for /voice with XTTS: pip install -c requirements.txt -e ".[image,voice]"')
         return
     if torch.cuda.is_available():
         success(f"CUDA available — device: {torch.cuda.get_device_name(0)}")
@@ -519,8 +527,8 @@ def main() -> None:
     success("Setup complete.")
     print()
     print("  Next steps:")
-    print("    1. pip install -r requirements.txt   (if you haven't already)")
-    print('       optional features:  pip install ".[voice]" / ".[image]" / ".[ocr]"')
+    print("    1. pip install -c requirements.txt -e .   (if you haven't already)")
+    print('       optional features:  the same with ".[voice]", ".[image]" or ".[ocr]" for the "."')
     print("    2. python main_discord.py")
     print()
     print("  Run /help in Discord once the bot is online to see what it can do.")
