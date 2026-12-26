@@ -62,6 +62,9 @@ class StatusLine:
             self._attending -= 1
             self._stirred.set()
 
+    def busy(self) -> bool:
+        return self._attending > 0
+
     def doubt(self) -> None:
         """Something went wrong with an answer: is Ollama still there?"""
         self._look_at = self._clock()

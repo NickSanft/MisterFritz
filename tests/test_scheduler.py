@@ -657,6 +657,16 @@ class TestAReminderFiresIntoWhateverTheChannelIsNow(RunTaskCase):
                 [shown] = [c.args[1] for c in desk.call_args_list]
                 self.assertEqual(shown, f"the raid is at {module.moment(NOON, module.fritz_utils.SCHEDULE_TIMEZONE)}")
 
+    async def test_one_cut_short_as_he_is_stopped_posts_nothing(self):
+        """Half of it would stand in the channel as if it were all."""
+        manager, module = self._manager()
+        manager.bot.get_channel.return_value = channel = self._channel()
+        ask = MagicMock(return_value={"text": "Good morning, si", "image_paths": [], "interrupted": True})
+        with self.assertLogs("scheduler", "WARNING") as logs:
+            await self._run(manager, module, ask=ask)
+        self.assertEqual(self._said(channel), [])
+        self.assertIn("cut short", logs.output[0])
+
     async def test_an_empty_answer_still_posts_something(self):
         manager, module = self._manager()
         for answer in ("", None, " \n"):

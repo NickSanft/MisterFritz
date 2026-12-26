@@ -512,6 +512,39 @@ class ThreadBusy(Exception):
     """This thread already has a turn running and another waiting."""
 
 
+# The turns under way, by what stops each, and whether he has been told to
+# stop himself. A turn that nobody else could stop (a schedule's, /voice's)
+# would be finished first, and he is ended ten seconds after he is told to.
+_UNDER_WAY: set[threading.Event] = set()
+_UNDER_WAY_GUARD = threading.Lock()
+_leaving = False
+
+
+@contextmanager
+def _under_way(cancel_event: threading.Event):
+    with _UNDER_WAY_GUARD:
+        _UNDER_WAY.add(cancel_event)
+        if _leaving:
+            cancel_event.set()
+    try:
+        yield
+    finally:
+        with _UNDER_WAY_GUARD:
+            _UNDER_WAY.discard(cancel_event)
+
+
+def stop_turns() -> int:
+    """He is told to stop: every turn under way is stopped, as its person
+    stops one (ask_stuff's `cancel_event`), and any that begins from now on.
+    How many there were."""
+    global _leaving
+    with _UNDER_WAY_GUARD:
+        _leaving = True
+        for cancel_event in _UNDER_WAY:
+            cancel_event.set()
+        return len(_UNDER_WAY)
+
+
 class CancelledWhileQueued(Exception):
     """The turn was cancelled before the one ahead of it finished; it never ran."""
 
@@ -2631,7 +2664,8 @@ def ask_stuff(
     checkpointed with INTERRUPTED_MARK, and the returned dict's `interrupted`
     is True. A turn still queued behind another when it is cancelled never
     runs: its text is empty and nothing is recorded. See _StopWhenCancelled for
-    what can and cannot be stopped.
+    what can and cannot be stopped. A turn given none has one all the same, for
+    stop_turns.
 
     `relay` is the relay tool's part of a Discord text turn (main_discord):
     the author's account ("sender"), the server ("guild_id", None in a DM),
@@ -2719,6 +2753,7 @@ def ask_stuff(
     # here consumed it.
     logger.debug("Prompt to ask: %s", format_turn(base_prompt, turn_context))
 
+    cancel_event = cancel_event or threading.Event()
     turn_flags = _TurnFlags()
     # Room for a legendary plan beneath his reply where it is read whole:
     # not /voice on Discord, which only speaks it. The answer to a voice note
@@ -2778,7 +2813,7 @@ def ask_stuff(
         # The whole stream, not just the write: LangGraph loads the checkpoint
         # when the stream opens and writes as it goes, so the read and the
         # write have to be inside the same gate to be one turn.
-        with one_turn_at_a_time(thread_id_clean, may_wait=may_wait, cancel_event=cancel_event):
+        with _under_way(cancel_event), one_turn_at_a_time(thread_id_clean, may_wait=may_wait, cancel_event=cancel_event):
             # Its desk's forgettings as it begins, read once it holds its
             # thread: a forget that held the thread before it is behind it
             # (it runs on the fresh conversation, and may leave a note), and

@@ -95,6 +95,8 @@ Ask him there for an event ("put the raid on the calendar, Friday at 8 pm, in th
 
 While he works on an answer to a message, to `/ask` or about a message, there is a **Stop** button beneath it (on those last two for the first fourteen minutes), for whoever asked and for his admins. He stops at the next word and leaves what he had written; a model that is still being loaded, or a tool he is using, he finishes with first, but for a command, which is ended. Delete the message you asked with, or the one you forwarded with it, and he stops as well and takes his answer away. Either way the conversation keeps what was asked and what he had said by then, unless he hadn't begun on it.
 
+If it is he who is stopped, or started again, every answer he is writing ends there, with what he had written and that he was called away: ask him again. Where he was killed before he could say so, he does it as he next connects, in any message that others can see; one of `/ask`'s that only you see stays as it was. What a schedule had begun on isn't posted that time.
+
 His status says whether he can answer: *At your service*, *Attending to a request* while he answers somebody on Discord, *Waking up* while his models load, and *Indisposed* when Ollama can't be reached. Everybody who shares a server with him sees the same one, and it names nobody.
 
 A relayed DM also carries **Apps → Block this sender** and `[Reply]` / `[Not now]` / `[Block sender]` buttons, so a recipient never has to learn a command to answer it or to stop it.

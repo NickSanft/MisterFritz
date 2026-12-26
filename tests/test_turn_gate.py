@@ -556,8 +556,12 @@ class TestAScheduledTurnWaitsRatherThanBeingRefused(GateCase):
             app.stream.return_value = iter(())
             mf.ask_stuff("stop me", MessageSource.LOCAL, "discord-1", cancel_event=stop)
         self.assertEqual(seen, [False, True, False])
-        # A queued turn can only give its place up if the gate is told how.
-        self.assertEqual(cancels, [None, None, stop])
+        # A queued turn can only give its place up if the gate is told how:
+        # by what its person stops it with, or its own, for when he is told
+        # to stop himself.
+        self.assertIs(cancels[2], stop)
+        self.assertTrue(all(isinstance(c, threading.Event) for c in cancels))
+        self.assertEqual(len({id(c) for c in cancels}), 3)
 
 
 class TestTheSchedulerIsThePatientCaller(unittest.IsolatedAsyncioTestCase):

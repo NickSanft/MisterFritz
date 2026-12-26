@@ -381,6 +381,9 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         installed = patch.object(main_discord.relay_router, "ensure_installed", MagicMock())
         installed.start()
         self.addCleanup(installed.stop)
+        tidy = patch.object(main_discord.discord_turns, "tidy", AsyncMock())
+        self.tidied = tidy.start()
+        self.addCleanup(tidy.stop)
         look = patch.object(main_discord.discord_servers, "look", AsyncMock())
         self.looked = look.start()
         self.addCleanup(look.stop)
@@ -405,6 +408,8 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         self.assertIs(self.client.tree.on_error, main_discord.handle_tree_error)
         self.client.tree.sync.assert_awaited_once()
         self.looked.assert_awaited_once_with(self.client)
+        # The answers he was in the middle of as he was last stopped.
+        self.tidied.assert_awaited_once_with(self.client)
 
 
 class TestTheGuildWars2Cog(OnReadyCase):

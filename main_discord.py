@@ -51,7 +51,7 @@ from fritz_utils import (
     validate_config,
 )
 import identity_store
-from mister_fritz import INTERRUPTED_MARK, ask_stuff, read_his_prompt
+from mister_fritz import INTERRUPTED_MARK, ask_stuff, read_his_prompt, stop_turns
 from observability import METRICS, init_logging, start_metrics_server
 from prewarm import configured_models, let_go_at_the_end, prewarm_models
 import relay_agent
@@ -134,6 +134,11 @@ class StreamingMessageHandler:
         self.closed = False
         # The messages his whole answer is in.
         self.sent: list[int] = []
+        # Whether the message he was thinking in says so no more: it has the
+        # end of his answer, or is gone.
+        self.settled = False
+        # It is still there, with his answer in another beneath it.
+        self._left_behind = False
 
     def _compose(self, body: str) -> str:
         """Render the status line plus the streamed body, tail-windowed to fit.
@@ -273,6 +278,7 @@ class StreamingMessageHandler:
                                "to the channel instead", type(e).__name__)
                 self.gave_up = True
                 self.message = await channel.send(chunks[0], **self.in_reply, **self.quiet_send)
+            self.settled = not self._left_behind
             self.sent.append(self.message.id)
             for chunk in chunks[1:]:
                 self.sent.append((await channel.send(chunk, **self.quiet_send)).id)
@@ -299,6 +305,7 @@ class StreamingMessageHandler:
         except discord.NotFound:
             pass
         except _DISCORD_AWAY as e:
+            self._left_behind = True
             logger.warning("Where he was thinking couldn't be taken away: %s: %s", type(e).__name__, e)
         return True
 
@@ -311,10 +318,16 @@ class StreamingMessageHandler:
         self.closed = True
         try:
             await self.message.delete()
+            self.settled = True
         except discord.NotFound:
-            pass
+            self.settled = True
         except _DISCORD_AWAY as e:
             logger.warning("The answer to a message that is gone couldn't be taken away: %s", type(e).__name__)
+
+    async def leave_off(self, why: str) -> None:
+        """He can't finish it: `why` goes beneath what there is."""
+        if not self.closed:
+            await self.final_update(discord_turns.beneath(self.pending_text or self.current_text, why))
 
 
 def _relay_turn(ctx, user_id: str) -> dict:
@@ -538,6 +551,7 @@ async def on_ready():
     # must skip commands that have their own handler - discord.py calls both.
     client.tree.on_error = handle_tree_error
     logger.info("Logged in as %s", client.user)
+    await discord_turns.tidy(client)
     await discord_servers.look(client)
     # Deliberately NOT guarded to once per process. The command set does not
     # change across reconnects, so this is usually redundant work, but it is
@@ -892,7 +906,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
 
     streaming_handler = StreamingMessageHandler(status_msg, loop, quiet_links=google_mcp.quiet_links(user_id),
                                                 in_reply=in_reply)
-    turn.shows(streaming_handler)
+    turn.shows(streaming_handler, channel.id)
     if turn.withdrawn:          # as that was being sent
         await streaming_handler.withdraw()
         return None
@@ -972,7 +986,8 @@ async def _write(streaming_handler: StreamingMessageHandler, read: discord_readi
 
     if response_data and response_data.get("interrupted"):
         said = response_data["text"].removesuffix(INTERRUPTED_MARK.strip()).rstrip()
-        original_response = f"{said}\n\n{STOPPED}" if said else STOPPED_UNSAID
+        why, alone = (discord_turns.CALLED_AWAY,) * 2 if turn.called_away else (STOPPED, STOPPED_UNSAID)
+        original_response = discord_turns.beneath(said, why) if said else alone
         own_words, image_paths, aloud = original_response, [], False
     elif not response_data or not response_data.get("text"):
         original_response = (
@@ -985,7 +1000,7 @@ async def _write(streaming_handler: StreamingMessageHandler, read: discord_readi
         original_response = response_data["text"]
         own_words = response_data.get("own_words", original_response)
         image_paths = response_data.get("image_paths", [])
-    if original_response != STOPPED_UNSAID:
+    if original_response not in (STOPPED_UNSAID, discord_turns.CALLED_AWAY):
         # What he couldn't read of it, in small print: not for him to forget
         # to mention, nor to be read out.
         original_response += read.beneath()
@@ -1080,7 +1095,7 @@ async def _answer_command(interaction: discord.Interaction, words: str, alone: b
             head + THINKING, view=discord_turns.stop_button(turn), ephemeral=ephemeral, suppress_embeds=quiet)
         answer = _CommandAnswer(interaction, shown.message_id, ephemeral)
         handler = StreamingMessageHandler(answer, asyncio.get_running_loop(), quiet_links=quiet, head=head)
-        turn.shows(handler)
+        turn.shows(handler, None if ephemeral else interaction.channel_id)
         running_out = asyncio.create_task(answer.runs_out(handler))
         read = discord_reading.Reading()
         try:
@@ -1112,6 +1127,9 @@ async def _answer_command(interaction: discord.Interaction, words: str, alone: b
                 await _write(handler, read, turn, user_id, author, request_id,
                              source=MessageSource.DISCORD_TEXT_AND_IMAGE if sent else MessageSource.DISCORD_TEXT,
                              channel_id=channel_id, channel_key=channel_key, private=ephemeral or in_a_dm, about=about)
+            # A refusal is an answer too: to a press of Stop as it comes.
+            for message_id in handler.sent:
+                discord_turns.answered(message_id, turn.asker)
         finally:
             _cleanup_temp_files(read.fetched, request_id)
             if answer.late:
@@ -1276,6 +1294,32 @@ def start_the_desks_reminders() -> None:
         logger.exception("The desk's reminders could not start before the login; they do once he is logged in")
 
 
+# Of the ten seconds the desktop app and Docker give him to stop: for the
+# answers under way to end by themselves, and for the last words of the rest.
+# His models are let go of in what is left (prewarm.let_go).
+LEAVE_OFF_S = 3.0
+LAST_WORDS_S = 2.0
+
+
+async def _leave_off() -> None:
+    """He is told to stop: every turn under way is, and each answer he was
+    writing on Discord says so. Finished first, one would hold him up beyond
+    those ten seconds: he was killed, with his models left pinned and "is
+    thinking..." there for good."""
+    loop = asyncio.get_running_loop()
+    try:
+        discord_turns.call_away()
+        if under_way := stop_turns():
+            logger.info("Told to stop, so %d turn(s) under way stop as well.", under_way)
+        until = loop.time() + LEAVE_OFF_S
+        while discord_status.LINE.busy() and loop.time() < until:
+            await asyncio.sleep(0.05)
+        async with asyncio.timeout(LAST_WORDS_S):
+            await discord_turns.last_words()
+    except Exception as e:              # a TimeoutError among them
+        logger.warning("Not every answer under way could say that he was called away: %s", type(e).__name__)
+
+
 def run_discord(token: str, stop: _Stop) -> int:
     """client.run, but for how it begins (_log_in, _connect) and how it ends:
     an exit status, and words rather than a traceback for what Discord refuses.
@@ -1291,9 +1335,14 @@ def run_discord(token: str, stop: _Stop) -> int:
         stop.reaches(lambda: loop.call_soon_threadsafe(task.cancel))
         try:
             async with client:
-                start_the_desks_reminders()
-                await _log_in(token)
-                await _connect()
+                try:
+                    start_the_desks_reminders()
+                    await _log_in(token)
+                    await _connect()
+                except asyncio.CancelledError:
+                    # Before the client closes, and nothing more can be said.
+                    await _leave_off()
+                    raise
         finally:
             stop.reaches(None)
 

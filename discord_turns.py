@@ -5,17 +5,23 @@ that asked for it.
 A stop reaches the model at its next token (mister_fritz.ask_stuff's
 cancel_event). One still being loaded, or a tool under way, isn't stopped
 before that is done.
+
+Nor does he go himself, told to stop or killed, without a word: until then
+each answer he was writing went on saying that he was thinking, for good.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
+import sqlite3
 import threading
 import time
 
 import discord
 
 import fritz_utils
+from bot_adapters import FENCE, _open_fence_lang
 from observability import METRICS
 
 logger = logging.getLogger(__name__)
@@ -24,6 +30,11 @@ STOPPING = "✋ *Very well. Stopping.*"
 NOT_THEIRS = "Only whoever asked for that, or one of my admins, may stop it."
 # He was started again while he wrote it, or was done as they pressed.
 NOTHING_TO_STOP = "There is nothing left to stop. If that answer looks unfinished, do ask again."
+# Beneath what he had written, or in its place.
+CALLED_AWAY = "*I was called away before I could finish this. Do ask me again.*"
+_MOST = 2000            # characters in a message
+# He is told to stop, and calls away whoever asks him something from now on.
+_leaving = False
 
 
 class Turn:
@@ -35,11 +46,29 @@ class Turn:
         self.cancel = threading.Event()             # ask_stuff's cancel_event
         self.withdrawn = False                      # they took their message back
         self.answered = False                       # his answer is whole, and stays
+        self.called_away = _leaving                 # he is told to stop himself, before it was
         self.shown = None                           # where he writes it (main_discord.StreamingMessageHandler)
+        self._noted = None                          # that message, in the notes of those he hasn't finished
 
-    def shows(self, shown) -> None:
+    def shows(self, shown, channel_id: int | None = None) -> None:
+        """`channel_id`: where it is, if he can come back to it. One that only
+        they see is Discord's to them, and he can't."""
         self.shown = shown
         _turns[shown.message.id] = self
+        if channel_id is not None and _note(shown.message.id, channel_id):
+            self._noted = shown.message.id
+
+    def over(self) -> None:
+        """Nothing in it says any more that he is at it. Where his answer went
+        out beside it, and it couldn't be taken away, it still does: that is
+        for when he next connects."""
+        if self._noted is None:
+            return
+        if self.shown.settled:
+            _done_with(self._noted)
+        elif self.shown.sent:
+            answered(self._noted, self.asker)
+            _note(self._noted, None)
 
     def takes_up(self, earlier: Turn) -> None:
         """This one answers what `earlier` was to answer as well: a message
@@ -76,6 +105,143 @@ def taking(asked: int, asker: int):
     finally:
         for message_id in [i for i, theirs in _turns.items() if theirs is turn]:
             del _turns[message_id]
+        turn.over()
+
+
+# ── Those he never finished ──────────────────────────────────────────────────
+# The messages he is writing in, by their numbers alone and only while he is:
+# what is there as he starts, he was stopped or killed in the middle of. One
+# whose answer went out beside it is `to_go`.
+
+@contextlib.contextmanager
+def _notes():
+    with contextlib.closing(sqlite3.connect(fritz_utils.SCHEDULE_DB, timeout=1)) as conn, conn:
+        conn.execute("CREATE TABLE IF NOT EXISTS unfinished_answers "
+                     "(message_id INTEGER PRIMARY KEY, channel_id INTEGER NOT NULL, "
+                     "to_go INTEGER NOT NULL DEFAULT 0)")
+        yield conn
+
+
+def _note(message_id: int, channel_id: int | None) -> bool:
+    """With no `channel_id`, one that is noted already is to go."""
+    try:
+        with _notes() as conn:
+            if channel_id is None:
+                conn.execute("UPDATE unfinished_answers SET to_go = 1 WHERE message_id = ?", (message_id,))
+            else:
+                conn.execute("INSERT OR REPLACE INTO unfinished_answers VALUES (?, ?, 0)", (message_id, channel_id))
+        return True
+    except sqlite3.Error as e:
+        logger.warning("If he is stopped now, an answer of his will go on saying that he is thinking (%s)", e)
+        return False
+
+
+def _done_with(message_id: int) -> None:
+    try:
+        with _notes() as conn:
+            conn.execute("DELETE FROM unfinished_answers WHERE message_id = ?", (message_id,))
+    except sqlite3.Error as e:
+        logger.warning("A finished answer is still noted as one that isn't (%s)", e)
+
+
+def beneath(said: str, why: str) -> str:
+    """`why` he goes no further, beneath what he had `said`: outside a block
+    of code he was in the middle of."""
+    closed = f"{said}\n{FENCE}" if _open_fence_lang(said) is not None else said
+    return f"{closed}\n\n{why}" if said else why
+
+
+def _says_what_he_does(line: str) -> bool:
+    """Whether a line is one of those that stand above an answer while he
+    writes it (main_discord.THINKING, mister_fritz.TOOL_NOTICES)."""
+    import google_mcp
+    from mister_fritz import TOOL_NOTICES
+    return (line.startswith("✍️ *") or line == STOPPING or line in TOOL_NOTICES.values()
+            or line in {said for _, said, _ in google_mcp.NOTICES} or line == google_mcp.ANY_NOTICE[0])
+
+
+def left_at(content: str) -> str:
+    """What stands in a message he never finished, and that he was called
+    away, without the line that says what he is doing."""
+    lines = content.split("\n")
+    # The first, or the second beneath what /ask was asked.
+    for at in range(min(2, len(lines))):
+        if _says_what_he_does(lines[at]):
+            del lines[at]
+            break
+    left = "\n".join(lines).strip()
+    room = _MOST - len(CALLED_AWAY) - len(FENCE) - 3
+    if len(left) > room:
+        left = left[:room - 1] + "…"
+    if left.startswith("> ") and "\n" not in left:
+        return f"{left}\n{CALLED_AWAY}"         # what they asked, and nothing yet
+    return beneath(left, CALLED_AWAY)
+
+
+async def tidy(client) -> None:
+    """Say so in each message he was writing in as he was last stopped or
+    killed, or that Discord wouldn't take the end of. Never raises: one that
+    can't be reached now is for the next time he connects."""
+    try:
+        with _notes() as conn:
+            left = conn.execute("SELECT message_id, channel_id, to_go FROM unfinished_answers").fetchall()
+    except sqlite3.Error as e:
+        logger.warning("Which answers he never finished can't be read (%s)", e)
+        return
+    for message_id, channel_id, to_go in left:
+        if message_id in _turns:        # begun since he started
+            continue
+        try:
+            channel = client.get_partial_messageable(channel_id)
+            if to_go:
+                await channel.get_partial_message(message_id).delete()
+            elif await _say_he_was_called_away(channel, message_id):
+                logger.info("An answer he never finished says so now.")
+        except (discord.NotFound, discord.Forbidden):
+            pass                        # it has gone, or is no longer his to change
+        except Exception as e:
+            logger.warning("An answer he never finished still says that he is thinking (%s): once more when he "
+                           "next connects", type(e).__name__)
+            continue
+        _done_with(message_id)
+
+
+async def _say_he_was_called_away(channel, message_id: int) -> bool:
+    try:
+        message = await channel.fetch_message(message_id)
+    except discord.Forbidden:
+        # To read back there, which he needn't be able to. He may have been
+        # killed in the moment between the last of his answer and its note
+        # going, and this goes over it then; but far likelier in the minutes
+        # before, and it would say for good that he is thinking.
+        await channel.get_partial_message(message_id).edit(content=CALLED_AWAY, view=None)
+        return True
+    if not message.components:          # no button: that was the end of it
+        return False
+    await message.edit(content=left_at(message.content), view=None)
+    return True
+
+
+def call_away() -> None:
+    """He is told to stop: what comes to those he is answering says so,
+    unless they had stopped him themselves."""
+    global _leaving
+    _leaving = True
+    for turn in _under_way():
+        turn.called_away = not turn.cancel.is_set()
+
+
+def _under_way() -> list[Turn]:
+    return list({id(turn): turn for turn in _turns.values()}.values())
+
+
+async def last_words() -> None:
+    """The last of the answers that haven't ended by themselves: a model
+    being loaded or a tool isn't stopped before it is done, and he can't
+    wait."""
+    await asyncio.gather(*(turn.shown.leave_off(CALLED_AWAY) for turn in _under_way()
+                           if turn.shown is not None and turn.called_away and not turn.answered),
+                         return_exceptions=True)
 
 
 async def withdrawn(message_id: int) -> None:
@@ -120,9 +286,14 @@ class StopButton(discord.ui.DynamicItem[discord.ui.Button], template=r"fritz:sto
                 fritz_utils.canonical_user_id("discord", who.id), display_name=who.name):
             await interaction.response.send_message(NOT_THEIRS, ephemeral=True)
             return
-        turn = _turns.get(interaction.message.id)
+        message = interaction.message
+        turn = _turns.get(message.id)
         if turn is None:
-            await interaction.response.edit_message(view=None)
+            if answered_whom(message.id) is not None:           # done as they pressed
+                await interaction.response.edit_message(view=None)
+            else:
+                await interaction.response.edit_message(content=left_at(message.content), view=None)
+                _done_with(message.id)
             await interaction.followup.send(NOTHING_TO_STOP, ephemeral=True)
             return
         # Before Discord is answered, which may take its time.

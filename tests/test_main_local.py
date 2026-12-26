@@ -85,6 +85,7 @@ class _MainHarness(unittest.TestCase):
         self.started = {}
         for name, target, kwargs in (
             ("hold", brain_lock, {}),
+            ("stop_turns", mister_fritz, {}),
             ("init_logging", observability, {}),
             ("start_metrics_server", observability, {"return_value": 8000}),
             ("prewarm_models", prewarm, {}),
@@ -250,6 +251,11 @@ class TestWhatItStarts(_MainHarness):
     def test_its_exit_code_is_the_serve_loops(self):
         self._serve_until_stopped.return_value = 1
         self.assertEqual(main_local.main([]), 1)
+
+    def test_the_turns_under_way_stop_with_him_and_not_before(self):
+        self._serve_until_stopped.side_effect = lambda *_: self.started["stop_turns"].assert_not_called() or 0
+        self.assertEqual(main_local.main([]), 0)
+        self.started["stop_turns"].assert_called_once_with()
 
 
 class TestTheScheduler(unittest.TestCase):

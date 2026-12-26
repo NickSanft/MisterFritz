@@ -36,7 +36,9 @@ import discord
 import discord.http
 import yarl
 
+import discord_turns
 import main_discord
+import mister_fritz
 
 REPO = Path(__file__).resolve().parents[1]
 TOKEN = "a-placeholder.that-is.no-token"
@@ -115,6 +117,10 @@ class LoginCase(unittest.TestCase):
         self.port = _free_port()
         self.waits: list[float] = []
         self.new_client()
+        for module in (discord_turns, mister_fritz):        # told to stop here, not for the tests after
+            p = patch.object(module, "_leaving", False)
+            p.start()
+            self.addCleanup(p.stop)
         p = patch.object(discord.http.Route, "BASE", f"http://127.0.0.1:{self.port}")
         p.start()
         self.addCleanup(p.stop)
@@ -361,6 +367,27 @@ class TestAskedToStop(LoginCase):
             self.assertEqual(self.run_discord(stop=stop), 0)
         self.assertLess(time.monotonic() - began, 10, "heard only when the loop next woke by itself")
         self.assertTrue(self.client.is_closed())
+
+    def test_what_he_is_at_ends_before_his_client_closes(self):
+        """Nothing can be said on Discord after it."""
+        stop, seen = main_discord._Stop(), []
+
+        async def connect():
+            stop.ask()
+            await asyncio.wait_for(asyncio.Event().wait(), 20)
+
+        async def leave_off():
+            await asyncio.sleep(0.01)           # as it does: cancelled once, he may wait again
+            seen.append(self.client.is_closed())
+        self.client.connect.side_effect = connect
+        with _discord_on(self.port), patch.object(main_discord, "_leave_off", leave_off):
+            self.assertEqual(self.run_discord(stop=stop), 0)
+        self.assertEqual((seen, self.client.is_closed()), ([False], True))
+
+    def test_nor_is_that_done_where_nobody_told_him_to(self):
+        with _discord_on(self.port), patch.object(main_discord, "_leave_off", AsyncMock()) as left:
+            self.run_discord()
+        left.assert_not_awaited()
 
     def test_before_he_began(self):
         stop = main_discord._Stop()

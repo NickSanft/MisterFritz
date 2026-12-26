@@ -4,6 +4,7 @@ main_discord's own; only the agent and Discord are stand-ins."""
 import asyncio
 import contextlib
 import re
+import sqlite3
 import threading
 import time
 import types
@@ -15,18 +16,30 @@ import discord
 
 import discord_status
 import discord_turns
+import google_mcp
 import main_discord
-from discord_turns import NOT_THEIRS, NOTHING_TO_STOP, STOPPING, StopButton
+import mister_fritz
+from discord_turns import CALLED_AWAY, NOT_THEIRS, NOTHING_TO_STOP, STOPPING, StopButton
 from ollama_recovery import OllamaAway
 from tests import test_discord_commands
 
-ASKED, SHOWN, ASKER, OTHER = 700, 701, 4242, 5151
+ASKED, SHOWN, ASKER, OTHER, IN = 700, 701, 4242, 5151, 9000
 
 
 def _voice_note():
     """Whose message and client these are; by its own name here, its tests
     would be run again."""
     return test_discord_commands.TestAVoiceNoteThatCouldNotBeReadSaysSo()
+
+
+def _noted():
+    with discord_turns._notes() as conn:
+        return conn.execute("SELECT message_id, channel_id FROM unfinished_answers ORDER BY message_id").fetchall()
+
+
+def _forget_notes():
+    with discord_turns._notes() as conn:
+        conn.execute("DELETE FROM unfinished_answers")
 
 
 def _gone():
@@ -43,7 +56,8 @@ class TurnCase(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(self.go_on.set)
         self.asked = MagicMock()
         self.ctx = _voice_note()._message(content="how is the tide", audio=False)
-        self.ctx.id = ASKED
+        self.ctx.id, self.ctx.channel.id = ASKED, IN
+        _forget_notes()
 
         async def edit(content=None, view=discord.utils.MISSING, **_):
             if self.placeholder.delete.await_count:
@@ -69,6 +83,8 @@ class TurnCase(unittest.IsolatedAsyncioTestCase):
                                 (main_discord.identity_store, "record", MagicMock()),
                                 (discord_turns.fritz_utils, "ROOT_USER", "discord-1"),
                                 (discord_turns.fritz_utils, "ADMIN_USERS", {"discord-77"}),
+                                (discord_turns, "_leaving", False), (mister_fritz, "_leaving", False),
+                                (discord_turns, "_answers", {}),
                                 (discord_status, "LINE", discord_status.StatusLine())):
             patched = patch.object(on, name, value)
             patched.start()
@@ -98,8 +114,8 @@ class TurnCase(unittest.IsolatedAsyncioTestCase):
             await asyncio.wait_for(turn, 5)
         self.assertEqual(discord_turns._turns, {})
 
-    async def press(self, who=ASKER, name="sam", message=SHOWN):
-        interaction = MagicMock(user=MagicMock(id=who), message=MagicMock(id=message))
+    async def press(self, who=ASKER, name="sam", message=SHOWN, content=main_discord.THINKING):
+        interaction = MagicMock(user=MagicMock(id=who), message=MagicMock(id=message, content=content))
         interaction.user.name = name
         interaction.response.send_message = AsyncMock()
         interaction.response.edit_message = AsyncMock()
@@ -176,9 +192,19 @@ class TestTheButton(TurnCase):
                 self.go_on.clear()
 
     async def test_one_left_from_before_a_restart(self):
-        interaction = await self.press()
-        interaction.response.edit_message.assert_awaited_once_with(view=None)
+        """It said that he was thinking for good, once its button had gone."""
+        discord_turns._note(SHOWN, IN)
+        interaction = await self.press(content=f"{main_discord.THINKING}\n\nThe tide")
+        interaction.response.edit_message.assert_awaited_once_with(content=f"The tide\n\n{CALLED_AWAY}", view=None)
         interaction.followup.send.assert_awaited_once_with(NOTHING_TO_STOP, ephemeral=True)
+        self.assertEqual(_noted(), [])
+
+    async def test_one_he_was_done_with_as_they_pressed(self):
+        """What they pressed under isn't what stands there by now."""
+        async with self.answering():
+            self.go_on.set()
+        interaction = await self.press(content=main_discord.THINKING)
+        interaction.response.edit_message.assert_awaited_once_with(view=None)
 
     async def test_discord_failing_him_still_stops_him(self):
         with discord_turns.taking(ASKED, ASKER) as turn, self.assertLogs("discord_turns", "WARNING"):
@@ -379,6 +405,235 @@ class TestTheMessageIsTakenBack(TurnCase):
                 await self.takes_back(ASKED)
         self.assertNotIn("no model", str(self.shown))
         self.ctx.channel.send.assert_awaited_once()
+
+
+class TestHeIsToldToStop(TurnCase):
+    """The answer under way went on saying that he was thinking for good, and
+    he was killed as he finished it for nobody."""
+
+    def setUp(self):
+        super().setUp()
+        self.stopped = MagicMock(side_effect=lambda: [t.cancel.set() for t in discord_turns._under_way()])
+        for name, value in (("stop_turns", self.stopped), ("LEAVE_OFF_S", 5.0)):
+            p = patch.object(main_discord, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    async def test_what_he_had_written_stays_and_says_so(self):
+        async with self.answering():
+            await main_discord._leave_off()
+            self.stopped.assert_called_once_with()
+            # Before his client closes, which is next.
+            self.assertEqual(self.shown[-1], f"The tide is high,\n\n{CALLED_AWAY}")
+        self.assertIsNone(self.button)
+        self.assertEqual(_noted(), [])
+
+    async def test_before_a_word_of_it(self):
+        self.said = ""
+        async with self.answering():
+            await main_discord._leave_off()
+        self.assertEqual(self.shown[-1], CALLED_AWAY)
+
+    async def test_one_they_had_stopped_themselves_says_that(self):
+        async with self.answering():
+            await self.press()
+            await main_discord._leave_off()
+        self.assertEqual(self.shown[-1], f"The tide is high,\n\n{main_discord.STOPPED}")
+
+    async def test_one_that_cant_be_stopped_in_time(self):
+        """A model being loaded, or a tool, isn't before it is done."""
+        self.stopped.side_effect = None
+        began = time.monotonic()
+        async with self.answering():
+            with patch.object(main_discord, "LEAVE_OFF_S", 0.2):
+                await main_discord._leave_off()
+            self.assertEqual(self.shown[-1], f"The tide is high, \n\n{CALLED_AWAY}")
+            self.assertIsNone(self.button)
+            self.go_on.set()
+        self.assertLess(time.monotonic() - began, 4)
+
+    async def test_nor_does_discord_hold_him_up(self):
+        self.stopped.side_effect = None
+
+        async def never(**_):
+            await asyncio.sleep(30)
+        async with self.answering():
+            self.placeholder.edit.side_effect = never
+            with patch.object(main_discord, "LEAVE_OFF_S", 0.1), patch.object(main_discord, "LAST_WORDS_S", 0.2), \
+                    self.assertLogs("main_discord", "WARNING") as logs:
+                await asyncio.wait_for(main_discord._leave_off(), 3)
+            self.placeholder.edit.side_effect = None
+            self.go_on.set()
+        self.assertIn("called away", logs.output[0])
+
+    async def test_one_asked_as_he_goes(self):
+        await main_discord._leave_off()
+        async with self.answering():
+            next(iter(discord_turns._turns.values())).cancel.set()      # as _under_way does
+        self.assertEqual(self.shown[-1], f"The tide is high,\n\n{CALLED_AWAY}")
+
+    async def test_what_each_of_them_is_told(self):
+        """One that they stopped, or that is whole and on its way out, isn't
+        one he was called away from."""
+        def turn(asked, **how):
+            turn = discord_turns.Turn(asked, ASKER)
+            turn.shown = MagicMock(leave_off=AsyncMock())
+            for name, value in how.items():
+                setattr(turn, name, value)
+            return turn
+        under_way, stopped, whole = turn(1), turn(2), turn(3, answered=True)
+        stopped.cancel.set()
+        with patch.object(discord_turns, "_turns", {1: under_way, 2: stopped, 3: whole}):
+            discord_turns.call_away()
+            await discord_turns.last_words()
+        self.assertEqual([t.called_away for t in (under_way, stopped, whole)], [True, False, True])
+        under_way.shown.leave_off.assert_awaited_once_with(CALLED_AWAY)
+        stopped.shown.leave_off.assert_not_awaited()
+        whole.shown.leave_off.assert_not_awaited()
+
+    async def test_nothing_goes_over_an_answer_that_is_there(self):
+        handler = main_discord.StreamingMessageHandler(self.placeholder, asyncio.get_running_loop())
+        await handler.final_update("The tide is out.")
+        await handler.leave_off(CALLED_AWAY)
+        self.assertEqual(self.shown[-1], "The tide is out.")
+
+    async def test_with_nothing_under_way_he_goes_at_once(self):
+        began = time.monotonic()
+        await main_discord._leave_off()
+        self.assertLess(time.monotonic() - began, 1)
+
+
+class TestWhatHeNeverFinished(TurnCase):
+    """Killed, he says nothing: he comes back to it."""
+
+    def setUp(self):
+        super().setUp()
+        self.there = {}             # what stands in Discord, by message
+        self.may_read = True
+
+        async def fetch(message_id):
+            if not self.may_read:
+                raise discord.Forbidden(MagicMock(status=403, reason="Forbidden"), {"code": 50001, "message": "Missing Access"})
+            if message_id not in self.there:
+                raise _gone()
+            return self.there[message_id]
+        self.channel = MagicMock(fetch_message=AsyncMock(side_effect=fetch))
+        self.channel.get_partial_message.side_effect = lambda message_id: self.there[message_id]
+        self.back = MagicMock()
+        self.back.get_partial_messageable.return_value = self.channel
+
+    def left(self, message_id, content, button=True):
+        self.there[message_id] = MagicMock(content=content, components=[object()] if button else [], edit=AsyncMock())
+        discord_turns._note(message_id, IN)
+
+    async def test_noted_only_while_he_writes_it(self):
+        async with self.answering():
+            self.assertEqual(_noted(), [(SHOWN, IN)])
+            self.go_on.set()
+        self.assertEqual(_noted(), [])
+
+    async def test_and_when_its_message_is_taken_back(self):
+        async with self.answering():
+            await discord_turns.withdrawn(ASKED)
+        self.assertEqual(_noted(), [])
+
+    async def test_one_whose_end_discord_wouldnt_take_is_kept(self):
+        async with self.answering():
+            self.placeholder.edit.side_effect = discord.HTTPException(MagicMock(status=400, reason="Bad"), "no")
+            self.go_on.set()
+        self.assertEqual(_noted(), [(SHOWN, IN)])
+
+    async def test_he_says_so_as_he_comes_back(self):
+        self.left(1, main_discord.THINKING)
+        self.left(2, "The tide is high, ")
+        await discord_turns.tidy(self.back)
+        self.back.get_partial_messageable.assert_called_with(IN)
+        self.there[1].edit.assert_awaited_once_with(content=CALLED_AWAY, view=None)
+        self.there[2].edit.assert_awaited_once_with(content=f"The tide is high,\n\n{CALLED_AWAY}", view=None)
+        self.assertEqual(_noted(), [])
+
+    async def test_a_whole_answer_is_left_as_it_is(self):
+        """Killed just after the last of it, which takes the button away."""
+        self.left(1, "The tide is out.", button=False)
+        await discord_turns.tidy(self.back)
+        self.there[1].edit.assert_not_awaited()
+        self.assertEqual(_noted(), [])
+
+    async def test_where_he_may_not_read_back(self):
+        self.left(1, "The tide is high, ")
+        self.may_read = False
+        await discord_turns.tidy(self.back)
+        self.there[1].edit.assert_awaited_once_with(content=CALLED_AWAY, view=None)
+        self.assertEqual(_noted(), [])
+
+    async def test_one_whose_answer_went_out_beside_it(self):
+        """A slow answer is a reply of its own, and where he was thinking goes
+        then: here Discord was away for that, and it is there still."""
+        self.left(1, main_discord.THINKING)
+        turn = discord_turns.Turn(ASKED, ASKER)
+        turn.shown, turn._noted = MagicMock(settled=False, sent=[2]), 1
+        turn.over()
+        self.assertEqual(_noted(), [(1, IN)])
+        interaction = await self.press(message=1)
+        interaction.response.edit_message.assert_awaited_once_with(view=None)
+        self.there[1].delete = AsyncMock()
+        await discord_turns.tidy(self.back)
+        self.there[1].delete.assert_awaited_once_with()
+        self.there[1].edit.assert_not_awaited()
+        self.assertEqual(_noted(), [])
+
+    async def test_one_that_is_gone_and_one_he_cant_reach(self):
+        self.left(1, main_discord.THINKING)
+        self.left(2, main_discord.THINKING)
+        self.left(3, main_discord.THINKING)
+        del self.there[1]
+        self.there[2].edit.side_effect = aiohttp.ClientError()
+        with self.assertLogs("discord_turns", "WARNING"):
+            await discord_turns.tidy(self.back)
+        self.there[3].edit.assert_awaited_once()
+        self.assertEqual(_noted(), [(2, IN)], "for the next time he connects")
+
+    async def test_one_he_is_at_now_is_let_be(self):
+        """He may be asked before he is done with all he does at a login."""
+        async with self.answering():
+            await discord_turns.tidy(self.back)
+            self.assertEqual(_noted(), [(SHOWN, IN)])
+            self.channel.fetch_message.assert_not_awaited()
+            self.go_on.set()
+
+    async def test_the_notes_are_locked(self):
+        """It costs nobody their answer."""
+        async def none():
+            with patch.object(discord_turns, "_notes", side_effect=sqlite3.OperationalError("locked")), \
+                    self.assertLogs("discord_turns", "WARNING"):
+                await discord_turns.tidy(self.back)
+                async with self.answering():
+                    self.go_on.set()
+        await none()
+        self.assertEqual(self.shown[-1], "The tide is out.")
+
+
+class TestWhereHeLeftIt(unittest.TestCase):
+    def test_the_line_that_says_what_he_does_goes(self):
+        asked = "> how is the tide"
+        for notice in (main_discord.THINKING, "✍️ *Analyzing 2 image(s)...*", STOPPING,
+                       mister_fritz.TOOL_NOTICES["search_web"], google_mcp.ANY_NOTICE[0], google_mcp.NOTICES[0][1]):
+            for before, after in (("{}", CALLED_AWAY), ("{}\n\nIt is", f"It is\n\n{CALLED_AWAY}"),
+                                  (f"{asked}\n{{}}", f"{asked}\n{CALLED_AWAY}"),
+                                  (f"{asked}\n{{}}\n\nIt is", f"{asked}\n\n\nIt is\n\n{CALLED_AWAY}")):
+                with self.subTest(notice=notice, before=before):
+                    said = discord_turns.left_at(before.format(notice))
+                    self.assertEqual(re.sub("\n+", "\n", said), re.sub("\n+", "\n", after))
+                    self.assertNotIn(notice, said)
+
+    def test_his_own_words_stay(self):
+        self.assertEqual(discord_turns.left_at("It is\n\n🌐 high"), f"It is\n\n🌐 high\n\n{CALLED_AWAY}")
+
+    def test_it_is_never_too_long_and_never_in_a_block_of_code(self):
+        said = discord_turns.left_at("```py\n" + "x = 1\n" * 400)
+        self.assertLessEqual(len(said), 2000)
+        self.assertTrue(said.endswith(f"\n```\n\n{CALLED_AWAY}"))
+        self.assertEqual(said.count("```"), 2)
 
 
 class TestATurnThatFails(TurnCase):

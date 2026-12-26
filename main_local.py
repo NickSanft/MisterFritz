@@ -109,8 +109,8 @@ def _serve_until_stopped(flag: _StopFlag, still_serving: Callable[[], bool],
             return 1
         sleep(_STOP_POLL_S)
     logger.info(
-        "Stopping (%s). A turn mid-way through a model call finishes it "
-        "first; press Ctrl+C again to stop at once.",
+        "Stopping (%s). A turn under way ends at its next word, or once the "
+        "model it waits for is loaded; press Ctrl+C again to stop at once.",
         flag.requested if isinstance(flag.requested, str) else f"signal {flag.requested}",
     )
     return 0
@@ -285,7 +285,11 @@ def main(argv: list[str] | None = None) -> int:
     _start_relay_retention(flag)
     _start_schedules(flag, schedules)
     logger.info("Serving http://127.0.0.1:%d/ without Discord. Ctrl+C to stop.", port)
-    return _serve_until_stopped(flag, admin_panel.panel_is_serving)
+    ended = _serve_until_stopped(flag, admin_panel.panel_is_serving)
+    # Finished first, a turn would hold him up beyond the ten seconds the
+    # desktop app gives him to stop, and his models would stay pinned.
+    mister_fritz.stop_turns()
+    return ended
 
 
 if __name__ == "__main__":

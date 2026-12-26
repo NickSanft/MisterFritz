@@ -339,6 +339,41 @@ class TestWhatHeLooksUpFirst(unittest.TestCase):
                 mister_fritz._unless_stopped(MagicMock(side_effect=wrong), never)
 
 
+class TestHeIsToldToStop(_Harness):
+    """The desktop app ends him ten seconds after it tells him to: a turn that
+    was finished first cost him his good order (his models stayed pinned)."""
+
+    def setUp(self):
+        super().setUp()
+        p = patch.object(mister_fritz, "_leaving", False)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_a_turn_nobody_else_could_stop_is_stopped(self):
+        """A schedule's, and /voice's: they give no cancel_event."""
+        told = []
+
+        def callback(delta, accumulated, restart):
+            if len(told) < 1:
+                told.append(mister_fritz.stop_turns())
+        result = self.ask(self.real_agent(), streaming_callback=callback)
+        self.assertEqual(told, [1])
+        self.assertTrue(result["interrupted"])
+        self.assertLess(self.record.produced, 100)
+        self.assertEqual(mister_fritz._UNDER_WAY, set())
+
+    def test_and_one_with_its_own(self):
+        event = threading.Event()
+        callback, _ = self.cancel_after(MagicMock(set=mister_fritz.stop_turns), 2)
+        self.assertTrue(self.ask(self.real_agent(), streaming_callback=callback, cancel_event=event)["interrupted"])
+        self.assertTrue(event.is_set())
+
+    def test_one_that_comes_after_isnt_begun(self):
+        self.assertEqual(mister_fritz.stop_turns(), 0)
+        self.assertTrue(self.ask(self.real_agent())["interrupted"])
+        self.assertLess(self.record.produced, 3)
+
+
 class TestWithoutACancel(_Harness):
     def test_no_event_changes_nothing(self):
         agent = self.real_agent(_SlowModel(record=self.record, total=3))

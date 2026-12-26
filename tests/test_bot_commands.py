@@ -740,6 +740,17 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
                 else:
                     np.testing.assert_allclose(bot_commands.speech.read_wav(sound), np.full(480, 0.5), atol=1e-4)
 
+    async def test_one_cut_short_as_he_is_stopped_says_so(self):
+        """Nobody else can stop it. Half of it isn't said aloud, and Discord
+        would have him thinking of it for a quarter of an hour."""
+        interaction = _fake_interaction("someone")
+        cog = _make_cog()
+        with unittest.mock.patch("bot_commands.ask_stuff", return_value={"text": "Good eve", "interrupted": True}), \
+                _voice(None) as speaker:
+            await cog.voice_slash.callback(cog, interaction, message="say this")
+        speaker.say.assert_not_called()
+        interaction.said.assert_awaited_once_with(bot_commands.discord_turns.CALLED_AWAY, ephemeral=False)
+
     async def test_without_a_voice_he_says_so_to_them_alone_and_asks_nothing(self):
         interaction = _fake_interaction("someone")
         with unittest.mock.patch("bot_commands.ask_stuff") as asked, \

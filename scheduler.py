@@ -661,6 +661,10 @@ class ScheduleManager:
                         surface="scheduler", private=private,
                     ),
                 )
+                if response_data.get("interrupted"):
+                    # He is told to stop, which nobody else can do to it.
+                    logger.warning("Schedule %s: cut short as he is stopped, so nothing is posted this time", schedule_id)
+                    return
                 text = ((response_data.get("text") or "").strip()
                         or f"I find I have nothing to say this time for the task you scheduled, `{schedule_id}`.")
             except Exception as e:

@@ -56,6 +56,7 @@ class AskCase(DiscordCase):
                                 (main_discord.workspace_store, "get", MagicMock(return_value="C:/theirs")),
                                 (bot_commands.identity_store, "record", MagicMock()),
                                 (discord_reading.os, "makedirs", MagicMock()),
+                                (discord_turns, "_answers", {}),
                                 (discord.Attachment, "save", self.saves()),
                                 (discord_status, "LINE", discord_status.StatusLine())):
             patched = patch.object(on, name, value)
@@ -221,6 +222,17 @@ class TestWhoSeesIt(AskCase):
         self.assertEqual((alone, all_), ("discord-7#444-private", "discord-7#444"), "and /forget has both")
 
 
+class TestWhereHeCanComeBackToIt(AskCase):
+    """An answer he is stopped in the middle of says so once he is back: one
+    that others see. One that only they see is no message he can find."""
+
+    async def test_one_that_others_see_is_noted(self):
+        for private, noted in ((True, []), (False, [CHANNEL])):
+            with self.subTest(private=private), patch.object(discord_turns, "_note", return_value=False) as note:
+                await self.ask(private=private)
+                self.assertEqual([call.args[1] for call in note.call_args_list], noted)
+
+
 class TestWhatTheyAsked(AskCase):
     async def test_it_stands_above_the_answer_from_the_first(self):
         seen = []
@@ -269,6 +281,8 @@ class TestAKey(AskCase):
         [seen] = await self.ask(file=self.file())
         self.assertTrue(seen["says"].startswith(ABOVE + fritz_utils.PASTED_KEY_REPLY), seen)
         self.assertEqual((self.turns, self.under[-1]), ([], []), "nor is there a turn, or a button left")
+        # To a press of Stop that was on its way as this came, it is whole.
+        self.assertIn(ASKER, discord_turns._answers.values())
         self.contents = b"low water, high water. " * 2000 + f"key = {KEY}".encode()
         [seen] = await self.ask(file=self.file(size=len(self.contents)))
         self.assertIn(fritz_utils.PASTED_KEY_REPLY, seen["says"], "further down than he reads")

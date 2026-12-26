@@ -39,6 +39,7 @@ from langchain_core.messages import (  # noqa: E402
 from langchain_core.language_models.fake_chat_models import (  # noqa: E402
     GenericFakeChatModel,
 )
+from langchain_core.outputs import ChatGenerationChunk  # noqa: E402
 from langchain_core.tools import tool  # noqa: E402
 from langchain.agents.middleware import (  # noqa: E402
     ToolErrorMiddleware,
@@ -1801,6 +1802,11 @@ class _ScriptedModel(GenericFakeChatModel):
 
     def bind_tools(self, tools, **kwargs):
         return self
+
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+        """Each message whole: the stock one streams none that only calls a tool."""
+        said = self._generate(messages, stop=stop, run_manager=run_manager, **kwargs).generations[0].message
+        yield ChatGenerationChunk(message=AIMessageChunk(content=said.content, tool_calls=said.tool_calls))
 
 
 def _calls_then_answers(tool_name: str, answer: str = "done"):

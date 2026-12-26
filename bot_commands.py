@@ -23,6 +23,7 @@ from document_engine import query_documents
 import discord_answers
 import discord_reading
 import discord_status
+import discord_turns
 import discord_voice
 from discord_answers import linked, say
 import fritz_utils
@@ -1730,6 +1731,11 @@ class FritzCommands(commands.Cog):
                     about=discord_reading.place(interaction.channel, interaction.guild),
                 )
                 original_response = response_data["text"]
+            if response_data.get("interrupted"):
+                # He is told to stop, which nobody else can do to this one.
+                await say(interaction, discord_turns.CALLED_AWAY, ephemeral=False)
+                await coming
+                return
             # Outside the agent timer: aloud() has its own.
             said = await self.aloud(speech.voice(), original_response)
         except Exception as e:

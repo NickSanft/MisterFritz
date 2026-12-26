@@ -253,7 +253,10 @@ class TestWhatDoesntGetThrough(Asked):
                 self.refuses = {3: lost}
                 await self.does(["send", "send", "delete", "delete"], {802: ANSWER})
         self.refuses = {3: self.LOST[0], 4: self.LOST[1]}
-        await self.does(["send", "send", "delete", "delete"], {801: THINKING, 802: ANSWER})
+        settled = []
+        with patch.object(discord_turns.Turn, "over", lambda turn: settled.append((turn.shown.settled, turn.shown.sent))):
+            await self.does(["send", "send", "delete", "delete"], {801: THINKING, 802: ANSWER})
+        self.assertEqual(settled, [(False, [802])], "it still says that he is thinking")
         self.refuses = {3: GONE}                    # somebody else took it away
         with self.assertNoLogs("main_discord", "WARNING"):
             await self.ask()
