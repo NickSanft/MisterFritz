@@ -49,6 +49,7 @@ from agent_tools import (
     POLL_LINES,
     QUOTED_REFUSING,
     KindAlone,
+    Relays,
     add_memory,
     channel_poll,
     create_poll,
@@ -1602,6 +1603,8 @@ class _TurnFlags:
         # (gw2_tools.topics): whatever the reply says of it, no memory is
         # extracted from the turn.
         self.gw2_topic = False
+        # What it has had carried to others (relay_message).
+        self.relays = Relays()
         # How many of the turn's tool results there was no room for the last
         # time the model was asked (_TheQuestionStays).
         self.left_out = 0

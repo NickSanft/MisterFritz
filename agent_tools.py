@@ -998,6 +998,12 @@ RELAY_NOTHING = "FAILED: there is nothing in that to carry. Nothing was sent."
 RELAY_NOT_TYPED = ("FAILED: they typed nothing in this message, and I carry something only to a name they typed in it: not to "
                    "one I heard in a voice note, or saw in a picture. Nothing was sent. They can ask me again in writing.")
 RELAY_KEY = "FAILED: that holds a Guild Wars 2 key, which I never carry. Nothing was sent."
+# What each answer says that is no more than that (relay_agent, relay_service).
+RELAY_NOT_SENT = "Nothing was sent."
+# For a model that goes round in circles, and words it anew each time.
+RELAYS_TO_ONE = 2
+RELAY_ENOUGH = ("FAILED: {name} has had " + str(RELAYS_TO_ONE) + " tries of yours in this turn, and that is as many as I make. "
+                "This one was not sent; what you were told of the others stands. Do not try again now.")
 RELAY_AFTER_READING = ("FAILED: not on a turn that has read your owner's Google account: what was "
                        f"read could have chosen the words. Nothing was sent. {google_mcp.IN_ITS_OWN}")
 RELAY_AFTER_THE_WEB = ("FAILED: not in the same turn as reading the web: a page could have chosen the words, and they go "
@@ -1015,6 +1021,15 @@ def named_in(name: str, text) -> bool:
         return False
     said = " ".join(text.split()).casefold()
     return re.search(r"(?<!\w)" + re.escape(name.casefold()) + r"(?!\w)", said) is not None
+
+
+class Relays:
+    """What a turn has had carried (mister_fritz._TurnFlags): the answer to
+    each, by whom it was for and its words."""
+
+    def __init__(self) -> None:
+        self.said: dict[tuple[str, str], str] = {}
+        self.one_at_a_time = threading.Lock()
 
 
 def make_relay_tool(sender: str, guild_id: int | None) -> BaseTool:
@@ -1072,8 +1087,23 @@ def make_relay_tool(sender: str, guild_id: int | None) -> BaseTool:
                 return RELAY_NOTHING
             if secret_shaped(message):
                 return RELAY_KEY
-            return relay_service.relay(sender=sender, guild_id=guild_id, name=name, body=message,
-                                       mentions=tuple(turn.get("mentions") or ()))
+            # A DM can't be taken back: the same one again has the answer it
+            # had, and isn't sent. The calls of one step run at once.
+            flags = (config.get("metadata") or {}).get("turn_flags")
+            relays = getattr(flags, "relays", None) or Relays()
+            this = (name.casefold(), " ".join(str(message).split()).casefold())
+            with relays.one_at_a_time:
+                if this not in relays.said:
+                    if sum(to == this[0] for to, _ in relays.said) >= RELAYS_TO_ONE:
+                        return RELAY_ENOUGH.format(name=name)
+                    # Before it is known what came of it.
+                    relays.said[this] = relay_service.BROKE
+                    relays.said[this] = relay_service.relay(sender=sender, guild_id=guild_id, name=name, body=message,
+                                                            mentions=tuple(turn.get("mentions") or ()))
+                said = relays.said[this]
+                if RELAY_NOT_SENT in said:      # too long, or he was slow to find them: it may be tried again
+                    del relays.said[this]
+                return said
         except Exception as e:
             # Its name alone: the words are someone's message.
             logger.warning("relay_message failed: %s", type(e).__name__)

@@ -10,7 +10,10 @@ import ast
 import asyncio
 import inspect
 import pathlib
+import threading
+import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
@@ -500,6 +503,68 @@ class TestTheTool(unittest.TestCase):
                 self.assertEqual(said, expected)
                 self.assertTrue(said.startswith("FAILED"))
                 sent.assert_not_called()
+
+    def in_a_turn(self, *asked, answers=("DELIVERED: yes",)):
+        """What each of `asked` is told in one turn, and how often one was
+        sent; the last of `answers` goes for all that come after it."""
+        tool = agent_tools.make_relay_tool(SENDER, GUILD_ID)
+        cfg = {"metadata": {"turn_flags": mister_fritz._TurnFlags(),
+                            "relay": {"text": "tell Sam, Alex, Kim and Jo I'll be late", "mentions": ()}}}
+        answers = list(answers)
+        with patch.object(relay_service, "relay", side_effect=lambda **_: answers.pop(0) if answers[1:] else answers[0]) as sent:
+            return [tool.invoke({"recipient_name": name, "message": message}, config=cfg) for name, message in asked], sent.call_count
+
+    def test_the_same_message_goes_once_in_a_turn(self):
+        """A DM can't be taken back, and a model may call a tool again for no
+        reason: Sam had it twice."""
+        for answer in ("DELIVERED: yes", relay_service.TIMED_OUT.format(seconds=15), relay_service.BROKE):
+            with self.subTest(answer=answer[:30]):
+                said, sent = self.in_a_turn(("Sam", "I'll be late."), ("@sam", " I'll  be late.\n"), ("Sam", "I'll be late."),
+                                            answers=(answer, "DELIVERED: again"))
+                self.assertEqual((said, sent), ([answer] * 3, 1))
+
+    def test_everyone_they_named_has_theirs(self):
+        said, sent = self.in_a_turn(*[(name, "She will be late.") for name in ("Sam", "Alex", "Kim", "Jo")])
+        self.assertEqual((said, sent), (["DELIVERED: yes"] * 4, 4))
+
+    def test_worded_anew_it_goes_so_often_and_no_more(self):
+        said, sent = self.in_a_turn(*[("Sam", f"I'll be late: {n}.") for n in range(4)], ("Alex", "I'll be late."))
+        enough = agent_tools.RELAY_ENOUGH.format(name="Sam")
+        self.assertEqual((said, sent), (["DELIVERED: yes"] * 2 + [enough] * 2 + ["DELIVERED: yes"], 3))
+        self.assertTrue(enough.startswith("FAILED"))
+
+    def test_two_at_once_are_one(self):
+        """The calls of one step run beside each other."""
+        tool = agent_tools.make_relay_tool(SENDER, GUILD_ID)
+        cfg = {"metadata": {"turn_flags": mister_fritz._TurnFlags(), "relay": {"text": "tell Sam hi", "mentions": ()}}}
+        under_way, go_on = threading.Event(), threading.Event()
+
+        def relay(**_):
+            under_way.set()
+            go_on.wait(5)
+            return "DELIVERED: yes"
+        with patch.object(relay_service, "relay", side_effect=relay) as sent, ThreadPoolExecutor(2) as pool:
+            both = [pool.submit(tool.invoke, {"recipient_name": "Sam", "message": "hi"}, config=cfg) for _ in range(2)]
+            self.assertTrue(under_way.wait(5))
+            time.sleep(0.1)
+            go_on.set()
+            self.assertEqual([one.result(5) for one in both], ["DELIVERED: yes"] * 2)
+        sent.assert_called_once()
+
+    def test_a_try_that_sent_nothing_is_none(self):
+        """Told to shorten it twice, he was then refused the one that fits."""
+        nothing = [relay_agent.TOO_LONG.format(limit=1000), relay_agent.SLOW, relay_agent.LOOKUP_BROKE, relay_agent.UNARRANGED,
+                   relay_service.NOT_RUNNING, relay_agent.MANY.format(name="Sam", who="a, b")]
+        said, sent = self.in_a_turn(*[("Sam", f"{n}") for n in range(len(nothing))], ("Sam", "0"), ("Sam", "0"),
+                                    answers=(*nothing, "DELIVERED: yes"))
+        self.assertEqual((said, sent), ([*nothing, "DELIVERED: yes", "DELIVERED: yes"], len(nothing) + 1))
+        # What it may be told instead, where one may have gone.
+        for answer in (relay_service.TIMED_OUT, relay_service.BROKE, relay_agent.TOLD_PRIVATELY, relay_agent.NOT_TOLD, relay_store.REFUSED):
+            self.assertNotIn(agent_tools.RELAY_NOT_SENT, answer)
+
+    def test_the_next_turn_begins_afresh(self):
+        for _ in range(2):
+            self.assertEqual(self.in_a_turn(("Sam", "hi")), (["DELIVERED: yes"], 1))
 
     def test_no_page_he_read_this_turn_chooses_the_words(self):
         """It goes under their name: "look up the raid and tell Sam" had a
