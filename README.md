@@ -107,7 +107,7 @@ While he works on an answer to a message, to `/ask` or about a message, there is
 
 If it is he who is stopped, or started again, every answer he is writing ends there, with what he had written and that he was called away: ask him again. Where he was killed before he could say so, he does it as he next connects, in any message that others can see; one of `/ask`'s that only you see stays as it was. What a schedule had begun on isn't posted that time.
 
-His status says whether he can answer: *At your service*, *Attending to a request* while he answers somebody on Discord, *Waking up* while his models load, and *Indisposed* when Ollama can't be reached. Everybody who shares a server with him sees the same one, and it names nobody.
+His status says whether he can answer: *At your service*, *Attending to a request* while he answers somebody on Discord, *Waking up* while his models load, and *Indisposed* when Ollama can't be reached. Everybody who shares a server with him sees the same one, and it names nobody. On a full moon, a solstice or an equinox he has other words for being at your service, for the 24 hours round its exact moment: the same everywhere, so it doesn't tell anybody where he runs.
 
 A relayed DM also carries **Apps → Block this sender** and `[Reply]` / `[Not now]` / `[Block sender]` buttons, so a recipient never has to learn a command to answer it or to stop it.
 

@@ -85,7 +85,7 @@ class TurnCase(unittest.IsolatedAsyncioTestCase):
                                 (discord_turns.fritz_utils, "ADMIN_USERS", {"discord-77"}),
                                 (discord_turns, "_leaving", False), (mister_fritz, "_leaving", False),
                                 (discord_turns, "_answers", {}),
-                                (discord_status, "LINE", discord_status.StatusLine())):
+                                (discord_status, "LINE", discord_status.StatusLine(today=lambda: None))):
             patched = patch.object(on, name, value)
             patched.start()
             self.addCleanup(patched.stop)

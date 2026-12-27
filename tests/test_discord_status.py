@@ -6,16 +6,18 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import discord
 import ollama
 
+import almanac
 import discord_status
 import fritz_utils
-from discord_status import BUSY, GAP_SEC, LOOK_UNWELL_SEC, LOOK_WELL_SEC, READY, UNWELL, WAKING
+from discord_status import BUSY, GAP_SEC, LOOK_UNWELL_SEC, LOOK_WELL_SEC, ON_ITS_DAY, READY, UNWELL, WAKING
 from tests.test_bot_commands import _fake_interaction, _make_cog, _voice
 
 
 class StatusCase(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         self.now, self.warming = 1000.0, False
-        self.line = discord_status.StatusLine(clock=lambda: self.now)
+        self.today = None
+        self.line = discord_status.StatusLine(clock=lambda: self.now, today=lambda: self.today)
         self.line._warming = lambda: self.warming
         self.line._client = self.client = MagicMock(change_presence=AsyncMock())
         self.line._models = self.models = MagicMock(ps=AsyncMock())
@@ -106,8 +108,42 @@ class TestWhatItSays(StatusCase):
             self.assertEqual(self.line.says(), UNWELL)
 
     def test_it_fits_discord(self):
-        for _, words in (READY, BUSY, WAKING, UNWELL):
+        for _, words in (READY, BUSY, WAKING, UNWELL, *ON_ITS_DAY.values()):
             self.assertLessEqual(len(words), 128)
+
+
+class TestOnItsDay(StatusCase):
+    async def test_it_comes_and_goes_with_the_day(self):
+        self.assertEqual(await self.later(60), [READY])
+        for day in (almanac.FULL_MOON, almanac.SOLSTICE, almanac.EQUINOX):
+            with self.subTest(day):
+                self.today = day
+                self.assertEqual(await self.later(discord_status.WARM_LOOK_SEC), [ON_ITS_DAY[day]])
+                self.assertEqual(await self.later(3600), [], "once is enough")
+                self.today = None
+                self.assertEqual(await self.later(discord_status.WARM_LOOK_SEC), [READY])
+
+    def test_he_is_there_all_the_same(self):
+        self.assertEqual(len({words for _, words in ON_ITS_DAY.values()}), 3)
+        for status, words in ON_ITS_DAY.values():
+            self.assertIs(status, READY[0])
+            self.assertTrue(words.startswith("At your service"))
+
+    def test_only_in_place_of_being_at_their_service(self):
+        self.today = almanac.FULL_MOON
+        with self.line.attending():
+            self.assertEqual(self.line.says(), BUSY)
+        self.warming = True
+        self.assertEqual(self.line.says(), WAKING)
+        self.line._unwell = True
+        self.assertEqual(self.line.says(), UNWELL)
+
+    def test_which_day_it_is(self):
+        """The one he uses goes by the almanac, and by no time zone."""
+        with patch.object(discord_status.almanac, "occasion", return_value=almanac.EQUINOX) as asked:
+            self.assertEqual(discord_status.StatusLine().says(), ON_ITS_DAY[almanac.EQUINOX])
+        [(now,)] = [call.args for call in asked.call_args_list]
+        self.assertEqual(now.utcoffset().total_seconds(), 0)
 
 
 class TestHowOften(StatusCase):

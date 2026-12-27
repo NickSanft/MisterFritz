@@ -7,6 +7,9 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+### Added
+- **His status on Discord knows the moon.** On a full moon, a solstice and an equinox *At your service* has a few words more. He works the days out himself and asks nobody, and they are the same for everybody, wherever they or he may be.
+
 ### Changed
 - **His cards on Discord have an edge you can see.** It was a dark brown that vanished on Discord's dark looks, at 1.2 to 1.8 to one. It is violet now, at 3 to one or better on every one of Discord's grounds, dark and light. The event he proposes had no colour, and has it too. The web pages keep their brown.
 

@@ -215,6 +215,7 @@ all = [
 py-modules = [
     "admin_panel",
     "agent_tools",
+    "almanac",
     "bot_adapters",
     "bot_commands",
     "brain_lock",

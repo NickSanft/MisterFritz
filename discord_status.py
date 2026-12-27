@@ -3,6 +3,10 @@
 Everybody in every server he is in sees the same one, so it never says who is
 asking, or what. What he does at the desk or in the web chat isn't Discord's
 to know, and doesn't show.
+
+On a few days of the year he has other words for being at their service (plan
+28, F25), and those are the same days everywhere (almanac). By his owner's
+sunset or their clock, it would tell every server roughly where they live.
 """
 from __future__ import annotations
 
@@ -10,15 +14,24 @@ import asyncio
 import contextlib
 import logging
 import time
+from datetime import datetime, timezone
 
 import discord
 import ollama
 
+import almanac
 import fritz_utils
 
 logger = logging.getLogger(__name__)
 
 READY = (discord.Status.online, "At your service.")
+# In its place, on one of the almanac's days. A solstice says nothing of
+# summer or winter, which is the other one for half the world.
+ON_ITS_DAY = {
+    almanac.FULL_MOON: (discord.Status.online, "At your service, by the light of a full moon."),
+    almanac.SOLSTICE: (discord.Status.online, "At your service, while the sun stands still."),
+    almanac.EQUINOX: (discord.Status.online, "At your service, with day and night in equal measure."),
+}
 BUSY = (discord.Status.dnd, "Attending to a request.")
 WAKING = (discord.Status.idle, "Waking up. First replies will be slow.")
 UNWELL = (discord.Status.idle, "Indisposed. I cannot answer just now.")
@@ -39,9 +52,13 @@ WARM_LOOK_SEC = 10.0
 WARMING_AT_MOST_SEC = 600.0
 
 
+def _today() -> str | None:
+    return almanac.occasion(datetime.now(timezone.utc))
+
+
 class StatusLine:
-    def __init__(self, clock=time.monotonic) -> None:
-        self._clock = clock
+    def __init__(self, clock=time.monotonic, today=_today) -> None:
+        self._clock, self._today = clock, today
         self._attending = 0
         self._unwell = False
         self._warming = lambda: False
@@ -75,7 +92,7 @@ class StatusLine:
             return UNWELL
         if self._attending:
             return BUSY
-        return WAKING if self._wakes() else READY
+        return WAKING if self._wakes() else ON_ITS_DAY.get(self._today(), READY)
 
     def _wakes(self) -> bool:
         if self._unwell or not self._warming():
