@@ -278,7 +278,7 @@ describe("what the study scene loads", () => {
     const files = targets(page);
     expect(rel(files)).toEqual(expect.arrayContaining([
       "wallpaper.html", "src/wallpaper/main.ts", "src/wallpaper/scene.ts", "src/wallpaper/backdrop.ts",
-      "src/avatar/PacedLoop.ts", "src/divora/theme.ts",
+      "src/wallpaper/due.ts", "src/divora/theme.ts",
     ]));
     for (const f of files) {
       const text = readFileSync(f, "utf8");

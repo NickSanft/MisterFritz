@@ -1,10 +1,10 @@
 /**
  * The study scene's backdrop (plan 14, PR 12): the owner's mood's
  * `--bg`/`--surface` ramp as one soft radial light that drifts very slowly
- * over the monitor. It is drawn on a canvas inside the paced loop; with
- * motion at functional it rests where it is, one still frame, drawn again
- * only when the page is resized, seen again or given new colours
- * (scene.ts).
+ * over the monitor, by the clock: it stands where the hour has it, so a
+ * frame drawn at any time is a true one. It fills the screen, which is what
+ * costs, so it is drawn as the minute turns (LIGHT_S) and no oftener, and
+ * every ten where the scene rests (main.ts).
  */
 
 /** The colours the backdrop is drawn in, from the page's own tokens. */
@@ -28,10 +28,14 @@ export function rampOf(style: Pick<CSSStyleDeclaration, "getPropertyValue">, lig
   return bg && mid && core ? { bg, mid, core } : null;
 }
 
-/** How long the light takes to wander across and back, in seconds of
- * scene time, sideways and up and down: slow enough that no one sees it
- * move, only that it has. Unequal, so its path never repeats exactly. */
-export const DRIFT_S = { x: 260, y: 370 } as const;
+/** Seconds between two lights. */
+export const LIGHT_S = 60;
+
+/** How long the light takes to wander across and back, in seconds, sideways
+ * and up and down: slow enough that no one sees it move, only that it has.
+ * In a minute no pixel changes by more than one shade of its 255, in any
+ * mood, dark or light. Unequal, so its path never repeats exactly. */
+export const DRIFT_S = { x: 3120, y: 4440 } as const;
 
 /** Where the light rests, and how far it wanders, as fractions of the
  * page: a little above the middle. */
@@ -44,13 +48,22 @@ export interface Glow {
   y: number;
 }
 
-/** Where the light is `t` seconds of scene time in: at rest at 0. Pure. */
+/** Where the light is at `t` seconds by the clock (since 1970). Pure. */
 export function glowAt(t: number): Glow {
   const s = Number.isFinite(t) ? t : 0;
   return {
     x: REST.x + WANDER.x * Math.sin((2 * Math.PI * s) / DRIFT_S.x),
     y: REST.y + WANDER.y * Math.sin((2 * Math.PI * s) / DRIFT_S.y),
   };
+}
+
+/** Milliseconds from `ms` (`Date.now()`) until the next light is due, as the
+ * minute turns; the one after, when that is no more than `early` away and
+ * this one was drawn for it. Pure. */
+export function untilLight(ms: number, early: number): number {
+  const each = LIGHT_S * 1000;
+  const left = each - (((ms % each) + each) % each);
+  return left <= early ? left + each : left;
 }
 
 /** The light's reach: past the far corners from anywhere it wanders. */

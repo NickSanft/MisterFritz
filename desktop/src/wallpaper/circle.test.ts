@@ -5,10 +5,11 @@ import { describe, expect, it } from "vitest";
 import { WIDGET_NAMES } from "../shared/protocol";
 import { WIDGETS } from "./widgets/layout";
 import {
-  CARD_CLEARANCE, GLYPH_PATHS, NODES, NODES_APART, NODE_R, ONCE_HEARD, TICKS, drawCircle, inkOf, makeGlyphs, nodeAngles,
+  CARD_CLEARANCE, GLYPH_PATHS, NODES, NODES_APART, NODE_R, ONCE_HEARD, SPIN_S, TICKS, drawCircle, inkOf, makeGlyphs, nodeAngles,
   nodeArc, nodeAt, nodesFit, nodesShown, openArc, radiusFor,
-  type Box, type CircleFrame, type CirclePainter, type Ink,
+  spinWait, threadLong, threadOf, type CircleFrame, type CirclePainter, type Ink,
 } from "./circle";
+import type { Box } from "./due";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const TAU = Math.PI * 2;
@@ -177,7 +178,7 @@ function recorder() {
 
 const INK: Ink = { line: "line", lineStrong: "strong", glow: "glow", accent: "accent", dim: "dim" };
 const frame = (more: Partial<CircleFrame> = {}): CircleFrame => ({
-  x: 500, y: 400, r: 300, presence: 1, spin: 0, spark: 0.5,
+  x: 500, y: 400, r: 300, presence: 1, spin: 0,
   nodes: [
     { name: "clock", angle: -2, lit: true },
     { name: "weather", angle: -1.6, lit: false },
@@ -210,10 +211,6 @@ describe("drawing the circle", () => {
       && !o.dash.length);
     expect(rings.map((o) => o.stroke)).toEqual(["glow", "dim", "glow"]);
     for (const r of rings) expect(r.alpha).toBeLessThan(threads[0]!.alpha);
-    // A faint spark on each lit thread, none on the stale one.
-    const sparks = c.ops.filter((o) => o.op === "fill" && o.fill === "accent");
-    expect(sparks).toHaveLength(2);
-    for (const s of sparks) expect(s.alpha).toBeLessThanOrEqual(0.3);
     // It leaves the context as it found it.
     expect(c.globalAlpha).toBe(1);
   });
@@ -227,10 +224,21 @@ describe("drawing the circle", () => {
     half.ops.forEach((o, i) => expect(o.alpha).toBeCloseTo(full.ops[i]!.alpha / 2, 9));
   });
 
-  it("has no spark when still", () => {
-    const c = recorder();
-    drawCircle(c, frame({ spark: null }), INK, () => null);
-    expect(c.ops.filter((o) => o.op === "fill" && o.fill === "accent")).toHaveLength(0);
+  it("turns by a pixel at a time, whatever its size", () => {
+    for (const r of [120, 285, 560]) {
+      expect((spinWait(r) / SPIN_S) * TAU * r).toBeCloseTo(1, 9);
+      // For the widest too, that is far less often than what moves is drawn.
+      expect(spinWait(r)).toBeGreaterThan(0.25);
+    }
+  });
+
+  it("has its threads from off the core to a node's edge", () => {
+    for (const r of [120, 285, 560]) {
+      const { from, to } = threadOf({ x: 500, y: 400, r }, 0.7);
+      expect(Math.hypot(from.x - 500, from.y - 400)).toBeCloseTo(0.14 * r, 9);
+      expect(Math.hypot(to.x - 500, to.y - 400)).toBeCloseTo(r - NODE_R, 9);
+      expect(threadLong(r)).toBeCloseTo(Math.hypot(to.x - from.x, to.y - from.y), 9);
+    }
   });
 
   it("draws each node's sigil, filled where it has a fill", () => {

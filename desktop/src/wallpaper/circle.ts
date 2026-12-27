@@ -12,6 +12,7 @@
  * Pure geometry and drawing on a 2D context, for the paced loop in
  * main.ts: nothing here keeps time or listens.
  */
+import type { Box } from "./due";
 
 /** The colours it is drawn in, from the page's own tokens. */
 export interface Ink {
@@ -21,7 +22,7 @@ export interface Ink {
   lineStrong: string;
   /** A lit thread, and a lit node, a little under it. */
   glow: string;
-  /** The light at the core, and a lit thread's spark. */
+  /** The light at the core, and the spark's (spark.ts). */
   accent: string;
   /** An unlit node. */
   dim: string;
@@ -67,15 +68,6 @@ export function radiusFor(size: number): number {
 
 /** How far in from the page's edge a node must sit to be seen whole. */
 export const NODE_MARGIN = 24;
-
-/** A card on the page as drawn, in CSS pixels: what the nodes keep clear
- * of. */
-export interface Box {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-}
 
 const TAU = Math.PI * 2;
 
@@ -171,6 +163,16 @@ export function nodeArc(
   return clear !== null && nodesFit(n, clear, r) ? clear : page;
 }
 
+/** Seconds of scene time for one turn of the ring. */
+export const SPIN_S = 900;
+/** How far its ticks go between two of its frames, in CSS pixels: their own
+ * width. */
+const SPIN_STEP = 1;
+
+/** Seconds of scene time between two frames of a circle of radius `r` that
+ * stays where it is. Pure. */
+export const spinWait = (r: number): number => (SPIN_STEP * SPIN_S) / (TAU * r);
+
 /** What a frame of the circle shows. */
 export interface CircleFrame {
   /** The core, in CSS pixels. */
@@ -181,9 +183,6 @@ export interface CircleFrame {
   presence: number;
   /** The ring's turn, in radians. */
   spin: number;
-  /** How far along its thread a lit node's spark is, 0 to 1; null for
-   * none (motion at functional). */
-  spark: number | null;
   /** Each node's angle on the ring, and whether its thread is lit. */
   nodes: { name: NodeName; angle: number; lit: boolean }[];
 }
@@ -232,10 +231,29 @@ export function circleReach(r: number): number {
   return r + NODE_R + 2;
 }
 
+export interface Point {
+  x: number;
+  y: number;
+}
+
 /** Where a node at `angle` sits. Pure. */
-export function nodeAt(f: Pick<CircleFrame, "x" | "y" | "r">, angle: number): { x: number; y: number } {
+export function nodeAt(f: Pick<CircleFrame, "x" | "y" | "r">, angle: number): Point {
   return { x: f.x + f.r * Math.cos(angle), y: f.y + f.r * Math.sin(angle) };
 }
+
+/** A thread's two ends: just off the core, and at its node's edge. Pure. */
+export function threadOf(f: Pick<CircleFrame, "x" | "y" | "r">, angle: number): { from: Point; to: Point } {
+  const at = nodeAt(f, angle);
+  const c = Math.cos(angle);
+  const s = Math.sin(angle);
+  return {
+    from: { x: f.x + f.r * 0.14 * c, y: f.y + f.r * 0.14 * s },
+    to: { x: at.x - NODE_R * c, y: at.y - NODE_R * s },
+  };
+}
+
+/** How long the threads of a circle of radius `r` are. Pure. */
+export const threadLong = (r: number): number => r * 0.86 - NODE_R;
 
 /** Draw a frame of the circle. Nothing when it is all but gone. */
 export function drawCircle(ctx: CirclePainter, f: CircleFrame, ink: Ink, glyphs: Glyphs): void {
@@ -278,11 +296,7 @@ export function drawCircle(ctx: CirclePainter, f: CircleFrame, ink: Ink, glyphs:
 
   // The threads, from just off the core to each node.
   for (const n of f.nodes) {
-    const at = nodeAt(f, n.angle);
-    const c = Math.cos(n.angle);
-    const s = Math.sin(n.angle);
-    const from = { x: f.x + f.r * 0.14 * c, y: f.y + f.r * 0.14 * s };
-    const to = { x: at.x - NODE_R * c, y: at.y - NODE_R * s };
+    const { from, to } = threadOf(f, n.angle);
     ctx.beginPath();
     ctx.moveTo(from.x, from.y);
     ctx.lineTo(to.x, to.y);
@@ -298,14 +312,6 @@ export function drawCircle(ctx: CirclePainter, f: CircleFrame, ink: Ink, glyphs:
       ctx.globalAlpha = 0.9 * p;
     }
     ctx.stroke();
-    if (n.lit && f.spark !== null) {
-      const t = ((f.spark % 1) + 1) % 1;
-      ctx.globalAlpha = 0.3 * Math.sin(Math.PI * t) * p;
-      ctx.fillStyle = ink.accent;
-      ctx.beginPath();
-      ctx.arc(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t, 1.6, 0, TAU);
-      ctx.fill();
-    }
   }
 
   // The nodes, each its widget's sigil in a small ring: a lit one in its

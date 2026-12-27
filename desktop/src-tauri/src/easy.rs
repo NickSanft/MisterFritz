@@ -1,19 +1,22 @@
-//! Whether he is to go easy on this PC (plan 26, E6): Windows' energy saver
-//! is on (power.rs), or nobody has touched the PC for five minutes
-//! (cover.rs). Meanwhile the study holds still, and he is drawn half as often
-//! while he has nothing to do. On battery alone nothing changes: energy saver
-//! is Windows asking for less, a battery isn't.
+//! Whether he and his study are to go easy on this PC (plan 26, E6): Windows'
+//! energy saver is on (power.rs), or nobody has touched the PC for five
+//! minutes (cover.rs). Meanwhile the study holds still, and he is drawn half
+//! as often while he has nothing to do. On battery alone the study holds
+//! still too (plan 28, F1): it is there to be looked at, and moves for no
+//! other reason. He changes nothing for that: energy saver is Windows asking
+//! for less, a battery isn't.
 //!
-//! His page and the study's are told, and those alone; and only whether, not
-//! why, as one of the reasons is that the owner isn't there.
+//! His page and the study's are told, each what is its own, and those alone;
+//! and only whether, not why, as one of the reasons is that the owner isn't
+//! there.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use tauri::{AppHandle, Emitter};
 
-/// Sent to his page and to each study scene's as he is to go easy, or no
-/// longer: `true` while he is.
+/// Sent to his page, and to each study scene's, as it is to go easy, or no
+/// longer: `true` while it is.
 pub const EASY_EVENT: &str = "power:easy";
 
 /// How long with no key or mouse before nobody counts as there. Longer than
@@ -28,39 +31,57 @@ struct Why {
     saver: bool,
     /// Nobody is there.
     nobody: bool,
+    /// The PC is on battery: the study's reason alone.
+    battery: bool,
+}
+
+/// Whether each of the two is to go easy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Easy {
+    he: bool,
+    study: bool,
 }
 
 impl Why {
-    const NONE: Self = Self { saver: false, nobody: false };
+    const NONE: Self = Self { saver: false, nobody: false, battery: false };
 
-    fn easy(self) -> bool {
-        self.saver || self.nobody
+    fn easy(self) -> Easy {
+        let he = self.saver || self.nobody;
+        Easy { he, study: he || self.battery }
     }
 
-    /// Take in `change`: whether he is to go easy now, if that is news.
-    fn news(&mut self, change: impl FnOnce(&mut Self)) -> Option<bool> {
+    /// Take in `change`: what is news to him, and what is to his study.
+    fn news(&mut self, change: impl FnOnce(&mut Self)) -> (Option<bool>, Option<bool>) {
         let was = self.easy();
         change(self);
-        (self.easy() != was).then_some(!was)
+        let now = self.easy();
+        ((now.he != was.he).then_some(now.he), (now.study != was.study).then_some(now.study))
     }
 }
 
-/// Why he is to, now. Held while the pages are told: the two reasons come
-/// from two threads, and the last word they hear must be the true one.
+/// Why, now. Held while the pages are told: the reasons come from two
+/// threads, and the last word they hear must be the true one.
 static WHY: Mutex<Why> = Mutex::new(Why::NONE);
 
 fn why() -> MutexGuard<'static, Why> {
     WHY.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Whether he is to go easy, for a page as it starts (`power_easy`).
-pub fn on() -> bool {
-    why().easy()
+/// Whether the page of window `label` is to go easy, as it starts
+/// (`power_easy`).
+pub fn on(label: &str) -> bool {
+    let easy = why().easy();
+    if label == crate::OVERLAY_LABEL { easy.he } else { easy.study }
 }
 
 /// The power watch's word: Windows' energy saver is on, or off.
 pub fn saver(app: &AppHandle, on: bool) {
     tell(app, |w| w.saver = on);
+}
+
+/// The power watch's word: the PC is on battery, or on the mains.
+pub fn battery(app: &AppHandle, on: bool) {
+    tell(app, |w| w.battery = on);
 }
 
 /// The cover watch's word, once a second: whether nobody has touched the PC
@@ -71,10 +92,10 @@ pub fn nobody(app: &AppHandle, on: bool) {
 
 fn tell(app: &AppHandle, change: impl FnOnce(&mut Why)) {
     let mut why = why();
-    let Some(easy) = why.news(change) else {
-        return;
-    };
-    for label in std::iter::once(crate::OVERLAY_LABEL.to_owned()).chain(crate::wallpaper::labels()) {
+    let (he, study) = why.news(change);
+    let him = he.map(|easy| (crate::OVERLAY_LABEL.to_owned(), easy));
+    let scenes = study.into_iter().flat_map(|easy| crate::wallpaper::labels().into_iter().map(move |label| (label, easy)));
+    for (label, easy) in him.into_iter().chain(scenes) {
         if let Err(e) = app.emit_to(label.as_str(), EASY_EVENT, easy) {
             tracing::warn!(error = %e, "couldn't tell a page whether to go easy");
         }
@@ -88,23 +109,39 @@ pub fn may_ask(label: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{may_ask, Why, NOBODY_AFTER};
+    use super::{may_ask, Easy, Why, NOBODY_AFTER};
 
     /// Told as the first reason comes and as the last one goes, and at
     /// nothing between.
     #[test]
-    fn he_goes_easy_while_there_is_a_reason() {
+    fn he_and_his_study_go_easy_while_there_is_a_reason() {
+        let both = |easy| (Some(easy), Some(easy));
+        let none = (None, None);
         let mut why = Why::NONE;
-        assert!(!why.easy());
-        assert_eq!(why.news(|w| w.nobody = false), None, "as it starts");
-        assert_eq!(why.news(|w| w.saver = true), Some(true));
-        assert_eq!(why.news(|w| w.saver = true), None, "said again");
-        assert_eq!(why.news(|w| w.nobody = true), None, "a second reason");
-        assert_eq!(why.news(|w| w.saver = false), None, "one is left");
-        assert!(why.easy());
-        assert_eq!(why.news(|w| w.nobody = false), Some(false));
-        assert_eq!(why.news(|w| w.nobody = true), Some(true), "nobody there, by itself");
-        assert_eq!(why.news(|w| w.nobody = false), Some(false));
+        assert_eq!(why.easy(), Easy { he: false, study: false });
+        assert_eq!(why.news(|w| w.nobody = false), none, "as it starts");
+        assert_eq!(why.news(|w| w.saver = true), both(true));
+        assert_eq!(why.news(|w| w.saver = true), none, "said again");
+        assert_eq!(why.news(|w| w.nobody = true), none, "a second reason");
+        assert_eq!(why.news(|w| w.saver = false), none, "one is left");
+        assert_eq!(why.easy(), Easy { he: true, study: true });
+        assert_eq!(why.news(|w| w.nobody = false), both(false));
+        assert_eq!(why.news(|w| w.nobody = true), both(true), "nobody there, by itself");
+        assert_eq!(why.news(|w| w.nobody = false), both(false));
+    }
+
+    /// On battery the study holds still, and he does as he did.
+    #[test]
+    fn on_battery_the_study_alone_goes_easy() {
+        let mut why = Why::NONE;
+        assert_eq!(why.news(|w| w.battery = true), (None, Some(true)));
+        assert_eq!(why.easy(), Easy { he: false, study: true });
+        // Nobody there as well: news to him, and none to the study.
+        assert_eq!(why.news(|w| w.nobody = true), (Some(true), None));
+        assert_eq!(why.news(|w| w.battery = false), (None, None), "plugged in, with nobody there");
+        assert_eq!(why.news(|w| w.battery = true), (None, None));
+        assert_eq!(why.news(|w| w.nobody = false), (Some(false), None), "back, and still on battery");
+        assert_eq!(why.news(|w| w.battery = false), (None, Some(false)));
     }
 
     /// Longer than a reminder waits: a film is watched with no key or mouse.
@@ -127,7 +164,11 @@ mod tests {
         let src = include_str!("easy.rs").replace("\r\n", "\n");
         let code = &src[..src.find("#[cfg(test)]").unwrap()];
         assert_eq!(code.matches(".emit").count(), 1);
-        assert!(code.contains("std::iter::once(crate::OVERLAY_LABEL.to_owned()).chain(crate::wallpaper::labels())"));
+        assert!(code.contains("let him = he.map(|easy| (crate::OVERLAY_LABEL.to_owned(), easy));"));
+        assert!(code.contains("study.into_iter().flat_map(|easy| crate::wallpaper::labels().into_iter().map(move |label| (label, easy)));"));
+        // Each asks for its own.
+        assert!(code.contains("if label == crate::OVERLAY_LABEL { easy.he } else { easy.study }"));
+        assert!(lib.contains("    Ok(easy::on(webview.label()))\n"));
         // Told under the lock, so the last word is the true one; and whether,
         // never why. Nothing of it is in the log.
         let tell = &code[code.find("fn tell(").unwrap()..];

@@ -1,9 +1,10 @@
 /**
- * Whether he is to go easy on the PC (plan 26, E6): Windows' energy saver is
- * on, or nobody has touched the PC for five minutes. The shell says so
- * (easy.rs) to his page and to the study's, and not why. He is then drawn
- * half as often while he has nothing to do (pace.ts), and the study holds
- * still (wallpaper/scene.ts).
+ * Whether a page is to go easy on the PC (plan 26, E6): Windows' energy saver
+ * is on, or nobody has touched the PC for five minutes; and, for the study's
+ * page alone, the PC is on battery (plan 28, F1). The shell says so (easy.rs)
+ * to his page and to the study's, to each its own, and not why. He is then
+ * drawn half as often while he has nothing to do (pace.ts), and the study
+ * holds still (wallpaper/scene.ts).
  */
 import { invoke } from "@tauri-apps/api/core";
 

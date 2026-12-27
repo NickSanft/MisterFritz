@@ -153,7 +153,8 @@ He is drawn 30 times a second while he answers, looks round, blinks or is
 arranged, and 15 while he only stands there, a finished answer over his
 head or not (`src/avatar/pace.ts`). That is halved again while Windows'
 energy saver is on, or once nobody has touched the PC for five minutes
-([`easy.rs`](src-tauri/src/easy.rs)); on battery alone nothing changes. He
+([`easy.rs`](src-tauri/src/easy.rs)); on battery alone he changes nothing,
+and only his study holds still. He
 bows as he first appears and as
 you open his prompt, and leans in with a hand to his ear while you hold
 push-to-talk (`src/avatar/acts.ts`). While he looks something up
@@ -1282,12 +1283,14 @@ on by default (`wallpaper.on`), and the first run's *Choose his look* says
 so ("His study sits behind your icons, in place of your wallpaper"), with
 *Keep his study* and *Keep my wallpaper* (plan 22, R1). Keep my wallpaper,
 or Settings › Appearance › *Study scene behind the icons*, turns it off, and
-your own wallpaper is back at once, as it is when Fritz quits. The light is
-drawn again every five seconds of its slow way, in which no pixel changes by
-more than one shade of 255
-([`repaint.ts`](src/wallpaper/repaint.ts)), and what does move, below, ten
-times a second on a small canvas of its own over it
-([`overlay.ts`](src/wallpaper/overlay.ts)). All of it goes at your motion
+your own wallpaper is back at once, as it is when Fritz quits. The light
+stands where the hour has it and is drawn again as the minute turns, in which
+no pixel changes by more than one shade of 255. Each thing that moves, below,
+is on a small canvas of its own over it
+([`overlay.ts`](src/wallpaper/overlay.ts)) and says when it is next to be
+drawn; the page sleeps until the soonest, and draws one of them at a time
+where two would redraw all that is between them
+([`due.ts`](src/wallpaper/due.ts)). What moves goes at your motion
 level (slower at Ambient than Rich, one still frame at Functional), and
 nothing is drawn while the display is off, while the PC is locked, or on a
 monitor where nobody could see it: under another app's fullscreen window (a
@@ -1298,23 +1301,26 @@ second or so; once it goes, the scene moves again within 0.6 s. Two windows
 side by side don't stop it, nor does one Windows says can be seen through.
 Fritz himself doesn't mind a maximised window: he steps aside for a
 fullscreen one and the lock screen alone. The scene holds still as well while
-Windows' energy saver is on, and once nobody has touched the PC for five
-minutes, until the next key or move of the mouse. His circle still follows
-him then, and a ring still flares. The scene takes no clicks or keys:
+the PC is on battery or Windows' energy saver is on, and once nobody has
+touched the PC for five minutes, until the next key or move of the mouse. His
+circle still follows him then, and a ring still flares. Held still, or at
+Functional, it is drawn again every ten minutes, to be true to the hour. The
+scene takes no clicks or keys:
 the icons above it get them all, and `scripts/check-no-input.mjs` keeps input
 handlers out of its page.
 
 On the monitor Fritz stands on, his study circle is drawn around him
 ([`circle.ts`](src/wallpaper/circle.ts)), faint, like a watermark: a thin
-ring with small ticks that turns once in fifteen minutes (at Rich; slower
-at Ambient, still at Functional), his place as its core, and the brain's
+ring with small ticks that turns once in fifteen minutes, a pixel at a time
+(at Rich; slower at Ambient, still at Functional), his place as its core, and the brain's
 widgets (clock, weather, his desk, and your agenda and inbox once the
 brain has sent them) as small sigils on the ring, each on a thread from
 the core. A thread is lit while its widget's news is fresh (the clock for
 two minutes, the weather for its half hour, his desk until the next
 exchange, the agenda for ten minutes and the inbox for four) and the brain
 is connected, and dotted while it isn't;
-a spark runs along a lit one. The nodes sit on the part of the ring that
+a spark runs out along each lit one in its turn, one at a time
+([`spark.ts`](src/wallpaper/spark.ts)). The nodes sit on the part of the ring that
 is on the screen, and clear of the widgets' cards when that has room for
 them (below). The circle follows him when you move him (a quarter of a
 second behind, the loop running faster while it catches up, the shell
@@ -1848,7 +1854,11 @@ the same GPU, went from 11.9% to 3.3%, and to 0.3% on a monitor he isn't on.
 It also stops behind a maximised window. In the app, on the evening of
 24 December and with him idle, that GPU was 8.2% busy with the scene in view (6.0 to 10.0; 12.9 to 14.0
 just after the PC was unlocked), 4.4 and 4.9% under a maximised window, and
-about 3% with energy saver on or nobody at the PC.
+about 3% with energy saver on or nobody at the PC. Since plan 28's F1 each part
+of the scene is drawn only when it is due, and the whole screen once a minute:
+its page by itself, measured the same way on 27 December, went from 3.6 and 3.8%
+to 1.2%, and to nothing that counts while it holds still. In the app that hasn't
+been measured yet.
 
 What he holds of the PC's memory, `scripts/memory.ps1` says: the desktop app
 and each of its WebView2 processes, the brain, and Ollama, at the moment you

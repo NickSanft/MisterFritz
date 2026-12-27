@@ -1,6 +1,7 @@
 // Build-time gate for the pages drawn over (or behind) the owner's desktop:
-// the avatar and the study scene animate only through the paced setTimeout
-// loop (src/avatar/PacedLoop.ts), and the prompt not at all.
+// the avatar animates only through the paced setTimeout loop
+// (src/avatar/PacedLoop.ts) and the study scene through its own, which sleeps
+// until something is due (src/wallpaper/due.ts), and the prompt not at all.
 // requestAnimationFrame, three.js's setAnimationLoop (rAF underneath), the
 // Web Animations API and CSS animations or transitions, set in a stylesheet
 // or from code, all keep Chromium's compositor presenting every vsync, which

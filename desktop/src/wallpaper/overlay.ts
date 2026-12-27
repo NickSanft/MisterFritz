@@ -1,13 +1,15 @@
 /**
  * The study scene's small canvases (plans/26-efficiency.md, E3): the circle
- * round Fritz and the summoning ring are each drawn on a clear canvas just
- * large enough for it, over the backdrop's. So a frame of theirs draws that
+ * round Fritz, its spark and the summoning ring are each drawn on a clear
+ * canvas just large enough for it, over the backdrop's. So a frame of theirs draws that
  * much again and no more: at 3840×2400 the whole page, ten times a second,
  * was most of what the integrated GPU did for Fritz.
  *
  * A canvas lies on the backdrop's own grid of pixels, wherever it is put,
  * so what is drawn on it falls where it would on the page itself.
  */
+
+import { round, type Box } from "./due";
 
 /** A square of the page, in whole canvas pixels from its corner. */
 export interface Patch {
@@ -50,6 +52,15 @@ export class Overlay<C extends Pick<CanvasRenderingContext2D, "setTransform" | "
   /** Its side in pixels; 0 while nothing is drawn on it. */
   get side(): number {
     return this.at?.side ?? 0;
+  }
+
+  /** What drawing it round (`x`, `y`) changes of the page, in CSS pixels:
+   * where it will be, and where it is. */
+  over(x: number, y: number, reach: number): Box {
+    const to = { left: x - reach, top: y - reach, right: x + reach, bottom: y + reach };
+    if (this.at === null) return to;
+    const [left, top, side] = [this.at.left / this.dpr, this.at.top / this.dpr, this.at.side / this.dpr];
+    return round(to, { left, top, right: left + side, bottom: top + side });
   }
 
   /** Draw it anew: all `paint` draws, in the page's CSS pixels, must be

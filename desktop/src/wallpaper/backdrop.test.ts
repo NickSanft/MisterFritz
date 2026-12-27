@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRIFT_S, glowAt, paint, rampOf, reach, type Painter, type Ramp } from "./backdrop";
+import { DRIFT_S, LIGHT_S, glowAt, paint, rampOf, reach, untilLight, type Painter, type Ramp } from "./backdrop";
 
 const style = (tokens: Record<string, string>) => ({ getPropertyValue: (n: string) => tokens[n] ?? "" });
 const TOKENS: Record<string, string> = {
@@ -59,6 +59,27 @@ describe("the light", () => {
     expect(back.y).toBeCloseTo(0.42, 6);
     expect(glowAt(DRIFT_S.x / 4).x).toBeCloseTo(0.66, 6);
     expect(glowAt(DRIFT_S.y / 4).y).toBeCloseTo(0.52, 6);
+  });
+
+  it("moves by little between two lights", () => {
+    let far = 0;
+    for (let t = 0; t < DRIFT_S.x; t += LIGHT_S / 4) {
+      const [a, b] = [glowAt(t), glowAt(t + LIGHT_S)];
+      far = Math.max(far, Math.hypot(a.x - b.x, a.y - b.y));
+    }
+    expect(far, "of the page").toBeLessThan(0.022);
+    expect(far).toBeGreaterThan(0.01);
+  });
+
+  it("is due as the minute turns, and once for each", () => {
+    const at = Date.UTC(2026, 11, 27, 21, 41);
+    expect(untilLight(at, 1000)).toBe(60_000);
+    expect(untilLight(at + 1, 1000)).toBe(59_999);
+    expect(untilLight(at + 58_000, 1000)).toBe(2000);
+    // Drawn a little early, that was the coming minute's.
+    expect(untilLight(at + 59_000, 1000)).toBe(61_000);
+    expect(untilLight(at + 59_999, 1000)).toBe(60_001);
+    expect(untilLight(-1, 0)).toBe(1);
   });
 
   it("reaches past every corner from anywhere it wanders", () => {

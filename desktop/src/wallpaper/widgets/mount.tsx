@@ -9,7 +9,7 @@
  */
 import { createEffect, createSignal, on } from "solid-js";
 import { render } from "solid-js/web";
-import type { Box } from "../circle";
+import type { Box } from "../due";
 import type { Screen } from "../screen";
 import { cardScale, placeOf, type Place, type WidgetName } from "./layout";
 import { measuredOn, rectOf, sameRects, sameScreen, sameSizes, sizeOf, type Measured, type Rects, type Sizes } from "./measure";

@@ -104,14 +104,11 @@ describe("the summoning ring", () => {
       const at = main.indexOf(`me.listen<unknown>(${event}`);
       expect(at, event).toBeGreaterThan(0);
       const body = main.slice(at, main.indexOf("});", at));
-      expect(body).toContain('const at = parsePortal(e.payload);\n    if (at === undefined || !run.lively) return;\n    portal.flare(at, performance.now());\n    run.stir();\n    loop.setFps(MOVING_FPS);');
+      expect(body).toContain('const at = parsePortal(e.payload);\n    if (at === undefined || !run.lively) return;\n    portal.flare(at, performance.now());\n    run.stir();\n    loop.wake();');
     }
     // The scene resting, as he goes easy on the PC: it runs for the ring.
     expect(main).toContain("const stirring = (): boolean => follow.moving || portal.ring(performance.now()) !== null;\n");
     expect(main).toContain("}, loop, stirring);\n");
-    expect(main).toContain("  const ring = looping ? portal.ring(performance.now()) : null;\n");
-    expect(main).toContain("  if (ink && ring) {\n    const k = ink;\n    flare.draw(");
-    expect(main).toContain("loop.setFps(follow.travelling || ring ? MOVING_FPS : SCENE_FPS);");
     expect(main).toContain("  follow.setScale(window.devicePixelRatio || 1);\n  portal.setScale(window.devicePixelRatio || 1);");
   });
 });

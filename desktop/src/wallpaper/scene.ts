@@ -12,9 +12,6 @@ export const COVERED_EVENT = "wallpaper:covered";
 /** Whether it is covered now, for a page that starts after the last word. */
 export const COVERED_CMD = "wallpaper_covered";
 
-/** Frames a second: the backdrop moves too slowly to need more. */
-export const SCENE_FPS = 10;
-
 /** What the scene does: run the paced loop, rest as one still frame, or
  * nothing at all (no one could see it). */
 export type Drawing = "loop" | "still" | "none";
@@ -40,9 +37,10 @@ export interface Loop {
  * stopped, and rests where it is at functional. Nothing is drawn before
  * the first theme (the page has no colours until then).
  *
- * While he is to go easy on the PC (avatar/easy.ts) it rests too, but not
- * from what the owner should see: with his circle on its way after him, or
- * the ring flaring, the loop runs until that has done. */
+ * While it is to go easy on the PC (avatar/easy.ts: energy saver on, nobody
+ * there, or, for the scene alone, on battery) it rests too, but not from
+ * what the owner should see: with his circle on its way after him, or the
+ * ring flaring, the loop runs until that has done. */
 export class SceneRun {
   private displayOn = true;
   private covered = false;
@@ -55,8 +53,9 @@ export class SceneRun {
   private stale = false;
 
   /** `paint(t, dt)`: draw the scene at scene time `t`, `dt` seconds of
-   * real time after the last frame (0 for a frame drawn out of turn: a
-   * resize, new colours, a still frame), for what eases in real time.
+   * real time after the last frame (0 for a frame drawn out of turn: the
+   * loop's first, a resize, new colours, a still frame), for what eases in
+   * real time.
    * `stirring()`: whether something on the scene is on its way somewhere
    * now, and isn't to be left there. */
   constructor(
@@ -80,6 +79,11 @@ export class SceneRun {
     return drawing(this.displayOn, this.covered, this.factor) === "loop";
   }
 
+  /** How fast scene time goes: the owner's motion, 0 to 1. */
+  get pace(): number {
+    return this.factor;
+  }
+
   /** One of the loop's frames, `dt` seconds after the last. */
   tick(dt: number): void {
     const real = Number.isFinite(dt) && dt > 0 ? dt : 0;
@@ -89,7 +93,7 @@ export class SceneRun {
     if (this.now !== "loop") this.apply();
   }
 
-  /** He is to go easy on the PC, or needn't any more: the scene rests where
+  /** It is to go easy on the PC, or needn't any more: the scene rests where
    * it is, or goes on from there. */
   setEasy(easy: boolean): void {
     if (easy === this.easy) return;

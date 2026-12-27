@@ -191,6 +191,18 @@ bolder scene mustn't mean more of that.
 *Still:* one finished frame, drawn again every ten minutes so that its hour
 stays true. *Touches:* decision 77 (nothing is drawn under fullscreen) stands.
 
+> **Built 2026-12-27** (`src/wallpaper/due.ts`). Four layers: the light, the
+> circle, its spark and the summoning ring. The light goes by the clock and is
+> drawn as the minute turns; its way across is twelve times slower for that, so
+> it still changes by one shade at a time. The circle is drawn when its ticks
+> have gone a pixel, and one spark at a time runs along the threads in place of
+> one on each. `page.test.tsx` runs the page itself and counts: 3.6 frames and
+> 2.5 megapixels a second at Rich, 2.2 and 1.6 at Ambient, where it was 10 and
+> 13.2 or 12.6. The budget is half of those. In Edge on this PC's Intel chip it
+> went from 3.6 and 3.8% to 1.2%, and to nothing held still. The check in the
+> app by watts waits for a build. On battery the shell tells the study alone
+> (`easy.rs`).
+
 **F2 ✔ The real sky** (S). First, since F3, F6, F10 and F11 all need it. A scene
 stays interesting when it is true and a little different tomorrow.
 

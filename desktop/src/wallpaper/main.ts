@@ -5,21 +5,19 @@
  * while the owner's switch has it (grain.ts), and over that, on the monitor
  * Fritz stands on, the study circle around him (circle.ts), its threads lit
  * while the brain's widgets are fresh (feed.ts); and where he is going to a
- * card, a summoning ring (portal.ts). All of it inside the paced loop, never
- * with requestAnimationFrame or CSS animation (scripts/check-paced.mjs), and
- * it takes no input (scripts/check-no-input.mjs): the icons above it get
- * every click.
+ * card, a summoning ring (portal.ts). Each of these is a layer that says when
+ * it is next to be drawn, on a canvas of its own (due.ts, overlay.ts), and
+ * the page sleeps until the soonest: never requestAnimationFrame or CSS
+ * animation (scripts/check-paced.mjs). It takes no input
+ * (scripts/check-no-input.mjs): the icons above it get every click.
  *
  * It stops while the display is off and while the shell says its monitor
  * is covered (a fullscreen app, a window over all of its work area, the
  * lock screen), and rests as one still frame at motion's functional level.
- * It rests as well while he is to go easy on the PC (avatar/easy.ts: energy
- * saver on, or nobody there), but for a ring and the circle's way after him.
- * While the circle eases after Fritz, or the summoning ring flares, the loop
- * runs faster, and slows again once it has; the circle's fades keep the
- * scene's own rate. Drawing the whole monitor is what costs, so the light is
- * drawn again only every few seconds (repaint.ts), and the circle and the
- * ring each on a small canvas of its own over it (overlay.ts).
+ * It rests as well while it is to go easy on the PC (avatar/easy.ts: on
+ * battery, energy saver on, or nobody there), but for a ring and the
+ * circle's way after him. A frame that rests is drawn again every ten
+ * minutes, so it stays true to the hour.
  */
 import "../divora/tokens.css";
 import "../shared/inks.css";
@@ -29,34 +27,43 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Adrift } from "../avatar/adrift";
 import { EASY_EVENT, fetchEasy, parseEasy } from "../avatar/easy";
-import { PacedLoop } from "../avatar/PacedLoop";
 import { POWER_EVENT, afterAsking, fetchDisplayOn, parseDisplay } from "../avatar/run";
 import { watchTheme } from "../divora/theme";
 import { HOTKEYS_BOUND_CMD, HOTKEYS_BOUND_EVENT, promptKeyOf } from "../shared/keys";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
 import { GET_SETTINGS_CMD, SETTINGS_EVENT, textScale } from "../shared/settings";
-import { glowAt, paint, rampOf, type Ramp } from "./backdrop";
-import { NODES, circleReach, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, type Ink } from "./circle";
+import { glowAt, paint, rampOf, untilLight, type Ramp } from "./backdrop";
+import {
+  NODES, SPIN_S, circleReach, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, spinWait, threadLong,
+  threadOf, type CircleFrame, type Ink,
+} from "./circle";
+import { DueList, DueLoop, type Layer } from "./due";
 import { Freshness, GONE_EVENT, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseGone, parseSeen } from "./feed";
 import { FRITZ_CMD, FRITZ_EVENT, Follow, parsePlace } from "./follow";
 import { TILE, grainOf, noiseTile, type Grain } from "./grain";
 import { Overlay } from "./overlay";
 import { PORTAL_EVENT, Portal, RING_REACH, SPOTLIGHT_EVENT, drawPortal, parsePortal } from "./portal";
-import { Repaint } from "./repaint";
-import { COVERED_CMD, COVERED_EVENT, SCENE_FPS, SceneRun } from "./scene";
+import { COVERED_CMD, COVERED_EVENT, SceneRun } from "./scene";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen } from "./screen";
+import { SPARK_REACH, Spark, drawSpark, sparkAt } from "./spark";
 import { WIDGETS, savedLayout, type WidgetName } from "./widgets/layout";
 import { SIZES_CMD, sizesArgs } from "./widgets/measure";
 import { mountWidgets } from "./widgets/mount";
 import { CLOCK_FORMAT_CMD, parseClockFormat, untilNextMinute } from "./widgets/text";
 
-/** Frames a second while the circle is on its way after him, or the ring
- * flares. */
-const MOVING_FPS = 30;
-/** Seconds of scene time for one turn of the ring, and for a spark to run
- * its thread. */
-const SPIN_S = 900;
-const SPARK_S = 7;
+/** Between two frames of the circle while it is on its way after him, and of
+ * the ring while it flares; and of the circle while it only fades, which is
+ * slow and faint (ms). */
+const MOVING_MS = 1000 / 30;
+const FADING_MS = 100;
+/** The most of its way the circle goes in one frame, in seconds: it sets out
+ * at whatever time has passed since the last. */
+const MOVE_S = 0.1;
+/** Between two frames of a scene that rests (ms). */
+const STILL_MS = 10 * 60 * 1000;
+/** How much sooner than the minute the light may be drawn, with another
+ * layer (ms). */
+const LIGHT_EARLY_MS = 1000;
 /** The least time between two frames drawn out of turn in a still scene
  * (his place, as he is dragged, comes as often as the mouse moves). */
 const SOON_MS = 33;
@@ -67,10 +74,13 @@ const SETTLED_MS = 300;
 
 const canvas = document.getElementById("backdrop") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d", { alpha: false });
-/** The circle's and the ring's own small canvases, over the backdrop's. */
+/** The circle's, its spark's and the ring's own small canvases, over the
+ * backdrop's. */
 const circleCanvas = document.getElementById("circle") as HTMLCanvasElement;
+const sparkCanvas = document.getElementById("spark") as HTMLCanvasElement;
 const ringCanvas = document.getElementById("ring") as HTMLCanvasElement;
 const circle = new Overlay(circleCanvas, circleCanvas.getContext("2d"));
+const streak = new Overlay(sparkCanvas, sparkCanvas.getContext("2d"));
 const flare = new Overlay(ringCanvas, ringCanvas.getContext("2d"));
 
 let ramp: Ramp | null = null;
@@ -80,16 +90,16 @@ let grainOn = false;
 let pattern: CanvasPattern | null = null;
 let size = { width: 0, height: 0 };
 let dpr = 1;
-/** Frames, and how many of them drew the backdrop, for the live checks. */
+/** Frames, and how often each layer was drawn, for the live checks. */
 let frames = 0;
-let backdrops = 0;
+const drawn = { light: 0, circle: 0, spark: 0, ring: 0 };
 let shown = false;
 /** A GPU reset has the backdrop's context: nothing drawn shows until it is
  * restored. */
 let lost = false;
 let covered = false;
 let displayOn = true;
-/** He is to go easy on the PC. */
+/** The scene is to go easy on the PC. */
 let easy = false;
 let online = false;
 /** Ten seconds without his brain: the cards say so then, not at once, so a
@@ -103,36 +113,123 @@ let snapNext = false;
 const glyphs = makeGlyphs();
 const follow = new Follow();
 const portal = new Portal();
-const repaint = new Repaint();
+const spark = new Spark();
 const fresh = new Freshness();
 // On the primary monitor, the cards' sizes go to Settings › Layout, and
 // the circle's nodes keep clear of the cards as they come and move.
 const widgets = mountWidgets(document.getElementById("widgets") as HTMLElement, (sizes, rects, on) =>
   invoke(SIZES_CMD, sizesArgs(sizes, rects, on)), () => redrawSoon());
 
+/** When the light is next to be drawn, and when the circle and the ring last
+ * were, by the page's clock (ms). */
+let lightDue = Number.NEGATIVE_INFINITY;
+let circleAt = Number.NEGATIVE_INFINITY;
+let flareAt = Number.NEGATIVE_INFINITY;
+/** The circle isn't as things are now: a thread, a node or a card changed. */
+let circleOld = false;
+/** The circle as last drawn: what a spark's thread is on. */
+let circled: CircleFrame | null = null;
+/** When the scene's clock last moved, by the page's: what comes by the one
+ * comes so much later by the other. */
+let ticked = 0;
+
+/** The light over all of the page, as the minute turns. */
+const light: Layer = {
+  due: () => lightDue,
+  early: LIGHT_EARLY_MS,
+  keeps: true,
+  box: () => ({ left: 0, top: 0, right: size.width, bottom: size.height }),
+  draw: () => {
+    if (!ctx || !ramp) return;
+    drawBackdrop(ctx, ramp);
+    lightDue = performance.now() + untilLight(Date.now(), LIGHT_EARLY_MS);
+  },
+};
+
+/** The circle: at every step of its ticks, and faster while it moves. */
+const study: Layer = {
+  due: () => circleAt + circleWait(),
+  get early() {
+    return Math.min(FADING_MS, circleWait() / 4);
+  },
+  box: () => circle.over(follow.x, follow.y, circleReach(radiusFor(follow.size))),
+  draw: () => {
+    circleAt = performance.now();
+    circleOld = false;
+    drawn.circle += 1;
+    if (ink && follow.presence > 0) {
+      drawStudyCircle(ink, run.time);
+    } else {
+      circled = null;
+      circle.clear();
+    }
+    // It may have moved from under its spark.
+    drawStreak();
+  },
+};
+
+/** How long a circle just drawn holds (ms). */
+function circleWait(): number {
+  if (follow.travelling) return MOVING_MS;
+  if (circleOld) return SOON_MS;
+  // Gone, it is taken off.
+  if (follow.moving || (follow.presence === 0 && circle.side > 0)) return FADING_MS;
+  return follow.presence > 0 && run.pace > 0 ? (1000 * spinWait(radiusFor(follow.size))) / run.pace : Number.POSITIVE_INFINITY;
+}
+
+/** The spark, step by step along its thread, and as the next sets out. */
+const sparks: Layer = {
+  due: () => {
+    if (!sparking() || !circled) return streak.side > 0 ? ticked : Number.POSITIVE_INFINITY;
+    return ticked + (1000 * (spark.next(threadLong(circled.r)) - run.time)) / run.pace;
+  },
+  box: () => circle.over(follow.x, follow.y, 0),
+  draw: drawStreak,
+};
+
+/** Whether a spark may run: none while the loop runs for a ring alone (they
+ * would come and go with it), nor with no thread lit. */
+const sparking = (): boolean => run.now === "loop" && !easy && run.pace > 0 && circled !== null && circled.nodes.some((n) => n.lit);
+
+/** Where he is going: only while the loop runs, never in a kept frame. */
+const ringNow = (): ReturnType<Portal["ring"]> => (run.now === "loop" ? portal.ring(performance.now()) : null);
+
+/** The summoning ring, while it flares. */
+const summons: Layer = {
+  due: () => (ringNow() ? flareAt + MOVING_MS : flare.side > 0 ? ticked : Number.POSITIVE_INFINITY),
+  box: () => {
+    const ring = ringNow();
+    return ring ? flare.over(ring.x, ring.y, ring.open + RING_REACH) : flare.over(0, 0, 0);
+  },
+  draw: () => {
+    flareAt = performance.now();
+    const ring = ringNow();
+    if (ink && ring) {
+      const k = ink;
+      drawn.ring += 1;
+      flare.draw(ring.x, ring.y, ring.open + RING_REACH, dpr, (c) => drawPortal(c, ring, k));
+    } else {
+      flare.clear();
+    }
+  },
+};
+
+const layers = new DueList([light, study, sparks, summons]);
+
+/** Whether there is anything to draw with, and on. */
+const ready = (): boolean => ctx !== null && ramp !== null && size.width > 0 && !lost;
 /** What isn't left halfway when the scene is to rest. */
 const stirring = (): boolean => follow.moving || portal.ring(performance.now()) !== null;
-const loop = new PacedLoop((dt) => run.tick(dt), SCENE_FPS);
-const run = new SceneRun((t, dt) => {
-  if (!ctx || !ramp || size.width <= 0 || lost) return;
+const loop = new DueLoop((dt) => run.tick(dt), () => (ready() ? layers.wait(performance.now()) : Number.POSITIVE_INFINITY));
+const run = new SceneRun((_t, dt) => {
+  if (!ready()) return;
+  const now = performance.now();
   const looping = run.now === "loop";
-  follow.step(dt, !looping || snapNext);
+  follow.step(Math.min(dt, MOVE_S), !looping || snapNext);
   snapNext = false;
-  // Where he is going: only while the loop runs, never in a kept frame.
-  const ring = looping ? portal.ring(performance.now()) : null;
-  const again = repaint.next(t, dt, follow.travelling);
-  if (again.backdrop) drawBackdrop(ctx, ramp, t);
-  if (again.circle) {
-    if (ink && follow.presence > 0) drawStudyCircle(ink, t, looping);
-    else circle.clear();
-  }
-  if (ink && ring) {
-    const k = ink;
-    flare.draw(ring.x, ring.y, ring.open + RING_REACH, dpr, (c) => drawPortal(c, ring, k));
-  } else {
-    flare.clear();
-  }
-  loop.setFps(follow.travelling || ring ? MOVING_FPS : SCENE_FPS);
+  ticked = now;
+  if (dt > 0) layers.tick(now);
+  else layers.all(now);
   // Hidden until it has a frame in the owner's mood (wallpaper.html), and
   // again while a GPU reset has left it blank.
   if (!shown) {
@@ -141,14 +238,14 @@ const run = new SceneRun((t, dt) => {
   }
   frames += 1;
   if (!looping) watchStale();
+  else if (dt === 0) loop.wake();
 }, loop, stirring);
 
-/** The light over the whole page as it is at scene time `t`, and the grain
- * over it. */
-function drawBackdrop(c: CanvasRenderingContext2D, colours: Ramp, t: number): void {
-  backdrops += 1;
+/** The light over the whole page as the hour has it, and the grain over it. */
+function drawBackdrop(c: CanvasRenderingContext2D, colours: Ramp): void {
+  drawn.light += 1;
   c.save();
-  paint(c, size.width, size.height, colours, glowAt(t));
+  paint(c, size.width, size.height, colours, glowAt(Date.now() / 1000));
   if (grainOn && grain && pattern) {
     c.globalCompositeOperation = grain.blend;
     c.globalAlpha = grain.opacity;
@@ -159,7 +256,7 @@ function drawBackdrop(c: CanvasRenderingContext2D, colours: Ramp, t: number): vo
 }
 
 /** The circle where it is round Fritz, at scene time `t`, on its canvas. */
-function drawStudyCircle(k: Ink, t: number, looping: boolean): void {
+function drawStudyCircle(k: Ink, t: number): void {
   const { x, y, presence } = follow;
   const r = radiusFor(follow.size);
   const shown = nodesShown((n) => fresh.known(n));
@@ -167,29 +264,50 @@ function drawStudyCircle(k: Ink, t: number, looping: boolean): void {
     ?? [-Math.PI, Math.PI];
   const angles = nodeAngles(shown.length, arc);
   const now = performance.now();
-  circle.draw(x, y, circleReach(r), dpr, (c) => drawCircle(c, {
+  const frame: CircleFrame = {
     x,
     y,
     r,
     presence,
     spin: (t / SPIN_S) * Math.PI * 2,
-    // None while it runs for a ring alone: they would come and go with it.
-    spark: looping && !easy ? t / SPARK_S : null,
     nodes: shown.map((name, i) => ({ name, angle: angles[i]!, lit: fresh.lit(name, now, online) })),
-  }, k, glyphs));
+  };
+  circled = frame;
+  circle.draw(x, y, circleReach(r), dpr, (c) => drawCircle(c, frame, k, glyphs));
 }
 
-/** Draw a still scene again soon: at most once per SOON_MS however often
- * it is asked. A running loop draws it at its next frame anyway, and a
- * covered page the frame it keeps, or a thread or a card would be seen as
- * it was, for a moment, when the cover goes. */
+/** The spark where it is on its thread now, on its canvas; none, taken off. */
+function drawStreak(): void {
+  const c = circled;
+  const at = c && sparking() ? spark.at(run.time, c.nodes.filter((n) => n.lit).map((n) => n.name)) : null;
+  const node = c?.nodes.find((n) => n.name === at?.name);
+  if (!c || !ink || !at || !node) {
+    streak.clear();
+    return;
+  }
+  const thread = threadOf(c, node.angle);
+  const { x, y } = sparkAt(thread, at.along);
+  const colour = ink.accent;
+  drawn.spark += 1;
+  streak.draw(x, y, SPARK_REACH, dpr, (p) => drawSpark(p, thread, at.along, c.presence, colour));
+}
+
+/** Draw the circle again soon, as a thread, a node or a card changed: at
+ * most once per SOON_MS however often it is asked. A covered page draws the
+ * frame it keeps, or it would be seen as it was, for a moment, when the
+ * cover goes. */
 let soon: ReturnType<typeof setTimeout> | null = null;
 function redrawSoon(): void {
   if (covered) {
     keepSoon();
     return;
   }
-  if (run.now === "loop" || soon !== null) return;
+  if (run.now === "loop") {
+    circleOld = true;
+    loop.wake();
+    return;
+  }
+  if (soon !== null) return;
   soon = setTimeout(() => {
     soon = null;
     run.redraw();
@@ -219,13 +337,14 @@ function keepSoon(): void {
 }
 
 /** A still scene draws again when a lit thread's widget goes stale, which
- * no event says. */
+ * no event says, and every STILL_MS while it can be seen, for its hour. */
 let staleTimer: ReturnType<typeof setTimeout> | null = null;
 function watchStale(): void {
   if (staleTimer !== null) clearTimeout(staleTimer);
   staleTimer = null;
-  const left = fresh.untilStale(performance.now());
-  if (left !== null) staleTimer = setTimeout(redrawSoon, delayOf(left + 50));
+  const left = (fresh.untilStale(performance.now()) ?? Number.POSITIVE_INFINITY) + 50;
+  const wait = Math.min(left, run.now === "still" ? STILL_MS : Number.POSITIVE_INFINITY);
+  if (wait < Number.POSITIVE_INFINITY) staleTimer = setTimeout(redrawSoon, delayOf(wait));
 }
 
 // For the live checks, as the avatar's page has its own: what the scene is
@@ -233,10 +352,10 @@ function watchStale(): void {
 (window as unknown as Record<string, unknown>).__fritzScene = () => ({
   drawing: run.now,
   running: loop.running,
-  rate: loop.rate,
+  sleeps: loop.running && ready() ? layers.wait(performance.now()) : null,
   time: run.time,
   frames,
-  backdrops,
+  drawn: { ...drawn },
   covered,
   displayOn,
   easy,
@@ -244,7 +363,7 @@ function watchStale(): void {
   away: adrift.at(performance.now()),
   width: canvas.width,
   height: canvas.height,
-  small: { circle: circle.side, ring: flare.side },
+  small: { circle: circle.side, spark: streak.side, ring: flare.side },
   circle: { x: follow.x, y: follow.y, size: follow.size, presence: follow.presence },
   portal: portal.ring(performance.now()),
   lit: NODES.filter((n) => fresh.lit(n, performance.now(), online)),
@@ -331,7 +450,7 @@ function fit(): void {
   pattern = makePattern(ctx, dpr);
   // A canvas given a size is cleared: drawn again now, or when anything is
   // next drawn at all.
-  repaint.reset();
+  lightDue = Number.NEGATIVE_INFINITY;
   drawAgain();
 }
 
@@ -378,7 +497,7 @@ async function boot(): Promise<void> {
     fit();
   });
   // The small ones, each by itself: drawn again once it has its own back.
-  for (const [small, on] of [[circleCanvas, circle], [ringCanvas, flare]] as const) {
+  for (const [small, on] of [[circleCanvas, circle], [sparkCanvas, streak], [ringCanvas, flare]] as const) {
     small.addEventListener("contextlost", () => on.setLost(true));
     small.addEventListener("contextrestored", () => {
       on.setLost(false);
@@ -392,7 +511,7 @@ async function boot(): Promise<void> {
     ink = inkOf(style);
     grain = grainOf(style);
     grainOn = t.grain;
-    repaint.reset();
+    lightDue = Number.NEGATIVE_INFINITY;
     widgets.setText(textScale(t));
     run.setTheme(motion.factor);
   });
@@ -404,7 +523,7 @@ async function boot(): Promise<void> {
     displayEvents += 1;
     if (on && !displayOn) {
       snapNext = true;
-      repaint.reset();
+      lightDue = Number.NEGATIVE_INFINITY;
     }
     displayOn = on;
     run.setDisplay(on);
@@ -413,7 +532,7 @@ async function boot(): Promise<void> {
   displayOn = afterAsking(await fetchDisplayOn(), heardDisplay, displayEvents, displayOn);
   run.setDisplay(displayOn);
 
-  // Whether he is to go easy on the PC.
+  // Whether the scene is to go easy on the PC.
   let easyEvents = 0;
   const goEasy = (on: boolean): void => {
     easy = on;
@@ -458,9 +577,8 @@ async function boot(): Promise<void> {
       return;
     }
     const now = run.placed();
-    // The loop takes it from its next frame, faster while it catches
-    // up, or a still scene is drawn again soon.
-    if (now === "loop") loop.setFps(MOVING_FPS);
+    // The circle sets out after him, or a still scene is drawn again soon.
+    if (now === "loop") loop.wake();
     else if (now === "still") redrawSoon();
   });
   const place = await asked(FRITZ_CMD, () => placeEvents, parsePlace);
@@ -474,7 +592,7 @@ async function boot(): Promise<void> {
     if (at === undefined || !run.lively) return;
     portal.flare(at, performance.now());
     run.stir();
-    loop.setFps(MOVING_FPS);
+    loop.wake();
   });
   // A card rung, by the tour (plan 20, T4) or as he has put something on it
   // (plan 22, R28): the same ring, round it.
@@ -483,7 +601,7 @@ async function boot(): Promise<void> {
     if (at === undefined || !run.lively) return;
     portal.flare(at, performance.now());
     run.stir();
-    loop.setFps(MOVING_FPS);
+    loop.wake();
   });
 
   // The brain's link, and its widgets as they come.

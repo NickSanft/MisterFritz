@@ -1691,7 +1691,7 @@ async fn power_easy(webview: tauri::Webview) -> Result<bool, String> {
     if !easy::may_ask(webview.label()) {
         return Err("only Fritz's page and the study scene ask that".to_owned());
     }
-    Ok(easy::on())
+    Ok(easy::on(webview.label()))
 }
 
 /// Whether the calling study scene's monitor is covered (another app's

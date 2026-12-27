@@ -1,13 +1,14 @@
 //! The display's power: when the monitor turns off (without a lock: the
 //! screen timing out), Fritz stops drawing until it comes back. The lock
 //! screen is the cover watch's (`cover.rs`, asked through WTS), not this.
-//! And Windows' energy saver: while it is on he goes easy (`easy.rs`; plan
-//! 26, E6).
+//! And Windows' energy saver, and whether the PC is on battery: he and his
+//! study go easy on it (`easy.rs`; plan 26, E6, and plan 28, F1).
 //!
 //! Plumbing from LorraineAtelier's `power.rs` (the owner's own app): a hidden
 //! top-level window (a message-only one never gets `WM_POWERBROADCAST`) on a
 //! thread of its own, registered for suspend/resume and for
-//! `GUID_CONSOLE_DISPLAY_STATE` (and here for energy saver's two notices).
+//! `GUID_CONSOLE_DISPLAY_STATE` (and here for energy saver's two notices
+//! and the power source's).
 //! Changed on the way: no session-change
 //! handling (Lorraine merged lock into "display off"; here the cover watch
 //! owns the lock, and a display waking to show the lock screen must not
@@ -46,8 +47,11 @@ const GUID_POWER_SAVING_STATUS: GUID = GUID::from_u128(0xe00958c0_c213_4ace_ac77
 /// 2 high savings. (The value is the documentation's and winnt.h's, though
 /// it looks like a stand-in.)
 const GUID_ENERGY_SAVER_STATUS: GUID = GUID::from_u128(0x550e8400_e29b_41d4_a716_446655440000);
+/// What the PC runs on. `Data[0]`: 0 the mains, 1 its battery, 2 a short-term
+/// source, such as a UPS.
+const GUID_ACDC_POWER_SOURCE: GUID = GUID::from_u128(0x5d3e9a59_e9d5_4b00_a6bd_ff34ff516548);
 /// What the watch asks Windows to be told of.
-const ASKED: [GUID; 3] = [GUID_CONSOLE_DISPLAY_STATE, GUID_POWER_SAVING_STATUS, GUID_ENERGY_SAVER_STATUS];
+const ASKED: [GUID; 4] = [GUID_CONSOLE_DISPLAY_STATE, GUID_POWER_SAVING_STATUS, GUID_ENERGY_SAVER_STATUS, GUID_ACDC_POWER_SOURCE];
 const WATCH_CLASS: PCWSTR = w!("FritzPowerWatch");
 
 /// What the watch saw.
@@ -55,6 +59,8 @@ const WATCH_CLASS: PCWSTR = w!("FritzPowerWatch");
 pub enum Seen {
     Display(bool),
     Saver(Notice, bool),
+    /// The PC is on battery (or a UPS), or on the mains.
+    Battery(bool),
     Resumed,
 }
 
@@ -102,11 +108,12 @@ fn note_saver(which: Notice, on: bool) -> Option<bool> {
 
 /// What a sighting means for the windows: the display state to announce,
 /// when it changed. A resume, or a display state they already have, is
-/// nothing to them; nor is energy saver, which `easy.rs` tells of.
+/// nothing to them; nor are energy saver and the battery, which `easy.rs`
+/// tells of.
 pub fn news(seen: Seen) -> Option<bool> {
     match seen {
         Seen::Display(on) => note_display(on).then_some(on),
-        Seen::Saver(..) | Seen::Resumed => None,
+        Seen::Saver(..) | Seen::Battery(_) | Seen::Resumed => None,
     }
 }
 
@@ -117,13 +124,14 @@ fn setting_seen(setting: GUID, data0: u8) -> Option<Seen> {
         GUID_CONSOLE_DISPLAY_STATE => Some(Seen::Display(display_state(data0))),
         GUID_POWER_SAVING_STATUS => Some(Seen::Saver(Notice::Battery, data0 != 0)),
         GUID_ENERGY_SAVER_STATUS => Some(Seen::Saver(Notice::Energy, data0 != 0)),
+        GUID_ACDC_POWER_SOURCE => Some(Seen::Battery(data0 != 0)),
         _ => None,
     }
 }
 
 /// Start the watch for the app: display changes go to every window as
-/// `power:display`, energy saver to `easy.rs`, resumes to the logs and the
-/// study scene.
+/// `power:display`, energy saver and the battery to `easy.rs`, resumes to the
+/// logs and the study scene.
 pub fn start(app: AppHandle) {
     let started = watch(Box::new(move |seen| {
         if seen == Seen::Resumed {
@@ -139,6 +147,10 @@ pub fn start(app: AppHandle) {
                 crate::easy::saver(&app, on);
             }
         }
+        if let Seen::Battery(on) = seen {
+            tracing::info!("the PC is on {}", if on { "battery: his study holds still" } else { "the mains" });
+            crate::easy::battery(&app, on);
+        }
         if let Some(on) = news(seen) {
             tracing::info!(on, "the display turned {}", if on { "on" } else { "off" });
             let _ = app.emit(DISPLAY_EVENT, on);
@@ -147,7 +159,7 @@ pub fn start(app: AppHandle) {
         }
     }));
     if let Err(e) = started {
-        tracing::warn!(error = %e, "couldn't start the power watch; Fritz draws while the display is off, and as much on energy saver");
+        tracing::warn!(error = %e, "couldn't start the power watch; Fritz draws while the display is off, and as much on energy saver and on battery");
     }
 }
 
@@ -236,7 +248,7 @@ pub fn watch(sink: Box<dyn Fn(Seen) + Send + Sync>) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::{
-        display_on, display_state, news, note_saver, setting_seen, watch, wndproc, Notice, Seen, ASKED, GUID_CONSOLE_DISPLAY_STATE,
+        display_on, display_state, news, note_saver, setting_seen, watch, wndproc, Notice, Seen, ASKED, GUID_ACDC_POWER_SOURCE, GUID_CONSOLE_DISPLAY_STATE,
         GUID_ENERGY_SAVER_STATUS, GUID_POWER_SAVING_STATUS, PBT_POWERSETTINGCHANGE,
     };
     use std::sync::mpsc;
@@ -263,6 +275,7 @@ mod tests {
         assert_eq!(news(Seen::Display(false)), None);
         assert_eq!(news(Seen::Resumed), None);
         assert_eq!(news(Seen::Saver(Notice::Energy, true)), None, "that is easy.rs's to tell");
+        assert_eq!(news(Seen::Battery(true)), None, "and so is that");
         assert_eq!(news(Seen::Display(true)), Some(true));
         assert!(display_on());
     }
@@ -291,8 +304,10 @@ mod tests {
             assert_eq!(setting_seen(setting, 1), Some(Seen::Saver(which, true)));
         }
         assert_eq!(setting_seen(GUID_ENERGY_SAVER_STATUS, 2), Some(Seen::Saver(Notice::Energy, true)), "high savings");
+        // The mains, its battery, and a UPS that is running down.
+        assert_eq!([0, 1, 2].map(|v| setting_seen(GUID_ACDC_POWER_SOURCE, v)), [false, true, true].map(|on| Some(Seen::Battery(on))));
         assert_eq!(setting_seen(GUID::from_u128(1), 1), None);
-        for setting in [GUID_CONSOLE_DISPLAY_STATE, GUID_POWER_SAVING_STATUS, GUID_ENERGY_SAVER_STATUS] {
+        for setting in [GUID_CONSOLE_DISPLAY_STATE, GUID_POWER_SAVING_STATUS, GUID_ENERGY_SAVER_STATUS, GUID_ACDC_POWER_SOURCE] {
             assert!(ASKED.contains(&setting), "read and not asked for: {setting:?}");
         }
         for setting in ASKED {
@@ -300,8 +315,8 @@ mod tests {
         }
     }
 
-    /// What the watch hears goes on: energy saver to `easy.rs`, when it
-    /// changed.
+    /// What the watch hears goes on to `easy.rs`: energy saver when it
+    /// changed, and the battery, which Windows says only as it changes.
     #[test]
     fn energy_saver_is_passed_on() {
         let src = include_str!("power.rs").replace("\r\n", "\n");
@@ -310,6 +325,8 @@ mod tests {
         let order = ["if let Seen::Saver(which, on) = seen {", "if let Some(on) = note_saver(which, on) {", "crate::easy::saver(&app, on);"];
         let found: Vec<usize> = order.iter().map(|s| body.find(s).unwrap_or_else(|| panic!("no {s}"))).collect();
         assert!(found.is_sorted(), "{found:?}");
+        let battery = &body[body.find("if let Seen::Battery(on) = seen {").unwrap()..];
+        assert!(battery[..battery.find("\n        }\n").unwrap()].contains("crate::easy::battery(&app, on);"));
         assert!(src.contains("let _settings = ASKED.map(|setting| {\n                    RegisterPowerSettingNotification(HANDLE(hwnd.0), &setting, DEVICE_NOTIFY_WINDOW_HANDLE)"));
     }
 
@@ -340,6 +357,7 @@ mod tests {
         for (setting, value, seen) in [
             (GUID_ENERGY_SAVER_STATUS, 2, Seen::Saver(Notice::Energy, true)),
             (GUID_POWER_SAVING_STATUS, 0, Seen::Saver(Notice::Battery, false)),
+            (GUID_ACDC_POWER_SOURCE, 1, Seen::Battery(true)),
         ] {
             let sent = POWERBROADCAST_SETTING { PowerSetting: setting, DataLength: 4, Data: [value] };
             let (what, at) = (WPARAM(PBT_POWERSETTINGCHANGE as usize), LPARAM(&raw const sent as isize));

@@ -3,7 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
-import { COVERED_CMD, COVERED_EVENT, SCENE_FPS, SceneRun, drawing, type Loop } from "./scene";
+import { COVERED_CMD, COVERED_EVENT, SceneRun, drawing, type Loop } from "./scene";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
@@ -33,10 +33,6 @@ describe("the study scene's wire", () => {
     expect(fixture.commands.wallpaperCovered.args).toEqual([]);
   });
 
-  it("is drawn slowly", () => {
-    expect(SCENE_FPS).toBeGreaterThan(0);
-    expect(SCENE_FPS).toBeLessThanOrEqual(15);
-  });
 });
 
 describe("when the study scene draws", () => {
@@ -322,11 +318,6 @@ describe("when the study scene draws", () => {
     expect(loop.running).toBe(false);
   });
 
-  it("has no spark run along a thread for as long as a ring alone", () => {
-    const main = readFileSync(path.join(here, "main.ts"), "utf8").replace(/\r\n/g, "\n");
-    expect(main).toContain("spark: looping && !easy ? t / SPARK_S : null,");
-  });
-
   it("is told by the page whenever his place comes", () => {
     const main = readFileSync(path.join(here, "main.ts"), "utf8").replace(/\r\n/g, "\n");
     const at = main.indexOf("me.listen<unknown>(FRITZ_EVENT");
@@ -345,7 +336,7 @@ describe("when the study scene draws", () => {
     // in the open on a maximised window, so his circle is there to be seen
     // the moment it goes.
     expect(main).toContain("function redrawSoon(): void {\n  if (covered) {\n    keepSoon();\n    return;\n  }\n");
-    expect(main).toContain("staleTimer = setTimeout(redrawSoon, delayOf(left + 50));");
+    expect(main).toContain("staleTimer = setTimeout(redrawSoon, delayOf(wait));");
     // And what a page that starts under one asks for.
     expect(main).toContain("  if (place !== undefined) {\n    follow.set(place);\n    drawAgain();\n  }");
     expect(main).toContain("  if (screen !== undefined) widgets.setScreen(screen);\n  drawAgain();");
