@@ -29,8 +29,8 @@ _NOT_IN_THE_APP = ("I regret that I make no pictures here: what it takes is too 
 _NO_EXTRA = ("I regret that I make no pictures on this instance. Install the optional image dependencies with "
              "`pip install -c requirements.txt -e \".[image]\"` and restart me.")
 
-# Short: a long prompt's own words and these share the room the model reads
-# at once (image_generator.encode_prompt_xl), and these have to fit whole.
+# Short, to be read whole at once, as a prompt mostly is
+# (image_generator.fits).
 NEGATIVE = "nsfw, nude, naked, topless, nipples, genitals, sexual, erotic, pornographic, lingerie, fetish"
 
 # Plainly adult, as words of their own: "Essex" and "Penistone" are neither.

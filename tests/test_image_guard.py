@@ -98,7 +98,7 @@ class TestWhetherHeCanAtAll(unittest.TestCase):
     def test_what_image_generator_imports_is_what_is_looked_for(self):
         source = (Path(image_guard.__file__).parent / "image_generator.py").read_text(encoding="utf-8")
         theirs = {name.split(".")[0] for name in re.findall(r"(?m)^(?:from|import) ([\w.]+)", source)}
-        self.assertEqual(set(image_guard._NEEDS), theirs - set(sys.stdlib_module_names) - {"image_guard"})
+        self.assertEqual(set(image_guard._NEEDS), theirs - set(sys.stdlib_module_names) - {"image_guard", "ollama_recovery", "quiet_spell"})
 
     def test_in_the_desktop_app_he_says_that_it_comes_without(self):
         self.there = set()
@@ -129,6 +129,7 @@ class TestEveryPicture(unittest.TestCase):
     def setUp(self):
         fakes = {"diffusers": types.ModuleType("diffusers"), "torch": MagicMock(), "xformers": types.ModuleType("xformers")}
         fakes["diffusers"].AutoPipelineForText2Image = MagicMock()
+        fakes["torch"].cuda.is_available.return_value = False
         kept = sys.modules.pop("image_generator", None)
         p = patch.dict(sys.modules, fakes)
         p.start()
@@ -153,7 +154,6 @@ class TestEveryPicture(unittest.TestCase):
             agent_tools.generate_image.func("a nude woman")
 
     def test_a_short_prompt_is_steered_whole(self):
-        """encode_prompt_xl would leave as much of it as the prompt is long."""
         self.its.encode_prompt_xl = MagicMock()
         out = self.its.generate_image("a cat", "blurry")
         self.assertEqual(os.path.dirname(out), self.its.output_directory)

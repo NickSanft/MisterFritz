@@ -114,7 +114,7 @@ Mister Fritz runs the LLMs locally via Ollama, so hardware is the dominant cost.
 | `llama3.2` (small model) | ~5.5 GB | ~6 GB | For a PC without a large graphics card, in both roles. CPU mode is comfortable. |
 | `llava` (vision, for a thinking model that can't see) | ~8 GB | ~8 GB | Only with `gpt-oss` or `llama3.2`: Gemma 4 looks at images itself, and read far more of them right when the two were compared. Loaded at the first picture, not as he starts. |
 | `mxbai-embed-large` (embeddings) | ~1 GB | ~2 GB | Always loaded for RAG and memory. |
-| Stable Diffusion XL (image gen) | ~8 GB | not viable on CPU | First run downloads ~7 GB of weights. |
+| Stable Diffusion XL (image gen) | ~8 GB | ~8 GB | First run downloads ~7 GB of weights. On the graphics card only while a picture is made: without room for it there, Ollama lets go of its models first, and loads them again for the next answer. Kept in RAM for ten quiet minutes. Not viable on CPU. |
 | Kokoro (his voice) | none | ~0.2 GB | Runs on four of the processor's cores, and takes about half as long as the speech lasts. Let go after ten quiet minutes, as Whisper (his hearing) is. |
 | Coqui XTTS v2 (his voice, the other choice) | ~2 GB | ~4 GB | First run downloads ~2 GB of weights, once you have agreed to its licence ([`COQUI_TOS_AGREED`](#voice-and-transcription)). |
 

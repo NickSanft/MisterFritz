@@ -101,6 +101,20 @@ class TheCrashIsRecognised(unittest.TestCase):
             "error loading model: unknown model architecture: 'x'", 500)))
 
 
+class OneLoadedBesideAFullCard(unittest.TestCase):
+    def test_it_is_unloaded_and_no_other(self):
+        """Ollama's ps gives how much of each is on the card."""
+        def model(name, size, on_card):
+            return types.SimpleNamespace(model=name, size=size, size_vram=on_card)
+
+        client = MagicMock()
+        client.ps.return_value.models = [model("whole", 10, 10), model("half", 10, 4), model("beside", 10, 0),
+                                         model("beside too", 10, None)]
+        self.assertEqual(ollama_recovery.unload_the_split(client), ["half", "beside", "beside too"])
+        self.assertEqual([c.kwargs for c in client.generate.call_args_list],
+                         [{"model": name, "keep_alive": 0} for name in ("half", "beside", "beside too")])
+
+
 class TheRecoveryClient(unittest.TestCase):
     def test_its_requests_have_a_timeout(self):
         # The brain's other direct calls have none; recovery must not hold a

@@ -1,3 +1,5 @@
+import gc
+import logging
 import os
 import threading
 from datetime import datetime
@@ -7,6 +9,10 @@ import torch
 import xformers  # noqa: F401  — registers optimised attention kernels in PyTorch on import
 
 import image_guard
+import ollama_recovery
+from quiet_spell import QuietSpell
+
+logger = logging.getLogger(__name__)
 
 output_directory = "output"
 method = "cpu"
@@ -17,7 +23,7 @@ print(f"CUDA Available: {cuda_available}")
 
 if cuda_available:
     method = "cuda"
-# Global pipeline instance - loaded once and reused
+# Global pipeline instance - loaded once and reused, until a quiet spell
 _pipeline = None
 # Guards both the lazy load and the generation itself.
 #
@@ -29,10 +35,49 @@ _pipeline = None
 # NOT re-entrant: get_pipeline() releases before generate_image re-takes. Do not
 # nest them.
 _PIPELINE_LOCK = threading.Lock()
+# What must be free of the card before a picture, or Ollama is asked to let go
+# of its models first: SDXL takes about 8 GB, and Gemma 4 9.5 of what may be 16.
+ROOM_BYTES = 9 * 2**30
+
+
+def _let_go():
+    """The pipeline, some 7 GB of RAM, after a quiet spell."""
+    global _pipeline
+    if _pipeline is not None:
+        _pipeline = None
+        gc.collect()
+        logger.info("The picture model is let go, after a quiet spell")
+
+
+_quiet = QuietSpell(_PIPELINE_LOCK, _let_go)
+
+
+def _onto_the_card(pipeline):
+    """Move it there for one picture, with room made for it: beside the model
+    he thinks with, neither fits on a card of 12 or 16 GB."""
+    if torch.cuda.mem_get_info()[0] < ROOM_BYTES:
+        try:
+            ollama_recovery.make_room("")
+        except Exception as e:      # Ollama away, or elsewhere: it may fit yet
+            logger.warning("Couldn't have Ollama make room for a picture: %s", type(e).__name__)
+    pipeline.to(method)
+
+
+def _off_the_card(pipeline):
+    """And back, once the picture is made or has failed: what he says next
+    needs the room. Left there, his model was loaded partly beside the card,
+    and each answer took several times as long until he was restarted. So it
+    was with one that he was asked something of meanwhile."""
+    pipeline.to("cpu", silence_dtype_warnings=True)
+    torch.cuda.empty_cache()
+    try:
+        ollama_recovery.unload_the_split()
+    except Exception as e:
+        logger.warning("Couldn't look how Ollama has its models after a picture: %s", type(e).__name__)
 
 
 def get_pipeline():
-    """Lazy load and return the global pipeline instance."""
+    """Lazy load and return the global pipeline instance, not on the card yet."""
     global _pipeline
     with _PIPELINE_LOCK:
         if _pipeline is None:
@@ -42,7 +87,7 @@ def get_pipeline():
                 torch_dtype=dtype,
                 variant="fp16",
                 use_safetensors=True
-            ).to(method)
+            )
 
             # Enable VAE slicing for better memory efficiency
             _pipeline.enable_vae_slicing()
@@ -68,120 +113,44 @@ def get_pipeline():
 
         return _pipeline
 
+def _pieces(tokenizer, words: str, at_least: int = 1) -> list[list[int]]:
+    """`words` as the tokens an encoder reads at once, in as many pieces as they
+    take: each begun, ended and filled up as the pipeline does with the only
+    one it has. With empty ones after them, up to `at_least`."""
+    room = tokenizer.model_max_length - 2
+    ids = list(tokenizer(words, truncation=False, add_special_tokens=False).input_ids)
+    # Of the second tokenizer it is 0.
+    fill = tokenizer.eos_token_id if tokenizer.pad_token_id is None else tokenizer.pad_token_id
+    cut = [ids[i:i + room] for i in range(0, len(ids), room)]
+    cut += [[]] * (max(1, at_least) - len(cut))
+    return [[tokenizer.bos_token_id, *piece, tokenizer.eos_token_id, *[fill] * (room - len(piece))] for piece in cut]
+
+
 def encode_prompt_xl(pipeline, prompt, negative_prompt=""):
-    """Encode prompts for SDXL using both text encoders to bypass 77 token limit."""
-    # SDXL has two text encoders
-    tokenizers = [pipeline.tokenizer, pipeline.tokenizer_2] if hasattr(pipeline, 'tokenizer_2') else [pipeline.tokenizer]
-    text_encoders = [pipeline.text_encoder, pipeline.text_encoder_2] if hasattr(pipeline, 'text_encoder_2') else [pipeline.text_encoder]
+    """Both prompts as the model takes them (prompt_embeds,
+    negative_prompt_embeds and the pooled one of each), read piece by piece
+    where one is longer than the 77 tokens read at once. Each has as many
+    pieces as the longer one, as the model wants them of one length.
 
-    prompt_embeds_list = []
-    pooled_prompt_embeds = None
+    The pipeline has no part in this, so it is here that nothing is kept to
+    learn from: each pass kept some 100 MB on the card otherwise."""
+    readers = ((pipeline.tokenizer, pipeline.text_encoder), (pipeline.tokenizer_2, pipeline.text_encoder_2))
+    longest = max(len(_pieces(tokenizer, words)) for tokenizer, _ in readers for words in (prompt, negative_prompt))
 
-    # Process with both text encoders
-    for idx, (tokenizer, text_encoder) in enumerate(zip(tokenizers, text_encoders)):
-        max_length = tokenizer.model_max_length
-        input_ids = tokenizer(
-            prompt,
-            return_tensors="pt",
-            truncation=False,
-        ).input_ids.to(pipeline.device)
+    def read(words):
+        both = []
+        for tokenizer, encoder in readers:
+            seen = [encoder(torch.tensor([piece], device=pipeline.device), output_hidden_states=True)
+                    for piece in _pieces(tokenizer, words, longest)]
+            both.append(torch.cat([piece.hidden_states[-2] for piece in seen], dim=1))
+        # The whole prompt in one, which only the second encoder makes: of the
+        # first piece, where what the picture is of is mostly said.
+        return torch.cat(both, dim=-1), seen[0].text_embeds
 
-        # Split into chunks if needed
-        if input_ids.shape[-1] > max_length:
-            chunks = []
-            for i in range(0, input_ids.shape[-1], max_length - 2):
-                chunk = input_ids[:, i:i + max_length - 2]
-                chunk = torch.cat([
-                    input_ids[:, :1],
-                    chunk,
-                    input_ids[:, -1:] if i + max_length - 2 >= input_ids.shape[-1] else input_ids[:, :1]
-                ], dim=-1)
-                chunks.append(chunk)
+    with torch.no_grad():
+        (said, whole), (against, whole_against) = read(prompt), read(negative_prompt)
+    return said, against, whole, whole_against
 
-            # Encode each chunk
-            chunk_embeds_list = []
-            for chunk in chunks:
-                outputs = text_encoder(chunk, output_hidden_states=True)
-                chunk_embeds_list.append(outputs.hidden_states[-2])
-
-            encoder_prompt_embeds = torch.cat(chunk_embeds_list, dim=1)
-
-            # Get pooled from last chunk (only from second encoder for SDXL)
-            if idx == len(text_encoders) - 1:
-                last_output = text_encoder(chunks[-1], output_hidden_states=True)
-                pooled_prompt_embeds = last_output.hidden_states[-1][:, 0, :]
-        else:
-            outputs = text_encoder(input_ids, output_hidden_states=True)
-            encoder_prompt_embeds = outputs.hidden_states[-2]
-            # Pooled output only from second encoder for SDXL
-            if idx == len(text_encoders) - 1:
-                pooled_prompt_embeds = outputs.hidden_states[-1][:, 0, :]
-
-        prompt_embeds_list.append(encoder_prompt_embeds)
-
-    # Concatenate embeddings from both encoders
-    prompt_embeds = torch.cat(prompt_embeds_list, dim=-1)
-
-    # Process negative prompt
-    target_length = prompt_embeds.shape[1]
-    neg_prompt_embeds_list = []
-    negative_pooled_prompt_embeds = None
-
-    for idx, (tokenizer, text_encoder) in enumerate(zip(tokenizers, text_encoders)):
-        max_length = tokenizer.model_max_length
-        neg_text = negative_prompt if negative_prompt else ""
-        neg_input_ids = tokenizer(
-            neg_text,
-            return_tensors="pt",
-            truncation=False,
-        ).input_ids.to(pipeline.device)
-
-        # Pad to match target length
-        if neg_input_ids.shape[-1] < target_length * max_length:
-            padding_length = target_length * max_length - neg_input_ids.shape[-1]
-            pad_token_id = tokenizer.pad_token_id or tokenizer.eos_token_id
-            padding = torch.full((1, padding_length), pad_token_id, device=pipeline.device)
-            neg_input_ids = torch.cat([neg_input_ids, padding], dim=-1)
-
-        # Chunk and encode
-        neg_chunks = []
-        for i in range(0, neg_input_ids.shape[-1], max_length - 2):
-            chunk = neg_input_ids[:, i:i + max_length - 2]
-            chunk = torch.cat([
-                neg_input_ids[:, :1],
-                chunk,
-                neg_input_ids[:, -1:] if i + max_length - 2 >= neg_input_ids.shape[-1] else neg_input_ids[:, :1]
-            ], dim=-1)
-            neg_chunks.append(chunk)
-
-        neg_chunk_embeds = []
-        for chunk in neg_chunks:
-            outputs = text_encoder(chunk, output_hidden_states=True)
-            neg_chunk_embeds.append(outputs.hidden_states[-2])
-
-        encoder_neg_embeds = torch.cat(neg_chunk_embeds, dim=1)
-
-        # Get pooled from last chunk (only from second encoder for SDXL)
-        if idx == len(text_encoders) - 1:
-            last_output = text_encoder(neg_chunks[-1], output_hidden_states=True)
-            negative_pooled_prompt_embeds = last_output.hidden_states[-1][:, 0, :]
-
-        neg_prompt_embeds_list.append(encoder_neg_embeds)
-
-    negative_prompt_embeds = torch.cat(neg_prompt_embeds_list, dim=-1)
-
-    # Ensure matching shapes
-    if negative_prompt_embeds.shape[1] > target_length:
-        negative_prompt_embeds = negative_prompt_embeds[:, :target_length, :]
-    elif negative_prompt_embeds.shape[1] < target_length:
-        padding = torch.zeros(
-            (1, target_length - negative_prompt_embeds.shape[1], negative_prompt_embeds.shape[2]),
-            device=pipeline.device,
-            dtype=negative_prompt_embeds.dtype
-        )
-        negative_prompt_embeds = torch.cat([negative_prompt_embeds, padding], dim=1)
-
-    return prompt_embeds, negative_prompt_embeds, pooled_prompt_embeds, negative_pooled_prompt_embeds
 
 def fits(pipeline, prompt):
     """Whether the model reads the whole prompt at once, in 77 tokens."""
@@ -207,6 +176,7 @@ def generate_image(prompt, negative_prompt="", num_inference_steps=25, guidance_
     Returns:
         Path to the saved image file
     """
+    global _pipeline
     image_guard.check(prompt)
     negative_prompt = image_guard.negative(negative_prompt)
 
@@ -219,22 +189,33 @@ def generate_image(prompt, negative_prompt="", num_inference_steps=25, guidance_
     # asyncio semaphore covers /gen; this also covers the agent-tool path,
     # which has no semaphore.
     with _PIPELINE_LOCK:
-        said = {}
-        if fits(pipeline, prompt):
-            # The pipeline's own encoding, which pads both prompts to the
-            # full 77 tokens. encode_prompt_xl cuts the negative one to the
-            # length of the prompt: of "a cat", three words of it were left.
-            said = {"prompt": prompt, "negative_prompt": negative_prompt}
-        else:
-            # Encode the prompt to bypass 77 token limit
-            (said["prompt_embeds"], said["negative_prompt_embeds"], said["pooled_prompt_embeds"],
-             said["negative_pooled_prompt_embeds"]) = encode_prompt_xl(pipeline, prompt, negative_prompt)
+        try:
+            if cuda_available:
+                _onto_the_card(pipeline)
+            said = {}
+            if fits(pipeline, prompt) and fits(pipeline, negative_prompt):
+                # The pipeline's own encoding, of 77 tokens each.
+                said = {"prompt": prompt, "negative_prompt": negative_prompt}
+            else:
+                # Encode the prompt to bypass 77 token limit
+                (said["prompt_embeds"], said["negative_prompt_embeds"], said["pooled_prompt_embeds"],
+                 said["negative_pooled_prompt_embeds"]) = encode_prompt_xl(pipeline, prompt, negative_prompt)
 
-        image = pipeline(
-            **said,
-            num_inference_steps=num_inference_steps,
-            guidance_scale=guidance_scale
-        ).images[0]
+            image = pipeline(
+                **said,
+                num_inference_steps=num_inference_steps,
+                guidance_scale=guidance_scale
+            ).images[0]
+        except Exception:
+            # Read anew for the next: one that failed as it was painted from
+            # what it had worked out has a part left in another precision,
+            # with which every later one fails.
+            _pipeline = None
+            raise
+        finally:
+            _quiet.used()
+            if cuda_available:
+                _off_the_card(pipeline)
     print("Image generation completed!")
     # Save or display the image
     os.makedirs(output_directory, exist_ok=True)

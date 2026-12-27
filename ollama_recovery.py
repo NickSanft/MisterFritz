@@ -134,6 +134,17 @@ def make_room(model: str, client: Any = None, wait_s: float = UNLOAD_WAIT_S) -> 
     return others
 
 
+def unload_the_split(client: Any = None) -> list[str]:
+    """Unload each model that was loaded, whole or in part, beside a card that
+    was full then: Ollama never moves one there later, and it answers several
+    times as slowly. One that is answering goes once it has. The names."""
+    client = client or _client()
+    split = [m.model for m in client.ps().models if m.model and (m.size_vram or 0) < (m.size or 0)]
+    for name in split:
+        client.generate(model=name, keep_alive=0)
+    return split
+
+
 def recover(model: str, error: BaseException, client: Any = None) -> None:
     """Log the crash and, where the other models may be why, make room for
     `model`, before the one retry."""
