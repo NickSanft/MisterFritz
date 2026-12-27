@@ -31,6 +31,7 @@ import discord_answers
 import discord_events
 import discord_polls
 import discord_reading
+import discord_reminders
 import discord_servers
 import discord_status
 import discord_turns
@@ -509,6 +510,8 @@ relay_router.install(client)
 bot_commands.install(client)
 discord_turns.install(client)
 discord_events.install(client)
+# And those beneath a reminder.
+discord_reminders.install(client, lambda: schedule_manager)
 
 schedule_manager = None
 _schedules_started = False

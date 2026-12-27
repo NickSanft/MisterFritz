@@ -8,6 +8,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 ## [Unreleased]
 
 ### Added
+- **You can answer a reminder on Discord.** Beneath one you asked for are *Done*, *In 10 minutes*, *In an hour* and *Tomorrow at 9*. A press leaves one small line in its place, and one that is put off comes again word for word, on your desk too, with no model asked. Only whom it is for can press them. What `/schedule add` makes has none, as it comes again by itself.
 - **His status on Discord knows the moon.** On a full moon, a solstice and an equinox *At your service* has a few words more. He works the days out himself and asks nobody, and they are the same for everybody, wherever they or he may be.
 
 ### Changed

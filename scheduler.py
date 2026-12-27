@@ -38,7 +38,8 @@ he wrote them, with no turn when it fires: put to him as a message of theirs,
 "stretch your legs" was answered, not said. It is kept in a row of its own
 until it is posted, or can't be: one that falls due while the brain is off,
 the PC asleep, or Discord or the network away, comes once it can, and says
-when it was for.
+when it was for. On Discord it has buttons (discord_reminders): whom it is for
+says there that it is done, or when it is to come again.
 
 A reminder set at the desk (plan 22) is the same, shown on the owner's desks:
 so it is on time whatever the model is doing. It needs no Discord. Its row
@@ -306,6 +307,27 @@ def next_time(at: str, now: datetime | None = None, zone: str | None = None) -> 
     raise ValueError(f"{moment(found, zone)} has passed")
 
 
+def at_nine(now: datetime) -> datetime:
+    """Nine tomorrow morning, in SCHEDULE_TIMEZONE. In the small hours that is
+    the morning to come: whoever is still up hasn't had their tomorrow yet."""
+    small_hours = _there(now, fritz_utils.SCHEDULE_TIMEZONE).hour < 5
+    return next_time("09:00" if small_hours else "tomorrow 09:00", now)
+
+
+def _was_for(at: datetime) -> str:
+    """What a one-off reminder that comes late ends with, on Discord."""
+    return f"\n\n(This was for {discord.utils.format_dt(at, 'F')}.)"
+
+
+_WAS_FOR_RE = re.compile(r"\n\n\(This was for <t:\d+:F>\.\)\Z")
+
+
+def words_of(posted: str, mention: int) -> str:
+    """A one-off reminder's words, from the message they were `posted` as
+    (_say, DiscordChannelSink): without whom it mentions, nor when it was for."""
+    return _WAS_FOR_RE.sub("", posted.strip()).removeprefix(f"<@{mention}>").strip()
+
+
 def as_kept(schedule: dict) -> str:
     """A schedule's own words for when it runs, as it was typed: or, for a
     one-off reminder, which was never typed, as `when` says it."""
@@ -364,14 +386,15 @@ class DiscordChannelSink:
     """The schedule's Discord channel: he is seen typing there while the turn
     runs, then the answer comes as a new message, in chunks Discord takes.
     `mention` is the Discord account it is for, which it mentions in a server.
+    `answered`: it has buttons for them, where one message holds it all.
     A channel the cache has lost is fetched; one gone, or where he may no
     longer read or write, can't take it. A DM may be known to be shut to him
     only once he writes there."""
 
     name = "discord"
 
-    def __init__(self, bot, channel_id: int, mention: int | None = None):
-        self.bot, self.channel_id, self.mention = bot, channel_id, mention
+    def __init__(self, bot, channel_id: int, mention: int | None = None, answered: bool = False):
+        self.bot, self.channel_id, self.mention, self.answered = bot, channel_id, mention, answered
         self.channel = None
         # What of its text is still to go, once some of it has gone.
         self._left: list[str] | None = None
@@ -434,6 +457,10 @@ class DiscordChannelSink:
             pings["allowed_mentions"] = discord.AllowedMentions(
                 everyone=False, roles=False, replied_user=False, users=[discord.Object(self.mention)])
         left = split_into_chunks(text) if self._left is None else self._left
+        if self.answered and self.mention is not None and self._left is None and len(left) == 1:
+            # Its words are read off the message again, which has to have them all.
+            import discord_reminders
+            how["view"] = discord_reminders.under(self.mention)
         while left:
             await self.channel.send(left[0], nonce=self._nonce, **how, **pings)
             self._left = left = left[1:]
@@ -549,10 +576,10 @@ class ScheduleManager:
             "or a 5-part cron expression like '0 9 * * *'."
         )
 
-    def _sinks(self, channel_id: int, mention: int | None = None) -> list[DeliverySink]:
+    def _sinks(self, channel_id: int, mention: int | None = None, answered: bool = False) -> list[DeliverySink]:
         """Where a reminder may go, in order: its Discord channel first, so a
         reminder with no desk connected goes as it always did."""
-        return [DiscordChannelSink(self.bot, channel_id, mention), CompanionSink()]
+        return [DiscordChannelSink(self.bot, channel_id, mention, answered), CompanionSink()]
 
     @staticmethod
     async def _post(schedule_id: str, sinks, one, until_posted: bool = False) -> None:
@@ -590,10 +617,10 @@ class ScheduleManager:
             if not self._is_kept(schedule_id) or not await sink.ready(identity, schedule_id):
                 return False
             late = datetime.now(timezone.utc) - at >= LATE_AFTER
-            text = f"{words}\n\n(This was for {discord.utils.format_dt(at, 'F')}.)" if late else words
+            text = words + _was_for(at) if late else words
             return await sink.deliver(identity, text, schedule_id=schedule_id)
 
-        await self._post(schedule_id, self._sinks(channel_id, mention), one, until_posted=True)
+        await self._post(schedule_id, self._sinks(channel_id, mention, answered=True), one, until_posted=True)
         # After it is posted: ended in between, he posts it again rather than
         # never.
         while True:
