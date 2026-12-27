@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
 import whatsNew from "../shared/whats-new.json";
-import { App, CHANGING_MS, TOUR_LATE, TOUR_WAIT_MS } from "./App";
+import { App, CHANGING_MS, KEPT_LOOK_MS, NOT_KEPT, TOUR_LATE, TOUR_WAIT_MS } from "./App";
 import { STATUS_EVENT } from "../avatar/status";
 import { openFigure } from "../figure/figure";
 import { LET_GO_MS } from "./sections/HisFigure";
@@ -82,6 +82,7 @@ beforeEach(() => {
     control_opening: () => null,
     mouse_hook_status: () => HOOK_OUT,
     sharing_refused: () => false,
+    settings_kept: () => "yes",
     autostart_status: () => AUTOSTART_OFF,
     voice_status: () => VOICE_NONE,
     microphones: () => fixture.microphonesSample,
@@ -214,6 +215,48 @@ describe("the control window", () => {
     fireEvent.click(view.getByRole("switch", { name }));
     await waitFor(() => expect(saidOn(view, name)).toBe("Couldn't change whether screen shares show him: Windows wouldn't let screen shares show him (No.)"));
     expect(view.getByRole("switch", { name }), "as it still is").toHaveAttribute("aria-checked", "true");
+  });
+
+  /** Plan 27, no. 140: every switch showed as changed, and was back at the
+   * next start. */
+  it("says it where what is changed isn't kept, for as long as it isn't", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const alerts = () => view.queryAllByRole("alert").map((a) => a.textContent);
+      const view = render(() => <App />);
+      const name = "His eyes follow the cursor";
+      await waitFor(() => expect(view.getByRole("switch", { name })).toBeEnabled());
+      await waitFor(() => expect(asked("settings_kept").length).toBeGreaterThan(0));
+      expect(alerts()).toEqual([]);
+      answers.set_setting = (a) => ({ ...SETTINGS, avatar: { ...SETTINGS.avatar, lookatCursor: a.value } });
+      answers.settings_kept = () => "unsaved";
+      fireEvent.click(view.getByRole("switch", { name }));
+      await waitFor(() => expect(alerts()).toEqual([NOT_KEPT.unsaved]));
+      expect(view.queryByRole("button", { name: "Dismiss" }), "nothing puts it away").toBeNull();
+      // Another answer than those it knows changes nothing.
+      answers.settings_kept = () => "perhaps";
+      const before = asked("settings_kept").length;
+      await vi.advanceTimersByTimeAsync(KEPT_LOOK_MS + 100);
+      expect(asked("settings_kept").length).toBe(before + 1);
+      expect(alerts()).toEqual([NOT_KEPT.unsaved]);
+      // Saved by his next look, with nothing changed again.
+      answers.settings_kept = () => "yes";
+      await vi.advanceTimersByTimeAsync(KEPT_LOOK_MS + 100);
+      await waitFor(() => expect(alerts()).toEqual([]));
+      const once = asked("settings_kept").length;
+      await vi.advanceTimersByTimeAsync(3 * KEPT_LOOK_MS);
+      expect(asked("settings_kept").length, "and it is asked no more").toBe(once);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says it at once where his settings couldn't be read, in the first run too", async () => {
+    answers.settings_kept = () => "unread";
+    answers.control_opening = () => "wizard";
+    const view = render(() => <App />);
+    await waitFor(() => expect(view.getByRole("alert")).toHaveTextContent("quit him and start him again"));
+    expect(view.container.querySelector(".wizard-title")).not.toBeNull();
   });
 
   it("says when Windows lets screen shares show him all the same, until a change holds", async () => {

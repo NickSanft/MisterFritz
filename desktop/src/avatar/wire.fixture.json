@@ -73,6 +73,7 @@
     "8", "9", "Num0", "Num1", "Num2", "Num3", "Num4", "Num5", "Num6", "Num7", "Num8", "Num9", "NumMultiply", "NumAdd", "NumSubtract", "NumDecimal", "NumDivide"
   ],
   "hotkeyMarks": { ";": 186, "=": 187, ",": 188, "-": 189, ".": 190, "/": 191, "`": 192, "[": 219, "\\": 220, "]": 221, "'": 222 },
+  "settingsKeptSamples": ["yes", "unread", "unsaved"],
   "hotkeysTypedSample": {
     "arrange": { "key": "Ctrl+Alt+A", "types": "ą", "keyboard": "Polish", "instead": "Super+Alt+A" },
     "park": null,
@@ -484,6 +485,10 @@
     },
     "sharingRefused": {
       "name": "sharing_refused",
+      "args": []
+    },
+    "settingsKept": {
+      "name": "settings_kept",
       "args": []
     },
     "autostartStatus": {

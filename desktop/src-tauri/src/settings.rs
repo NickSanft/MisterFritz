@@ -743,6 +743,48 @@ fn lock() -> MutexGuard<'static, Store> {
     store().lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Whether what is changed now outlasts him, for Settings to say.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Keeping {
+    Yes,
+    /// The file couldn't be read at start: nothing is saved this run.
+    Unread,
+    /// The last save failed. The state's saver tries again every few seconds
+    /// (avatar_state.rs).
+    Unsaved,
+}
+
+pub fn keeping() -> Keeping {
+    let s = lock();
+    match (s.writable, s.dirty) {
+        (false, _) => Keeping::Unread,
+        (true, true) => Keeping::Unsaved,
+        (true, false) => Keeping::Yes,
+    }
+}
+
+/// How often a file is tried before it is given up: for 1.3 seconds as he
+/// starts, before he has a window, and for a third of one after.
+const AT_START: u32 = 7;
+const RUNNING: u32 = 5;
+
+/// Do `act` to a file, and again while it is refused: a virus scanner or a
+/// sync client holds one for a moment. `tries` times at most, each wait twice
+/// the last.
+fn held<T>(tries: u32, mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    let mut attempt = 0;
+    loop {
+        match act() {
+            Err(e) if e.kind() != io::ErrorKind::NotFound && attempt + 1 < tries => {
+                thread::sleep(Duration::from_millis(20 << attempt));
+                attempt += 1;
+            }
+            done => return done,
+        }
+    }
+}
+
 /// Changes one at a time, each with its save: taken before the store lock,
 /// never after it.
 static SAVING: Mutex<()> = Mutex::new(());
@@ -753,10 +795,10 @@ fn saving() -> MutexGuard<'static, ()> {
 
 /// Read `path`. Pure apart from the file system; `load` adds Spike 0's
 /// import and installs the result. Bytes that aren't UTF-8 are a corrupt
-/// file, set aside like any other; only a read the system refused (a sync
-/// client or scanner holding the file) is "unreadable".
+/// file, set aside like any other; only a read the system went on refusing
+/// (a sync client or scanner holding the file) is "unreadable".
 pub fn read(path: &Path) -> (Settings, Loaded) {
-    let bytes = match fs::read(path) {
+    let bytes = match held(AT_START, || fs::read(path)) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return (Settings::default(), Loaded::Missing),
         Err(e) => return (Settings::default(), Loaded::Unreadable(e.to_string())),
@@ -792,7 +834,7 @@ fn set_aside(path: &Path) -> io::Result<PathBuf> {
         };
         let to = path.with_file_name(name);
         if !to.exists() {
-            fs::rename(path, &to)?;
+            held(AT_START, || fs::rename(path, &to))?;
             return Ok(to);
         }
     }
@@ -958,21 +1000,9 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
             thread::sleep(Duration::from_millis(ms));
         }
     }
-    const TRIES: u32 = 5;
-    let mut last = None;
-    for attempt in 0..TRIES {
-        match fs::rename(&tmp, path) {
-            Ok(()) => return Ok(()),
-            Err(e) => {
-                last = Some(e);
-                if attempt + 1 < TRIES {
-                    thread::sleep(Duration::from_millis(20 << attempt));
-                }
-            }
-        }
-    }
-    let _ = fs::remove_file(&tmp);
-    Err(last.unwrap_or_else(|| io::Error::other("rename failed")))
+    held(RUNNING, || fs::rename(&tmp, path)).inspect_err(|_| {
+        let _ = fs::remove_file(&tmp);
+    })
 }
 
 /// Set one value by its camelCase path, as a window sends it
@@ -1401,9 +1431,73 @@ mod tests {
         let (loaded, _) = load_from(&d);
         drop(held);
         assert!(matches!(loaded, Loaded::Unreadable(_)), "{loaded:?}");
+        assert_eq!(keeping(), Keeping::Unread, "before anything is changed");
         let (_, after) = update(|s| s.avatar.lookat_cursor = false);
         assert!(!after.avatar.lookat_cursor, "kept in memory");
         assert_eq!(fs::read(&path).unwrap(), mine, "not saved over");
+        assert_eq!(keeping(), Keeping::Unread);
+    }
+
+    /// One held for a moment as he starts is read once it is let go of: he
+    /// ran on the defaults until the next start, and kept nothing.
+    #[test]
+    fn a_file_held_for_a_moment_is_read_all_the_same() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let _one = serial();
+        let d = dir("held");
+        let path = d.join(FILE);
+        let hold = |bytes: &[u8]| {
+            fs::write(&path, bytes).unwrap();
+            let held = fs::OpenOptions::new().read(true).share_mode(0).open(&path).unwrap();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(200));
+                drop(held);
+            })
+        };
+        let gone = hold(br#"{"avatar":{"lookatCursor":true}}"#);
+        assert_eq!(load_from(&d).0, Loaded::Read);
+        gone.join().unwrap();
+        assert!(get().avatar.lookat_cursor);
+        assert_eq!(keeping(), Keeping::Yes);
+        // One that is there, and one that isn't: no reason to wait.
+        let began = std::time::Instant::now();
+        assert_eq!(read(&path).1, Loaded::Read);
+        assert_eq!(read(&d.join("none.json")).1, Loaded::Missing);
+        assert!(began.elapsed() < Duration::from_millis(500), "{:?}", began.elapsed());
+        // Corrupt, and readable but not to be moved for a moment.
+        fs::write(&path, b"{ not json").unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(&path).unwrap();
+        let gone = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(200));
+            drop(held);
+        });
+        assert!(matches!(read(&path).1, Loaded::SetAside(_)));
+        gone.join().unwrap();
+    }
+
+    /// A save that fails is told of until one goes through, whether or not
+    /// anything is changed again.
+    #[test]
+    fn a_failed_save_is_told_until_it_goes_through() {
+        let _one = serial();
+        let d = dir("unsaved");
+        let path = d.join(FILE);
+        load_from(&d);
+        assert_eq!(keeping(), Keeping::Yes);
+        // A folder of its name: nothing can be renamed over it.
+        fs::create_dir(&path).unwrap();
+        update(|s| s.avatar.lookat_cursor = !s.avatar.lookat_cursor);
+        assert_eq!(keeping(), Keeping::Unsaved);
+        fs::remove_dir(&path).unwrap();
+        update(|_| ());
+        assert_eq!(keeping(), Keeping::Yes);
+        assert_eq!(read(&path).0, get());
+    }
+
+    #[test]
+    fn how_it_is_kept_is_the_wire_contract() {
+        let fixture: Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        assert_eq!(fixture["settingsKeptSamples"], json!([Keeping::Yes, Keeping::Unread, Keeping::Unsaved]));
     }
 
     #[test]

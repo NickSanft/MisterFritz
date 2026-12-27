@@ -882,6 +882,14 @@ async fn get_settings() -> Settings {
     settings::get()
 }
 
+/// Whether what is changed in Settings outlasts him (settings.rs). Settings'
+/// alone, as it is the one that says so.
+#[tauri::command]
+async fn settings_kept(webview: tauri::Webview) -> Result<settings::Keeping, String> {
+    from_the_control(webview.label())?;
+    Ok(settings::keeping())
+}
+
 /// Settings › Fritz › *Start with Windows*: whether he does, and the exe the
 /// Startup folder's shortcut starts (autostart.rs). On a worker: reading a
 /// shortcut is COM's work. No window reads `autostart` from the settings;
@@ -3199,6 +3207,7 @@ pub fn run() {
             avatar_tour_gone,
             avatar_vrm,
             get_settings,
+            settings_kept,
             set_setting,
             set_hotkey,
             autostart_status,
@@ -4641,6 +4650,7 @@ mod tests {
             ("avatar_away", "from_the_avatar"),
             ("avatar_quiet", "from_the_avatar"),
             ("sharing_refused", "from_the_control"),
+            ("settings_kept", "from_the_control"),
             ("hear_voice", "from_the_control"),
             ("microphones", "from_the_control"),
             ("try_microphone", "from_the_control"),

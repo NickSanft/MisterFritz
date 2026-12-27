@@ -5,7 +5,7 @@ import {
 } from "../avatar/status";
 import {
   AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
-  SETTINGS_EVENT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
+  SETTINGS_EVENT, SETTINGS_KEPT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
   HEARD, MIC_LEVEL_EVENT, VOICES, VOICE_DEFAULT, parseMicLevel, parseMicrophones, parseTried,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
   type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft,
@@ -357,6 +357,8 @@ describe("the control window's wire", () => {
   it("reads the mouse hook's status strictly", () => {
     expect(CMD.mouseHookStatus).toBe(fixture.commands.mouseHookStatus.name);
     expect(CMD.sharingRefused).toBe(fixture.commands.sharingRefused.name);
+    expect(CMD.settingsKept).toBe(fixture.commands.settingsKept.name);
+    expect(SETTINGS_KEPT).toEqual(fixture.settingsKeptSamples);
     expect(fixture.commands.mouseHookStatus.args).toEqual([]);
     expect(HOOK_STATUS_EVENT).toBe(fixture.events.hookStatus);
     expect(HOOK_KEYS).toEqual([...fixture.hookStatusKeys].sort());

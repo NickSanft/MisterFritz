@@ -21,10 +21,10 @@ import {
   SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
   autostartStatus, avatarModel, avatarStatus, beginAfresh, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, muteMicrophone, gw2Ask,
-  getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
+  getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, settingsKept, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
   lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, tourLeft, parseTourLeft, TOUR_LEFT_EVENT, unplaceWidget,
   fetchUpdate, stopUpdate, updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, widgetsNow, clockFormat, peekStudy, type AutostartStatus, type BrainHost, type CardStates, type CardWords, type ControlSettings, type HookStatus, type HotkeysTyped, type HotkeyAction, type HotkeysBound, type LayoutView,
-  type ModelInfo, type TourLeft, type UpdateStatus,
+  type ModelInfo, type SettingsKept, type TourLeft, type UpdateStatus,
   fetchGoogleParts, googleClient, googlePartsStatus, parseGooglePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
   GOOGLE_SIGN_IN_EVENT, forgetGoogle, googleAccount, openGoogleSignIn, parseGoogleAccount, setGoogleEnabled, signInToGoogle, stopGoogleSignIn,
   type GoogleAccount,
@@ -73,6 +73,14 @@ export const TOUR_WAIT_MS = 15_000;
 /** How long he is said to be changing with no word of it from his page, which
  * a model too much for it can end. Loading a large one takes seconds. */
 export const CHANGING_MS = 60_000;
+/** How often it is asked whether a change that couldn't be saved is by now. */
+export const KEPT_LOOK_MS = 5_000;
+/** Said where what is changed here won't outlast him. */
+export const NOT_KEPT: Record<Exclude<SettingsKept, "yes">, string> = {
+  unread:
+    "Fritz couldn't read his settings as he started, so he runs without them, and what you change now is lost when he quits. They are still in their file: quit him and start him again.",
+  unsaved: "Your last change couldn't be saved, and is lost if he quits now. He goes on trying: see that his disk isn't full.",
+};
 /** Said when he didn't come on screen for it in time. */
 export const TOUR_LATE = "Couldn't give a tour: he didn't come on screen in time. Settings › Fritz › Give a tour has it whenever you like.";
 
@@ -130,6 +138,25 @@ function Page(props: { failures: Failures }): JSX.Element {
     void sharingRefused().then((r) => {
       if (r !== null && ask === sharedAsks) setShared(r);
     }, () => {});
+  };
+  /** Whether what is changed here is kept: asked with the settings, after
+   * each change, and again while the last isn't. The newest answer is kept. */
+  const [kept, setKept] = createSignal<SettingsKept>("yes");
+  let keptAsks = 0;
+  const readKept = (): void => {
+    const ask = ++keptAsks;
+    void settingsKept().then((k) => {
+      if (k && ask === keptAsks) setKept(k);
+    }, () => {});
+  };
+  createEffect(() => {
+    if (kept() !== "unsaved") return;
+    const again = setInterval(readKept, KEPT_LOOK_MS);
+    onCleanup(() => clearInterval(again));
+  });
+  const notKept = () => {
+    const k = kept();
+    return k === "yes" ? null : NOT_KEPT[k];
   };
   /** What his keys would type, asked with them: a keyboard may have been
    * added since. The newest answer is kept. */
@@ -444,6 +471,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     if (!s) return;
     const was = settings()?.theme.textSize;
     setSettings(s);
+    readKept();
     wear(s.theme);
     // Layout's cards are as many times larger: the scene says so once it has
     // drawn them, but only while it is on.
@@ -1172,6 +1200,15 @@ function Page(props: { failures: Failures }): JSX.Element {
         </Match>
       </Switch>
 
+      {/* For as long as it is so: nothing puts it away. */}
+      <Show when={notKept()}>
+        {(say) => (
+          <div class="problem">
+            <Sigil name="warning" size={15} class="problem-sigil" />
+            <span class="problem-said" role="alert">{say()}</span>
+          </div>
+        )}
+      </Show>
       <Show when={failures.elsewhere()}>
         {(f) => (
           <div class="problem" classList={{ info: f().info }}>

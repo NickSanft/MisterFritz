@@ -41,6 +41,7 @@ export const CMD = {
   hotkeysTyped: "hotkeys_typed",
   mouseHookStatus: "mouse_hook_status",
   sharingRefused: "sharing_refused",
+  settingsKept: "settings_kept",
   autostartStatus: "autostart_status",
   setAutostart: "set_autostart",
   voiceStatus: "voice_status",
@@ -794,6 +795,17 @@ export async function mouseHookStatus(): Promise<HookStatus | null> {
 export async function sharingRefused(): Promise<boolean | null> {
   const r = await invoke<unknown>(CMD.sharingRefused);
   return typeof r === "boolean" ? r : null;
+}
+
+/** Whether what is changed here outlasts him: not where his settings file
+ * couldn't be read as he started ("unread"), or where the last save failed
+ * ("unsaved"), which he goes on trying. */
+export const SETTINGS_KEPT = ["yes", "unread", "unsaved"] as const;
+export type SettingsKept = (typeof SETTINGS_KEPT)[number];
+
+export async function settingsKept(): Promise<SettingsKept | null> {
+  const k = await invoke<unknown>(CMD.settingsKept);
+  return SETTINGS_KEPT.find((known) => known === k) ?? null;
 }
 
 /** Whether he starts with Windows now. */
