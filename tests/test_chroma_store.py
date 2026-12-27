@@ -317,6 +317,33 @@ class TestTheProductionCallPathsWork(ChromaStoreCase):
                 with unittest.mock.patch.object(agent_tools, "EMBEDDING_MODEL", "nomic-embed-text"):
                     self.assertEqual(json.loads(agent_tools.search_memories_internal(config, "thing", nearest=8)), nearest)
 
+    def test_the_same_words_are_kept_once(self):
+        """Each time they were said they took another of the eight places a
+        turn has, until nothing else he knew came with it."""
+        import agent_tools
+        with self._use_this_store():
+            for said in ("They like tea.", "they like  tea", "They like Tea.\n", "They like tea."):
+                agent_tools.add_memory("discord-1", f"fact_{said}", said)
+            for _ in range(2):
+                agent_tools.add_memory("discord-2", "fact", "They like tea.")
+            [its], [_] = (self.store.export_namespace((who,)) for who in ("discord-1", "discord-2"))
+            self.assertEqual(its["metadata"], {"fact_They like tea.": "They like tea.", "namespace": "discord-1", "original_key": its["id"]})
+            # Near each other is not the same.
+            for said in ("The dentist is on Tuesday.", "The dentist is on Wednesday."):
+                agent_tools.add_memory("discord-1", "fact", said)
+            self.assertEqual(len(self.store.export_namespace(("discord-1",))), 3)
+
+    def test_one_that_went_to_somebody_else_stays_there(self):
+        """merge_identity gives a memory to who they are now, under the same
+        id. Said again by the old name, once they are apart, it was taken back."""
+        import agent_tools
+        with self._use_this_store():
+            agent_tools.add_memory("web-ann", "fact", "They like tea.")
+            [its] = self.store.export_namespace(("web-ann",))
+            self.store.vectorstore._collection.update(ids=[its["id"]], metadatas=[{"namespace": "discord-1"}])
+            agent_tools.add_memory("web-ann", "fact", "They like tea.")
+            self.assertEqual([len(self.store.export_namespace((who,))) for who in ("web-ann", "discord-1")], [1, 1])
+
     def test_forget_memories_removes_what_add_memory_wrote(self):
         """The write path and the delete path agreeing, end to end. They did
         not once: privacy.py's docstring records /forget memories reporting

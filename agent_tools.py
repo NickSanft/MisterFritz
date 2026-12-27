@@ -2,6 +2,7 @@ import base64
 import contextlib
 import importlib.util
 import io
+import itertools
 import json
 import logging
 import os
@@ -102,39 +103,63 @@ def get_current_time_internal(timezone_name: str = "") -> str:
 # said lay at 0.78 (the median), and to questions of no concern to them at
 # 1.0. Another embedder places them otherwise, and has no such bound.
 NEAR_ENOUGH = {"mxbai-embed-large": 1.0}
-# What the store keeps with a memory; and their profile, which is kept among
-# them, and goes with every turn by itself (mister_fritz._profile).
-_NO_MEMORIES = frozenset({"namespace", "original_key"})
+# What the store keeps with a memory, and merge_identity with a profile it
+# joined (its MERGED_FROM); and that profile, which is kept among the
+# memories, and goes with every turn by itself (mister_fritz._profile).
+_NO_MEMORIES = frozenset({"namespace", "original_key", "merged_from"})
 _THEIR_PROFILE = "profile_data"
+# A turn looks at so many for each it is given: what he was told often he may
+# have in the same words many times, from before add_memory kept those once.
+_LOOKED_AT_FOR_ONE = 3
+
+
+def _same_words(memory) -> str:
+    """What two memories in the same words have alike: capitals, spaces and
+    the full stop at the end aside. No more than that. "The dentist is on
+    Tuesday" and "The dentist is on Wednesday" are near each other, and one
+    is no copy of the other."""
+    return " ".join(str(memory).split()).rstrip(".").casefold()
 
 
 def search_memories_internal(config: RunnableConfig, query: str, nearest: int | None = None) -> str:
     """What is remembered of the turn's person, as JSON, nearest to `query`
-    first: thirty, their whole profile among them; or at most `nearest`, and
-    then none that is far from it, and no profile."""
+    first and each thing once: of thirty, their whole profile among them; or
+    at most `nearest`, and then none that is far from it, and no profile."""
     user_id = config.get("metadata").get("user_id")
     farthest = None if nearest is None else NEAR_ENOUGH.get(EMBEDDING_MODEL.removesuffix(":latest"))
     # One more: their profile can be among them.
-    search_result = _get_chroma_store().search(query, (str(user_id),), limit=(nearest or 29) + 1, farthest=farthest)
-    summaries = {}
+    most = 29 if nearest is None else nearest * _LOOKED_AT_FOR_ONE
+    search_result = _get_chroma_store().search(query, (str(user_id),), limit=most + 1, farthest=farthest)
+    summaries: dict = {}
+    told = set()
     for _, summary_dict in search_result:
         for key, summary in summary_dict.items():
-            if key not in _NO_MEMORIES and (nearest is None or key != _THEIR_PROFILE):
-                summaries[key] = summary
-    if nearest is not None:
-        summaries = dict(list(summaries.items())[:nearest])
+            if key in _NO_MEMORIES or (nearest is not None and (key == _THEIR_PROFILE or len(summaries) >= nearest)):
+                continue
+            if _same_words(summary) in told:
+                continue
+            told.add(_same_words(summary))
+            # A name is a memory's first words, which two can have alike.
+            name = next(n for n in itertools.chain([key], (f"{key}_{i}" for i in itertools.count(2))) if n not in summaries)
+            summaries[name] = summary
     json_summaries = json.dumps(summaries)
     logger.debug("Memory search returned %d items for %s", len(summaries), user_id)
     return json_summaries
 
 
 def add_memory(user_id: str, memory_key: str, memory_to_store: str, since: int | None = None) -> str:
-    """Store a memory for a user. Raises storage.Forgotten, and stores
-    nothing, when theirs have been forgotten since `since` (storage.forgets,
-    as its turn began)."""
+    """Store a memory for a user, unless they have one in the same words
+    (_same_words) already. Raises storage.Forgotten, and stores nothing, when
+    theirs have been forgotten since `since` (storage.forgets, as its turn
+    began)."""
     memory_dict = {memory_key: memory_to_store}
+    its_id = str(uuid.uuid5(uuid.NAMESPACE_OID, f"{user_id}\n{_same_words(memory_to_store)}"))
     with storage.remembering(str(user_id), since):
-        _get_chroma_store().put((str(user_id),), str(uuid.uuid4()), memory_dict)
+        store = _get_chroma_store()
+        there = store.get(its_id)
+        if there is None or there.get("namespace") != str(user_id):
+            # One that went with them to somebody else (merge_identity) stays there.
+            store.put((str(user_id),), its_id if there is None else str(uuid.uuid4()), memory_dict)
     return "Added memory for {}: {}".format(memory_key, memory_to_store)
 
 
@@ -541,9 +566,13 @@ def save_memory(config: RunnableConfig, fact: str):
         user_id = config.get("metadata", {}).get("user_id", "unknown")
         key = f"fact_{fact[:50].replace(' ', '_').lower()}"
         try:
-            return add_memory(user_id, key, fact, config.get("metadata", {}).get("memories_since"))
+            kept = add_memory(user_id, key, fact, config.get("metadata", {}).get("memories_since"))
         except storage.Forgotten:
             return FORGOTTEN_NO_MEMORY
+        flags = config.get("metadata", {}).get("turn_flags")
+        if flags is not None:
+            flags.remembered = True
+        return kept
 
 
 # The longest side of a picture as the vision model is given it: it looks at

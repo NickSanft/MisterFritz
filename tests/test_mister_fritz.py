@@ -1221,6 +1221,18 @@ class TestCheckpointStoresWhatTheUserSaid(unittest.TestCase):
                 if surface not in ("scheduler", None):
                     self.assertEqual("schedule_message" in offered.tools, told is None)
 
+    def test_a_schedules_turn_is_gone_through_for_no_facts(self):
+        """Its words are the same each time: a daily one was learnt from daily.
+        Nor is one he kept something of himself."""
+        def stream(payload, config, **_):
+            config["metadata"]["turn_flags"].remembered = self.kept
+            yield {"messages": [AIMessage(content="The bins, sir.")]}
+        for surface, self.kept, learns in (("discord", False, True), ("scheduler", False, False), ("discord", True, False)):
+            with self.subTest(surface=surface, kept=self.kept), patch.object(mister_fritz.app, "stream", side_effect=stream), \
+                    patch.object(mister_fritz, "extract_memories_background") as extract:
+                mister_fritz.ask_stuff("the bins", mister_fritz.MessageSource.LOCAL, "discord-1", surface=surface)
+            self.assertEqual(extract.called, learns)
+
     def test_a_reminder_is_kept_as_one(self):
         """Nobody typed it, so no later turn is told they asked it."""
         for surface, by in (("scheduler", mister_fritz.BY_REMINDER), ("discord", None)):

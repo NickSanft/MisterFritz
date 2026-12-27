@@ -117,6 +117,9 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   - `chat_upload_image` returns `width`, `height` and `format` alongside the URL, read off the sniffed bytes rather than anything the client asserted, and sent images render as the framed card with a `1440×900 · PNG` caption.
 
 ### Fixed
+- **One thing you say often no longer hides the rest of what he knows.** He kept it again each time, and up to eight copies came with your message in place of eight different things. Now the same words are kept once, and the copies he has take one place.
+- **Two things he remembers that begin alike are both found.** He knew each by its first words, so of "you are allergic to nuts" and "you are allergic to cats" a search could give him only the one that mattered less.
+- **A schedule of yours is not a new fact each day.** He went through its words for something to remember every time it came.
 - **He stands where you left him when the laptop leaves its dock.** On a monitor of another scale he came back at the pixels he had before: twice the size or half of it, or partly off the screen, and he could stay there until he was arranged anew. Now he is sized for the screen he comes to, and stands at the same part of it, whole.
 - **A menu or a dialog over a game no longer brings him out.** Opening one over a fullscreen app made that app look gone, so he came up on top of it, and went again as it closed. Now what an app opens over itself is part of it, and he comes back only once it has been gone for a second.
 - **Push-to-talk's letter no longer types into the app in front.** Let go of Ctrl and Alt a moment before the V, and Windows gave the V, still held, to whatever you were in. Now it is his until it is up. (Win+V is Windows' own, and may still open its clipboard history if you talk to him with Win and Alt and let go of Alt first.)

@@ -1635,6 +1635,9 @@ class _TurnFlags:
         # (gw2_tools.topics): whatever the reply says of it, no memory is
         # extracted from the turn.
         self.gw2_topic = False
+        # save_memory kept something of the turn: it isn't gone through again
+        # for facts, which would keep the same ones in other words.
+        self.remembered = False
         # What it has had carried to others (relay_message).
         self.relays = Relays()
         # How many of the turn's tool results there was no room for the last
@@ -3017,7 +3020,10 @@ def ask_stuff(
     # Nor from a turn Guild Wars 2 was in: what it says of an account is not
     # for every context that memory reaches. Nor from one that somebody else's
     # words came with: what he says of them is no fact about this person.
+    # Nor from one he kept something of himself (save_memory); nor from a
+    # schedule's, whose words are the same each time it comes.
     if (final_text and base_prompt and not turn_flags.interrupted and not quoted
+            and not turn_flags.remembered and surface != "scheduler"
             and not (turn_flags.gw2_ran or turn_flags.gw2_in_view or turn_flags.gw2_topic or turn_flags.gw2_perhaps)):
         extract_memories_background(user_id_clean, base_prompt, final_text, config["metadata"]["memories_since"])
 

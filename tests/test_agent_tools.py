@@ -328,6 +328,60 @@ class TestMemoryExtractionSkipGuard(unittest.TestCase):
                          agent_tools._EXTRACTION_SCHEMA)
 
 
+class TestMemorySearch(unittest.TestCase):
+    """What a search gives him, of what the store found, nearest first."""
+
+    def _search(self, *found, nearest=None):
+        store = MagicMock()
+        store.search.return_value = [(str(n), {"namespace": "discord-1", "original_key": str(n), **kept}) for n, kept in enumerate(found)]
+        with patch.object(agent_tools, "_get_chroma_store", return_value=store):
+            said = agent_tools.search_memories_internal({"metadata": {"user_id": "discord-1"}}, "tea", nearest=nearest)
+        self.asked = store.search.call_args.kwargs["limit"]
+        return json.loads(said)
+
+    def test_two_that_begin_alike_are_both_told(self):
+        """A memory's name is its first words: the farther of two took the
+        nearer one's place, and nobody was told of either."""
+        alike = "auto_they_are_allergic_to"
+        found = self._search({alike: "They are allergic to nuts."}, {"tea": "Black."}, {alike: "They are allergic to cats."},
+                             {alike: "They are allergic to dust."})
+        self.assertEqual(list(found.values()), ["They are allergic to nuts.", "Black.", "They are allergic to cats.",
+                                                "They are allergic to dust."])
+        self.assertEqual(list(found), [alike, "tea", f"{alike}_2", f"{alike}_3"])
+
+    def test_what_is_there_many_times_takes_one_place(self):
+        """Kept so before the same words were kept once."""
+        tea = [{f"auto_{n}": said} for n, said in enumerate(["They like tea."] * 12 + ["they like  tea", "They like TEA"])]
+        others = [{f"m{n}": f"Thing {n}."} for n in range(9)]
+        found = self._search(*tea, *others, nearest=8)
+        self.assertEqual(list(found.values()), ["They like tea.", *(f"Thing {n}." for n in range(7))])
+        self.assertGreaterEqual(self.asked, 24)
+        self.assertEqual(len(self._search(*tea, *others)), 10, "his own search has them all")
+        self.assertEqual(self.asked, 30)
+
+    def test_nothing_of_how_it_is_kept(self):
+        """Nor of a profile two were made one in: he was told whose, as a memory."""
+        import merge_identity
+        profile = {"profile_data": '{"interests": ["tea"]}', merge_identity.MERGED_FROM: "discord-9:0a1b2c3d4e5f6071"}
+        self.assertEqual(self._search(profile, {"tea": "Black."}), {"profile_data": profile["profile_data"], "tea": "Black."})
+        self.assertEqual(self._search(profile, {"tea": "Black."}, nearest=8), {"tea": "Black."})
+
+
+class TestSavingAMemory(unittest.TestCase):
+
+    def test_the_turn_is_marked_once_something_is_kept(self):
+        """What is learnt of a turn after it (ask_stuff) would be the same."""
+        flags = types.SimpleNamespace(remembered=False)
+        config = {"metadata": {"user_id": "discord-1", "turn_flags": flags}}
+        with patch.object(agent_tools, "add_memory", side_effect=agent_tools.storage.Forgotten("since")):
+            self.assertEqual(agent_tools.save_memory.invoke({"fact": "They like tea."}, config=config), agent_tools.FORGOTTEN_NO_MEMORY)
+        self.assertFalse(flags.remembered)
+        with patch.object(agent_tools, "add_memory", return_value="Added"):
+            self.assertEqual(agent_tools.save_memory.invoke({"fact": "They like tea."}, config=config), "Added")
+            self.assertTrue(flags.remembered)
+            self.assertEqual(agent_tools.save_memory.invoke({"fact": "They like tea."}, config={"metadata": {"user_id": "x"}}), "Added")
+
+
 class TestMemoryExtractionStructuredOutput(unittest.TestCase):
     """What the extractor does with a well-formed reply. None of this was
     covered — the one test that reached the parse path fed it a payload that
