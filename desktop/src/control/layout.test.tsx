@@ -1,12 +1,14 @@
 /** The page's shape: a section's Advanced, closed until it is opened and
  * then left as it was (plan 22, R21); a row that says its own failures, and
- * its buttons, which say what they wait for (R23). */
+ * its buttons, which say what they wait for (R23); and a question, which a
+ * double-click on what asked it doesn't answer. */
 import { fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SectionId } from "./api";
 import { createSignal } from "solid-js";
 import { createFailures } from "./failures";
-import { Act, Advanced, ADVANCED_KEY, createRefusals, Failing, Row } from "./layout";
+import { Act, Advanced, ADVANCED_KEY, Confirm, createRefusals, Failing, Row } from "./layout";
+import { NOW, press } from "./press";
 import { waits } from "./waits";
 
 const kept = (): unknown => JSON.parse(localStorage.getItem(ADVANCED_KEY) ?? "null");
@@ -142,6 +144,47 @@ describe("a row's button", () => {
     const view = render(() => <Act can={false} onClick={() => {}}>Closer</Act>);
     expect(view.getByRole("button")).not.toHaveAttribute("aria-describedby");
     expect(view.getByRole("button")).toHaveAttribute("type", "button");
+  });
+});
+
+describe("a question", () => {
+  function asked() {
+    vi.spyOn(performance, "now").mockReturnValue(NOW);
+    const did = { keep: vi.fn(), act: vi.fn(), also: vi.fn() };
+    const view = render(() => (
+      <Confirm title="Forget it?" desc="It is gone." keep="Keep it" act="Forget" also="Forget all" danger onKeep={did.keep} onAct={did.act} onAlso={did.also} />
+    ));
+    const button = (name: string) => view.getByRole("button", { name });
+    return { did, button };
+  }
+
+  it("isn't answered by the double-click that asked it, however slow or unsteady", () => {
+    const { did, button } = asked();
+    for (const act of ["Forget", "Forget all"]) {
+      press(button(act), 2, 40);
+      press(button(act), 3, 300);
+      press(button(act), 2, 800);
+      // The hand moved between the two: the browser counts one click, and one.
+      press(button(act), 1, 40);
+      // Pressed before the question was drawn, on a busy PC.
+      press(button(act), 1, -20);
+    }
+    expect(did.act).not.toHaveBeenCalled();
+    expect(did.also).not.toHaveBeenCalled();
+    expect(did.keep).not.toHaveBeenCalled();
+  });
+
+  it("is answered by a click of its own, and by a key at any time", () => {
+    const { did, button } = asked();
+    press(button("Forget"), 1, 500);
+    expect(did.act).toHaveBeenCalledTimes(1);
+    press(button("Forget"), 0, 10);
+    expect(did.act).toHaveBeenCalledTimes(2);
+    press(button("Forget all"), 1, 500);
+    press(button("Forget all"), 0, 10);
+    expect(did.also).toHaveBeenCalledTimes(2);
+    press(button("Keep it"), 2, 40);
+    expect(did.keep, "the way back loses nothing").toHaveBeenCalledTimes(1);
   });
 });
 

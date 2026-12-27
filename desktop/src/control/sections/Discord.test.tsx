@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { parseStatus } from "../../avatar/status";
@@ -8,6 +8,7 @@ import type { Bot, SetupStatus } from "../setup";
 import { fakeSetup, STATUS } from "../setupFake";
 import type { BrainProps } from "./Brain";
 import { Discord } from "./Discord";
+import { NOW, press } from "../press";
 import { waits } from "../waits";
 
 const NICK = "223456789012345678";
@@ -43,6 +44,8 @@ function mount(status: SetupStatus | null = NO, host: unknown = fixture.brainHos
   };
   return { view, brain, ...setup, button, token, number, paste };
 }
+
+afterEach(() => vi.restoreAllMocks());
 
 describe("the step his bot is made at", () => {
   it("opens Discord's page, and checks nothing by itself", async () => {
@@ -113,6 +116,21 @@ describe("the step his bot is made at", () => {
     expect(number().value).toBe(` ${OTHER} `);
     fireEvent.click(button("Go on"));
     fireEvent.click(button("Yes, that's me"));
+    expect(store.keep).toHaveBeenCalledTimes(1);
+    expect(store.keep).toHaveBeenCalledWith(OTHER);
+  });
+
+  it("doesn't take a double-click on Go on for the second look", async () => {
+    const { store, button, number, paste } = mount();
+    await paste("a-token", BOT);
+    fireEvent.click(button("No"));
+    fireEvent.input(number(), { target: { value: OTHER } });
+    vi.spyOn(performance, "now").mockReturnValue(NOW);
+    press(button("Go on"), 1, 0);
+    press(button("Yes, that's me"), 2, 90);
+    press(button("Yes, that's me"), 1, 90);
+    expect(store.keep).not.toHaveBeenCalled();
+    press(button("Yes, that's me"), 1, 900);
     expect(store.keep).toHaveBeenCalledTimes(1);
     expect(store.keep).toHaveBeenCalledWith(OTHER);
   });

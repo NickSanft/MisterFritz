@@ -123,6 +123,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   - `chat_upload_image` returns `width`, `height` and `format` alongside the URL, read off the sniffed bytes rather than anything the client asserted, and sent images render as the framed card with a `1440×900 · PNG` caption.
 
 ### Fixed
+- **A double-click no longer answers a question in Settings.** What asks before it deletes shows its question where its button was, so a double-click on *Start*, under *Start a new conversation*, could begin one without your having read a word. The same went for forgetting a key, a sign-in or his bot, and for *Yes, that's me* after your number on Discord. Now the second click of the two does nothing, and the question waits for an answer.
 - **A refresh of the web chat no longer hides most of the conversation.** Once he had summed up a long one for himself, the page came back with the last dozen messages. Now it shows the last 40, as it says it does.
 - **What you said fits its box on the web chat.** After a refresh, each of your messages stood in a box several lines too tall.
 - **"Enough" stays under what he is writing.** The button that stops him scrolled away upwards with the first words of his answer.

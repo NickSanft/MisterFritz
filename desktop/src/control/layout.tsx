@@ -166,13 +166,34 @@ export function Row(props: {
   );
 }
 
+/** How soon after a question shows a click is still the hand that asked. */
+const SAME_HAND_MS = 500;
+
+/**
+ * Tells an answer to a question from the click that asked it. A question
+ * shows where its button was, so the second half of a double-click there
+ * may land on the act, and answered it unread. That half counts as a second
+ * click, or, where the hand moved between the two, comes too soon to be an
+ * answer. A key, or a screen reader's press, counts no clicks: it is always
+ * meant, for the focus has gone to the way back by then.
+ */
+export function createAnswer(): { shown(): void; meant(e: MouseEvent): boolean } {
+  let since = -Infinity;
+  return {
+    shown: () => {
+      since = performance.now();
+    },
+    meant: (e) => e.detail === 0 || (e.detail === 1 && e.timeStamp - since >= SAME_HAND_MS),
+  };
+}
+
 /**
  * A row that asks before something hard to undo (plan 22, R8), shown in
  * place of what it asks about, as Discord's owner check asks: what will
  * happen, then the way back and the act. The way back takes the focus as
  * it shows, so a second Enter or Space keeps things as they are, and Esc
  * presses it too; the question and what follows are the group's name and
- * description, read out with it.
+ * description, read out with it. A double-click on what asked is no answer.
  */
 export function Confirm(props: {
   title: string;
@@ -190,7 +211,11 @@ export function Confirm(props: {
 }): JSX.Element {
   const id = createUniqueId();
   let back: HTMLButtonElement | undefined;
-  onMount(() => back?.focus());
+  const answer = createAnswer();
+  onMount(() => {
+    answer.shown();
+    back?.focus();
+  });
   return (
     <div
       class="row confirm"
@@ -217,11 +242,11 @@ export function Confirm(props: {
           <button ref={back} type="button" class="btn btn-secondary" onClick={() => props.onKeep()}>
             {props.keep}
           </button>
-          <button type="button" class={props.danger ? "btn btn-danger" : "btn btn-primary"} onClick={() => props.onAct()}>
+          <button type="button" class={props.danger ? "btn btn-danger" : "btn btn-primary"} onClick={(e) => answer.meant(e) && props.onAct()}>
             {props.act}
           </button>
           <Show when={props.also}>
-            <button type="button" class={props.danger ? "btn btn-danger" : "btn btn-primary"} onClick={() => props.onAlso?.()}>
+            <button type="button" class={props.danger ? "btn btn-danger" : "btn btn-primary"} onClick={(e) => answer.meant(e) && props.onAlso?.()}>
               {props.also}
             </button>
           </Show>

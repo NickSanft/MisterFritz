@@ -10,7 +10,7 @@
  * hand is asked about once more, and what he learned goes along only once.
  */
 import { createEffect, createSignal, For, on as whenever, onMount, Show, Switch, Match, type JSX } from "solid-js";
-import { Act, Confirm, createRefusals, Row } from "../layout";
+import { Act, Confirm, createAnswer, createRefusals, Row } from "../layout";
 import { Secret } from "../Secret";
 import type { Bot, Failed } from "../setup";
 import type { SetupStore } from "../setupStore";
@@ -159,11 +159,14 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
     e.preventDefault();
     void act();
   };
+  /** "Yes, that's me" stands where Go on did. */
+  const look = createAnswer();
   const goOn = (): void => {
     if (!isDiscordId(id().trim())) return;
     // Another number: what was said of the last isn't of it.
     refused.say("keep", null);
     setSure(true);
+    look.shown();
     on(answer);
   };
 
@@ -267,7 +270,7 @@ export function Discord(props: { setup: SetupStore; brain: BrainProps }): JSX.El
                           >
                             Change it
                           </Act>
-                          <Act class="btn btn-primary" aria-busy={busy() || undefined} onClick={() => void keep(id().trim())}>
+                          <Act class="btn btn-primary" aria-busy={busy() || undefined} onClick={(e) => look.meant(e) && void keep(id().trim())}>
                             Yes, that's me
                           </Act>
                         </div>
