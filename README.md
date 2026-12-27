@@ -29,7 +29,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | Conversational AI | Witty butler-like responses via local Ollama LLMs |
 | Per-user Memory | Conversation summaries stored and retrieved from ChromaDB |
 | Document RAG | Query local Word/PDF documents with `/lore`, or by asking: yours alone, unless you share them |
-| Web Integration | Live web search (DuckDuckGo), and he reads the page at an address: pages of the public web alone, never one on his own PC or a home network, whoever asks |
+| Web Integration | Live web search ([who gets the words](#web-search)), and he reads the page at an address: pages of the public web alone, never one on his own PC or a home network, whoever asks |
 | Image Generation | Text-to-image via Stable Diffusion XL (GPU-accelerated, long-prompt capable) |
 | Voice Synthesis | Speaks on Discord as he can at your desk (Kokoro, on the processor), or with Coqui XTTS v2: in a voice channel, or as a voice message, with which he answers a voice note too |
 | Vision Analysis | Looks at the images you attach, with Gemma 4 itself (LLaVA where he thinks with another model) |
@@ -704,6 +704,14 @@ Off by default, because **turning it on branches every existing conversation**: 
 - **On purpose, he keeps** the relay blocks you placed ([below](#direct-message-relay)), files in a workspace, and the audit log. Its line for a relayed message holds none of the words; the one for a command run in a workspace is the command.
 
 A picture sent in the web chat is deleted once he has answered, without anybody asking.
+
+---
+
+## Web search
+
+What he looks up on the web, whether you asked him to or he saw a need, goes to search engines on the internet, with the words he chose for it: his search is the [ddgs](https://pypi.org/project/ddgs/) package's. Each search goes to Wikipedia, to Grokipedia (xAI's), and to one or more of Brave, DuckDuckGo, Google, Mojeek, Yahoo and Yandex, picked at random. They get the words and your PC's address, and nothing else of you or of the conversation.
+
+He doesn't keep to one of them, because each has times when it gives a program nothing. Nothing is searched for in a turn in which he has read your Gmail, Google Drive, Google Calendar or Guild Wars 2 account.
 
 ---
 

@@ -17,6 +17,7 @@ missed two.
 The cost is a handful of false positives, listed in NOT_SETTINGS with reasons.
 """
 import ast
+import importlib.metadata
 import re
 import tomllib
 import unittest
@@ -462,6 +463,40 @@ class TestTheAnotherPCWalkthroughIsTheDesks(unittest.TestCase):
         brain = (REPO / "companion_bind.py").read_text(encoding="utf-8")
         self.assertIn('"Desktop companion also at %s (COMPANION_BIND)"', brain)
         self.assertIn('return f"ws://', brain, "url() no longer gives a ws:// address")
+
+
+class TestWhoGetsTheWordsOfASearch(unittest.TestCase):
+    """The README said DuckDuckGo, which had one search in seven. Read from
+    the package as text: imported, it looks for the network."""
+
+    def engines(self):
+        try:
+            files = importlib.metadata.files("ddgs") or []
+        except importlib.metadata.PackageNotFoundError:
+            self.skipTest("ddgs isn't installed here")
+        for file in files:
+            if file.parent.name != "engines" or file.suffix != ".py":
+                continue
+            source = file.locate().read_text(encoding="utf-8")
+            of_text = re.search(r'(?m)^    category = "text"', source)
+            if of_text and not re.search(r"(?m)^    disabled = True", source):
+                priority = re.search(r"(?m)^    priority = ([\d.]+)", source)
+                yield re.search(r'(?m)^    name = "(\w+)"', source)[1], float(priority[1]) if priority else 1.0
+
+    def test_the_readme_names_all_that_ddgs_may_ask(self):
+        engines = dict(self.engines())
+        self.assertGreater(len(engines), 5)
+        readme = (REPO / "README.md").read_text(encoding="utf-8")
+        said = readme.split("\n## Web search\n", 1)[1].split("\n---\n", 1)[0]
+        each_time, some = said.split("Each search goes to", 1)[1].split("They get the words", 1)[0].split("to one or more of")
+        self.assertEqual({name for name in engines if name in each_time.lower()},
+                         {name for name, priority in engines.items() if priority > 1})
+        self.assertEqual(set(re.findall(r"[a-z]+", some.lower())) & set(engines),
+                         {name for name, priority in engines.items() if priority == 1})
+
+    def test_and_he_names_none_himself(self):
+        source = (REPO / "agent_tools.py").read_text(encoding="utf-8")
+        self.assertIn("DDGS().text(text_to_search, max_results=5)", source, "with a backend the README is wrong")
 
 
 class TestTheInstallCommandsWork(unittest.TestCase):

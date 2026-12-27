@@ -431,6 +431,9 @@ def search_web(config: RunnableConfig, text_to_search: str):
     if gw2_tools.in_this_turn(config):
         return GW2_NO_WEB
     with time_tool("search_web"), _kind_alone(config):
+        # With no engine named: any one alone refuses at times, and
+        # DuckDuckGo gave nothing at all on 2026-12-27. The README names all
+        # that may have the words, and must.
         results = DDGS().text(text_to_search, max_results=5)
         logger.debug("Search web results count: %s", len(results) if results else 0)
         return results
