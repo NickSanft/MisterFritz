@@ -5,6 +5,7 @@ import logging
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import threading
 import time
@@ -720,10 +721,94 @@ def _as_run(argv: list[str]) -> list[str]:
     says Python was not found. Models used to Linux reach for it first, and
     gpt-oss once took Python for missing (plan 18, M9's coding bench), so
     there it is run as `python`, where that is allowed.
+
+    And npm and npx are batch files there, which Windows runs only by their
+    whole name: he told people who had npm that they hadn't. A program's own
+    .exe goes first, as Windows would find it.
     """
-    if _WINDOWS and argv[0].lower() in ("python3", "python3.exe") and "python" in EXEC_ALLOWED_COMMANDS:
+    if not _WINDOWS:
+        return argv
+    if argv[0].lower() in ("python3", "python3.exe") and "python" in EXEC_ALLOWED_COMMANDS:
         return ["python", *argv[1:]]
+    if _is_batch(argv[0]) or not (os.path.splitext(argv[0])[1] or _has_exe(argv[0])):
+        return [_batch_file(argv[0]) or argv[0], *argv[1:]]
     return argv
+
+
+def _is_batch(program: str) -> bool:
+    return program.lower().endswith((".bat", ".cmd"))
+
+
+def _batch_file(name: str) -> Optional[str]:
+    """The batch file that `name` is on PATH, by its whole path. By its name
+    alone, cmd.exe ran one of that name in the workspace instead; and
+    shutil.which left to itself looks in the folder this runs in first."""
+    for folder in os.get_exec_path():
+        if os.path.isabs(folder) and (found := shutil.which(os.path.join(folder, name))):
+            return found if _is_batch(found) else None
+    return None
+
+
+def _has_exe(name: str) -> bool:
+    """Whether Windows finds a `name`.exe to run, where it looks for one."""
+    return bool(ctypes.windll.kernel32.SearchPathW(None, name, ".exe", 0, None, None))
+
+
+# What has a meaning of its own to Windows' command line.
+_CMDS_OWN = re.compile(r'[&|<>^%"\r\n]')
+
+
+def _not_for_cmd(argv: list[str]) -> Optional[str]:
+    """Why an argv as it is run can't be, if it can't: Windows gives a batch
+    file to cmd.exe, which reads the arguments anew. `npm.cmd run x&whoami`
+    ran whoami, which isn't in the allowlist."""
+    if not (_WINDOWS and _is_batch(argv[0])):
+        return None
+    if not os.path.isabs(argv[0]):
+        return f"Error: Program '{argv[0]}' not found in PATH."
+    for arg in argv[1:]:
+        if own := _CMDS_OWN.search(arg):
+            name = os.path.splitext(os.path.basename(argv[0]))[0]
+            return (f"Error: Argument {arg!r} can't be given to {name}: it is a batch file on Windows, whose command "
+                    f"line takes {own[0]!r} for something of its own.")
+    return None
+
+
+def _written_out(argv: list[str]) -> list[str] | str:
+    """An argv for Popen. A batch file's is written here, with quotes around
+    all but plain words: Popen has them only where there is a space, and an
+    argument that was one bracket ended a block of the batch file's own."""
+    if not (_WINDOWS and _is_batch(argv[0])):
+        return argv
+    # A backslash before the closing quote would make it one of the argument's.
+    return " ".join(part if re.fullmatch(r"[\w./\\:=@+~-]+", part) else re.sub(r"(\\*)\Z", r'\1\1"', '"' + part, count=1)
+                    for part in argv)
+
+
+def _shortened(text: str, most: int) -> str:
+    """`text`, without its middle if it is longer than `most`."""
+    if len(text) <= most:
+        return text
+    head = most * 3 // 8
+    return (f"{text[:head]}\n... ({len(text) - most:,} characters are left out here) ...\n"
+            f"{text[len(text) - (most - head):]}")
+
+
+def _told(result: subprocess.CompletedProcess) -> str:
+    """How a command went, in some EXEC_OUTPUT_TRUNCATE characters. How it
+    ended comes first, and of long output its end is kept as well as its
+    start: tests and builds say there what failed. With the start alone, a
+    failure read as passing tests."""
+    most = max(EXEC_OUTPUT_TRUNCATE, 0)
+    for_err = min(len(result.stderr), max(most - len(result.stdout), most * 3 // 8))
+    out, err = _shortened(result.stdout, most - for_err), _shortened(result.stderr, for_err)
+    return "\n".join([f"Exit code: {result.returncode}", *([out] if out else []), *([f"STDERR:\n{err}"] if err else [])])
+
+
+# What does the same where there is no such program. Windows has dir and type
+# only within its command line.
+_DOES_THAT = {"dir": "list_directory", "ls": "list_directory", "type": "read_file", "cat": "read_file",
+              "head": "read_file", "tail": "read_file", "grep": "search_files"}
 
 
 @tool(parse_docstring=True)
@@ -747,7 +832,7 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
         timeout: Maximum seconds to wait for the command to finish. Defaults to 30, max 30.
 
     Returns:
-        The combined stdout and stderr output from the command.
+        The command's exit code, then its stdout and stderr output.
     """
     # A command can send anything anywhere: not after the owner's mail was
     # read this turn.
@@ -787,6 +872,9 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
         return denial
 
     rejection = _validate_command_argv(argv, workspace)
+    if rejection is None:
+        argv = _as_run(argv)
+        rejection = _not_for_cmd(argv)
     if rejection is not None:
         logger.warning("Rejected command in %s: %s (%s)", workspace, command, rejection)
         audit_log(
@@ -795,11 +883,10 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
         )
         return rejection
 
-    argv = _as_run(argv)
     logger.info("Executing command in %s: %s", workspace, argv)
     try:
         result = programs.run(
-            argv,
+            _written_out(argv),
             within=timeout,
             # The turn's, which its person may stop as this runs.
             stopped=(config.get("metadata") or {}).get("cancel_event"),
@@ -812,31 +899,19 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
             env=_build_exec_env(),
         )
 
-        output_parts = []
-        if result.stdout:
-            output_parts.append(result.stdout)
-        if result.stderr:
-            output_parts.append(f"STDERR:\n{result.stderr}")
-        output_parts.append(f"Exit code: {result.returncode}")
-
-        output = "\n".join(output_parts)
-
-        # Truncate if too long for the LLM context
-        if len(output) > EXEC_OUTPUT_TRUNCATE:
-            output = output[:EXEC_OUTPUT_TRUNCATE] + "\n... (output truncated)"
-
         audit_log(
             "exec", user_id=user_id, workspace=workspace_root,
             argv=argv, exit_code=result.returncode, result="ok",
         )
-        return output
+        return _told(result)
 
     except FileNotFoundError:
         audit_log(
             "exec", user_id=user_id, workspace=workspace_root,
             argv=argv, result="not_found",
         )
-        return f"Error: Program '{argv[0]}' not found in PATH."
+        instead = _DOES_THAT.get(argv[0].lower())
+        return f"Error: Program '{argv[0]}' not found in PATH." + (f" The tool {instead} does the same." if instead else "")
     except subprocess.TimeoutExpired:
         audit_log(
             "exec", user_id=user_id, workspace=workspace_root,

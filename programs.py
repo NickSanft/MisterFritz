@@ -82,7 +82,7 @@ class _Family:
             self._job = None
 
 
-def run(argv: list[str], *, within: float, stopped: threading.Event | None = None, **how) -> subprocess.CompletedProcess:
+def run(argv: list[str] | str, *, within: float, stopped: threading.Event | None = None, **how) -> subprocess.CompletedProcess:
     """subprocess.run with its output captured and nothing to read, ended with
     everything it started after `within` seconds (subprocess.TimeoutExpired)
     or as soon as `stopped` is set (Stopped). `how` is Popen's."""

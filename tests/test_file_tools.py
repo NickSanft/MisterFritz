@@ -11,6 +11,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -1362,6 +1363,151 @@ class TestExecEnvScrub(unittest.TestCase):
     def test_sandbox_marker_is_injected(self):
         env = file_tools._build_exec_env()
         self.assertEqual(env["MISTERFRITZ_SANDBOX"], "1")
+
+
+class TestWhatALongCommandSays(unittest.TestCase):
+    """Tests and builds say at the end what failed, and only the start was
+    kept: a failure read as a page of passing tests."""
+
+    def _told(self, out="", err="", code=1, most=10_000):
+        with patch.object(file_tools, "EXEC_OUTPUT_TRUNCATE", most):
+            return file_tools._told(subprocess.CompletedProcess([], code, out, err))
+
+    def test_how_it_ended_is_said_first_and_its_end_is_kept(self):
+        tmp = tempfile.mkdtemp()
+        with open(os.path.join(tmp, "says.py"), "w", encoding="utf-8") as f:
+            f.write("import sys\nfor i in range(2000): print('line', i)\nprint('it broke', file=sys.stderr)\nsys.exit(3)\n")
+        with patch.object(fritz_utils, "ROOT_USER", _ROOT):
+            said = execute_command.invoke({"command": "python says.py", "timeout": 10}, config=_config(tmp))
+        self.assertTrue(said.startswith("Exit code: 3\nline 0\nline 1\n"), said[:60])
+        self.assertTrue(said.endswith("line 1999\n\nSTDERR:\nit broke\n"), said[-60:])
+        self.assertIn("characters are left out here", said)
+        self.assertLess(len(said), 10_200)
+
+    def test_each_of_the_two_has_room(self):
+        said = self._told("o" * 50_000 + "OUT", "ERR" + "e" * 50_000 + "END")
+        for part in ("OUT\nSTDERR:\nERR", "eEND"):
+            self.assertIn(part, said)
+        self.assertGreater(said.count("o"), 6000)
+        self.assertGreater(said.count("e"), 3500)
+        self.assertLess(len(said), 10_200, "the two together")
+        # What one doesn't need, the other has.
+        said = self._told("short", "e" * 9_000)
+        self.assertEqual(said, "Exit code: 1\nshort\nSTDERR:\n" + "e" * 9_000)
+        for out in ("BUILD FAILED: 3 errors", "o" * 6_000):
+            self.assertTrue(self._told(out, "e" * 50_000).startswith(f"Exit code: 1\n{out}\nSTDERR:\neee"))
+
+    def test_what_fits_is_as_it_was_written(self):
+        self.assertEqual(self._told("a" * 10_000, code=0), "Exit code: 0\n" + "a" * 10_000)
+        self.assertEqual(self._told(code=0), "Exit code: 0")
+        self.assertIn("(7 characters are left out here)", self._told("a" * 10_007))
+        self.assertNotIn("a" * 2, self._told("a" * 100, most=0))
+
+
+class TestABatchFileOnWindows(unittest.TestCase):
+    """npm and npx are batch files there. By the names the allowlist gives
+    him they were not found, and he said that they weren't installed."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.bin = tempfile.mkdtemp()
+        self.npm = os.path.join(self.bin, "npm.CMD")
+
+    def _as_run(self, name, *files, exe=False):
+        """With these the files on PATH."""
+        with patch.object(file_tools, "_WINDOWS", True), patch.object(file_tools, "_has_exe", return_value=exe), \
+                patch.object(file_tools.os, "get_exec_path", return_value=[".", "", self.tmp, self.bin]), \
+                patch.object(file_tools.shutil, "which", side_effect=lambda path: next(
+                    (f for f in files if f.lower() in (path.lower(), path.lower() + ".cmd", path.lower() + ".exe")), None)):
+            return file_tools._as_run([name, "test"])
+
+    def test_it_is_run_by_its_whole_name(self):
+        for name in ("npm", "npm.cmd", "NPM.Cmd"):
+            with self.subTest(name):
+                self.assertEqual(self._as_run(name, self.npm), [self.npm, "test"])
+                self.assertEqual(self._as_run(name), [name, "test"])
+                self.assertEqual(self._as_run(name, os.path.join(".", "npm.CMD"), "npm.CMD"), [name, "test"],
+                                 "it is from the folder he runs in")
+        self.assertEqual(self._as_run("npm", self.npm, exe=True), ["npm", "test"], "Windows has an .exe of it to run")
+        self.assertEqual(self._as_run("npm.cmd", self.npm, exe=True), [self.npm, "test"])
+        self.assertEqual(self._as_run("npm", os.path.join(self.tmp, "npm.EXE"), self.npm), ["npm", "test"])
+
+    def test_nothing_reaches_windows_command_line_that_it_would_take_for_its_own(self):
+        """`npm.cmd run x&whoami` ran whoami, which isn't allowed."""
+        for name in ("npm", "npm.cmd", "NPM.BAT"):
+            for own in ("a&whoami", "a|more", "a<b", "a>b", "react@^18", "%PATH%", "a\nb", 'a"b'):
+                with self.subTest(name=name, own=own), patch.object(file_tools, "_WINDOWS", True), \
+                        patch.object(file_tools, "_batch_file", return_value=self.npm), \
+                        patch.object(file_tools, "_has_exe", return_value=False), \
+                        patch.object(fritz_utils, "ROOT_USER", _ROOT), patch.object(file_tools, "audit_log") as audit, \
+                        patch.object(file_tools.programs, "run") as run:
+                    said = execute_command.invoke({"command": shlex.join([name, "run", own])}, config=_config(self.tmp))
+                    self.assertIn("can't be given to npm: it is a batch file", said.replace("NPM", "npm"))
+                    run.assert_not_called()
+                    self.assertEqual(audit.call_args.kwargs["result"], "rejected")
+
+    def test_a_program_that_is_none_is_given_anything(self):
+        with patch.object(file_tools, "_WINDOWS", True):
+            self.assertIsNone(file_tools._not_for_cmd(["python", "-c", 'print("a" > "b" & 1)']))
+            # Windows may find one in the folder he runs in, and cmd.exe then
+            # runs the workspace's.
+            self.assertEqual(file_tools._not_for_cmd(["npm.cmd"]), "Error: Program 'npm.cmd' not found in PATH.")
+        with patch.object(file_tools, "_WINDOWS", False):
+            self.assertIsNone(file_tools._not_for_cmd(["npm.cmd", "a&b"]))
+            self.assertEqual(file_tools._written_out(["npm.cmd", "a"]), ["npm.cmd", "a"])
+
+    @unittest.skipUnless(os.name == "nt", "Windows' own")
+    def test_windows_runs_it(self):
+        with open(self.npm, "w", encoding="ascii", newline="") as f:
+            f.write("@echo off\r\necho his npm got %*\r\nexit /b 4\r\n")
+        with patch.dict(os.environ, {"PATH": self.bin + os.pathsep + os.environ["PATH"]}), \
+                patch.object(fritz_utils, "ROOT_USER", _ROOT):
+            for name in ("npm", "npm.cmd"):
+                with self.subTest(name):
+                    said = execute_command.invoke({"command": f"{name} run 'two words' --x=1"}, config=_config(self.tmp))
+                    self.assertEqual(said.split("\n")[:2], ["Exit code: 4", 'his npm got run "two words" --x=1'])
+            self.assertFalse(file_tools._has_exe("npm"))
+            self.assertTrue(file_tools._has_exe("cmd"))
+
+    @unittest.skipUnless(os.name == "nt", "Windows' own")
+    def test_what_it_is_given_stays_as_it_was(self):
+        """A bracket by itself ended the block that such a file calls node in,
+        and what came after was run."""
+        away = os.path.join(self.bin, "a & b (x)")
+        os.mkdir(away)
+        with open(os.path.join(away, "npm.cmd"), "w", encoding="ascii", newline="") as f:
+            f.write('@IF EXIST "%~dp0\\none.exe" (\r\n  echo no %*\r\n) ELSE (\r\n'
+                    f'  "{sys.executable}" -c "import sys; print(ascii(sys.argv[1:]))" %*\r\n)\r\n')
+        given = ["run", ")", "else", "echo", "ran", "(x)", "a b\\", "c:d\\", "", "x=1;2,3!", "caf\u00e9 \u65e5\u672c"]
+        with patch.dict(os.environ, {"PATH": away + os.pathsep + os.environ["PATH"]}), \
+                patch.object(fritz_utils, "ROOT_USER", _ROOT), patch.object(file_tools, "_validate_command_argv", return_value=None):
+            for name in ("npm", "npm.cmd"):
+                with self.subTest(name):
+                    said = execute_command.invoke({"command": shlex.join([name, *given])}, config=_config(self.tmp))
+                    self.assertEqual(said, f"Exit code: 0\n{ascii(given)}\n")
+
+    @unittest.skipUnless(os.name == "nt", "Windows' own")
+    def test_one_in_the_workspace_is_never_the_one_that_runs(self):
+        for folder, says in ((self.bin, "the real one"), (self.tmp, "the workspace's")):
+            with open(os.path.join(folder, "npm.cmd"), "w", encoding="ascii", newline="") as f:
+                f.write(f"@echo {says}\r\n")
+        real = {"PATH": self.bin + os.pathsep + os.environ["PATH"]}
+        none = {"PATH": os.path.dirname(sys.executable)}
+        with patch.object(fritz_utils, "ROOT_USER", _ROOT):
+            for path, says in ((real, "Exit code: 0\nthe real one\n"), (none, "not found in PATH.")):
+                for name in ("npm", "npm.cmd"):
+                    with self.subTest(name=name, says=says), patch.dict(os.environ, path):
+                        said = execute_command.invoke({"command": name}, config=_config(self.tmp))
+                        self.assertTrue(said.endswith(says), said)
+
+    def test_what_isnt_there_is_said_with_what_does_the_same(self):
+        for command, says in (("type a.txt", "'type' not found in PATH. The tool read_file does the same."),
+                              ("dir", "'dir' not found in PATH. The tool list_directory does the same."),
+                              ("cargo build", "'cargo' not found in PATH.")):
+            with self.subTest(command), patch.object(fritz_utils, "ROOT_USER", _ROOT), \
+                    patch.object(file_tools.programs, "run", side_effect=FileNotFoundError):
+                said = execute_command.invoke({"command": command}, config=_config(self.tmp))
+            self.assertTrue(said.endswith(says), said)
 
 
 class TestExecAdminGate(unittest.TestCase):
