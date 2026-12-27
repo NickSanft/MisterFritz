@@ -224,6 +224,10 @@ class TestBeforeAnythingRuns(CommandsCase):
         self.assertEqual(self.cog._gw2_running, set())
 
 
+def _on_the_card(view) -> list[str]:
+    return [one.content for one in view.walk_children() if isinstance(one, discord.ui.TextDisplay)]
+
+
 class TestWhatEachRuns(CommandsCase):
 
     async def test_each_runs_its_tool_s_summary_for_the_resolved_caller(self):
@@ -233,7 +237,7 @@ class TestWhatEachRuns(CommandsCase):
             for name, (_, (function, args, kwargs)) in _COMMANDS.items():
                 calls = []
 
-                def fake(*given, called, **more):
+                def fake(*given, called, ledger=None, **more):
                     calls.append((given, more, called))
                     return f"{called} said"
                 with self.subTest(command=name), patch.object(gw2_tools, function, fake):
@@ -276,7 +280,7 @@ class TestWhatEachRuns(CommandsCase):
         self.key()
         calls = []
 
-        def fake(*given, called, **more):
+        def fake(*given, called, ledger=None, **more):
             calls.append((given[2:], more))
             return "said"
         with patch.object(gw2_tools, "account", fake):
@@ -298,16 +302,40 @@ class TestWhatEachRuns(CommandsCase):
     async def test_the_wallet_end_to_end(self):
         self.key()
         interaction = await self.run_command("wallet")
-        [said] = self.said(interaction)
-        self.assertEqual(said, discord.utils.escape_markdown(gw2_tools._wallet(gw2_store.key_for(FAKE_IDENTITY), "")))
+        [sent] = interaction.said.await_args_list
+        self.assertEqual((sent.args, sent.kwargs["ephemeral"], sent.kwargs["allowed_mentions"].everyone), ((None,), True, False))
+        self.assertEqual(_on_the_card(sent.kwargs["view"]), ["## ⚖️ Wallet", "**123 gold, 45 silver, 67 copper** Coin",
+                                                             "**50,000** Karma\n**12** Gem\n**7** Volatile Magic"])
+        self.assertEqual([one.label for one in sent.kwargs["view"].walk_children() if isinstance(one, discord.ui.Button)],
+                         ["Show everyone"])
+        shared = await self.run_command("wallet", share=True)
+        self.assertEqual((self.flags(shared), len(list(shared.said.await_args.kwargs["view"].walk_children()))), ([False], 5))
+
+    async def test_its_words_where_the_card_can_t_be_made(self):
+        self.key()
+        with patch.object(bot_commands.discord_ledgers, "card", side_effect=OSError("no font")), \
+                self.assertLogs("bot_commands", "WARNING") as logs:
+            [said] = self.said(await self.run_command("wallet"))
         self.assertTrue(said.startswith("Your wallet, in the game's order:\nCoin: 123 gold, 45 silver, 67 copper"), said)
+        self.assertEqual([r.getMessage() for r in logs.records], ["could not make a /gw2 card, so its words go up: OSError"])
+
+    async def test_a_card_that_can_t_be_sent_is_logged_not_raised(self):
+        self.key()
+        interaction = _fake_interaction("someone")
+        interaction.said.side_effect = discord.HTTPException(MagicMock(status=500), "no")
+        with self.assertLogs("bot_commands", "WARNING") as logs:
+            await self.run_command("wallet", interaction=interaction)
+        self.assertEqual([r.getMessage() for r in logs.records], ["could not deliver a /gw2 card: HTTPException"])
+        self.assertEqual(self.cog._gw2_running, set())
 
     async def test_the_log_names_the_command_and_nothing_of_the_account(self):
         self.key()
         self.answer("/v2/characters", _ok([_character("Ana Ward", 1)]))
         self.answer("/v2/commerce/prices", _ok([_price(1)]))
         with self.assertLogs(level="DEBUG") as logs:     # every logger
-            answers = [self.said(await self.run_command(name)) for name in ("characters", "wallet", "price")]
+            answers = [[text or "\n".join(_on_the_card(call.kwargs["view"])) for call in ran.said.await_args_list
+                        for text in call.args] for ran in [await self.run_command(name)
+                                                           for name in ("characters", "wallet", "price")]]
         said = [r.getMessage() for r in logs.records]
         for name in ("characters", "wallet", "price"):
             self.assertTrue([line for line in said if line.startswith(f"gw2: /gw2 {name} ran in")], said)

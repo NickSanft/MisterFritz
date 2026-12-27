@@ -93,6 +93,7 @@ import gw2_items
 import gw2_legendary
 import gw2_stats
 import gw2_store
+from gw2_ledgers import Ledger, Part, Step
 
 logger = logging.getLogger(__name__)
 
@@ -659,7 +660,7 @@ def _named(asked: str, names: dict) -> list[int]:
     return first(lambda name: gw2_items.holds_words(asked, name))
 
 
-def _wallet(key: str, currency: str, taken=lambda: None) -> str:
+def _wallet(key: str, currency: str, taken=lambda: None, ledger: Ledger | None = None) -> str:
     held = gw2_client.get("/v2/account/wallet", key=key).data
     taken()
     names = _currencies()
@@ -691,6 +692,18 @@ def _wallet(key: str, currency: str, taken=lambda: None) -> str:
                       key=lambda cid: (names.get(cid, ("", 1 << 20))[1], cid))
     if not held_ids and not named:
         return "Your wallet is empty."
+    if ledger is not None:
+        ledger.title, ledger.seal, ledger.notes = "Wallet", "scales", lines[:len(lines) - len(named)]
+
+        def rows(cids) -> tuple[tuple[str, str], ...]:
+            return tuple((said, name) for name, said in (line(cid).rsplit(": ", 1) for cid in cids))
+        ledger.parts += [Part("", lines=rows(named))] if named else []
+        coin = [cid for cid in held_ids if cid == COIN]
+        ledger.parts += [Part("", lines=(*rows(coin),))] if coin else []
+        rest = [cid for cid in held_ids[:WALLET_SHOWN] if cid != COIN]
+        more = len(held_ids) - WALLET_SHOWN
+        if rest:
+            ledger.parts.append(Part("", lines=(*rows(rest), *((("", _MORE.format(more)),) if more > 0 else ()))))
     if held_ids:
         lines.append("Also in your wallet:" if named else "Your wallet, in the game's order:")
         lines += [line(cid) for cid in held_ids[:WALLET_SHOWN]]
@@ -699,9 +712,10 @@ def _wallet(key: str, currency: str, taken=lambda: None) -> str:
     return "\n".join(lines)
 
 
-def wallet(user_id: str, config, currency: str = "", *, called: str = "gw2_wallet") -> str:
-    """The wallet, for gw2_wallet and /gw2 wallet."""
-    return _answer(user_id, config, called, ("wallet",), lambda key, taken, _: _wallet(key, currency, taken))
+def wallet(user_id: str, config, currency: str = "", *, called: str = "gw2_wallet",
+           ledger: Ledger | None = None) -> str:
+    """The wallet, for gw2_wallet and /gw2 wallet, whose card `ledger` is for."""
+    return _answer(user_id, config, called, ("wallet",), lambda key, taken, _: _wallet(key, currency, taken, ledger))
 
 
 def _make_wallet(user_id: str) -> BaseTool:
@@ -1567,7 +1581,7 @@ def _old_news(what: str, now: datetime, saved: datetime) -> str:
             "the reset, so its lists are from before it. They catch up once you log in.")
 
 
-def _vault(key: str, taken) -> str:
+def _vault(key: str, taken, ledger: Ledger | None = None) -> str:
     now = _utc_now()
     saved = _last_save(key, taken)
     old_day, old_week = _not_since(now, saved)
@@ -1576,6 +1590,9 @@ def _vault(key: str, taken) -> str:
         what = "today's objectives or this week's" if old_day and old_week else \
             "today's objectives" if old_day else "this week's objectives"
         lines = ["The Wizard's Vault:", _old_news(what, now, saved)]
+    if ledger is not None:
+        ledger.seal, ledger.notes, ledger.resets = "laurel", lines[1:], _reset_times(now)
+        ledger.foot = "As of your last login: up to an hour old."
     for period in ("daily", "weekly", "special"):
         if old_day and period == "daily" or old_week and period == "weekly":
             continue
@@ -1588,6 +1605,8 @@ def _vault(key: str, taken) -> str:
         if period == "special":
             claimed = sum(1 for o in objectives if o.get("claimed") is True)
             lines.append(f"Special: {finished} of {len(objectives)} done, {claimed} claimed.")
+            if ledger is not None:
+                ledger.parts.append(Part("Special", f"{finished} of {len(objectives)} done, {claimed} claimed"))
             continue
         counted, needed = _whole(part.get("meta_progress_current")), _whole(part.get("meta_progress_complete"))
         head = f"{period.capitalize()}: {finished} of {len(objectives)} done"
@@ -1599,12 +1618,36 @@ def _vault(key: str, taken) -> str:
             reward = "claimed" if part.get("meta_reward_claimed") is True else "not claimed yet"
             head += f". The {period} reward needs {needed} objectives, {min(counted, needed)} counted so far: {reward}"
         lines.append(head + ".")
+        if ledger is not None:
+            ledger.parts.append(_vault_part(period.capitalize(), objectives, part, counted, needed))
         for o in objectives[:VAULT_LISTED]:
             track = _word(o.get("track"))
             state = "claimed" if o.get("claimed") is True else "done" if _done(o) else \
                 f"{_whole(o.get('progress_current')) or 0:,} of {_whole(o.get('progress_complete')) or 0:,}"
             lines.append(f"- {_tidy(o['title'], 80)}" + (f" ({track})" if track else "") + f": {state}")
-    return "\n".join([*lines, _public_dailies()])
+    dailies = _public_dailies()
+    if ledger is not None:
+        head, *listed = dailies.split("\n")
+        ledger.parts.append(Part("For everybody", "" if listed else head, None,
+                                 tuple(tuple(one.split(": ", 1)) for one in listed)))
+        ledger.title = "The Wizard's Vault"
+    return "\n".join([*lines, dailies])
+
+
+def _vault_part(title: str, objectives: list[dict], part: dict, counted: int | None, needed: int | None) -> Part:
+    """A day's or a week's objectives: what is left of them, and to claim."""
+    left = [o for o in objectives if not _done(o) and o.get("claimed") is not True]
+    waiting = [_tidy(o["title"], 80) for o in objectives if _done(o) and o.get("claimed") is not True]
+    rows = [(f"{_whole(o.get('progress_current')) or 0:,} of {_whole(o.get('progress_complete')) or 0:,}",
+             _tidy(o["title"], 80) + (f" ({_word(o.get('track'))})" if _word(o.get("track")) else ""))
+            for o in left[:VAULT_LISTED]]
+    if waiting:
+        rows.append(("To claim", "; ".join(waiting)))
+    rewarded = part.get("meta_reward_claimed") is True
+    if counted is not None and needed is not None:
+        rows.append(("The reward", "claimed" if rewarded else
+                     f"{min(counted, needed)} of {needed} objectives counted, not claimed yet"))
+    return Part(title, f"{len(objectives) - len(left)} of {len(objectives)} done", not left, tuple(rows))
 
 
 # ── today: what is done today and this week (plans/21, A3) ──────────────────
@@ -1694,13 +1737,22 @@ def _resets(now: datetime) -> str:
             f"{week:%A} {week.day} {week:%B} at {_time_of(week)}.")
 
 
-def _daily_lines(title: str, verb: str, done, every, drop: str = "") -> list[str]:
+def _reset_times(now: datetime) -> list[tuple[str, datetime]]:
+    """The same, for a card, which shows them in each reader's own time."""
+    daily = (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return [("The day resets", daily), ("the week", _next_weekly(now))]
+
+
+def _daily_lines(title: str, verb: str, done, every, drop: str = "", ledger: Ledger | None = None) -> list[str]:
     """One list of the day's (world bosses, chests or crafts): those done,
     named, and of the public list `every`, those still to do; without it,
     those done alone."""
     done_ids = _ids_in(done)
     names = "; ".join(_id_name(i, drop) for i in done_ids)
     if every is None:
+        if ledger is not None:
+            ledger.parts.append(Part(title.removesuffix(" today"), f"{len(done_ids)} {verb}", None,
+                                     (("", names),) if names else ()))
         return [f"{title}: {len(done_ids)} {verb}" + (f": {names}." if names else ".")]
     listed = _ids_in(every)
     left = [i for i in listed if i not in set(done_ids)]
@@ -1710,10 +1762,13 @@ def _daily_lines(title: str, verb: str, done, every, drop: str = "") -> list[str
         shown = [_id_name(i, drop) for i in left[:LEFT_LISTED]]
         more = len(left) - len(shown)
         lines.append("Still to do: " + "; ".join(shown) + (f"; and {more} more" if more else "") + ".")
+    if ledger is not None:
+        ledger.parts.append(Part(title.removesuffix(" today"), f"{len(done_ids)} of {total} {verb}", not left,
+                                 (("Left", "; ".join(shown) + (f"; and {more} more" if more else "")),) if left else ()))
     return lines
 
 
-def _dungeon_lines(done, every) -> list[str]:
+def _dungeon_lines(done, every, ledger: Ledger | None = None) -> list[str]:
     """The dungeon paths done today, by dungeon, of every path there is."""
     done_ids = set(_ids_in(done))
     dungeons = [d for d in every or () if isinstance(d, dict) and isinstance(d.get("id"), str)]
@@ -1726,10 +1781,12 @@ def _dungeon_lines(done, every) -> list[str]:
             parts.append(f"{_id_name(d['id'])} ({', '.join(_id_name(p) for p in mine)})")
     parts += [_id_name(p) for p in sorted(done_ids - known)]
     of = f" of {len(known | done_ids)}" if known else ""
+    if ledger is not None:
+        ledger.parts.append(Part("Dungeon paths", f"{len(done_ids)}{of} done", None, (("", "; ".join(parts)),) if parts else ()))
     return [f"Dungeon paths today: {len(done_ids)}{of}" + (": " + "; ".join(parts) + "." if parts else ".")]
 
 
-def _raid_lines(done, every) -> list[str]:
+def _raid_lines(done, every, ledger: Ledger | None = None) -> list[str]:
     """This week's raid encounters (bosses and the checkpoints with loot of
     their own), wing by wing: all done, none done, or those left. Without
     the public list, those cleared, named."""
@@ -1745,14 +1802,23 @@ def _raid_lines(done, every) -> list[str]:
                 wings.append((wing["id"], bosses))
     if not wings:
         names = "; ".join(_id_name(i) for i in sorted(done_ids))
+        if ledger is not None:
+            ledger.parts.append(Part("Raid encounters", f"{len(done_ids)} cleared", None, (("", names),) if names else ()))
         return [f"Raid encounters this week: {len(done_ids)} cleared" + (f": {names}." if names else ".")]
     killed = sum(1 for _, bosses in wings for b in bosses if b in done_ids)
     lines = [f"Raid encounters this week: {killed} of {sum(len(bosses) for _, bosses in wings)} cleared."]
+    rows = []
     for wing, bosses in wings:
         left = [b for b in bosses if b not in done_ids]
         state = "all done" if not left else "none done" if len(left) == len(bosses) else \
             "left: " + ", ".join(_id_name(b) for b in left)
         lines.append(f"- {_id_name(wing)}: {state}")
+        if left:
+            rows.append((_id_name(wing), state))
+    if ledger is not None:
+        every_one = sum(len(bosses) for _, bosses in wings)
+        ledger.parts.append(Part("Raid encounters", f"{killed} of {every_one} cleared", not rows,
+                                 tuple(rows) if killed else ()))
     return lines
 
 
@@ -1805,7 +1871,7 @@ def _last_save(key: str, taken) -> datetime | None:
 _DAILY_PARTS = frozenset({"worldbosses", "mapchests", "dailycrafting", "dungeons"})
 
 
-def _today(key: str, taken, granted: frozenset) -> str:
+def _today(key: str, taken, granted: frozenset, ledger: Ledger | None = None) -> str:
     """What the account has done today and this week, each place read apart
     (_Reads): one ArenaNet can't show is said, and the rest stands. Only
     when it can show none is its first error raised. The lists update when
@@ -1831,24 +1897,36 @@ def _today(key: str, taken, granted: frozenset) -> str:
     if old_day or old_week:
         what = "today or this week's raids" if old_day and old_week else "today" if old_day else "this week's raids"
         lines.append(_old_news(what, now, saved))
+    if ledger is not None:
+        ledger.seal, ledger.notes, ledger.resets = "diary", lines[1:], _reset_times(now)
+        ledger.foot = "As of the game's last save: up to an hour old."
     if isinstance(got.get("worldbosses"), list):
-        lines += _daily_lines("World bosses today", "killed", got["worldbosses"], _public_list("/v2/worldbosses"))
+        lines += _daily_lines("World bosses today", "killed", got["worldbosses"], _public_list("/v2/worldbosses"),
+                              ledger=ledger)
     if isinstance(got.get("mapchests"), list):
         lines += _daily_lines("Hero's choice chests today", "opened", got["mapchests"],
-                              _public_list("/v2/mapchests"), drop="_heros_choice_chest")
+                              _public_list("/v2/mapchests"), drop="_heros_choice_chest", ledger=ledger)
     if isinstance(got.get("dailycrafting"), list):
         lines += _daily_lines("Time-gated crafts today", "made", got["dailycrafting"],
-                              _public_list("/v2/dailycrafting"))
+                              _public_list("/v2/dailycrafting"), ledger=ledger)
     if isinstance(got.get("dungeons"), list):
-        lines += _dungeon_lines(got["dungeons"], _public_list("/v2/dungeons", whole=True))
+        lines += _dungeon_lines(got["dungeons"], _public_list("/v2/dungeons", whole=True), ledger)
     if isinstance(got.get("raids"), list):
-        lines += _raid_lines(got["raids"], _public_list("/v2/raids", whole=True))
+        lines += _raid_lines(got["raids"], _public_list("/v2/raids", whole=True), ledger)
     if isinstance(got.get("listings"), list):
-        lines += _shop_lines(got["listings"])
+        shop = _shop_lines(got["listings"])
+        lines += shop
+        if ledger is not None:
+            ledger.parts.append(Part("The Wizard's Vault shop this season", "", None,
+                                     (("", shop[0].removeprefix("The Wizard's Vault shop this season: ")),)))
+    unread = len(lines)
     if reads.lacking:
         lines.append("Not shown: " + "; ".join(reads.lacking) + ".")
     if reads.failed:
         lines.append(f"ArenaNet couldn't show {_and(reads.failed)} just now.")
+    if ledger is not None:
+        ledger.notes += lines[unread:]
+        ledger.title = "Today and this week"
     return "\n".join(lines)
 
 
@@ -2074,14 +2152,15 @@ class PrivateAnswer(Exception):
 
 def account(user_id: str, config, what: str, character: str = "", kind: str | None = None, *,
             called: str = "gw2_account", shared: bool = False, slots: str | list[str] | None = None,
-            to_show: list[str] | None = None) -> str:
+            to_show: list[str] | None = None, ledger: Ledger | None = None) -> str:
     """One part of the account (_SECTIONS), for gw2_account and /gw2's
     commands. `shared`: for others to see too, so equipment and bags raise
     PrivateAnswer rather than list the characters. `slots`: for equipment,
     which slots (_slots_asked), and with no `character`, them on every
     character; with neither, every character's equipment templates.
     `to_show`: for characters and equipment not `shared`, gets the answer
-    as it would be if they were; left empty where there would be none."""
+    as it would be if they were; left empty where there would be none.
+    `ledger`: for vault and today, gets what their card shows."""
     needs = _SECTIONS[what]
     wanted = _slots_asked(slots) if what == "equipment" else None
     every = what in ("equipment", "bags") and not _tidy(character, 40)
@@ -2110,9 +2189,9 @@ def account(user_id: str, config, what: str, character: str = "", kind: str | No
             return _equipment(key, character, taken, shared, wanted, kept if isinstance(kept, list) else None,
                               most or EVERY_CHARACTER_MAX_CHARS, to_show)
         if what == "vault":
-            return _vault(key, taken)
+            return _vault(key, taken, ledger)
         if what == "today":
-            return _today(key, taken, granted)
+            return _today(key, taken, granted, ledger)
         if what == "progress":
             return _progress(key, taken)
         if what == "bags":
@@ -3265,7 +3344,7 @@ def _into(pool: dict, key, count) -> None:
 
 
 def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = None, before: str = "",
-               told: str = "", beneath: list[str] | None = None) -> str:
+               told: str = "", beneath: list[str] | None = None, ledger: Ledger | None = None) -> str:
     """How far the account is from `tree`'s target: what it holds of every
     item in the tree, outside the legendary armory and gear slots (an
     armory copy is never an ingredient), and in its wallet, netted
@@ -3276,7 +3355,8 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
     A set (`title`): a piece held, or in the armory, is done, and the rest
     are planned together. `before`, a line said first (JUST_RUN); `told`,
     one said before a plan alone (BENEATH). `beneath`, if given, gets the
-    plan as the person is to see it: without those two."""
+    plan as the person is to see it: without those two. `ledger`, if given,
+    gets what the plan's card shows."""
     first = [before] if before else []
     keys = set(tree.order)
     ids = {i for kind, i in keys if kind == "Item"}
@@ -3378,7 +3458,45 @@ def _legendary(reads: _Reads, forge: gw2_forge.Forge, tree, title: str | None = 
     if beneath is not None:
         # A plan cut to fit keeps its first lines, those said before it too.
         beneath.append(said.removeprefix("".join(f"{line}\n" for line in head)))
+    if ledger is not None:
+        _plan_ledger(ledger, forge, tree, plan, done, title or name, notes=reads.unread(), costs=costs, foot=after[-1])
+        if owned:
+            ledger.notes.insert(0, f"Your legendary armory holds {owned} of {most} already.")
     return said
+
+
+NEAREST = 5             # of what is still to get, on a legendary's card
+
+
+def _plan_ledger(ledger: Ledger, forge, tree, plan, done: list[str], title: str, *, notes: list[str],
+                 costs: list[str], foot: str) -> None:
+    """What a legendary's card shows of its plan: what it is made of and which
+    of that is in hand, a set's pieces for a set; and, of all that is still to
+    get, what is nearest."""
+    def begun(key, seen: set) -> bool:
+        if key in seen:
+            return False
+        seen.add(key)
+        return plan.took.get(key, 0) > 0 or any(begun(part, seen) for part, _ in tree.needs.get(key, ()))
+
+    def step(key, count) -> Step:
+        name = _part(forge, key)
+        return Step(name if count == 1 else f"{_many(key, count)} {name}", plan.left(key) <= 0, begun(key, set()))
+    if done or tree.others:
+        ledger.called = "pieces"
+        ledger.steps = [Step(name.rsplit(" (", 1)[0], True, True) for name in done] + [step(k, 1) for k in tree.roots]
+    else:
+        ledger.steps = [step(k, count) for k, count in tree.needs.get(tree.root, ())]
+    short = sorted((k for k in tree.order if k not in tree.recipes and plan.left(k) > 0),
+                   key=lambda k: (-plan.took.get(k, 0) / plan.wanted[k], _part(forge, k)))
+    more = len(short) - NEAREST
+    if short:
+        ledger.parts.append(Part("Nearest to done" if more > 0 else "Still to get", f"and {more} more after these" if more > 0 else "",
+                                 None, tuple((f"{_many(k, plan.took.get(k, 0))} of {'about ' if k in plan.rough else ''}"
+                                              f"{_many(k, plan.wanted[k])}", _part(forge, k)) for k in short[:NEAREST])))
+    ledger.parts += [Part("", lines=(("", cost),)) for cost in costs]
+    ledger.seal, ledger.notes, ledger.foot = "laurel", notes, foot
+    ledger.title = title[:1].upper() + title[1:]
 
 
 # Said by gw2_goal and /gw2 goal.
@@ -3427,7 +3545,7 @@ def _noted_legendary(config) -> tuple[str, str | None] | None:
 
 
 def legendary(user_id: str, config, name: str | None, weight: str | None = None, *,
-              called: str = "gw2_legendary") -> str:
+              called: str = "gw2_legendary", ledger: Ledger | None = None) -> str:
     """How far one is from a legendary, or an armor set of `weight`, for
     gw2_legendary and /gw2 legendary: with no name, the one the person just
     ran /gw2 legendary for (_noted_legendary), else the goal saved
@@ -3469,7 +3587,7 @@ def legendary(user_id: str, config, name: str | None, weight: str | None = None,
         shown = getattr(_flags(config), "gw2_beneath", None) if called == "gw2_legendary" else None
         kept = shown if isinstance(shown, list) else None
         return _legendary(_Reads(key, granted, taken), found.forge, found.tree, found.title,
-                          before[0] if before else "", BENEATH if kept is not None else "", kept)
+                          before[0] if before else "", BENEATH if kept is not None else "", kept, ledger)
 
     return _answer(user_id, config, called, ("inventories",), work, first=first, most=LEGENDARY_MAX_CHARS)
 

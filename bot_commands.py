@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import dataclasses
 import hashlib
 import hmac
 import io
@@ -21,6 +22,8 @@ from bot_adapters import fritz_error, run_blocking, split_into_chunks, why_not
 from cards import draw_cards, get_remaining_card_number, reload_deck
 from document_engine import query_documents
 import discord_answers
+import discord_cards
+import discord_ledgers
 import discord_reading
 import discord_status
 import discord_turns
@@ -50,6 +53,7 @@ import identity_store
 from mister_fritz import ask_stuff, relay_tool_on
 from observability import METRICS, audit_log, get_health_snapshot
 import gw2_client
+import gw2_ledgers
 import gw2_store
 import gw2_tools
 import image_guard
@@ -577,6 +581,61 @@ class _GW2Show(_GW2Under):
         whose = f"**{relay_format.inert(interaction.user.display_name)}** shows this, from {linked(f'`{self.called}`')}:\n"
         if not await _gw2_send(interaction, self.to_show, True, head=whose):
             await _gw2_say(interaction, _GW2_NOT_SHOWN)
+
+
+class _GW2Card(discord_cards.Up):
+    """A /gw2 answer as a card (plan 28, F28), `said` its words. A `long` one
+    has *The whole plan* beneath it, and one for the person alone in a server
+    *Show everyone*."""
+    CALLED = "discord_commands.gw2.card"
+
+    def __init__(self, card: discord_cards.Card, interaction: discord.Interaction, called: str, said: str, *,
+                 share: bool, long: bool):
+        super().__init__(card, None if share else interaction.user.id, ephemeral=not share)
+        self.called, self.said, self.long = called, said, long
+        self.to_show = not share and interaction.guild_id is not None
+
+    def rows(self) -> list[list[discord.ui.Item]]:
+        row = [discord_cards.Press("The whole plan", self.whole)] if self.long else []
+        if self.to_show:
+            row.append(discord_cards.Press("Show everyone", self.show))
+        return [row] if row else []
+
+    async def whole(self, interaction: discord.Interaction) -> None:
+        await _gw2_send(interaction, self.said, False)
+
+    async def show(self, interaction: discord.Interaction) -> None:
+        if not self.to_show:            # pressed twice at once: it is shown once
+            return
+        self.to_show = False
+        METRICS.increment("discord_commands.gw2.shown")
+        await self.change(interaction)
+        whose = f"**{relay_format.inert(interaction.user.display_name)}** shows this, from {linked(f'`{self.called}`')}."
+        try:
+            await discord_cards.Up(dataclasses.replace(self.card, parts=(whose, *self.card.parts))).put_up(interaction)
+        except Exception as e:
+            logger.warning("could not show a /gw2 card: %s", type(e).__name__)
+            await _gw2_say(interaction, _GW2_NOT_SHOWN)
+
+
+def _gw2_ledger(ask):
+    """What _data runs for an answer with a card: `ask`, which fills the ledger
+    it is given beside its words."""
+    def run(user: str):
+        ledger = gw2_ledgers.Ledger()
+        said = ask(user, ledger)
+        try:
+            return said, said, discord_ledgers.card(ledger, _gw2_card_safe) if ledger.title else None
+        except Exception as e:
+            logger.warning("could not make a /gw2 card, so its words go up: %s", type(e).__name__)
+            return said, said, None
+    return run
+
+
+def _gw2_card_safe(text: str) -> str:
+    """As _gw2_made_safe, and an address in it is none: a card in words has
+    its preview shown."""
+    return _gw2_made_safe(text).replace("://", ":\u200b//")
 
 
 class _GW2Pick(_GW2Under):
@@ -2657,7 +2716,8 @@ class GW2Commands(commands.Cog):
         server, where there is something to show: all of it, or the second
         of the two `run` returns. Where there isn't, `look` puts their
         characters there, to look at one: the press for that is answered
-        before it comes here, so nothing is deferred for it."""
+        before it comes here, so nothing is deferred for it. A third that it
+        returns is the card to show it on (_gw2_ledger)."""
         METRICS.increment(f"discord_commands.gw2.{called}")
         if any(fritz_utils.secret_shaped(text) for text in typed if text):
             await _gw2_say(interaction, linked(fritz_utils.with_gw2_pointer(fritz_utils.PASTED_KEY_REPLY)))
@@ -2674,11 +2734,12 @@ class GW2Commands(commands.Cog):
         try:
             if not interaction.response.is_done():
                 await interaction.response.defer(ephemeral=not share, thinking=True)
-            to_show = ""
+            to_show, card = "", None
             async with self._gw2_slots:      # waits on the event loop, not on a pool thread
                 try:
                     said = await run_blocking(run, row.user_id)
-                    said, to_show = said if isinstance(said, tuple) else (said, said)
+                    said, to_show, *card = said if isinstance(said, tuple) else (said, said)
+                    card = card[0] if card else None
                     if gw2_tools.no_answer(said):
                         to_show, look = "", None
                 except gw2_tools.PrivateAnswer as e:
@@ -2696,6 +2757,13 @@ class GW2Commands(commands.Cog):
                     logger.warning("/gw2 %s failed: %s", called, type(e).__name__)
                     said, look = _GW2_FAILED, None
             under = None
+            if card is not None:
+                try:
+                    await _GW2Card(card, interaction, f"/gw2 {called}", said, share=share,
+                                   long=called == "legendary").put_up(interaction)
+                except Exception as e:
+                    logger.warning("could not deliver a /gw2 card: %s", type(e).__name__)
+                return
             if to_show and not share and interaction.guild_id is not None:
                 under = _GW2Show(interaction.user.id, f"/gw2 {called}", to_show)
             elif look is not None and not to_show and not share:
@@ -2795,14 +2863,16 @@ class GW2Commands(commands.Cog):
     @app_commands.describe(share=_GW2_SHARE)
     async def gw2_vault(self, interaction: discord.Interaction, share: bool = False):
         await self._data(interaction, share, "vault",
-                         lambda user: gw2_tools.account(user, None, "vault", called="/gw2 vault"))
+                         _gw2_ledger(lambda user, ledger: gw2_tools.account(user, None, "vault", called="/gw2 vault",
+                                                                            ledger=ledger)))
 
     @gw2.command(name="today",
                  description="What you have done today and this week: world bosses, chests, crafts, raids, the shop")
     @app_commands.describe(share=_GW2_SHARE)
     async def gw2_today(self, interaction: discord.Interaction, share: bool = False):
         await self._data(interaction, share, "today",
-                         lambda user: gw2_tools.account(user, None, "today", called="/gw2 today"))
+                         _gw2_ledger(lambda user, ledger: gw2_tools.account(user, None, "today", called="/gw2 today",
+                                                                            ledger=ledger)))
 
     @gw2.command(name="unlocks", description="How much of a Guild Wars 2 collection you have unlocked")
     @app_commands.describe(kind="The collection; leave it out for every one", share=_GW2_SHARE)
@@ -2820,7 +2890,8 @@ class GW2Commands(commands.Cog):
     async def gw2_wallet(self, interaction: discord.Interaction,
                          currency: Optional[app_commands.Range[str, 1, 200]] = None, share: bool = False):
         await self._data(interaction, share, "wallet",
-                         lambda user: gw2_tools.wallet(user, None, currency or "", called="/gw2 wallet"), currency)
+                         _gw2_ledger(lambda user, ledger: gw2_tools.wallet(user, None, currency or "", called="/gw2 wallet",
+                                                                           ledger=ledger)), currency)
 
     @gw2.command(name="tradingpost", description="Your trading post: open orders, what you bought or sold, deliveries")
     @app_commands.describe(what="What to show", days="For bought or sold: only the last this many days (90 at most)",
@@ -2873,8 +2944,9 @@ class GW2Commands(commands.Cog):
                             weight: Optional[app_commands.Choice[str]] = None, share: bool = False):
         chosen = weight.value if weight is not None else None
         await self._data(interaction, share, "legendary",
-                         lambda user: gw2_tools.legendary(user, None, item, chosen, called="/gw2 legendary"), item,
-                         about=item, weight=chosen, goal=not item)
+                         _gw2_ledger(lambda user, ledger: gw2_tools.legendary(user, None, item, chosen,
+                                                                              called="/gw2 legendary", ledger=ledger)),
+                         item, about=item, weight=chosen, goal=not item)
 
     @gw2.command(name="achievements",
                  description="Your Guild Wars 2 achievements: one, a category, the nearest to done, or your points")

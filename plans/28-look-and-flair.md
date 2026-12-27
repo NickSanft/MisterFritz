@@ -533,6 +533,10 @@ send an empty notification today (Discord's issue 7854). Refusals and errors
 stay plain too. *Touches:* plan 23's "not taken" on Components V2, for answers
 somebody asked for. Streamed answers and relays stay as they are.
 
+> **Built 2026-12-27** (`discord_cards.py`). The view that changes a card on a
+> press, puts it up in words where it is refused, and takes the buttons away when
+> their time is up is in the kit too, as every card needs it.
+
 **F27 ◐ Reminders you can answer** (S-M). Under the words: *Done*, *In 10
 minutes*, *In an hour*, *Tomorrow at 9*. A press turns the message into one
 quiet line. The best value in this half. One-off reminders are already posted
@@ -563,6 +567,14 @@ and the five nearest things to get beneath it.
   Clearing the view, as now, would leave an empty message.
 - Pictures use the fonts in `admin_static/fonts`, which ship with him. About 60
   ms of CPU and 40 KB each, with nothing extra asked of ArenaNet.
+
+> **Built 2026-12-27** (`gw2_ledgers.py`, `discord_ledgers.py`,
+> `discord_pictures.py`). Where it differs from the text: `admin_static/fonts` is
+> empty in the repository, so his headline font has a copy in
+> `discord_art/fonts`. The five nearest are those with the largest share in hand.
+> *The whole plan* stands under a legendary's card and shows every line as
+> before, to whoever presses. Three seals are new: open, dice and cards. A plate
+> takes 26 ms and 59 KB.
 
 **F29 ◐ Library answers that name their source** (S). `/lore` ends with "From
 Boiler manual.pdf, page 14" and a button that shows you the passage. The lookup

@@ -53,6 +53,9 @@ STOCK = {
     "trunk": "🧳",
     "blade": "🗡️ 🛡️",
     "laurel": "🏆 🎯",
+    "open": "▫️",
+    "dice": "🎲",
+    "cards": "🃏",
 }
 _ANY_WIDTH = "\ufe0f"           # says that an emoji is one, and is left out as often as not
 _SEAL_OF = {one.rstrip(_ANY_WIDTH): seal for seal, stock in STOCK.items() for one in stock.split()}

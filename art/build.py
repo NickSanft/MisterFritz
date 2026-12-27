@@ -144,7 +144,7 @@ def tray():
 
 # --- What Discord shows -------------------------------------------------------
 
-INK, RIM, LILAC, GOLD, GREEN, RED = "#120d1f", "#7c5cf6", "#cfc3ff", "#e9b14c", "#34c795", "#f2567a"
+INK, RIM, LILAC, GOLD, GREEN, RED, DIM = "#120d1f", "#7c5cf6", "#cfc3ff", "#e9b14c", "#34c795", "#f2567a", "#8d7fbe"
 
 # His seals: what each carries, where that is drawn, and in what colour. Gold
 # is for what he makes and what is due; red is in the one that says no.
@@ -173,6 +173,9 @@ SEALS = {
     "trunk": ("ours", "trunk", LILAC),
     "blade": ("ours", "blade", GOLD),
     "laurel": ("ours", "laurel", GOLD),
+    "open": ("ours", "open", DIM),
+    "dice": ("ours", "dice", GOLD),
+    "cards": ("ours", "cards", LILAC),
 }
 SEAL_SIZE = 128
 _LINE = 2.9         # of the 24 a mark is across: under 2 it is gone at the 22 px of a line of text

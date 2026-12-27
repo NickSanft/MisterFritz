@@ -163,7 +163,7 @@ class TestPuttingThemUp(unittest.IsolatedAsyncioTestCase):
         with patch.object(Path, "read_text", return_value=numbers):
             await self.login()
         self.assertEqual([call.args[1] for call in self.client.http.create_application_emoji.await_args_list], ["bell_3"])
-        self.assertEqual(self.there["bell"], "<:bell_3:5024>")
+        self.assertEqual(self.there["bell"], f"<:bell_3:{5000 + len(STOCK)}>")
         self.assertIn("bell", self.kept)
 
     async def test_discord_wont(self):

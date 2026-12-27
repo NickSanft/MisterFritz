@@ -7,10 +7,13 @@ from unittest.mock import MagicMock, patch
 import discord
 from discord.components import _component_factory
 
+import bot_commands
 import discord_answers
 import discord_cards
 import discord_seals
 from discord_cards import Card, Choose, Picture, Press, Up
+from gw2_ledgers import Step
+from stand_ins import as_synced
 from test_discord_answers import DiscordCase, _within
 
 V2 = discord.MessageFlags(components_v2=True).value
@@ -185,6 +188,68 @@ class TestInWords(CardCase):
             up = await self.up()
         await up._view.on_timeout()
         self.assertEqual((self.requests[-1], self.sent["components"], "content" in self.sent), ("PATCH @original", [], False))
+
+
+class TestAGuildWars2Card(CardCase):
+    """Its two buttons (bot_commands._GW2Card)."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.gw2 = self.bot.get_cog("GW2Commands")
+        for target, name, value in ((bot_commands, "_gw2_gate", lambda _: (MagicMock(user_id="discord-7", rev=1), None)),
+                                    (bot_commands.gw2_tools, "note_asked", MagicMock()),
+                                    (bot_commands.gw2_tools, "legendary", self.legendary)):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    @staticmethod
+    def legendary(*_, ledger, **__):
+        ledger.title, ledger.seal = "Twilight", "laurel"
+        ledger.steps = [Step("Dusk", True), Step("Gift of Mastery", False)]
+        return "What Twilight takes:\n- 77 Mystic *Clover*"
+
+    async def ask(self, share=False, server=True):
+        await self.gw2.gw2_legendary.callback(self.gw2, self.interaction(server=server), item="twilight", share=share)
+
+    async def test_the_whole_plan(self):
+        await self.ask()
+        whole, show = self.to_press()
+        self.assertEqual((whole["label"], show["label"]), ("The whole plan", "Show everyone"))
+        self.assertEqual((self.requests, self.screen[0]["files"]), (["POST callback", "PATCH @original"], ["plate.png"]))
+        await self.press(whole)
+        self.assertEqual(self.requests[2:], ["POST callback", "POST t"])
+        self.assertEqual(self.screen[-1], self.shown("What Twilight takes:\n\\- 77 Mystic \\*Clover\\*", alone=True))
+        await self.press(whole, who="8")
+        self.assertIn(Up.NOT_YOURS, self.screen[-1]["says"])
+
+    async def test_show_everyone(self):
+        discord_answers.learn(as_synced(self.bot))
+        await self.ask()
+        _, show = self.to_press()
+        await self.press(show, times=2)
+        self.assertEqual(sorted(self.requests[2:]), ["PATCH @original", "POST callback", "POST callback", "POST t"], "once")
+        self.assertEqual([one["label"] for one in self.to_press(self.under[self.requests.index("PATCH @original", 2)])],
+                         ["The whole plan"])
+        shown = self.under[self.requests.index("POST t")]
+        self.assertEqual((self.screen[-1], self.to_press(shown)), (self.shown(None, files=["plate.png"]), []))
+        self.assertRegex(self.says(shown)[1], r"^\*\*Sam .*\*\* shows this, from </gw2 legendary:\d+>\.$")
+
+    async def test_shown_already_or_nobody_to_show(self):
+        await self.ask(share=True)
+        [whole] = self.to_press()
+        await self.press(whole, who="8")
+        self.assertIn("Clover", self.screen[-1]["says"], "whoever sees it may see all of it")
+        self.assertTrue(self.screen[-1]["alone"])
+        await self.ask(server=False)
+        self.assertEqual([one["label"] for one in self.to_press()], ["The whole plan"])
+
+    async def test_it_could_not_be_shown(self):
+        await self.ask()
+        self.refuses += [None, None, _no(403)]
+        with self.assertLogs("bot_commands", "WARNING"):
+            await self.press(self.to_press()[1])
+        self.assertEqual(self.screen[-1], self.shown(bot_commands._GW2_NOT_SHOWN, alone=True))
 
 
 class TestReadAgain(unittest.TestCase):
