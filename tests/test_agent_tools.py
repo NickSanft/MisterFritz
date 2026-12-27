@@ -555,6 +555,13 @@ class TestTheOneShotReminderBelongsToWhoeverAskedForIt(unittest.TestCase):
             self.assertIn("nothing in it to say", self._tool().invoke({"delay_minutes": 10, "message": nothing}))
             self.manager.schedule_once.assert_not_called()
 
+    def test_he_is_told_that_it_comes_once_and_what_repeats(self):
+        """"Every Monday" got one, and he said it was seen to (plan 27)."""
+        said = " ".join(self._tool().description.split())
+        for told in ("It comes once.", "they have the command /schedule add", "never say that you have set one",
+                     'Never say you will remind them unless it has answered "Scheduled".'):
+            self.assertIn(told, said)
+
     def test_he_is_told_that_his_words_are_posted_as_they_are(self):
         self.assertIn("nothing is looked up or worked out then", self._tool().description)
 

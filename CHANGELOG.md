@@ -123,6 +123,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   - `chat_upload_image` returns `width`, `height` and `format` alongside the URL, read off the sniffed bytes rather than anything the client asserted, and sent images render as the framed card with a `1440×900 · PNG` caption.
 
 ### Fixed
+- **Asked for a reminder that repeats, he says how to make one.** On Discord he could set one that comes once and tell you that every Monday was seen to. Now he knows that it comes once, and sends you to `/schedule add` for one that repeats.
 - **A desk on another PC has its reminders.** One that reached him by `COMPANION_BIND` could set none, and one set elsewhere that it had shown came back each time the desktop app started. Now it is as a desk on his own PC.
 - **He sees that a command failed.** Of a test run or a build that wrote more than 10,000 characters he was given the start alone, without its errors or its exit code, and could tell you that all was well. Now how it ended comes first, and of long output he has the start and the end.
 - **npm works on Windows.** `npm` and `npx` are batch files there, and he said that they weren't installed. Now he runs them, and gives them nothing that Windows' command line would take for a command of its own: `npm.cmd run x&whoami` ran `whoami` too. An `npm.cmd` in the workspace is no longer the one that runs. Where there is no `dir` or `type`, he is told which of his tools does the same.

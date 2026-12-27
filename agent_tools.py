@@ -846,8 +846,7 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
         """Schedule a one-time message to be sent in the current Discord channel, at a time or after a delay.
         Use this when the user asks you to remind them of something, or to say something later.
         message: what you will say to them then, whole and in your own words ("It is time to stretch
-        your legs."). It is posted just as you write it: nothing is looked up or worked out then. For
-        something to be done or looked up at a time, they have /schedule add, which repeats: say so.
+        your legs."). It is posted just as you write it: nothing is looked up or worked out then.
         Give one of these two, whichever they said, and never work out the one from the other:
         delay_minutes: how long from now, in minutes: 30 for "in half an hour".
         at: a time on their clock, "15:00" or "3:00 PM", never "3:00" alone, for the next time it is that.
@@ -856,8 +855,12 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
         they gave no such name.
         timezone_name: only if they named another place's clock ("3 PM Paris time"): "Europe/Paris", with
         at as they said it.
+        It comes once. For one that repeats ("every Monday"), or for something to be done or looked up
+        at a time, they have the command /schedule add, which offers times to choose from: say so, and
+        never say that you have set one.
         The answer gives the time as <t:...> tags. Tell them the time with those, copied exactly:
-        Discord shows each reader the day and time where they are."""
+        Discord shows each reader the day and time where they are. Never say you will remind them
+        unless it has answered "Scheduled"."""
         refused = _no_reminder(user_id, config, GW2_NO_REMINDER)
         if refused:
             return refused
