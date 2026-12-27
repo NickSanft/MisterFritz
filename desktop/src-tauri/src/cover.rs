@@ -179,6 +179,24 @@ pub fn decide(covered: bool, parked: bool, cover_parked: bool, arranging: bool) 
     }
 }
 
+/// The watch's looks at whether he is covered, one after another: covered at
+/// once, clear only at the second clear look running. A menu that no window
+/// owns, or one just closing, uncovers an app's middle for a moment, and he
+/// would come up over the film.
+#[derive(Default)]
+pub struct Looks {
+    covered: bool,
+}
+
+impl Looks {
+    /// What this look is to be acted on as, or `None` for not at all: not
+    /// even as covered, or a Show of the owner's since would be undone.
+    pub fn look(&mut self, covered: bool) -> Option<bool> {
+        let before = std::mem::replace(&mut self.covered, covered);
+        (covered || !before).then_some(covered)
+    }
+}
+
 /// What Windows asks his quiet for at this look, `state` and `front` being
 /// what the watch has just heard. A focus session is asked for only while the
 /// owner has him heed Windows.
@@ -201,6 +219,7 @@ pub fn start(app: AppHandle) {
             let mut settled = crate::quiet::Settled::default();
             crate::quiet::heard(&app, settled.look(crate::quiet::there(locked, state), asks_quiet(state, front)));
             let mut idle = Idle::new(Instant::now());
+            let mut looks = Looks::default();
             loop {
                 thread::sleep(EVERY);
                 // Each tick, whatever Fritz is doing, for the prompt's gate
@@ -233,9 +252,12 @@ pub fn start(app: AppHandle) {
                     bottom: r.y.saturating_add(i32::try_from(r.height).unwrap_or(0)),
                 };
                 let covering = covered_by(locked, || windows_ext::covering_app(at));
+                let Some(covered) = looks.look(covering.is_some()) else {
+                    continue;
+                };
                 // Decided under the shell's park lock, against the state as it
                 // is then, not as it was when this tick began.
-                match crate::overlay_windows::set_covered(&app, covering.is_some()) {
+                match crate::overlay_windows::set_covered(&app, covered) {
                     Some(true) => {
                         crate::tour_host::stop(&app, crate::tour::Stop::Fullscreen);
                         let by = covering.as_deref().unwrap_or("?");
@@ -257,7 +279,26 @@ pub fn start(app: AppHandle) {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use super::{away, busy, busy_now, covered_by, decide, fullscreen, lock_now, locked, remember, remember_away, Idle, AWAY_AFTER};
+    use super::{away, busy, busy_now, covered_by, decide, fullscreen, lock_now, locked, remember, remember_away, Idle, Looks, AWAY_AFTER};
+
+    /// Covered is acted on at once, clear at the second look running, and the
+    /// first clear one not at all.
+    #[test]
+    fn he_is_clear_only_at_the_second_clear_look() {
+        let mut looks = Looks::default();
+        assert_eq!(looks.look(false), Some(false), "never covered: clear");
+        assert_eq!(looks.look(true), Some(true));
+        assert_eq!(looks.look(true), Some(true));
+        assert_eq!(looks.look(false), None, "a menu over its middle, perhaps");
+        assert_eq!(looks.look(true), Some(true));
+        assert_eq!(looks.look(false), None);
+        assert_eq!(looks.look(false), Some(false));
+        assert_eq!(looks.look(false), Some(false));
+        let src = include_str!("cover.rs").replace("\r\n", "\n");
+        let watch = &src[src.find("pub fn start(").unwrap()..src.find("#[cfg(test)]").unwrap()];
+        assert!(watch.contains("let Some(covered) = looks.look(covering.is_some()) else {\n                    continue;"));
+        assert!(watch.contains("set_covered(&app, covered)"));
+    }
 
     /// Away once the last-input stamp has stood still a minute; back at its
     /// next change. A stamp Windows won't give changes nothing, and its

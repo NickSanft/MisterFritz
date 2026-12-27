@@ -553,21 +553,75 @@ pub fn fullscreen_foreground() -> Option<String> {
         if fg.0.is_null() {
             return None;
         }
-        let root = GetAncestor(fg, GA_ROOT);
-        let top = if root.0.is_null() { fg } else { root };
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(top, Some(&raw mut pid));
-        if pid == 0 || pid == std::process::id() {
-            return None;
-        }
-        let class = class_name(top);
-        if is_shell_class(&class) {
-            return None;
-        }
-        let mut w = RECT::default();
-        GetWindowRect(top, &raw mut w).ok()?;
         let all: Vec<Bounds> = monitors().into_iter().map(|(m, _)| m).collect();
-        fullscreen_among(Bounds::of(w), framed_maximized(top), &all).then(|| format!("{class} (pid {pid})"))
+        fullscreen_behind(fg, std::process::id(), |w, framed| fullscreen_among(w, framed, &all))
+    }
+}
+
+/// The windows `hit` may be part of, the likeliest first: its own top-level
+/// window, then the one that owns that (a dialog's, a tool window's), then
+/// the one whose menu is open on its thread. A menu is a window of its own
+/// that nothing owns, and Windows names its owner only so.
+///
+/// # Safety
+/// `hit` may be stale, which only makes the queries fail.
+unsafe fn belongs_to(hit: HWND) -> Vec<HWND> {
+    // SAFETY: plain queries on window handles, and an out-struct whose size
+    // is set, as the call asks.
+    unsafe {
+        let mut found = Vec::new();
+        let mut add = |h: HWND| {
+            if !h.0.is_null() && !found.contains(&h) {
+                found.push(h);
+            }
+        };
+        let root = GetAncestor(hit, GA_ROOT);
+        add(if root.0.is_null() { hit } else { root });
+        add(GetAncestor(hit, GA_ROOTOWNER));
+        let mut gui = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        let thread = GetWindowThreadProcessId(hit, None);
+        // Thread 0 would be the one in front, whichever that is.
+        if thread != 0 && GetGUIThreadInfo(thread, &raw mut gui).is_ok() && !gui.hwndMenuOwner.0.is_null() {
+            add(GetAncestor(gui.hwndMenuOwner, GA_ROOT));
+            add(GetAncestor(gui.hwndMenuOwner, GA_ROOTOWNER));
+        }
+        found
+    }
+}
+
+/// The fullscreen window `hit` is, or belongs to ([`belongs_to`]), named for
+/// the log: one that `takes` (its bounds, and whether it is merely maximised
+/// with a frame) says takes a monitor over. A menu or a dialog of a
+/// fullscreen app's is that app still, though it covers little itself. Never
+/// a window of process `us`, nor the shell's: the desktop fills its monitor
+/// too, and may own the dialog in front.
+///
+/// # Safety
+/// `hit` may be stale, which only makes the queries fail.
+unsafe fn fullscreen_behind(hit: HWND, us: u32, takes: impl Fn(Bounds, bool) -> bool) -> Option<String> {
+    // SAFETY: plain queries on window handles.
+    unsafe {
+        for (i, top) in belongs_to(hit).into_iter().enumerate() {
+            let mut pid = 0u32;
+            GetWindowThreadProcessId(top, Some(&raw mut pid));
+            let class = class_name(top);
+            if pid == 0 || pid == us || is_shell_class(&class) {
+                // Ours, or the shell's: whatever is behind it isn't in front.
+                if i == 0 {
+                    return None;
+                }
+                continue;
+            }
+            // Many apps' windows are owned by one that never shows.
+            if i > 0 && !IsWindowVisible(top).as_bool() {
+                continue;
+            }
+            let mut w = RECT::default();
+            if GetWindowRect(top, &raw mut w).is_ok() && takes(Bounds::of(w), framed_maximized(top)) {
+                return Some(format!("{class} (pid {pid})"));
+            }
+        }
+        None
     }
 }
 
@@ -722,7 +776,8 @@ pub fn touching(at: Bounds, monitors: &[Bounds]) -> Vec<Bounds> {
 /// windows). Fritz is always on top, so a sliver of him over a fullscreen
 /// game is a sliver drawn over the game. Each monitor is tested at its
 /// centre, so it holds whichever window has the focus: a fullscreen game
-/// keeps Fritz parked while you look at another monitor.
+/// keeps Fritz parked while you look at another monitor. A menu or a dialog
+/// of the app's at that point is the app still ([`fullscreen_behind`]).
 pub fn covering_app(at: Bounds) -> Option<String> {
     let all: Vec<Bounds> = monitors().into_iter().map(|(m, _)| m).collect();
     touching(at, &all).into_iter().find_map(covered_monitor)
@@ -738,6 +793,11 @@ pub fn fullscreen_over(m: Bounds) -> bool {
 /// windows (Fritz is click-through, so the point passes through him anyway)
 /// and the shell's never count.
 fn covered_monitor(m: Bounds) -> Option<String> {
+    covered_but_by(m, std::process::id())
+}
+
+/// [`covered_monitor`], with whose windows are ours said, for its test.
+fn covered_but_by(m: Bounds, us: u32) -> Option<String> {
     let centre = POINT {
         x: m.left + m.width() / 2,
         y: m.top + m.height() / 2,
@@ -749,20 +809,7 @@ fn covered_monitor(m: Bounds) -> Option<String> {
         if hit.0.is_null() {
             return None;
         }
-        let root = GetAncestor(hit, GA_ROOT);
-        let top = if root.0.is_null() { hit } else { root };
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(top, Some(&raw mut pid));
-        if pid == std::process::id() {
-            return None;
-        }
-        let class = class_name(top);
-        if is_shell_class(&class) {
-            return None;
-        }
-        let mut w = RECT::default();
-        let full = GetWindowRect(top, &raw mut w).is_ok() && fullscreen_on(Bounds::of(w), m, framed_maximized(top));
-        full.then(|| format!("{class} (pid {pid})"))
+        fullscreen_behind(hit, us, |w, framed| fullscreen_on(w, m, framed))
     }
 }
 
@@ -1634,12 +1681,126 @@ pub(crate) mod tests {
     fn both_fullscreen_tests_exempt_only_framed_maximised_windows() {
         let all = include_str!("windows_ext.rs").replace("\r\n", "\n");
         let src = &all[..all.find("#[cfg(test)]").unwrap()];
-        for name in ["pub fn fullscreen_foreground(", "fn covered_monitor("] {
+        let body = |name: &str| {
             let at = src.find(name).unwrap();
-            let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
-            assert!(body.contains("framed_maximized(top)"), "{name}");
-            assert!(!body.contains("IsZoomed"), "{name} reads IsZoomed only through framed_maximized");
+            &src[at..at + src[at..].find("\n}\n").unwrap()]
+        };
+        assert!(body("pub fn fullscreen_foreground(").contains("fullscreen_behind(fg, std::process::id(), |w, framed| fullscreen_among(w, framed, &all))"));
+        assert!(body("fn covered_monitor(").contains("covered_but_by(m, std::process::id())"));
+        assert!(body("fn covered_but_by(").contains("fullscreen_behind(hit, us, |w, framed| fullscreen_on(w, m, framed))"));
+        assert!(body("unsafe fn fullscreen_behind(").contains("takes(Bounds::of(w), framed_maximized(top))"));
+        assert_eq!(src.matches("IsZoomed(").count(), 1, "read only through framed_maximized");
+    }
+
+    /// A dialog is looked past to the window that owns it; one that nothing
+    /// owns is itself, once.
+    #[test]
+    fn a_dialog_belongs_to_the_window_that_owns_it() {
+        use super::belongs_to;
+        let app = Hidden::new(WINDOW_EX_STYLE(0));
+        let owned = |by: HWND| {
+            // SAFETY: a predefined class, owned by a window of ours.
+            let h = unsafe {
+                CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("owned"), WS_POPUP, 1, 2, 3, 4, Some(by), None, None, None)
+            };
+            Hidden(h.unwrap())
+        };
+        let dialog = owned(app.0);
+        let question = owned(dialog.0);
+        // SAFETY: windows of ours, and one that isn't.
+        unsafe {
+            assert_eq!(belongs_to(app.0), [app.0]);
+            assert_eq!(belongs_to(dialog.0), [dialog.0, app.0]);
+            assert_eq!(belongs_to(question.0), [question.0, app.0], "the last of a chain of owners");
+            assert!(belongs_to(HWND(std::ptr::null_mut())).is_empty());
         }
+    }
+
+    /// A fullscreen app with a menu or a dialog over its middle is a
+    /// fullscreen app still; the desktop with one isn't. On a desktop of the
+    /// test's own, which is never shown.
+    #[test]
+    #[ignore = "makes a desktop of its own to show windows on"]
+    fn a_menu_or_a_dialog_over_a_fullscreen_app_is_still_that_app() {
+        use super::covered_but_by;
+        use std::sync::mpsc;
+        use std::time::Duration;
+        use windows::core::PCWSTR;
+        use windows::Win32::UI::WindowsAndMessaging::{
+            AppendMenuW, CreatePopupMenu, EndMenu, KillTimer, SetTimer, ShowWindow, TrackPopupMenu as put_up_a_menu,
+            MF_STRING, SW_HIDE, SW_SHOWNOACTIVATE, TPM_RETURNCMD, WINDOW_STYLE, WS_VISIBLE,
+        };
+        // SS_NOTIFY: without it the mouse, and WindowFromPoint, see through
+        // a STATIC window.
+        const SEEN: WINDOW_STYLE = WINDOW_STYLE(0x100);
+        #[link(name = "user32")]
+        extern "system" {
+            fn CreateDesktopW(name: PCWSTR, device: *const u16, mode: *const u8, flags: u32, access: u32, sa: *const u8) -> isize;
+            fn SetThreadDesktop(desktop: isize) -> i32;
+        }
+        let m = monitors()[0].0;
+        let at = move || covered_but_by(m, 0);
+        let (tell, told) = mpsc::channel::<(&str, Option<String>)>();
+        std::thread::spawn(move || {
+            // SAFETY: a desktop of this test's own (GENERIC_ALL), for this
+            // thread, which has no window yet; the windows below are its
+            // own, and go with it.
+            unsafe {
+                let desktop = CreateDesktopW(w!("fritz-window-test"), std::ptr::null(), std::ptr::null(), 0, 0x1000_0000, std::ptr::null());
+                assert!(desktop != 0 && SetThreadDesktop(desktop) != 0, "a desktop to try it on");
+                let window = |b: Bounds, by: Option<HWND>| {
+                    CreateWindowExW(
+                        WS_EX_TOOLWINDOW, w!("STATIC"), w!("try"), WS_POPUP | WS_VISIBLE | SEEN,
+                        b.left, b.top, b.width(), b.height(), by, None, None, None,
+                    ).unwrap()
+                };
+                let middle = b(m.left + m.width() / 2 - 100, m.top + m.height() / 2 - 60, m.left + m.width() / 2 + 100, m.top + m.height() / 2 + 60);
+                let small = window(middle, None);
+                tell.send(("a small window", at())).unwrap();
+                let _ = ShowWindow(small, SW_HIDE);
+                let app = window(m, None);
+                tell.send(("the app", at())).unwrap();
+                let dialog = window(middle, Some(app));
+                tell.send(("its dialog", at())).unwrap();
+                let _ = ShowWindow(app, SW_HIDE);
+                tell.send(("its dialog, the app hidden", at())).unwrap();
+                let _ = ShowWindow(app, SW_SHOWNOACTIVATE);
+                let _ = ShowWindow(dialog, SW_HIDE);
+                // The menu runs a loop of its own on this thread, so a
+                // thread beside it, on this desktop, looks.
+                let menu = CreatePopupMenu().unwrap();
+                for _ in 0..12 {
+                    AppendMenuW(menu, MF_STRING, 1, w!("something to choose, as wide as may be")).unwrap();
+                }
+                let look = tell.clone();
+                let looker = std::thread::spawn(move || {
+                    assert!(SetThreadDesktop(desktop) != 0);
+                    std::thread::sleep(Duration::from_millis(700));
+                    look.send(("its menu", at())).unwrap();
+                });
+                unsafe extern "system" fn end(_: HWND, _: u32, _: usize, _: u32) {
+                    // SAFETY: ends this thread's own menu.
+                    let _ = unsafe { EndMenu() };
+                }
+                assert!(SetTimer(Some(app), 7, 1500, Some(end)) != 0);
+                let _ = put_up_a_menu(menu, TPM_RETURNCMD, middle.left, middle.top, None, app, None);
+                let _ = KillTimer(Some(app), 7);
+                looker.join().unwrap();
+            }
+        })
+        .join()
+        .unwrap();
+        let said: Vec<(&str, bool)> = told.iter().map(|(what, by)| (what, by.is_some())).collect();
+        assert_eq!(
+            said,
+            [
+                ("a small window", false),
+                ("the app", true),
+                ("its dialog", true),
+                ("its dialog, the app hidden", false),
+                ("its menu", true),
+            ]
+        );
     }
 
     /// The hop's cover test looks at the window in front before its walk,

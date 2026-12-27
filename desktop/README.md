@@ -1160,7 +1160,9 @@ bytes are that kind, is kept, eight to a reply at most
 (`src-tauri/src/pictures.rs`, plan 22, R33). With no motion, the bubble only fades in and out, and he
 doesn't glance or tilt. While he is hidden (the tray, the hotkey, or a
 fullscreen app on his monitor) the bubble waits, so a reply that came
-meanwhile is there to read when he is back.
+meanwhile is there to read when he is back. A menu or a dialog of that app's
+is part of it, and he comes back once it has been gone for a second
+([`cover.rs`](src-tauri/src/cover.rs)).
 
 His window is 340×640 the first time (shorter on a screen that hasn't the
 room), the top 28% kept clear for the bubble (he stands as tall as he did in
