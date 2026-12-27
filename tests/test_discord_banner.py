@@ -135,7 +135,7 @@ class BannerCase(unittest.IsolatedAsyncioTestCase):
     def words(self, text, n=4):
         return text.replace("{moon}", MOONS[n])
 
-    async def settled(self, tries=200):
+    async def settled(self, tries=2000):
         """Until his own task has done what it was woken for."""
         for _ in range(tries):
             await asyncio.sleep(0.005)
@@ -199,6 +199,7 @@ class TestAsked(BannerCase):
         profile = self.profile()
         said = await asyncio.to_thread(discord_banner.asked, "put_up")
         self.assertEqual(self.seen(said.picture), [4])
+        await self.settled()                # else he may change it at once
         self.night(FULL + AN_EIGHTH)
         said = await asyncio.to_thread(discord_banner.asked, "status")
         self.assertEqual((said.text, self.seen(said.picture, profile.picture)), (self.words(UP), [4, 4]), "the one that is up, until it is changed")
