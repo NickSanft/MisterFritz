@@ -618,6 +618,12 @@ It also replaces the model's `roll_dice` tool (`agent_tools.py:421`), so the two
 can't disagree. A drawn die appears for a natural 20 or a small roll, at 8 to 28
 ms each. Saved rolls and a chart of your luck come after.
 
+> **Built 2026-12-27** (`dice.py`, `discord_games.Rolls`): the parser throws as
+> it reads, and what it can't read it says, rolling nothing. A card holds ten
+> throws, and the next is on a new one. His tool takes the notation as one
+> string and gets the sums done; not tried on the real model yet. Saved rolls
+> and the chart aren't built.
+
 **F32 ◐ `/draw`, mended and dealt as a hand** (S for the mending, M with faces).
 First the fault with three Jokers, and decks kept in his database, with an
 expiry, so that a restart doesn't end a session. Then the hand as one picture,

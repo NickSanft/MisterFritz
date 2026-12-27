@@ -238,49 +238,18 @@ class TestSearchWebTool(unittest.TestCase):
 
 
 class TestRollDiceTool(unittest.TestCase):
-    def _invoke(self, num_dice: int, num_sides: int):
-        config = {"configurable": {}, "metadata": {"user_id": "testplayer"}}
-        return roll_dice.invoke({"num_dice": num_dice, "num_sides": num_sides}, config=config)
+    def test_it_is_what_roll_says(self):
+        """The same dice as /roll's (dice.py), added up for him."""
+        with patch.object(agent_tools.dice, "CHANCE") as chance:
+            chance.randint.side_effect = [4, 20, 5, 2, 9]
+            said = roll_dice.invoke({"roll": "1d20+7 adv; 1d8+4 fire; 2d10>=8"})
+        self.assertEqual(said, "2d20kh1 (4 (dropped), 20) + 7 = 27, a natural 20\nfire: 1d8 (5) + 4 = 9\n"
+                               "2d10>=8 (2 (dropped), 9) = 1 success")
 
-    def test_result_is_string(self):
-        self.assertIsInstance(self._invoke(1, 6), str)
-
-    def test_contains_user_id(self):
-        result = self._invoke(1, 6)
-        self.assertIn("testplayer", result)
-
-    def test_single_die_value_in_valid_range(self):
-        result = self._invoke(1, 6)
-        # Extract numbers from the list in the string e.g. "[4]"
-        numbers = re.findall(r"\d+", result.split("[")[-1].replace("]", ""))
-        for n in numbers:
-            self.assertGreaterEqual(int(n), 1)
-            self.assertLessEqual(int(n), 6)
-
-    def test_no_more_than_anybody_rolls(self):
-        """A million filled the context of whoever asked, and held up the rest."""
-        self.assertEqual(len(re.findall(r"\d+", self._invoke(100, 1_000_000).split("[")[-1])), 100)
-        for dice, sides in ((101, 6), (10**12, 6), (1, 1_000_001), (1, 10**30)):
-            with self.subTest(dice=dice), patch.object(agent_tools.random, "randint") as rolled, \
-                    self.assertRaisesRegex(ValueError, "at most 100 dice at once, of at most 1,000,000 sides"):
-                self._invoke(dice, sides)
-            rolled.assert_not_called()
-
-    def test_multiple_dice_produces_multiple_values(self):
-        result = self._invoke(3, 6)
-        # The list portion should contain 3 numbers
-        list_match = re.search(r"\[([^\]]+)\]", result)
-        self.assertIsNotNone(list_match)
-        values = [v.strip() for v in list_match.group(1).split(",")]
-        self.assertEqual(len(values), 3)
-
-    def test_zero_dice_raises(self):
-        with self.assertRaises(Exception):
-            self._invoke(0, 6)
-
-    def test_zero_sides_raises(self):
-        with self.assertRaises(Exception):
-            self._invoke(2, 0)
+    def test_what_can_t_be_rolled_is_said(self):
+        for roll in ("101d6", "1d1000001", "0d6", "2d0", "two dice"):
+            with self.subTest(roll), self.assertRaises(ValueError):
+                roll_dice.invoke({"roll": roll})
 
 
 class TestMemoryExtractionSkipGuard(unittest.TestCase):

@@ -20,9 +20,11 @@ from discord.ext import commands
 
 from bot_adapters import fritz_error, run_blocking, split_into_chunks, why_not
 from cards import draw_cards, get_remaining_card_number, reload_deck
+import dice
 import document_engine
 import discord_answers
 import discord_cards
+import discord_games
 import discord_ledgers
 import discord_reading
 import discord_status
@@ -1554,7 +1556,22 @@ class FritzCommands(commands.Cog):
                      "complete; that part is missing, not empty.")
         await say(interaction, note, file=attachment, ephemeral=True)
 
-    # ── Card game ─────────────────────────────────────────────────────────────
+    # ── Dice and cards ────────────────────────────────────────────────────────
+
+    @app_commands.command(name="roll", description="Roll dice: every one of them is shown")
+    @app_commands.rename(what="dice")
+    @app_commands.describe(what="For example 1d20+7 adv, 4d6kh3, 6d10>=8, or 2d6+3 fire; 1d4 cold. One d20, if you leave it out")
+    async def roll_slash(self, interaction: discord.Interaction, what: app_commands.Range[str, 1, 200] = "1d20"):
+        METRICS.increment("discord_commands.roll")
+        if fritz_utils.secret_shaped(what):
+            await _refuse_key(interaction)
+            return
+        try:
+            rolls = await asyncio.to_thread(discord_games.Rolls, what, interaction.user.id, _display(interaction))
+        except dice.Unreadable as e:
+            await interaction.response.send_message(str(e), ephemeral=True)
+            return
+        await rolls.put_up(interaction)
 
     @app_commands.command(name="draw", description="Draw cards from a deck")
     @app_commands.describe(num_cards="How many cards to draw (1-40)")

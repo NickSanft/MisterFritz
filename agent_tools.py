@@ -6,7 +6,6 @@ import itertools
 import json
 import logging
 import os
-import random
 import re
 import threading
 import uuid
@@ -20,6 +19,7 @@ from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import tool, BaseTool
 from PIL import Image, ImageOps
 
+import dice
 import document_engine
 import fritz_utils
 from file_tools import get_file_tools_description
@@ -439,33 +439,21 @@ def search_web(config: RunnableConfig, text_to_search: str):
         return results
 
 
-# As many as anybody rolls: a million took a quarter of a second, and their
-# numbers filled the context of whoever asked.
-DICE_MAX = 100
-SIDES_MAX = 1_000_000
-
-
 @tool(parse_docstring=True)
-def roll_dice(num_dice: int, num_sides: int, config: RunnableConfig):
+def roll_dice(roll: str):
     """
-    Rolls a specified number of dice, each with a specified number of sides.
+    Rolls dice, and adds them up. Whenever somebody wants dice rolled, or a
+    number drawn by chance, use this: never make up what a die shows.
 
     Args:
-    num_dice: The number of dice to roll, at most 100.
-    num_sides: The number of sides on each die.
-    config: The RunnableConfig.
+    roll: What to roll, in dice notation: "2d6", "1d20+7", "1d20+7 adv" (advantage) or "1d20 dis", "4d6kh3" (the
+        three highest), "6d10>=8" (how many are 8 or more), "4dF". Several, with ";" between them: "1d20+7; 1d8+4 fire".
 
     Returns:
-    list: A list containing the result of each die roll.
+    string: Every die that was thrown, and what each roll comes to. The sums are done: tell them as they are.
     """
     with time_tool("roll_dice"):
-        user_id = config.get("metadata").get("user_id")
-        if num_dice <= 0 or num_sides <= 0:
-            raise ValueError("Both number of dice and number of sides must be positive integers.")
-        if num_dice > DICE_MAX or num_sides > SIDES_MAX:
-            raise ValueError(f"I roll at most {DICE_MAX} dice at once, of at most {SIDES_MAX:,} sides each.")
-        rolls = [random.randint(1, num_sides) for _ in range(num_dice)]
-        return f"Here are the results: {user_id}. {rolls}"
+        return dice.in_words(dice.roll(roll))
 
 
 @tool(parse_docstring=True)

@@ -48,7 +48,7 @@ This repository holds both sides of him: the brain, in Python with LangChain and
 | Admin panel | Pages for you alone at `http://127.0.0.1:8001/`: what he keeps of each person, the schedules, the documents and how he is doing ([Admin panel](#admin-panel)) |
 | Google, read-only | He reads your Gmail, Drive and Google Calendar when you ask, on your own conversations and nobody else's. Off by default ([Google](#google-read-only-yours-alone)) |
 | Telegram | `main_telegram.py` answers typed and voice messages there, with the same brain. Opt-in, from this repository |
-| Cards and dice | Built-in deck system with success/failure mechanics for tabletop-style play, and he rolls dice when asked |
+| Cards and dice | Built-in deck system with success/failure mechanics for tabletop-style play, and dice, by `/roll` or when asked |
 | Observability | Prometheus metrics on `:8000/metrics`, health on `:8000/health`, and Prometheus and Grafana beside him in Docker Compose |
 | Canary deployment | Argo Rollouts canary steps with Prometheus-based promotion gates |
 | Local DevOps sim | Canary rollout simulation via Docker Compose — weighted routing, Prometheus gates, auto-rollback, against a mock service rather than the real image |
@@ -65,6 +65,7 @@ This repository holds both sides of him: the brain, in Python with LangChain and
 | `/gen <prompt>` | Generate an image from a text description. A plainly adult one he declines |
 | `/voice <message>` | He answers aloud: in the voice channel you are in, which he joins for it, or else in a voice message |
 | `/join` / `/leave` | Join the voice channel you are in, or leave it. When he can't, he says why. While he is there, what you ask him in that channel's own chat, by a mention or a reply, he answers aloud in the channel as well. He leaves by himself once only bots are left there, or after five minutes with nothing to say (ten seconds, where he came for `/voice` alone) |
+| `/roll [dice]` | Roll dice, written as at any table: `1d20+7 adv; 1d8+4 slashing`, `4d6kh3` (keep the three highest), `4d6dl1` (drop the lowest), `2d6ro1` (a 1 is thrown once more; `rr1`, until it is none), `3d6!` (a 6 brings another), `6d10>=8` (count those of 8 or more), `4dF`. Every die is shown, those that don't count struck through. *Again* adds a line and writes over none |
 | `/draw <num_cards>` | Draw cards from a deck of your own (1–40). It keeps its order until you have drawn all of it, for 40 days after the last draw, whether or not he was restarted meanwhile |
 | `/cards_remaining` | Check how many cards remain |
 | `/reload_deck` | Reset your deck |
