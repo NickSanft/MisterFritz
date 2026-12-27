@@ -1,15 +1,21 @@
 """Tests for discord_games.py (plan 28, F31 to F33), on discord.py itself."""
 import asyncio
 import io
+import os
+import sqlite3
+import tempfile
 import unittest
 from unittest.mock import patch
 
 from PIL import Image
 
+import bot_commands
+import cards
 import dice
 import discord_cards
 import discord_games
 import discord_pictures
+import fritz_utils
 from test_discord_cards import CardCase, _no
 from test_front_desk import KEY
 
@@ -151,6 +157,98 @@ class TestRoll(GameCase):
             with self.subTest(shows), patch.object(lines, "NOW_AND_THEN", 1):
                 await self.roll(shows)
                 self.assertIn(self.says()[1].split("\n-# ")[1], lines._lines)
+
+
+class TestHand(GameCase):
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        kept = patch.object(fritz_utils, "SCHEDULE_DB", os.path.join(folder.name, "fritz.db"))
+        kept.start()
+        self.addCleanup(kept.stop)
+
+    def stack(self, *next_ones):
+        with cards._decks() as conn:
+            cards._keep(conn, "discord-7", cards.Deck(list(reversed(next_ones))))
+
+    async def draw(self, num_cards):
+        with patch.object(bot_commands.METRICS, "increment") as counted:
+            await self.cog.draw_slash.callback(self.cog, self.interaction(), num_cards=num_cards)
+        self.assertIn("discord_commands.draw", [call.args[0] for call in counted.call_args_list])
+
+    async def test_a_hand(self):
+        self.stack("7 of Clubs", "Queen of Hearts", "Red Joker", "2 of Spades")
+        await self.draw(3)
+        self.assertEqual(self.requests, ["POST callback", "PATCH @original"])
+        heading, named, comes_to, foot = self.says()
+        self.assertEqual((heading, named, foot), ("## 🃏 sam draws 3 cards", "7 of Clubs · **Queen of Hearts** · Red Joker",
+                                                  "-# 1 left in the deck"))
+        self.assertRegex(comes_to, r"^\*\*Total number of Successes: 1\*\*\nQueen of Hearts! Add your charm to the number of "
+                                   r"successes!\n1 failure\. .")
+        [picture] = self.under[-1][0]["components"][1]["items"]
+        self.assertEqual(picture["description"], "7 of Clubs, Queen of Hearts, Red Joker")
+        self.assertEqual(Image.open(io.BytesIO(self.carried[0])).size[0], discord_pictures.WIDE)
+        self.assertFalse(self.screen[0]["alone"])
+
+    async def test_one_more_goes_into_the_same_hand(self):
+        self.stack("Red Joker", "Ace of Spades", "2 of Spades")
+        await self.draw(1)
+        sorry = self.says()[2].split("\n")[-1]
+        await self.press(self.pressable("Draw one more"))
+        self.assertEqual(self.requests[-2:], ["POST callback", "PATCH @original"])
+        heading, named, comes_to, foot = self.says()
+        self.assertEqual((heading, named, foot), ("## 🃏 sam draws 2 cards", "Red Joker · **Ace of Spades**", "-# 1 left in the deck"))
+        self.assertEqual(comes_to, f"**Total number of Successes: 1**\n{sorry}", "he says the same of the same failure")
+        self.assertIn("Red Joker, Ace of Spades", str(self.under[-1]))
+
+    async def test_a_deck_that_runs_out(self):
+        self.stack("3 of Spades")
+        await self.draw(1)
+        self.assertEqual((self.says()[1], self.says()[-1]), ("3 of Spades · _a new deck_", "-# 54 left in the deck"))
+        await self.press(self.pressable("Draw one more"))
+        self.assertRegex(self.says()[1], r"^3 of Spades · _a new deck_ · \S.* of \S+$|Joker$")
+        self.assertEqual(self.says()[-1], "-# 53 left in the deck")
+
+    async def test_reshuffling_takes_nothing_out_of_it(self):
+        self.stack("3 of Spades", "4 of Spades")
+        await self.draw(1)
+        for _ in range(2):
+            await self.press(self.pressable("Reshuffle"))
+            self.assertEqual((self.says()[1], self.says()[-1]), ("3 of Spades · _a new deck_", "-# 54 left in the deck"))
+        with cards._decks() as conn:
+            self.assertEqual(len(cards._kept(conn, "discord-7").cards), 54)
+
+    async def test_one_card_a_press_however_fast(self):
+        self.stack(*[f"{n} of Spades" for n in range(2, 10)])
+        await self.draw(1)
+        button = self.pressable("Draw one more")
+        await asyncio.gather(*(self.press(button) for _ in range(3)))
+        self.assertEqual(self.says()[1], "2 of Spades · 3 of Spades · 4 of Spades · 5 of Spades")
+
+    async def test_a_hand_grows_to_a_deck(self):
+        await self.draw(40)
+        with patch.object(discord_games.Hand, "MOST", 41):
+            await self.press(self.pressable("Draw one more"))
+            self.assertEqual([one["label"] for one in self.to_press()], ["Reshuffle"])
+        self.assertEqual(self.says()[0], "## 🃏 sam draws 41 cards")
+
+    async def test_a_whole_deck_goes_up_as_a_card(self):
+        hand = discord_games.Hand(cards.draw(54, "discord-7"), "discord-7", 7, "S" * 32)
+        self.assertIsNotNone(discord_cards._as_card(hand, hand.rows()))
+
+    async def test_nobody_else_draws_from_it(self):
+        await self.draw(1)
+        await self.press(self.pressable("Draw one more"), who="8")
+        self.assertEqual(self.screen[-1], self.shown(discord_games.linked(discord_games.Hand.NOT_YOURS), alone=True))
+        self.assertIn("53 cards", cards.get_remaining_card_number("discord-7"))
+
+    async def test_a_draw_that_fails_says_so(self):
+        await self.draw(1)
+        with patch.object(cards, "_keep", side_effect=sqlite3.OperationalError("disk full")), self.assertLogs("bot_adapters", "ERROR"):
+            await self.press(self.pressable("Draw one more"))
+        self.assertTrue(self.screen[-1]["alone"])
+        self.assertIn("53 cards", cards.get_remaining_card_number("discord-7"))
 
 
 if __name__ == "__main__":

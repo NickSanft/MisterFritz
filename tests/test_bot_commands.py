@@ -1155,18 +1155,6 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(transformer.min_value, 1)
         self.assertEqual(transformer.max_value, 40)
 
-    async def test_draw_chunks_its_output(self):
-        cog = _make_cog()
-        interaction = _fake_interaction("someone")
-        long_output = "card line here\n" * 400          # ~6000 chars
-        with unittest.mock.patch.object(
-                bot_commands, "draw_cards", return_value=long_output):
-            await cog.draw_slash.callback(cog, interaction, num_cards=40)
-        self.assertGreater(interaction.said.await_count, 1)
-        for call in interaction.said.await_args_list:
-            with self.subTest():
-                self.assertLessEqual(len(call.args[0]), 2000)
-
     @patch.object(fritz_utils, "DOCUMENTS_SHARED", True)
     async def test_lore_continuations_do_not_go_to_the_channel(self):
         # channel.send posts detached messages that interleave with other
@@ -1288,24 +1276,6 @@ class TestDeferredCommandsAlwaysAnswer(unittest.IsolatedAsyncioTestCase):
         interaction.said.assert_awaited_once()
         sent = interaction.said.await_args.args[0]
         self.assertTrue(sent.strip(), "a deferred command sent empty content")
-
-    async def test_draw_with_an_empty_result_still_sends_something(self):
-        cog = _make_cog()
-        interaction = _fake_interaction("someone")
-        with unittest.mock.patch("bot_commands.draw_cards", lambda *a, **k: ""):
-            await cog.draw_slash.callback(cog, interaction, num_cards=1)
-        interaction.said.assert_awaited_once()
-        sent = interaction.said.await_args.args[0]
-        self.assertTrue((sent or "").strip(), "a deferred command sent empty content")
-
-    async def test_draw_records_a_metric_like_every_other_command(self):
-        cog = _make_cog()
-        interaction = _fake_interaction("someone")
-        with unittest.mock.patch("bot_commands.draw_cards", lambda *a, **k: "AS"), \
-             unittest.mock.patch.object(bot_commands.METRICS, "increment") as inc:
-            await cog.draw_slash.callback(cog, interaction, num_cards=1)
-        self.assertIn("discord_commands.draw",
-                      [c.args[0] for c in inc.call_args_list])
 
 
 class TestPrivacyWorkRunsOffTheLoop(unittest.IsolatedAsyncioTestCase):

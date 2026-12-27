@@ -12,7 +12,7 @@ from unittest.mock import patch
 import cards
 import fritz_utils
 from cards import (
-    Card, Deck, draw_cards, get_remaining_card_number, reload_deck,
+    Card, Deck, draw, get_remaining_card_number, reload_deck,
     SUITS, RANKS, SUCCESS_RANKS,
 )
 
@@ -112,27 +112,20 @@ class KeptCase(unittest.TestCase):
 
 class TestDrawCards(KeptCase):
     def test_creates_deck_for_new_user(self):
-        draw_cards(1, self.user)
+        draw(1, self.user)
         self.assertEqual(len(self.left()), 53)
-
-    def test_response_contains_draw_info(self):
-        result = draw_cards(1, self.user)
-        self.assertIn("Drawing 1 card(s)", result)
-
-    def test_response_contains_success_count(self):
-        result = draw_cards(3, self.user)
-        self.assertIn("Successes", result)
 
     def test_draw_more_than_deck_triggers_reload(self):
         # Draw all 54 cards — deck reloads mid-way
-        result = draw_cards(54, self.user)
-        self.assertIn("new deck", result.lower())
+        drawn = draw(54, self.user)
+        self.assertEqual([left for _, left in drawn], list(range(53, -1, -1)))
+        self.assertEqual(len({card.description for card, _ in drawn}), 54)
         self.assertEqual(len(self.left()), 54)
 
     def test_remaining_decreases_after_draw(self):
         reload_deck(self.user)
         initial = len(self.left())
-        draw_cards(5, self.user)
+        draw(5, self.user)
         self.assertEqual(len(self.left()), initial - 5)
 
     def test_each_joker_is_a_failure_however_many(self):
@@ -144,10 +137,25 @@ class TestDrawCards(KeptCase):
                 self.stack(*["Red Joker", "Black Joker"][:before], "2 of Clubs")
                 fresh = Deck(list(reversed(["Red Joker", "Black Joker"][:after] + ["3 of Clubs", "4 of Clubs"])))
                 with patch.object(cards, "Deck", side_effect=lambda left=None: Deck(left) if left else fresh):
-                    said = draw_cards(before + 1 + after, self.user)
-                self.assertEqual(said.count("Joker."), jokers)
-                self.assertIn(says, said)
-                self.assertEqual("phew" in said, jokers == 0)
+                    drawn = draw(before + 1 + after, self.user)
+                hand = [card for card, _ in drawn]
+                self.assertEqual(sum(card.is_failure() for card in hand), jokers)
+                self.assertEqual([left for _, left in drawn].count(0), 1)
+                line = cards.tally(hand, cards.Sorry("one", "more"))[-1]
+                self.assertEqual(line, says + {0: "", 1: "one"}.get(jokers, "more"))
+
+    def test_what_a_hand_comes_to(self):
+        def hand(*named):
+            return Deck(list(named)).cards
+        said = cards.sorry()
+        self.assertIn(said.one, cards.FAILURE_MESSAGES)
+        self.assertIn(said.more, cards.CRITICAL_FAILURE_MESSAGES)
+        self.assertEqual(cards.tally(hand("Ace of Spades", "Jack of Clubs", "King of Hearts", "10 of Hearts"), said),
+                         ["Total number of Successes: 3", "No failures, phew."])
+        self.assertEqual(cards.tally(hand("Queen of Hearts", "Red Joker"), said),
+                         ["Total number of Successes: 1", "Queen of Hearts! Add your charm to the number of successes!",
+                          f"1 failure. {said.one}"])
+        self.assertEqual(cards.tally(hand("Queen of Spades"), said)[0], "Total number of Successes: 1")
 
 
 class TestADeckIsKept(KeptCase):
@@ -155,35 +163,37 @@ class TestADeckIsKept(KeptCase):
 
     def test_the_next_draw_goes_on_where_the_last_left_off(self):
         self.stack("Ace of Spades", "2 of Hearts", "Red Joker")
-        self.assertIn("Drew: Ace of Spades. Cards left: 2", draw_cards(1, self.user))
+        [(card, left)] = draw(1, self.user)
+        self.assertEqual((card.description, left), ("Ace of Spades", 2))
         self.assertEqual(self.left(), ["Red Joker", "2 of Hearts"])
-        self.assertIn("Drew: 2 of Hearts. Cards left: 1", draw_cards(1, self.user))
+        [(card, left)] = draw(1, self.user)
+        self.assertEqual((card.description, left), ("2 of Hearts", 1))
 
     def test_everybody_has_their_own(self):
-        draw_cards(4, self.user)
-        draw_cards(1, "discord-2")
+        draw(4, self.user)
+        draw(1, "discord-2")
         self.assertEqual((len(self.left()), len(self.left("discord-2"))), (50, 53))
 
     def test_a_draw_that_fails_takes_no_card(self):
         self.stack("Ace of Spades", "2 of Hearts")
         with patch.object(cards, "_keep", side_effect=sqlite3.OperationalError("disk full")), self.assertRaises(sqlite3.Error):
-            draw_cards(1, self.user)
+            draw(1, self.user)
         self.assertEqual(self.left(), ["2 of Hearts", "Ace of Spades"])
 
     def test_not_for_good(self):
         now = time.time()
         with patch.object(cards.time, "time", return_value=now):
-            draw_cards(1, self.user)
+            draw(1, self.user)
         with patch.object(cards.time, "time", return_value=now + cards.KEPT_FOR_S - 1):
             self.assertEqual(len(self.left()), 53)
-            draw_cards(1, self.user)
+            draw(1, self.user)
         with patch.object(cards.time, "time", return_value=now + 2 * cards.KEPT_FOR_S - 2):
             self.assertEqual(len(self.left()), 52, "counted from the last draw")
         with patch.object(cards.time, "time", return_value=now + 2 * cards.KEPT_FOR_S):
             self.assertIn("don't have a deck", get_remaining_card_number(self.user))
 
     def test_the_night_throws_them_away_though_nobody_draws(self):
-        draw_cards(1, self.user)
+        draw(1, self.user)
         with patch.object(cards.time, "time", return_value=time.time() + cards.KEPT_FOR_S + 60):
             cards.tidy()
         with contextlib.closing(sqlite3.connect(fritz_utils.SCHEDULE_DB)) as conn:
@@ -195,8 +205,7 @@ class TestADeckIsKept(KeptCase):
     def test_draws_at_once_never_share_a_card(self):
         """Each is on a thread of its own."""
         with concurrent.futures.ThreadPoolExecutor(8) as pool:
-            said = "\n".join(pool.map(lambda _: draw_cards(2, self.user), range(16)))
-        drawn = re.findall(r"Drew: (.+?)\. Cards left", said)
+            drawn = [card.description for hand in pool.map(lambda _: draw(2, self.user), range(16)) for card, _ in hand]
         self.assertEqual((len(drawn), len(set(drawn)), len(self.left())), (32, 32, 22))
 
     def test_what_an_export_says_of_it(self):
@@ -208,8 +217,8 @@ class TestADeckIsKept(KeptCase):
         self.assertNotIn("Ace", str(told), "which card comes next is for the game to tell")
 
     def test_it_can_be_thrown_away(self):
-        draw_cards(1, self.user)
-        draw_cards(1, "discord-2")
+        draw(1, self.user)
+        draw(1, "discord-2")
         self.assertIs(cards.forget(self.user), True)
         self.assertIs(cards.forget(self.user), False)
         self.assertEqual((self.left(), len(self.left("discord-2"))), ([], 53))
@@ -227,7 +236,7 @@ class TestGetRemainingAndReload(KeptCase):
 
     def test_reload_creates_fresh_deck(self):
         reload_deck(self.user)
-        draw_cards(10, self.user)
+        draw(10, self.user)
         reload_deck(self.user)
         self.assertEqual(len(self.left()), 54)
 

@@ -1,5 +1,5 @@
-"""His games on Discord (plan 28, F31 to F33): /roll. bot_commands runs them;
-here are their cards.
+"""His games on Discord (plan 28, F31 to F33): /roll and /draw. bot_commands runs
+them; here are their cards.
 
 What a die shows is the system's own chance, in code, and no model says a word
 of it: what he remarks is written below. Nothing is staked, and nothing kept
@@ -14,10 +14,12 @@ import logging
 
 import discord
 
+import cards
 import dice
 import discord_cards
 import discord_pictures
 import relay_format
+from bot_adapters import run_blocking
 from discord_answers import linked, say
 from discord_cards import Card, Picture
 
@@ -45,6 +47,25 @@ class _Lines:
         return self._last
 
 
+def _picture(name: str, draw, of: list, shows: str) -> Picture | None:
+    """What was rolled or drawn stands, whether or not it can be shown."""
+    try:
+        return Picture(name, draw(of), shows)
+    except Exception as e:
+        logger.warning("could not draw %s: %s", name, type(e).__name__)
+        return None
+
+
+class _Theirs(discord_cards.Up):
+    """One that only whoever began it may press."""
+
+    async def may_press(self, interaction: discord.Interaction) -> bool:
+        if interaction.user.id == self.who:
+            return True
+        await interaction.response.send_message(linked(self.NOT_YOURS), ephemeral=True)
+        return False
+
+
 # --- /roll ---------------------------------------------------------------------
 
 _OF_A_20 = _Lines("I shall have that one framed.", "Naturally. I polished it myself.", "Do try to look surprised.",
@@ -56,7 +77,7 @@ _OF_A_ROLL = _Lines("It came to rest against the teapot.", "Counted twice, and p
                     "One went under the sideboard. I read it where it lay.")
 
 
-class Rolls(discord_cards.Up):
+class Rolls(_Theirs):
     """What was rolled, and *Again*, which adds a line: none is written over,
     so none can be hidden."""
     CALLED = "discord_commands.roll"
@@ -85,12 +106,6 @@ class Rolls(discord_cards.Up):
     def rows(self) -> list[list[discord.ui.Item]]:
         return [[discord_cards.Press("Again", self.again, "dice")]]
 
-    async def may_press(self, interaction: discord.Interaction) -> bool:
-        if interaction.user.id == self.who:
-            return True
-        await interaction.response.send_message(linked(self.NOT_YOURS), ephemeral=True)
-        return False
-
     async def again(self, interaction: discord.Interaction) -> None:
         async with self.one_at_a_time:
             try:
@@ -118,11 +133,70 @@ def _drawn(rolls: list[dice.Rolled]) -> Picture | None:
         shown = [die for one in rolls if one.natural == 20 for die in one.dice if die.counts and die.sides == die.shows == 20]
     if not 0 < len(shown) <= discord_pictures.DICE_SHOWN:
         return None
-    try:
-        # Fate's are cubes too.
-        return Picture("dice.png", discord_pictures.dice([
-            (die.sides or 6, die.face(), die.counts, die.counts and die.sides == die.shows == 20) for die in shown]),
-            "Dice that show " + ", ".join(die.face() + ("" if die.counts else ", which doesn't count") for die in shown))
-    except Exception as e:                      # they were rolled all the same
-        logger.warning("could not draw the dice: %s", type(e).__name__)
-        return None
+    # Fate's are cubes too.
+    return _picture("dice.png", discord_pictures.dice, [
+        (die.sides or 6, die.face(), die.counts, die.counts and die.sides == die.shows == 20) for die in shown],
+        "Dice that show " + ", ".join(die.face() + ("" if die.counts else ", which doesn't count") for die in shown))
+
+
+# --- /draw ---------------------------------------------------------------------
+
+_NEW_DECK = "_a new deck_"
+
+
+class Hand(_Theirs):
+    """The cards drawn, and what they come to. *Draw one more* takes the next of
+    the same deck into the same hand, and nothing in it is ever taken out."""
+    CALLED = "discord_commands.draw"
+    NOT_YOURS = "That is somebody else's hand. `/draw` has your own."
+    MOST = 54           # that it grows to
+
+    def __init__(self, drawn: list[cards.Drawn], deck_of: str, who: int, name: str) -> None:
+        """Not on the event loop: the cards are painted."""
+        self.deck_of, self.name, self.sorry = deck_of, name, cards.sorry()
+        self.drawn: list[cards.Card | None] = []            # None, where a new deck was begun
+        self.left = 0
+        self._take(drawn)
+        super().__init__(self._card(), who)
+
+    def _take(self, drawn: list[cards.Drawn]) -> None:
+        for card, self.left in drawn:
+            self.drawn.append(card)
+            if not self.left:
+                self._anew()
+
+    def _anew(self) -> None:
+        if self.drawn[-1] is not None:
+            self.drawn.append(None)
+        self.left = len(cards.Deck().cards)
+
+    @property
+    def hand(self) -> list[cards.Card]:
+        return [card for card in self.drawn if card]
+
+    def _card(self) -> Card:
+        hand = self.hand
+        named = " · ".join(_NEW_DECK if card is None else f"**{card.description}**" if card.is_success() else card.description
+                           for card in self.drawn)
+        count = "1 card" if len(hand) == 1 else f"{len(hand)} cards"
+        successes, *rest = cards.tally(hand, self.sorry)
+        return Card("cards", f"{_safe(self.name)} draws {count}", (named, "\n".join((f"**{successes}**", *rest))),
+                    f"{self.left} left in the deck",
+                    _picture("hand.png", discord_pictures.hand, [(card.rank, card.suit) for card in hand],
+                             ", ".join(card.description for card in hand)))
+
+    def rows(self) -> list[list[discord.ui.Item]]:
+        more = [discord_cards.Press("Draw one more", self.more, "cards")] if len(self.hand) < self.MOST else []
+        return [[*more, discord_cards.Press("Reshuffle", self.reshuffle)]]
+
+    async def more(self, interaction: discord.Interaction) -> None:
+        async with self.one_at_a_time:
+            if len(self.hand) < self.MOST:
+                self._take(await run_blocking(cards.draw, 1, self.deck_of))
+                await self.change(interaction, await asyncio.to_thread(self._card))
+
+    async def reshuffle(self, interaction: discord.Interaction) -> None:
+        async with self.one_at_a_time:
+            await run_blocking(cards.reload_deck, self.deck_of)
+            self._anew()
+            await self.change(interaction, await asyncio.to_thread(self._card))

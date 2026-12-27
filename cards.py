@@ -12,6 +12,7 @@ import random
 import sqlite3
 import time
 from datetime import datetime, timezone
+from typing import NamedTuple
 
 import fritz_utils
 
@@ -113,55 +114,43 @@ def reload_deck(user_id: str, display_name: str | None = None) -> str:
         _keep(conn, user_id, Deck())
     return f"A new deck of cards has been started for {_who(user_id, display_name)}."
 
-# Function to draw cards for a user and summarize the results
-def draw_cards(num_cards: int, user_id: str, display_name: str | None = None) -> str:
-    """Draws a specified number of cards for the user and returns a summary."""
+class Drawn(NamedTuple):
+    card: "Card"
+    left: int           # how many there were after it. With none, a new deck was begun
+
+
+def draw(num_cards: int, user_id: str) -> list[Drawn]:
+    """The next so many of their deck, first to last."""
     with _decks() as conn:
-        deck = _kept(conn, user_id) or Deck()
-        said = _draw(deck, num_cards, _who(user_id, display_name))
+        deck, drawn = _kept(conn, user_id) or Deck(), []
+        for _ in range(num_cards):
+            card = deck.draw_card()
+            drawn.append(Drawn(card, len(deck.cards)))
+            if not deck.cards:
+                deck.cards = Deck().cards
         _keep(conn, user_id, deck)
-    return said
+    return drawn
 
 
-def _draw(deck: "Deck", num_cards: int, who: str) -> str:
-    num_successes = 0
-    num_failures = 0
-    queen_of_hearts_drawn = False
-    response = [f"Drawing {num_cards} card(s) for {who}..."]
+class Sorry(NamedTuple):
+    """What is said of failures: the same, however often a hand is counted."""
+    one: str
+    more: str
 
-    # Draw the requested number of cards
-    for _ in range(num_cards):
-        card = deck.draw_card()
 
-        # Count successes, failures, and check for Queen of Hearts
-        if card.is_success():
-            num_successes += 1
-        if card.is_failure():
-            num_failures += 1
-        if card.is_queen_of_hearts():
-            queen_of_hearts_drawn = True
+def sorry() -> Sorry:
+    return Sorry(random.choice(FAILURE_MESSAGES), random.choice(CRITICAL_FAILURE_MESSAGES))
 
-        response.append(f"Drew: {card.description}. Cards left: {len(deck.cards)}")
 
-        # If the deck is out of cards, reload it
-        if not deck.cards:
-            response.append("Out of cards! Getting a new deck...")
-            deck.cards = Deck().cards
-
-    # Summary of the results
-    response.append(f"```Total number of Successes: {num_successes}\n")
-    if queen_of_hearts_drawn:
-        response.append("Queen of Hearts! Add your charm to the number of successes!\n")
-    if num_failures == 1:
-        response.append(f"1 failure. {random.choice(FAILURE_MESSAGES)}\n")
-    elif num_failures:
-        # More than the two in a deck, where it ran out and the next was begun.
-        response.append(f"{num_failures} failures. {random.choice(CRITICAL_FAILURE_MESSAGES)}\n")
-    else:
-        response.append("No failures, phew.\n")
-    response.append("```")
-
-    return "\r\n".join(response)
+def tally(hand: "list[Card]", said: Sorry) -> list[str]:
+    """What a hand comes to, by the rules of the house."""
+    failures = sum(card.is_failure() for card in hand)
+    lines = [f"Total number of Successes: {sum(card.is_success() for card in hand)}"]
+    if any(card.is_queen_of_hearts() for card in hand):
+        lines.append("Queen of Hearts! Add your charm to the number of successes!")
+    # More than the two in a deck, where it ran out and the next was begun.
+    return lines + ["No failures, phew." if not failures else f"1 failure. {said.one}" if failures == 1
+                    else f"{failures} failures. {said.more}"]
 
 # Class representing a deck of cards (with Jokers)
 class Deck:

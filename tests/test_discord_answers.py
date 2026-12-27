@@ -211,9 +211,8 @@ class TestHisFirstWordsGoWhereHeWasThinking(DiscordCase):
         him = self.cog
         for command, given, found, answer in (
             (him.lore_slash, {"query": "teapots"}, "document_engine.look_up", Found("Two pieces.")),
-            (him.draw_slash, {"num_cards": 1}, "draw_cards", "The Fool."),
-            (him.cards_remaining_slash, {}, "get_remaining_card_number", "Forty."),
-            (him.reload_deck_slash, {}, "reload_deck", "Done."),
+            (him.cards_remaining_slash, {}, "cards.get_remaining_card_number", "Forty."),
+            (him.reload_deck_slash, {}, "cards.reload_deck", "Done."),
             (him.export_slash, {}, "_export_too_large", "It is too large."),
         ):
             self.screen, self.requests = [], []

@@ -1019,7 +1019,7 @@ class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
         """/draw keeps it under the account that draws."""
         import cards
         for who, drawn in ((self.MAIN, 1), (self.ALT, 4)):
-            cards.draw_cards(drawn, who)
+            cards.draw(drawn, who)
         self.assertEqual([deck["cards_left"] for deck in self.privacy.export_decks(self.MAIN)], [53])
         self.assertEqual([deck["cards_left"] for deck in self.privacy.export_user_data(self.ALT, self.manager)["decks"]], [53, 50])
         self.assertIs(self.privacy.forget_deck(self.ALT), True)
@@ -1028,7 +1028,7 @@ class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
 
     def test_forget_all_from_the_alt_leaves_nothing_under_the_alts_own_id(self):
         import cards
-        cards.draw_cards(1, self.ALT)
+        cards.draw(1, self.ALT)
         self.schedule(self.ALT)
         self.workspace(self.ALT)
         self.identity_store.record(self.ALT, "Alt", "discord")

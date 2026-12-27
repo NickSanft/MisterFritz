@@ -19,7 +19,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from bot_adapters import fritz_error, run_blocking, split_into_chunks, why_not
-from cards import draw_cards, get_remaining_card_number, reload_deck
+import cards
 import dice
 import document_engine
 import discord_answers
@@ -1573,37 +1573,27 @@ class FritzCommands(commands.Cog):
             return
         await rolls.put_up(interaction)
 
-    @app_commands.command(name="draw", description="Draw cards from a deck")
+    @app_commands.command(name="draw", description="Draw cards from a deck of your own")
     @app_commands.describe(num_cards="How many cards to draw (1-40)")
     async def draw_slash(self, interaction: discord.Interaction,
                          num_cards: app_commands.Range[int, 1, 40]):
-        # Unbounded before: ~48 cards crosses Discord's 2000-char cap and
-        # the answer raised an uncaught HTTPException, so the user saw only
-        # a spinner. Range rejects it up front; the chunking below is belt and
-        # braces, and keeps the trailing ``` summary block intact when it does
-        # need to split.
         METRICS.increment("discord_commands.draw")
         await interaction.response.defer(thinking=True)
-        drawn = await run_blocking(draw_cards, num_cards, _identity(interaction), _display(interaction))
-        # split_into_chunks returns [] for empty input, which would make the
-        # loop below a no-op — and a deferred interaction that is never
-        # answered leaves the user staring at "thinking…" until it expires.
-        # Something must always be sent.
-        for chunk in split_into_chunks(drawn) or [
-            "The deck yielded nothing, which I did not think possible."
-        ]:
-            await say(interaction, chunk, ephemeral=False)
+        drawn = await run_blocking(cards.draw, num_cards, _identity(interaction))
+        hand = await asyncio.to_thread(discord_games.Hand, drawn, _identity(interaction), interaction.user.id,
+                                       _display(interaction))
+        await hand.put_up(interaction)
 
     @app_commands.command(name="cards_remaining", description="Check cards remaining in the deck")
     async def cards_remaining_slash(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
-        await say(interaction, await run_blocking(get_remaining_card_number, _identity(interaction), _display(interaction)),
+        await say(interaction, await run_blocking(cards.get_remaining_card_number, _identity(interaction), _display(interaction)),
                   ephemeral=False)
 
     @app_commands.command(name="reload_deck", description="Reloads the deck (use if you goof up)")
     async def reload_deck_slash(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
-        await say(interaction, await run_blocking(reload_deck, _identity(interaction), _display(interaction)), ephemeral=False)
+        await say(interaction, await run_blocking(cards.reload_deck, _identity(interaction), _display(interaction)), ephemeral=False)
 
     # ── General ───────────────────────────────────────────────────────────────
 

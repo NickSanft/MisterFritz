@@ -631,8 +631,11 @@ with the tally in words and *Draw one more* and *Reshuffle* under it. Your house
 rules stay exactly as they are. Only the deck's owner may press.
 
 > **The mending built 2026-12-27** (`cards.py`): any number of Jokers counts, and
-> a deck is kept for forty days after its last draw. The hand as a picture and
-> its buttons are H7's.
+> a deck is kept for forty days after its last draw.
+>
+> **The hand built 2026-12-27** (`discord_games.Hand`). Nothing is ever taken out
+> of a hand: where the deck ran out or was shuffled anew, the line of names says
+> "a new deck", and the next card comes after it.
 
 **F33 ◐ The daily lock** (S-M). One small puzzle a day for everybody: find four
 sigils of seven, in order, in seven tries. Each try answers "2 in place, 1
