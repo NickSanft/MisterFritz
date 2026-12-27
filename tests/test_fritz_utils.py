@@ -570,8 +570,8 @@ class TestGoogleKnobs(unittest.TestCase):
     google_mcp at call time, documented in README's own table and in
     .env.example, and off unless set."""
 
-    KNOBS = ("GOOGLE_MCP_ENABLED", "GOOGLE_MCP_COMMAND", "GOOGLE_USER_EMAIL", "GOOGLE_OAUTH_CLIENT_ID",
-             "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_MCP_CREDENTIALS_DIR", "FRITZ_GOOGLE")
+    KNOBS = ("GOOGLE_MCP_ENABLED", "GOOGLE_MCP_COMMAND", "GOOGLE_USER_EMAIL", "GOOGLE_WEB_ENABLED",
+             "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_MCP_CREDENTIALS_DIR", "FRITZ_GOOGLE")
     # And the desktop app's own token folder for its brain, read into
     # GOOGLE_MCP_CREDENTIALS_DIR rather than a knob of its own.
     DOCUMENTED = (*KNOBS, "FRITZ_GOOGLE_TOKENS")
@@ -1046,6 +1046,17 @@ class TestGuildWars2Knobs(unittest.TestCase):
         self.assertIn("GW2_WEB_ENABLED is on", said)
         self.assertIn("CHAT_PASSWORD is the only proof of who is typing", said)
         self.assertNotIn("GW2", self._logged(GW2_IN_PUBLIC=True))
+
+    def test_googles_on_the_web_chat_is_warned_about_as_well(self):
+        """Mail behind a name that is typed, and nothing said so."""
+        self.assertFalse(fu.GOOGLE_WEB_ENABLED)
+        google = {"GOOGLE_MCP_ENABLED": True, "GOOGLE_USER_EMAIL": "a@example.com", "GOOGLE_OAUTH_CLIENT_ID": "x",
+                  "GOOGLE_OAUTH_CLIENT_SECRET": "y"}
+        said = self._warnings(**google, GOOGLE_WEB_ENABLED=True)
+        self.assertIn("GOOGLE_WEB_ENABLED is on", said)
+        self.assertIn("CHAT_PASSWORD is the only proof of who is typing", said)
+        self.assertNotIn("GOOGLE_WEB_ENABLED", self._logged(**google))
+        self.assertNotIn("GOOGLE_WEB_ENABLED", self._logged(GOOGLE_WEB_ENABLED=True), "with no Google there is nothing to read")
 
     def test_a_short_secret_is_named_by_its_length_alone(self):
         said = self._warnings(GW2_KEY_SECRET="hunter2")

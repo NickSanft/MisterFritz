@@ -9,6 +9,7 @@ import to control what invoke() returns.
 """
 import contextlib
 import inspect
+import datetime
 import json
 import os
 import pathlib
@@ -113,9 +114,11 @@ def _run_executor(state, agent, **patches):
     defaults = {
         "search_memories_internal": lambda *a, **k: "{}",
         "get_user_profile": lambda *a, **k: {},
+        "_when": lambda *a, **k: "",
     }
     defaults.update(patches)
     with patch.object(mister_fritz, "_get_conversation_agent", return_value=agent), \
+         patch.object(mister_fritz, "_when", side_effect=defaults["_when"]), \
          patch.object(mister_fritz, "search_memories_internal",
                       side_effect=defaults["search_memories_internal"]), \
          patch.object(mister_fritz, "get_user_profile",
@@ -308,6 +311,119 @@ class TestExecutorInputs(unittest.TestCase):
         agent = _RecordingAgent()
         _run_executor(self._state([]), agent)
         self.assertEqual(agent.seen["messages"][1:], [("user", "")])
+
+
+class TestHeKnowsWhatTimeItIs(unittest.TestCase):
+    """Nothing told him, and last night's "good night" stood right above
+    this morning's "good morning"."""
+
+    NOW = datetime.datetime(2026, 12, 25, 2, 55, tzinfo=datetime.timezone.utc)
+
+    def setUp(self):
+        clock = MagicMock(wraps=datetime.datetime)
+        clock.now.side_effect = lambda zone=None: self.NOW.astimezone(zone)
+        clock.fromisoformat = datetime.datetime.fromisoformat
+        for target, name, value in ((mister_fritz, "datetime", MagicMock(datetime=clock, timezone=datetime.timezone)),
+                                    (mister_fritz.fritz_utils, "SCHEDULE_TIMEZONE", "America/Chicago"),
+                                    (mister_fritz, "get_user_profile", lambda user_id: self.profile)):
+            patcher = patch.object(target, name, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.profile = {}
+
+    def _told(self, *ago, scheduled=False, by=None) -> str:
+        """With messages of theirs so many minutes `ago`, the newest last."""
+        said = [HumanMessage(content="x", additional_kwargs={
+            "ts": (self.NOW - datetime.timedelta(minutes=m)).isoformat(timespec="seconds"), **({"by": by} if by else {})}) for m in ago]
+        return mister_fritz._when([*said, AIMessage(content="Good night.", additional_kwargs={"ts": self.NOW.isoformat()}),
+                                   HumanMessage(content="Good morning.")], "discord-1", scheduled)
+
+    TODAY = "It is Thursday 24 December 2026, 20:55 (America/Chicago)."
+
+    def test_the_day_and_the_time_where_he_keeps_it(self):
+        self.assertEqual(self._told(), self.TODAY)
+        self.profile = {"timezone": "somewhere warm"}
+        self.assertEqual(self._told(), self.TODAY)
+
+    def test_theirs_where_he_knows_it(self):
+        self.profile = {"timezone": "Asia/Tokyo"}
+        self.assertEqual(self._told(), "It is Friday 25 December 2026, 11:55 (Asia/Tokyo).")
+
+    def test_how_long_since_they_wrote(self):
+        for ago, said in ((0, None), (59, None), (60, "an hour"), (89, "an hour"), (91, "2 hours"), (540, "9 hours"),
+                          (47 * 60, "47 hours"), (48 * 60, "2 days"), (9 * 24 * 60, "9 days")):
+            with self.subTest(minutes=ago):
+                self.assertEqual(self._told(99999, ago),
+                                 self.TODAY + (f" Their last message before this one in this conversation was {said} ago." if said else ""))
+        self.assertEqual(self._told(540, scheduled=True), self.TODAY, "a schedule's is none of theirs")
+        self.assertEqual(self._told(540, by=mister_fritz.BY_REMINDER), self.TODAY, "nor is one before")
+
+    def test_one_from_before_messages_had_a_time(self):
+        self.assertEqual(mister_fritz._when([HumanMessage(content="x"), HumanMessage(content="y")], "discord-1"), self.TODAY)
+        self.assertEqual(mister_fritz._when([], ""), self.TODAY)
+
+    def test_what_goes_wrong_costs_the_turn_nothing(self):
+        with patch.object(mister_fritz, "get_user_profile", side_effect=RuntimeError("locked")):
+            self.assertEqual(self._told(), self.TODAY)
+        broken = HumanMessage(content="x", additional_kwargs={"ts": "yesterday"})
+        with self.assertLogs(mister_fritz.logger, "WARNING"):
+            self.assertEqual(mister_fritz._when([broken, HumanMessage(content="y")], "discord-1"), "")
+
+    def test_it_stands_first_and_only_on_the_message_he_answers(self):
+        agent = _RecordingAgent()
+        before = HumanMessage(content="Good night.", additional_kwargs={
+            "ctx": "User is texting", "ts": (self.NOW - datetime.timedelta(hours=9)).isoformat()})
+        state = {"messages": [before, AIMessage(content="Sleep well."), HumanMessage(content="Good morning.", additional_kwargs={
+            "ctx": "User is texting"})], "image_paths": [], "user_image_paths": []}
+        with patch.object(mister_fritz, "_get_conversation_agent", return_value=agent), \
+                patch.object(mister_fritz, "search_memories_internal", return_value="{}"):
+            executor(state, config={"metadata": {"user_id": "tester"}})
+            [_, first, _, last] = agent.seen["messages"]
+            executor({**state}, config={"metadata": {"user_id": "tester", "surface": "scheduler"}})
+        self.assertEqual(first.content, "Good night.")
+        when = f"{self.TODAY} Their last message before this one in this conversation was 9 hours ago."
+        self.assertIn(f"\n    Context:\n        {when}\n        User is texting\n    Question:\n", last.content)
+        self.assertIn(self.TODAY, agent.seen["messages"][-1].content)
+        self.assertNotIn("Their last message", agent.seen["messages"][-1].content)
+
+    def test_its_figures_are_none_he_was_shown(self):
+        """The checks of a Guild Wars 2 reply hold its figures against what he
+        was shown: the 24th vouched for 24 clovers he made up."""
+        said = HumanMessage(content="How many clovers have I? I had 7.", additional_kwargs={"ctx": "User is texting"})
+        framed = mister_fritz._framed_for_model(said, known="They have 3 cats.", when=self.TODAY)
+        self.assertIn(self.TODAY, framed.content)
+        reply = AIMessage(content="You have 24 Mystic Clovers, sir.")
+        _, [shown] = mister_fritz._what_it_was_shown({"messages": [framed, reply]})
+        self.assertEqual([figure in shown for figure in ("24", "2026", "20:55", "I had 7", "3 cats")], [False, False, False, True, True])
+        self.assertEqual(mister_fritz.gw2_tools.unsourced_counts(reply.content, [shown]), ["24"])
+        self.assertNotIn("2026", mister_fritz._said_to_him(framed))
+        # Nor is one told that says nothing else of where it was written.
+        bare = mister_fritz._framed_for_model(HumanMessage(content="hello"), known="They have 3 cats.", when=self.TODAY)
+        self.assertNotIn(self.TODAY, bare.content)
+
+    def test_a_reply_may_say_what_day_it_is(self):
+        """Told the date, he says it: "as of 24 December" was a count nothing
+        gave, and the whole reply was thrown away and asked again."""
+        when = self.TODAY + " Their last message before this one in this conversation was 19 hours ago."
+        said = HumanMessage(content="How many clovers have I?", additional_kwargs={"ctx": "User is texting"})
+        framed = mister_fritz._framed_for_model(said, when=when)
+        gw2 = mister_fritz.gw2_tools
+        for reply, made_up in (
+                ("As of 24 December, sir, you hold 7.", []), ("On December 24th, 2026 you held 7.", []),
+                ("It is **24 December 2026**, 20:55: 7.", []), ("As of the 24th of December, at 8:55 pm: 7.", []),
+                ("24 Dec: 7 of them.", []), ("As of 2026-12-24 you hold 7.", []), ("You last asked 19 hours ago: 7.", []),
+                ("In 2026 you have found 7.", []),
+                ("As of 24 December you hold 24 clovers.", ["24"]), ("You hold 2026 clovers, sir.", ["2026"]),
+                ("As of 25 December you hold 7.", ["25"]), ("You hold 19 clovers.", ["19"])):
+            with self.subTest(reply=reply):
+                answer = ToolMessage(content="Mystic Clover: 7", tool_call_id="1", name="gw2_find_item")
+                its, shown = mister_fritz._what_it_was_shown({"messages": [
+                    framed, AIMessage(content="", tool_calls=[{"name": "gw2_find_item", "args": {}, "id": "1"}]), answer,
+                    AIMessage(content=reply)]})
+                self.assertEqual(gw2.unsourced_counts(its, shown), made_up)
+                self.assertEqual(gw2.unshown(its, shown), made_up)
+        its, _ = mister_fritz._what_it_was_shown({"messages": [HumanMessage(content="hi"), AIMessage(content="As of 24 December.")]})
+        self.assertEqual(its, "As of 24 December.", "nor is it told in a turn without the time")
 
 
 class TestWhatHeKnowsGoesWithTheMessage(unittest.TestCase):
@@ -1220,6 +1336,27 @@ class TestCheckpointStoresWhatTheUserSaid(unittest.TestCase):
                                                     "schedule_manager": schedules})
                 if surface not in ("scheduler", None):
                     self.assertEqual("schedule_message" in offered.tools, told is None)
+
+    def test_where_others_read_it_he_is_told(self):
+        """In a Telegram group, and where a schedule posts to a channel, what
+        he remembers of somebody went with the turn and nothing said so."""
+        for surface, private, about, told in (
+                ("telegram", False, None, True), ("telegram", True, None, False), ("scheduler", False, None, True),
+                ("scheduler", True, None, False), ("desk", True, None, False), ("web", True, None, False),
+                ("discord", False, "This is the channel: others there have your answer too.", False),
+                ("somewhere new", None, None, True)):
+            with self.subTest(surface=surface, private=private):
+                ctx = self._captured_inputs("what is on?", surface=surface, private=private,
+                                            about=about)["messages"][0].additional_kwargs["ctx"]
+                self.assertEqual(mister_fritz.OTHERS_READ_IT in ctx, told)
+
+    def test_the_owners_web_chat_is_told_where_to_ask_for_their_mail(self):
+        google = {"GOOGLE_MCP_ENABLED": True, "ROOT_USER": "discord-1"}
+        for surface, settings, told in (("web", google, True), ("desk", google, False), ("web", {**google, "GOOGLE_WEB_ENABLED": True}, False),
+                                        ("web", {**google, "ROOT_USER": "discord-2"}, False), ("web", {"ROOT_USER": "discord-1"}, False)):
+            with self.subTest(surface=surface, settings=settings), patch.multiple(fritz_utils, **settings):
+                ctx = self._captured_inputs("any mail?", surface=surface, private=True)["messages"][0].additional_kwargs["ctx"]
+                self.assertEqual(mister_fritz.NO_GOOGLE in ctx, told)
 
     def test_a_schedules_turn_is_gone_through_for_no_facts(self):
         """Its words are the same each time: a daily one was learnt from daily.

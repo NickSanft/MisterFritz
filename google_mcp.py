@@ -7,9 +7,9 @@ scopes and no tool that writes), for one user, in its own folder
 (GOOGLE_MCP_CREDENTIALS_DIR: its sign-in tokens, its log, anything it would
 save). Its tools are listed once, as the brain starts (start), kept here
 wrapped (tools), and mister_fritz._per_user_tools offers them on the owner's
-turns alone: the resolved identity is ROOT_USER, so a desk or a web chat
-linked to the owner is the owner, and nobody else, from any surface, is
-offered one.
+turns alone: the resolved identity is ROOT_USER, so a desk linked to the
+owner is the owner, and nobody else, from any surface, is offered one. Nor is
+a web chat linked to the owner, but with GOOGLE_WEB_ENABLED (open_on).
 
 What the wrapping does:
 - it gives the owner's address (GOOGLE_USER_EMAIL), which workspace-mcp asks
@@ -1271,6 +1271,14 @@ def on_for(user_id: str) -> bool:
     them)."""
     return (fritz_utils.GOOGLE_MCP_ENABLED and bool(user_id)
             and fritz_utils.resolve_identity(user_id) == fritz_utils.ROOT_USER)
+
+
+def open_on(surface: str | None) -> bool:
+    """Whether the owner's turns from `surface` are offered these tools. The
+    web chat's are only with GOOGLE_WEB_ENABLED: its name is typed, not
+    proven, so whoever has its password can be the owner there (gw2_tools.gate
+    has the same)."""
+    return surface != "web" or fritz_utils.GOOGLE_WEB_ENABLED
 
 
 def looked_up_this_turn(config) -> bool:

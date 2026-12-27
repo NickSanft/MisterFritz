@@ -50,6 +50,8 @@ from agent_tools import (
     QUOTED_REFUSING,
     KindAlone,
     Relays,
+    _zone,
+    _zone_named,
     add_memory,
     channel_poll,
     create_poll,
@@ -787,12 +789,14 @@ TOOL_ACTS: dict[str, str] = {
 TOOL_CARDS: dict[str, str] = {"desk_note": "desk"}
 
 
-# Where a message of theirs keeps itself without his notes above it.
+# Where a message of theirs keeps itself without his notes above it, and what
+# it says of the time (_when).
 _SAID = "said"
+_WHEN = "when"
 
 
 def _framed_for_model(msg, just_asked: str = "", quoted: str = "", seen: str = "", answering: str = "", known: str = "",
-                      rules: str = ""):
+                      rules: str = "", when: str = ""):
     """Re-apply a turn's framing on its way to the model.
 
     ask_stuff stores what the user actually said and parks the framing in
@@ -802,7 +806,8 @@ def _framed_for_model(msg, just_asked: str = "", quoted: str = "", seen: str = "
     what somebody else wrote that came with it (`quoted`) or was in its
     pictures (`seen`), which are kept nowhere; and, above and beneath it all,
     his own notes for the turn (format_turn's `known` and `rules`). It carries
-    itself without those too, for _said_to_him.
+    itself without those too, for _said_to_him; and apart, on one line, what
+    it begins with of the time (`when`), for _what_it_was_shown.
     Returns the message unchanged when there is none — Fritz's own replies,
     and any turn checkpointed before this landed.
     """
@@ -814,7 +819,41 @@ def _framed_for_model(msg, just_asked: str = "", quoted: str = "", seen: str = "
     if not (about or known or rules) or not isinstance(getattr(msg, "content", None), str):
         return msg
     said = format_turn(msg.content, about) if about else msg.content
-    return HumanMessage(content=format_turn(msg.content, about, known, rules), additional_kwargs={_SAID: said})
+    when = when if ctx else ""
+    framed = "\n        ".join(filter(None, (when, about)))
+    return HumanMessage(content=format_turn(msg.content, framed, known, rules), additional_kwargs={_SAID: said, _WHEN: when})
+
+
+# What was said longer ago than this (seconds) wasn't a moment ago.
+_A_WHILE = 3600
+
+
+def _when(messages: list, user_id: str, scheduled: bool = False) -> str:
+    """The day and the time, by their own clock if he knows where they are;
+    and, where a while has gone by, how long ago they last wrote. Nothing else
+    tells him: he had to think of asking a tool, or guessed, and last night's
+    "good night" stood right above this morning's message. A schedule's turn
+    (`scheduled`) is no message of theirs. "" if it can't be told."""
+    try:
+        zone = _zone_named(str(get_user_profile(user_id).get("timezone") or "")) if user_id else None
+    except Exception as e:
+        logger.debug("Their time zone can't be read: %s", type(e).__name__)
+        zone = None
+    try:
+        now = datetime.datetime.now(zone or _zone())
+        told = f"It is {now:%A} {now.day} {now:%B %Y, %H:%M} ({now.tzinfo})."
+        last = next((m for m in reversed(messages[:-1]) if isinstance(m, HumanMessage)
+                     and m.additional_kwargs.get("by") != BY_REMINDER), None)
+        written = last.additional_kwargs.get("ts") if last is not None and not scheduled else None
+        gone = (now - datetime.datetime.fromisoformat(written)).total_seconds() if written else 0
+        if gone >= _A_WHILE:
+            hours = round(gone / 3600)
+            ago = "an hour" if hours == 1 else f"{hours} hours" if hours < 48 else f"{round(gone / 86400)} days"
+            told += f" Their last message before this one in this conversation was {ago} ago."
+        return told
+    except Exception as e:
+        logger.warning("He can't be told the time (non-fatal): %s", e)
+        return ""
 
 
 def _said_to_him(msg) -> str:
@@ -1451,20 +1490,47 @@ def _no_tool_since_them(final_state) -> bool:
     return not any(isinstance(m, ToolMessage) for m in messages[start:])
 
 
+def _but_the_time(msg) -> str:
+    """A message without what it says of the time (_when)."""
+    when = (getattr(msg, "additional_kwargs", None) or {}).get(_WHEN)
+    return _chunk_text(msg).replace(when, "", 1) if when else _chunk_text(msg)
+
+
+_TOLD_WHEN = re.compile(r"It is \w+ (\d+) (\w+) (\d{4}), (\d\d):(\d\d) .*?(?: was (\d+ \w+) ago\.)?$")
+
+
+def _but_what_he_was_told_of_it(said: str, when: str) -> str:
+    """What he `said` without the day, the time and how long it has been, as
+    he was told them (_when): "as of 24 December, sir, you hold 7" is no
+    count of 24. The 24 by itself is still one."""
+    told = _TOLD_WHEN.match(when or "")
+    if told is None:
+        return said
+    day, month, year, hour, minute, ago = told.groups()
+    nth, named = rf"{day}(?:st|nd|rd|th)?", f"(?:{month}|{month[:3]})"
+    forms = [rf"{nth}\s+(?:of\s+)?{named}(?:,?\s+{year})?", rf"{named}\s+(?:the\s+)?{nth}(?:,?\s+{year})?",
+             rf"{year}-\d\d-{day.zfill(2)}", rf"in\s+{year}", f"{hour}:{minute}", f"{int(hour) % 12 or 12}:{minute}"]
+    if ago:
+        forms.append(ago)
+    return re.sub(rf"\b(?:{'|'.join(forms)})\b", " ", said, flags=re.IGNORECASE)
+
+
 def _what_it_was_shown(final_state) -> tuple[str, list[str]] | None:
     """The reply of words the agent's run ended on, and what it was shown:
     the system prompt, what was said up to the person's turn and in it, his
     notes with it (their memories, his desk note), and a tool's answer
     since. Its own words since are none: a figure it made up as it called a
-    tool is no source.
+    tool is no source. Nor is what he is told of the time (_when), which has
+    a few figures in it on every turn; and the reply is without those.
     None for a run that ended on no such reply."""
     messages = (final_state or {}).get("messages") or []
     if not messages or not isinstance(messages[-1], AIMessage) or messages[-1].tool_calls:
         return None
     start = next((i + 1 for i in range(len(messages) - 1, -1, -1) if isinstance(messages[i], HumanMessage)), 0)
-    sources = [_chunk_text(m) for m in messages[:start]]
+    sources = [_but_the_time(m) for m in messages[:start]]
     sources += [_chunk_text(m) for m in messages[start:-1] if isinstance(m, ToolMessage)]
-    return _chunk_text(messages[-1]), sources
+    when = next((m.additional_kwargs[_WHEN] for m in reversed(messages[:start]) if _WHEN in m.additional_kwargs), "")
+    return _but_what_he_was_told_of_it(_chunk_text(messages[-1]), when), sources
 
 
 def _found(check, *given, otherwise=()):
@@ -1759,7 +1825,8 @@ def _per_user_tools(user_id: str, *, surface: str | None = None,
 
     Google's tools (google_mcp, read-only) are the owner's alone too, once
     they are loaded: their names are in what was decided, so the owner's
-    agent is built again when they come.
+    agent is built again when they come. Not on the web chat, unless
+    GOOGLE_WEB_ENABLED (google_mcp.open_on; NO_GOOGLE says so).
 
     Guild Wars 2's (plans/15-guild-wars-2.md, gw2_tools) are anyone's who has
     a usable key of their own, on a turn whose `surface` and `private`
@@ -1777,7 +1844,7 @@ def _per_user_tools(user_id: str, *, surface: str | None = None,
                     and bool(fritz_utils.ADMIN_PANEL_PASSWORD))
     if owner and serves_desks:
         tools["desk_note"] = (make_desk_note_tool(user_id), DESK_NOTE_LINE)
-    if owner:
+    if owner and google_mcp.open_on(surface):
         tools.update(google_mcp.tools())
     decided = tuple(tools)
     try:
@@ -1981,6 +2048,16 @@ _REMINDERS_INSTEAD = {"discord": ", and that they can ask you for it in a messag
                       "web": ", and that they can ask you for it in a message on Discord, or at their desk",
                       # Whoever runs him there has him there alone.
                       "telegram": ""}
+
+
+# The owner's Google, which the web chat isn't given (_per_user_tools).
+NO_GOOGLE = ("You can't read their mail, files or calendar here. Only if they ask for that: say so, and that they can ask "
+             "you on Discord, or at their desk.")
+# For a place that says nothing of who is there (ask_stuff's `about`): a
+# Telegram group, or the channel a schedule posts in. What he remembers of
+# somebody doesn't say where they told him, so it is all or none.
+OTHERS_READ_IT = ("Others read your answer too, not only this person: leave what you remember of them out of it, unless "
+                  "that is what they ask about.")
 
 
 def _offered_to(metadata: dict, soon: bool = False) -> _Offered:
@@ -2306,7 +2383,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # forward. With no history (budget disabled, empty state, or a single
     # oversized message) it goes alone: never a system-prompt-only input.
     latest = (_framed_for_model(messages[-1], just_asked, turn_flags.quoted, seen, turn_flags.answering, "\n".join(filter(None, known)),
-                                "\n".join(rules))
+                                "\n".join(rules), _when(messages, user_id, metadata.get("surface") == "scheduler"))
               if messages else ("user", ""))
     inputs = {"messages": [("system", system_prompt), *_closed(history[:-1]), latest]}
 
@@ -2894,7 +2971,9 @@ def ask_stuff(
     # and the display name) but NOT folded into the message content — the
     # executor re-applies it to the current turn on its way to the model. See
     # format_turn for why the transcript keeps the user's actual words.
-    notes = (about or "").splitlines()
+    notes = (about or "").splitlines() or ([] if private is True else [OTHERS_READ_IT])
+    if google_mcp.on_for(user_id_clean) and not google_mcp.open_on(surface):
+        notes.append(NO_GOOGLE)
     if surface in _REMINDERS_INSTEAD and not _sets_reminders(surface, channel_id, schedule_manager):
         notes.append(NO_REMINDERS.format(instead=_REMINDERS_INSTEAD[surface]))
     turn_context = "\n        ".join([get_source_info(source, who, user_id_clean), *notes])

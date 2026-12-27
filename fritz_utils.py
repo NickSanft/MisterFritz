@@ -513,6 +513,9 @@ GOOGLE_MCP_COMMAND: str = os.environ.get("GOOGLE_MCP_COMMAND", "").strip() or GO
 # The owner's Google address. workspace-mcp asks for it on every call;
 # google_mcp gives it, so the model is never told it.
 GOOGLE_USER_EMAIL: str | None = os.environ.get("GOOGLE_USER_EMAIL", "").strip() or None
+# Whether a web chat linked to the owner is offered those tools: its name is
+# typed, not proven (as GW2_WEB_ENABLED).
+GOOGLE_WEB_ENABLED: bool = os.environ.get("GOOGLE_WEB_ENABLED", "false").lower() in ("1", "true", "yes")
 # The OAuth client the owner makes for workspace-mcp in Google Cloud (PR 16),
 # handed to the server alone.
 GOOGLE_OAUTH_CLIENT_ID: str | None = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "").strip() or None
@@ -1925,6 +1928,12 @@ def _validate_companion_knobs() -> None:
             "GOOGLE_MCP_ENABLED is true but GOOGLE_OAUTH_CLIENT_ID or "
             "GOOGLE_OAUTH_CLIENT_SECRET is not set: Google can't be signed in to "
             "until the OAuth client is made (python scripts/setup.py --google)."
+        )
+    if GOOGLE_MCP_ENABLED and GOOGLE_WEB_ENABLED:
+        log.warning(
+            "GOOGLE_WEB_ENABLED is on: a web chat under a name linked to ROOT_USER may "
+            "read your Gmail, Drive and Google Calendar. CHAT_PASSWORD is the only proof "
+            "of who is typing, so anyone who has it can."
         )
 
     # Plan 15's: Guild Wars 2.

@@ -1433,6 +1433,19 @@ class TheOwnerAlone(_Loaded):
         self.assertEqual(before, ("search_documents",))
         self.assertNotEqual(before, after)
 
+    def test_not_on_the_web_chat_unless_it_is_let_in(self):
+        """Its name is typed, not proven: whoever has its password may type
+        the owner's, and read their mail."""
+        self.load()
+        with patch.object(fritz_utils, "COMPANION_ENABLED", False):
+            offered = {where: mister_fritz._per_user_tools(OWNER, surface=where, private=True)[1]
+                       for where in ("web", "discord", "desk", "telegram", "scheduler", None)}
+            self.assertEqual(offered.pop("web"), ("search_documents",))
+            [everywhere_else] = set(offered.values())
+            self.assertIn("get_events", everywhere_else)
+            with patch.object(fritz_utils, "GOOGLE_WEB_ENABLED", True):
+                self.assertEqual(mister_fritz._per_user_tools(OWNER, surface="web", private=True)[1], everywhere_else)
+
     def test_replies_to_the_owner_alone_go_without_link_previews_while_google_is_on(self):
         # On before its tools have loaded too: a turn begun then may be given
         # them by the time it calls.
