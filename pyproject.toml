@@ -228,6 +228,7 @@ py-modules = [
     "companion_protocol",
     "companion_tts",
     "discord_banner",
+    "discord_cards",
     "discord_colours",
     "discord_events",
     "discord_here",

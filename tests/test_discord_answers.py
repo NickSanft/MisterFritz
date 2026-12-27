@@ -100,6 +100,15 @@ class DiscordCase(unittest.IsolatedAsyncioTestCase):
             "data": {"id": "3", "name": "gen", "type": 1} if kind == COMMAND else
             {"custom_id": "x", "component_type": 2, **pressed}})
 
+    async def press(self, one, *values, who="7", server=True, times=1):
+        self.pressed = self.on[one["custom_id"]]
+        before = asyncio.all_tasks()
+        for _ in range(times):
+            interaction = self.interaction(PRESS, server=server, who=who, custom_id=one["custom_id"],
+                                           component_type=one["type"], values=list(values))
+            self.bot._connection._view_store.dispatch_view(one["type"], one["custom_id"], interaction)
+        await asyncio.gather(*(asyncio.all_tasks() - before))
+
     @staticmethod
     def shown(says, alone=False, files=()):
         return {"says": says, "alone": alone, "files": list(files)}
@@ -289,15 +298,6 @@ class TestWhatIsUnderAGuildWars2Answer(DiscordCase):
         [row] = self.under[-1]
         [one] = row["components"]
         return one
-
-    async def press(self, one, *values, who="7", server=True, times=1):
-        self.pressed = self.on[one["custom_id"]]
-        before = asyncio.all_tasks()
-        for _ in range(times):
-            interaction = self.interaction(PRESS, server=server, who=who, custom_id=one["custom_id"],
-                                           component_type=one["type"], values=list(values))
-            self.bot._connection._view_store.dispatch_view(one["type"], one["custom_id"], interaction)
-        await asyncio.gather(*(asyncio.all_tasks() - before))
 
     async def test_show_everyone(self):
         discord_answers.learn(as_synced(self.bot))

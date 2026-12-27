@@ -28,7 +28,7 @@ async def say(interaction, text: str | None, *, ephemeral: bool, file: discord.F
     everybody's.
 
     `text` is None where the words are in a `view`: Discord takes no others
-    beside a layout's. `file` is one over bytes in memory: it can be needed
+    beside a layout's, not even those that are there already (meanwhile's). `file` is one over bytes in memory: it can be needed
     twice.
     """
     words = () if text is None else (text,)
@@ -39,7 +39,7 @@ async def say(interaction, text: str | None, *, ephemeral: bool, file: discord.F
             and not interaction.extras.get(_ANSWERED)):
         try:
             sent = await interaction.edit_original_response(
-                **({"content": text} if words else {}), **({"attachments": [file]} if file else {}), **more)
+                content=text, **({"attachments": [file]} if file else {}), **more)
         except discord.NotFound:
             sent = None                 # deleted while he worked: he says it in a new one
             if file:

@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 import discord
 
+import discord_cards
 import discord_events
 import discord_polls
 import discord_seals
@@ -346,6 +347,7 @@ def _written(message) -> str:
         if embed.type == "rich":            # a bot's own message, and not a link's preview
             shown = "\n".join(filter(None, [embed.title, embed.description, *(f"{field.name}: {field.value}" for field in embed.fields)]))
             said.append(discord_events.unmarked(shown) if discord_events.is_one(embed) else shown)
+    said.append(discord_cards.in_words(message))
     if getattr(message, "poll", None):      # which none that is forwarded has
         said.append(discord_polls.in_words(message.poll))
     return unstamped(discord_seals.named("\n".join(filter(None, said))))
