@@ -53,8 +53,9 @@ What moves, and how:
 
 Left as they are: schedules made with /schedule add and the Discord
 workspace (keyed by the Discord id on purpose: those commands use it as
-typed; both are said), display names (written again on every message), and
-audit.log, which gets a line of its own for the key.
+typed; both are said), a deck of cards (/draw's, which uses it too),
+display names (written again on every message), and audit.log, which gets a
+line of its own for the key.
 
 Every step is idempotent, so a run that stopped part way is finished by
 running it again. Exit codes: 0 done or nothing to do, 1 an error, 2 refused.

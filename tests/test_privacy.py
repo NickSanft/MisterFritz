@@ -421,6 +421,7 @@ class TestForgetAll(unittest.TestCase):
              patch.object(self.privacy, "forget_workspace", return_value=True), \
              patch.object(self.privacy, "forget_alias", return_value=True), \
              patch.object(self.privacy, "forget_relay", return_value=4), \
+             patch.object(self.privacy, "forget_deck", return_value=True), \
              patch.object(self.privacy, "forget_gw2", return_value=True):
             result = self.privacy.forget_all("alice", manager)
 
@@ -441,6 +442,7 @@ class TestForgetAll(unittest.TestCase):
             "relays": 4,
             # The web chat's, which wait for a message: none here.
             "pictures": 0,
+            "deck_dropped": True,
             # A Guild Wars 2 key: True only when one was deleted, so the
             # report names GW2 to nobody who never registered one.
             "gw2_key_dropped": True,
@@ -575,6 +577,8 @@ class TestNothingStoredIsNotTheSameAsTheStoreFailing(PrivacyCase):
         ("forget_alias", "identity_store.forget"),
         ("forget_gw2", "gw2_store.forget"),
         ("export_gw2", "gw2_store.export"),
+        ("forget_deck", "cards.forget"),
+        ("export_decks", "cards.export"),
     )
 
     def test_each_operation_raises_rather_than_returning_a_neutral_value(self):
@@ -892,7 +896,7 @@ class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
         self.addCleanup(stack.close)
         self.tmp = stack.enter_context(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
         db = os.path.join(self.tmp, "fritz.db")
-        for module in (scheduler, workspace_store, identity_store):
+        for module in (fritz_utils, scheduler, workspace_store, identity_store):
             stack.enter_context(patch.object(module, "SCHEDULE_DB", db))
         for module in (workspace_store, identity_store):
             stack.enter_context(patch.object(module, "_INITIALISED", False))
@@ -1011,14 +1015,28 @@ class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
                 self.assertEqual((payload.last is None, payload.note is None),
                                  (who in gone, who in gone), (asked, who))
 
+    def test_a_deck_from_the_alt_is_told_of_and_goes(self):
+        """/draw keeps it under the account that draws."""
+        import cards
+        for who, drawn in ((self.MAIN, 1), (self.ALT, 4)):
+            cards.draw_cards(drawn, who)
+        self.assertEqual([deck["cards_left"] for deck in self.privacy.export_decks(self.MAIN)], [53])
+        self.assertEqual([deck["cards_left"] for deck in self.privacy.export_user_data(self.ALT, self.manager)["decks"]], [53, 50])
+        self.assertIs(self.privacy.forget_deck(self.ALT), True)
+        self.assertEqual(self.privacy.export_decks(self.ALT), [])
+        self.assertIs(self.privacy.forget_deck(self.ALT), False)
+
     def test_forget_all_from_the_alt_leaves_nothing_under_the_alts_own_id(self):
+        import cards
+        cards.draw_cards(1, self.ALT)
         self.schedule(self.ALT)
         self.workspace(self.ALT)
         self.identity_store.record(self.ALT, "Alt", "discord")
         with patch("storage.get_default_chroma_store", return_value=MagicMock()), \
              patch.object(self.privacy, "forget_relay", return_value=0):
             result = self.privacy.forget_all(self.ALT, self.manager)
-        self.assertEqual((result["failed"], result["schedules"]), ([], 1))
+        self.assertEqual((result["failed"], result["schedules"], result["deck_dropped"]), ([], 1, True))
+        self.assertIsNone(cards.export(self.ALT))
         self.assertEqual(self.manager.list_schedules(self.ALT), [])
         self.assertIsNone(self.workspace_store.get(self.ALT))
         self.assertEqual(self.name(self.ALT), "")

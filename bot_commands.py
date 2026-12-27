@@ -369,6 +369,11 @@ def _forget_all_report(result: dict) -> str:
         lines.append("\u2022 pictures sent in the web chat: could NOT be removed\n")
     elif result.get("pictures"):
         lines.append(f"\u2022 pictures sent in the web chat: {result['pictures']}\n")
+    # Named only to somebody who had one.
+    if "forget_deck" in refused:
+        lines.append("\u2022 your deck of cards, if you have one: could NOT be removed\n")
+    elif result.get("deck_dropped"):
+        lines.append("\u2022 your deck of cards: thrown away\n")
     # Named only to somebody who registered a key, or when its store refused
     # and Fritz cannot say whether they had one. Nobody else hears of it.
     if "forget_gw2" in refused:
@@ -1508,7 +1513,7 @@ class FritzCommands(commands.Cog):
             "\u2022 your conversation history checkpoint\n"
             "\u2022 every scheduled task you have\n"
             "\u2022 your workspace registration (files on disk are kept)\n"
-            "\u2022 the name I know you by\n"
+            "\u2022 the name I know you by, and your deck of cards if you have one\n"
             "\u2022 every message relayed to or from you, as I hold it. What was "
             "delivered stays in the Discord DMs it went to: I cannot unsend it\n"
             + gw2 +
@@ -1566,7 +1571,7 @@ class FritzCommands(commands.Cog):
         # need to split.
         METRICS.increment("discord_commands.draw")
         await interaction.response.defer(thinking=True)
-        drawn = draw_cards(num_cards, _identity(interaction), _display(interaction))
+        drawn = await run_blocking(draw_cards, num_cards, _identity(interaction), _display(interaction))
         # split_into_chunks returns [] for empty input, which would make the
         # loop below a no-op — and a deferred interaction that is never
         # answered leaves the user staring at "thinking…" until it expires.
@@ -1579,13 +1584,13 @@ class FritzCommands(commands.Cog):
     @app_commands.command(name="cards_remaining", description="Check cards remaining in the deck")
     async def cards_remaining_slash(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
-        await say(interaction, get_remaining_card_number(_identity(interaction), _display(interaction)),
+        await say(interaction, await run_blocking(get_remaining_card_number, _identity(interaction), _display(interaction)),
                   ephemeral=False)
 
     @app_commands.command(name="reload_deck", description="Reloads the deck (use if you goof up)")
     async def reload_deck_slash(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
-        await say(interaction, reload_deck(_identity(interaction), _display(interaction)), ephemeral=False)
+        await say(interaction, await run_blocking(reload_deck, _identity(interaction), _display(interaction)), ephemeral=False)
 
     # ── General ───────────────────────────────────────────────────────────────
 

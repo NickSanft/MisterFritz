@@ -480,12 +480,13 @@ async def users_list(request: Request) -> HTMLResponse:
 _KEPT = {
     "forget_memories": "their memories", "forget_conversation": "their conversation", "forget_schedules": "their schedules",
     "forget_workspace": "their workspace", "forget_alias": "their name", "forget_relay": "their relayed messages",
-    "forget_pictures": "their pictures", "forget_gw2": "their Guild Wars 2 key",
+    "forget_pictures": "their pictures", "forget_deck": "their deck of cards", "forget_gw2": "their Guild Wars 2 key",
 }
 # And what of theirs couldn't be read (privacy.export_user_data's `failed`).
 _UNREAD = {
     "export_memories": "their memories", "count_conversation_checkpoints": "their conversation", "export_schedules": "their schedules",
-    "get_workspace_for_export": "their workspace", "export_relay": "their relayed messages", "export_gw2": "their Guild Wars 2 key",
+    "get_workspace_for_export": "their workspace", "export_relay": "their relayed messages", "export_decks": "their deck of cards",
+    "export_gw2": "their Guild Wars 2 key",
 }
 
 

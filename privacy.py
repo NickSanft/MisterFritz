@@ -416,6 +416,29 @@ def forget_pictures(user_id: str) -> int:
         raise _failed("forget_pictures", user_id, e) from e
 
 
+def forget_deck(user_id: str) -> bool:
+    """Throw away their deck of cards (cards.py): the one drawn from as the
+    account given, too. See _reached_by."""
+    identities = _reached_by(user_id)
+    if not identities:
+        return False
+    import cards
+    try:
+        with traces.left_in(fritz_utils.SCHEDULE_DB):
+            return any([cards.forget(identity) for identity in identities])
+    except Exception as e:
+        raise _failed("forget_deck", ", ".join(identities), e) from e
+
+
+def export_decks(user_id: str) -> list[dict]:
+    """How much is left of each deck forget_deck would throw away."""
+    import cards
+    try:
+        return [deck for deck in map(cards.export, _reached_by(user_id)) if deck]
+    except Exception as e:
+        raise _failed("export_decks", user_id, e) from e
+
+
 def get_workspace_for_export(user_id: str) -> Optional[str]:
     # Resolved HERE, at the entry point. It used to happen inside two of
     # these functions and nowhere else, so an IDENTITY_LINKS alias was
@@ -539,6 +562,7 @@ def forget_all(user_id: str, schedule_manager: Any = None) -> dict:
         # relay blocks: see forget_relay.
         ("relays", 0, lambda: forget_relay(user_id)),
         ("pictures", 0, lambda: forget_pictures(user_id)),
+        ("deck_dropped", False, lambda: forget_deck(user_id)),
         # True only when a key was deleted: the report and the warning name
         # Guild Wars 2 only to somebody who registered a key.
         ("gw2_key_dropped", False, lambda: forget_gw2(user_id, result)),
@@ -599,6 +623,7 @@ def export_user_data(user_id: str, schedule_manager: Any = None) -> dict:
          lambda: count_conversation_checkpoints(user_id)),
         ("workspace_path", None, lambda: get_workspace_for_export(user_id)),
         ("relays", {}, lambda: export_relay(user_id)),
+        ("decks", [], lambda: export_decks(user_id)),
         ("gw2", {"registered": False, "keys": [], "goals": []}, lambda: export_gw2(user_id)),
     )
     data: dict = {

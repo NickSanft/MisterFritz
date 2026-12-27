@@ -65,7 +65,7 @@ This repository holds both sides of him: the brain, in Python with LangChain and
 | `/gen <prompt>` | Generate an image from a text description. A plainly adult one he declines |
 | `/voice <message>` | He answers aloud: in the voice channel you are in, which he joins for it, or else in a voice message |
 | `/join` / `/leave` | Join the voice channel you are in, or leave it. When he can't, he says why. While he is there, what you ask him in that channel's own chat, by a mention or a reply, he answers aloud in the channel as well. He leaves by himself once only bots are left there, or after five minutes with nothing to say (ten seconds, where he came for `/voice` alone) |
-| `/draw <num_cards>` | Draw cards from a deck (1–40) |
+| `/draw <num_cards>` | Draw cards from a deck of your own (1–40). It keeps its order until you have drawn all of it, for 40 days after the last draw, whether or not he was restarted meanwhile |
 | `/cards_remaining` | Check how many cards remain |
 | `/reload_deck` | Reset your deck |
 | `/health` | Show system health and metrics, and whether he would be heard in a voice channel *(ephemeral — only you see it)* |
@@ -718,7 +718,7 @@ Off by default, because **turning it on branches every existing conversation**: 
 
 ## What forgetting does
 
-`/forget all`, and *Forget everything* in the admin panel, delete a person's memories and profile, conversations, schedules, workspace registration, name, relayed messages, web chat pictures and Guild Wars 2 key; `/forget memories`, `conversation` and `schedules` one of them. What is worth knowing:
+`/forget all`, and *Forget everything* in the admin panel, delete a person's memories and profile, conversations, schedules, workspace registration, name, relayed messages, web chat pictures, deck of cards and Guild Wars 2 key; `/forget memories`, `conversation` and `schedules` one of them. What is worth knowing:
 
 - **What couldn't be deleted is named.** A store that is locked or can't be written is a refusal, never "0 deleted".
 - **It stays forgotten.** He notes what is worth remembering of a message after he has answered it. What he was still noting when you asked is dropped, a summary he was writing included. `/forget memories` leaves the conversation, though, and he may sum that up later: `/forget all` is for both.

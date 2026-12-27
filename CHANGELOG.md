@@ -7,6 +7,10 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+### Fixed
+- **`/draw`: three Jokers are no longer "No failures, phew."** Where a deck ran out in the middle of a draw and the next was begun, three or four Jokers could come, and he counted none of them.
+- **Your deck of cards outlives a restart.** Everybody had a new one each time he was started, in the middle of a game too. It is kept in `fritz.db` now, for 40 days after you last drew from it. `/forget all` throws it away, and `/export` says how much of it is left, though not which card comes next.
+
 ## [1.0.0] — 2026-12-27
 
 The first version called 1.0, of the desktop app and of the brain behind it: from here on both say the same version. It gathers everything since 0.1.0. The Windows installers in between, 0.6.0 to 0.11.0, have no heading of their own here: what each of them brought is on [its release's page](https://github.com/NickSanft/MisterFritz/releases). The tags `v0.2.0` to `v0.5.0` marked steps of the web chat, and nothing was released from them.
