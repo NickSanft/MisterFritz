@@ -39,6 +39,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect
 
 import admin_panel
 import companion_api
+import discord_banner
 import fritz_utils
 import google_mcp
 import gw2_client
@@ -2376,6 +2377,91 @@ class TestANewConversation(CompanionTest):
         ws.send_json({"type": "afresh", "ask_id": "not an id!"})
         self.assertEqual(receive(ws)["turn_id"], None)
         self.forget.assert_not_called()
+
+
+class TestHisBanner(CompanionTest):
+    """Settings › Discord (plan 28, F23)."""
+
+    ASKED = {"type": "banner", "ask_id": "banner-1", "action": "put_up"}
+    SAID = discord_banner.Said("It is up.", True, 4)
+
+    def setUp(self):
+        super().setUp()
+        self.asked = MagicMock(return_value=self.SAID)
+        self.stack.enter_context(patch.object(discord_banner, "asked", self.asked))
+        self.stack.enter_context(patch.object(discord_banner, "_picture", lambda eighth: b"picture %d" % eighth))
+        self.stack.enter_context(patch.object(fritz_utils, "ROOT_USER", "desktop-nick-pc"))
+
+    def said(self, text="It is up.", up=True, picture=base64.b64encode(b"picture 4").decode(), ask_id="banner-1"):
+        return {"type": "banner_said", "ask_id": ask_id, "text": text, "up": up, "picture": picture}
+
+    def test_the_owner_puts_it_up(self):
+        ws, _ = self.desk()
+        ws.send_json(self.ASKED)
+        self.assertEqual(receive(ws), self.said())
+        self.asked.assert_called_once_with("put_up")
+        self.audit.assert_any_call("companion_banner", user_id="desktop-nick-pc", action="put_up", up=True)
+        self.assertEqual(self.fake.calls, [], "it is no turn")
+
+    def test_to_look_is_no_matter_for_the_audit(self):
+        ws, _ = self.desk()
+        self.audit.reset_mock()
+        ws.send_json({**self.ASKED, "action": "status"})
+        self.assertEqual(receive(ws), self.said())
+        self.audit.assert_not_called()
+
+    def test_a_linked_desk_is_its_owners(self):
+        with patch.object(fritz_utils, "ROOT_USER", "discord-1"), patch.dict(fritz_utils.IDENTITY_LINKS, {"desktop-nick-pc": "discord-1"}):
+            ws, _ = self.desk()
+            ws.send_json(self.ASKED)
+            self.assertEqual(receive(ws), self.said())
+
+    def test_anybody_elses_desk_may_not(self):
+        for owner in ("discord-1", None):
+            with self.subTest(owner), patch.object(fritz_utils, "ROOT_USER", owner):
+                ws, _ = self.desk()
+                for action in ("status", "put_up", "take_down"):
+                    ws.send_json({**self.ASKED, "action": action})
+                    self.assertEqual(receive(ws), self.said(companion_api._COPY_BANNER_NOT_YOURS, None, ""))
+        self.asked.assert_not_called()
+
+    def test_one_at_a_time_and_talk_goes_on(self):
+        inside, gate = threading.Event(), threading.Event()
+        self.addCleanup(gate.set)
+
+        def slow(_):
+            inside.set()
+            gate.wait(10)
+            return self.SAID
+        self.asked.side_effect = slow
+        ws, _ = self.desk()
+        ws.send_json(self.ASKED)
+        self.assertTrue(inside.wait(5))
+        ws.send_json({**self.ASKED, "ask_id": "banner-2"})
+        self.assertEqual(receive(ws), self.said(companion_api._COPY_BANNER_BUSY, None, "", "banner-2"))
+        ws.send_json({"type": "ping", "t": 5})
+        self.assertEqual(receive(ws), {"type": "pong", "t": 5})
+        gate.set()
+        self.assertEqual(receive(ws), self.said())
+        ws.send_json({**self.ASKED, "ask_id": "banner-3"})
+        self.assertEqual(receive(ws), self.said(ask_id="banner-3"))
+
+    def test_what_went_wrong_is_for_the_log(self):
+        self.asked.side_effect = OSError("no such picture")
+        ws, _ = self.desk()
+        with self.assertLogs(level="ERROR"):
+            ws.send_json(self.ASKED)
+            self.assertEqual(receive(ws), self.said(companion_api._COPY_BANNER_FAILED, None, ""))
+        self.asked.side_effect = None
+        ws.send_json(self.ASKED)
+        self.assertEqual(receive(ws), self.said())
+
+    def test_a_broken_one_is_refused_under_its_id(self):
+        ws, _ = self.desk()
+        ws.send_json({**self.ASKED, "action": "burn"})
+        refused = receive(ws)
+        self.assertEqual((refused["type"], refused["code"], refused["turn_id"]), ("error", "bad_frame", "banner-1"))
+        self.asked.assert_not_called()
 
 
 class TestAPrivateLink(unittest.TestCase):

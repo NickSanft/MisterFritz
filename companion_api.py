@@ -112,6 +112,10 @@ gw2 is a bad_frame error under its ask_id.
 There too, an `afresh` starts a new conversation at the desk (plan 27): what
 he is saying is stopped, the desk's thread is deleted with its card, and an
 `afresh_said` says so. The rest of what he has of its owner stays.
+
+Settings › Discord (plan 28): a `banner` asks after the moon on his Discord
+profile, puts it up or takes it down (discord_banner), for his owner's desks
+alone, and is answered by a `banner_said` with the picture.
 """
 from __future__ import annotations
 
@@ -134,6 +138,7 @@ from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocket
 
 import companion_tts
+import discord_banner
 import fritz_utils
 import gw2_client
 import gw2_store
@@ -143,7 +148,7 @@ from bot_adapters import fritz_error, run_blocking, why_not
 import widgets
 from companion_protocol import (CLOSE_BAD_FRAME, CLOSE_BAD_TOKEN, CLOSE_FULL, CLOSE_GONE_QUIET,
                                 CLOSE_NO_HELLO, CLOSE_UNSUPPORTED, PROTOCOL_VERSION, Afresh, AfreshSaid, AudioEnd, BadFrame,
-                                Cancel, Done, Error, Fed, Gw2, Gw2Said, Hello, Mood, Ping, Pong, Progress,
+                                BannerAsk, BannerSaid, Cancel, Done, Error, Fed, Gw2, Gw2Said, Hello, Mood, Ping, Pong, Progress,
                                 Say, Shown, Speak, Reminder, State, Stt, Subscribe, Token, Welcome, Widget,
                                 parse_client_frame)
 from fritz_utils import MessageSource, canonical_user_id, resolve_identity
@@ -295,6 +300,7 @@ class _Session:
         self.private = _private_link(ws)
         self.gw2_busy = False
         self.afresh_busy = False        # the same of its `afresh`
+        self.banner_busy = False        # and of its `banner`
 
     def send(self, frame) -> None:
         """Queue a frame for the sender task. On the event loop only."""
@@ -539,6 +545,10 @@ def _dispatch(session: _Session, raw: str) -> None:
         task = asyncio.create_task(_begin_afresh(session, frame))
         _TURN_TASKS.add(task)
         task.add_done_callback(_TURN_TASKS.discard)
+    elif isinstance(frame, BannerAsk):
+        task = asyncio.create_task(_banner(session, frame))
+        _TURN_TASKS.add(task)
+        task.add_done_callback(_TURN_TASKS.discard)
     else:   # a second hello
         logger.warning("companion: %s sent %s mid-session", session.canonical_id, frame.type)
         session.send(Error(code="bad_frame", text=_COPY_BAD_FRAME))
@@ -572,6 +582,36 @@ async def _begin_afresh(session: _Session, frame: Afresh) -> None:
         session.afresh_busy = False
     audit_log("companion_forget_conversation", user_id=session.identity, removed=removed)
     session.send(AfreshSaid(ask_id=frame.ask_id, text=_COPY_AFRESH, done=True))
+
+
+async def _banner(session: _Session, frame: BannerAsk) -> None:
+    """His banner on Discord. On the pool: he waits for Discord there."""
+    def say(text: str, up: bool | None = None, picture: bytes = b"") -> None:
+        session.send(BannerSaid(ask_id=frame.ask_id, text=text, up=up, picture=base64.b64encode(picture).decode("ascii")))
+
+    if session.identity != fritz_utils.ROOT_USER:
+        say(_COPY_BANNER_NOT_YOURS)
+        return
+    if session.banner_busy:
+        say(_COPY_BANNER_BUSY)
+        return
+    session.banner_busy = True
+    try:
+        said, picture = await run_blocking(_banner_answer, frame.action)
+    except Exception as e:
+        logger.error("companion: his banner on Discord could not be seen to: %s", e)
+        say(_COPY_BANNER_FAILED)
+        return
+    finally:
+        session.banner_busy = False
+    if frame.action != "status":
+        audit_log("companion_banner", user_id=session.identity, action=frame.action, up=said.up)
+    say(said.text, said.up, picture)
+
+
+def _banner_answer(action: str) -> tuple[discord_banner.Said, bytes]:
+    said = discord_banner.asked(action)
+    return said, said.picture
 
 
 _TURN_ID_FIELD = re.compile(r'"turn_id"\s*:\s*"([A-Za-z0-9_-]{1,64})"')
@@ -630,6 +670,10 @@ GW2_AGAIN = "Settings › About you"
 _COPY_AFRESH = "A new conversation, then. What was said here before is deleted; what I remember of you stays."
 _COPY_NOT_AFRESH = "I could not delete what was said, so the conversation goes on. My log says why."
 _COPY_AFRESH_BUSY = "One moment: I am still putting the last one away."
+_COPY_BANNER_NOT_YOURS = ("My banner on Discord is for my owner to choose, and I don't know this desk as theirs. "
+                          "Whose it is stands in IDENTITY_LINKS, in my settings.")
+_COPY_BANNER_BUSY = "One moment: I am still at it."
+_COPY_BANNER_FAILED = "I could not see to my banner just now. My log says why."
 _COPY_GW2_OFF = "Guild Wars 2 is off on my side (GW2_ENABLED), so I keep no key here."
 _COPY_GW2_BUSY = "One moment: I am still at your last Guild Wars 2 request."
 _COPY_GW2_NOT_PRIVATE = ("I take a key only over a private link: from a desk on the machine I run "

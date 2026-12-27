@@ -1,17 +1,18 @@
 """The few days of the year that are the same for everybody on earth: a full
-moon, a solstice, an equinox (plan 28, F25 and F6). Worked out here, with
-nothing asked of anybody.
+moon, a solstice, an equinox (plan 28, F25 and F6); and how far round the moon
+is (F23). Worked out here, with nothing asked of anybody.
 
 Each is a moment, and lasts from half a day before it to half a day after:
 by no clock of anybody's, so that nothing which goes by it tells where in the
 world he runs.
 
 The sums are Meeus's (Astronomical Algorithms, 2nd edition): chapter 49 with
-its largest terms, right to within minutes, and chapter 27 without its small
-ones, to within half an hour. Good for this century.
+its largest terms, right to within minutes, chapter 27 without its small
+ones, to within half an hour, and chapter 48's shorter way for the moon's
+phase, to within an hour. Good for this century.
 """
 from datetime import datetime, timedelta, timezone
-from math import radians, sin
+from math import degrees, radians, sin
 
 FULL_MOON, SOLSTICE, EQUINOX = "full moon", "solstice", "equinox"
 
@@ -40,6 +41,17 @@ def full_moon(near: datetime) -> datetime:
     late = (-0.40614 * sin(moon) + 0.17302 * sin(sun) + 0.01614 * sin(2 * moon) + 0.01043 * sin(2 * node)
             + 0.00734 * sin(moon - sun) - 0.00515 * sin(moon + sun) + 0.00209 * sin(2 * sun) - 0.00111 * sin(moon - 2 * node))
     return _2000 + timedelta(days=_FIRST + _MONTH * k + late)
+
+
+def moon(now: datetime) -> float:
+    """How far round the moon is, from 0 at the new moon through a half when
+    it is full to 1."""
+    since = (now - _2000) / timedelta(days=36525)
+    sun, moon, apart = (radians(at + by * since) for at, by in (
+        (357.52911, 35999.05029), (134.96340, 477198.86751), (297.85019, 445267.11140)))
+    ahead = (6.289 * sin(moon) - 2.100 * sin(sun) + 1.274 * sin(2 * apart - moon) + 0.658 * sin(2 * apart)
+             + 0.214 * sin(2 * moon) + 0.110 * sin(apart))
+    return (degrees(apart) + ahead) / 360 % 1
 
 
 def seasons(year: int) -> list[tuple[str, datetime]]:

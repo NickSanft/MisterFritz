@@ -400,6 +400,26 @@
         }
       },
       {
+        "why": "banner_said",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": "banner-3",
+          "text": "It is up, with the full moon.",
+          "up": true,
+          "picture": "iVBORw0KGgo="
+        }
+      },
+      {
+        "why": "banner_said with up null",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": "banner-3",
+          "text": "It is up, with the full moon.",
+          "up": null,
+          "picture": "iVBORw0KGgo="
+        }
+      },
+      {
         "why": "ping",
         "frame": {
           "type": "ping",
@@ -2083,6 +2103,122 @@
         }
       },
       {
+        "why": "banner_said without ask_id",
+        "frame": {
+          "type": "banner_said",
+          "text": "It is up, with the full moon.",
+          "up": true,
+          "picture": "iVBORw0KGgo="
+        }
+      },
+      {
+        "why": "banner_said.ask_id: null where null isn't allowed",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": null,
+          "text": "It is up, with the full moon.",
+          "up": true,
+          "picture": "iVBORw0KGgo="
+        }
+      },
+      {
+        "why": "banner_said.ask_id: a number for a string",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": 1,
+          "text": "It is up, with the full moon.",
+          "up": true,
+          "picture": "iVBORw0KGgo="
+        }
+      },
+      {
+        "why": "banner_said without text",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": "banner-3",
+          "up": true,
+          "picture": "iVBORw0KGgo="
+        }
+      },
+      {
+        "why": "banner_said.text: null where null isn't allowed",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": "banner-3",
+          "text": null,
+          "up": true,
+          "picture": "iVBORw0KGgo="
+        }
+      },
+      {
+        "why": "banner_said.text: a number for a string",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": "banner-3",
+          "text": 1,
+          "up": true,
+          "picture": "iVBORw0KGgo="
+        }
+      },
+      {
+        "why": "banner_said without up",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": "banner-3",
+          "text": "It is up, with the full moon.",
+          "picture": "iVBORw0KGgo="
+        }
+      },
+      {
+        "why": "banner_said.up: a string for a bool",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": "banner-3",
+          "text": "It is up, with the full moon.",
+          "up": "true",
+          "picture": "iVBORw0KGgo="
+        }
+      },
+      {
+        "why": "banner_said.up: a number for a bool",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": "banner-3",
+          "text": "It is up, with the full moon.",
+          "up": 1,
+          "picture": "iVBORw0KGgo="
+        }
+      },
+      {
+        "why": "banner_said without picture",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": "banner-3",
+          "text": "It is up, with the full moon.",
+          "up": true
+        }
+      },
+      {
+        "why": "banner_said.picture: null where null isn't allowed",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": "banner-3",
+          "text": "It is up, with the full moon.",
+          "up": true,
+          "picture": null
+        }
+      },
+      {
+        "why": "banner_said.picture: a number for a string",
+        "frame": {
+          "type": "banner_said",
+          "ask_id": "banner-3",
+          "text": "It is up, with the full moon.",
+          "up": true,
+          "picture": 1
+        }
+      },
+      {
         "why": "ping without t",
         "frame": {
           "type": "ping"
@@ -2285,6 +2421,11 @@
       "afresh": {
         "type": "afresh",
         "ask_id": "afresh-2"
+      },
+      "banner": {
+        "type": "banner",
+        "ask_id": "banner-3",
+        "action": "status"
       },
       "ping": {
         "type": "ping",

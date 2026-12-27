@@ -11,7 +11,7 @@ import {
   CLIENT_ID_PATTERN, SERVER_FRAME_TYPES, TURN_ID_PATTERN, WIDGET_NAMES, isServerFrame, isWidgetPayload,
   type WidgetPayloads,
 } from "./protocol";
-import { CAPS, afreshFrame, audioEndFrame, cancelFrame, gw2Frame, helloFrame, pingFrame, pongFrame, sayFrame, shownFrame } from "./companion";
+import { CAPS, afreshFrame, audioEndFrame, bannerFrame, cancelFrame, gw2Frame, helloFrame, pingFrame, pongFrame, sayFrame, shownFrame } from "./companion";
 
 /** Each key's JSON type, recursively: what a frame looks like on the wire. */
 function shapeOf(v: unknown): unknown {
@@ -77,6 +77,7 @@ describe("the frames the client sends", () => {
     expect(shapeOf(gw2Frame("gw2-1", "register", "k"))).toEqual(shapeOf(valid.gw2));
     expect(shapeOf(shownFrame("3f9c2a1b"))).toEqual(shapeOf(valid.shown));
     expect(afreshFrame("afresh-2")).toEqual(valid.afresh);
+    expect(bannerFrame("banner-3", "status")).toEqual(valid.banner);
   });
 
   it("say what they are", () => {

@@ -39,6 +39,8 @@ export type ToolAct = "read" | "write" | "watch" | "conjure" | "snap" | "place";
 export const TOOL_ACT_VALUES: readonly ToolAct[] = ["read", "write", "watch", "conjure", "snap", "place"];
 export type Gw2Action = "register" | "status" | "forget";
 export const GW2_ACTION_VALUES: readonly Gw2Action[] = ["register", "status", "forget"];
+export type BannerAction = "status" | "put_up" | "take_down";
+export const BANNER_ACTION_VALUES: readonly BannerAction[] = ["status", "put_up", "take_down"];
 
 // ── Client to server ────────────────────────────────────────────────────────
 
@@ -117,6 +119,17 @@ export interface Gw2 {
 export interface Afresh {
   type: "afresh";
   ask_id: string;
+}
+
+/**
+ * Settings › Discord (F23): see his banner, him with tonight's moon, put
+ * it up on his Discord profile, or take it down again. Answered by a
+ * banner_said with the same ask_id.
+ */
+export interface BannerAsk {
+  type: "banner";
+  ask_id: string;
+  action: BannerAction;
 }
 
 // ── Server to client ────────────────────────────────────────────────────────
@@ -299,6 +312,19 @@ export interface AfreshSaid {
   done: boolean;
 }
 
+/**
+ * The brain's answer to a banner: his words, fit to show; the picture
+ * itself, a PNG in base64; and whether it is up (null where there is
+ * nothing to be done about it from this desk).
+ */
+export interface BannerSaid {
+  type: "banner_said";
+  ask_id: string;
+  text: string;
+  up: boolean | null;
+  picture: string;
+}
+
 // ── Both ways: either side pings, and the other answers ─────────────────────
 
 /**
@@ -439,8 +465,8 @@ export const WIDGET_NAMES = [
   "inbox",
 ] as const satisfies readonly (keyof WidgetPayloads)[];
 
-export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | Ping | Pong;
-export type ServerFrame = Welcome | State | Stt | Token | MoodFrame | Progress | Speech | Speak | Done | ErrorFrame | Widget | Fed | Reminder | Gw2Said | AfreshSaid | Ping | Pong;
+export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | BannerAsk | Ping | Pong;
+export type ServerFrame = Welcome | State | Stt | Token | MoodFrame | Progress | Speech | Speak | Done | ErrorFrame | Widget | Fed | Reminder | Gw2Said | AfreshSaid | BannerSaid | Ping | Pong;
 
 /** Every `type` the server sends. */
 export const SERVER_FRAME_TYPES = [
@@ -459,6 +485,7 @@ export const SERVER_FRAME_TYPES = [
   "reminder",
   "gw2_said",
   "afresh_said",
+  "banner_said",
   "ping",
   "pong",
 ] as const satisfies readonly ServerFrame["type"][];
@@ -497,6 +524,7 @@ const SERVER_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["reminder", shape({ type: oneOf(["reminder"]), schedule_id: str, text: str, once: orMissing(bool) })],
   ["gw2_said", shape({ type: oneOf(["gw2_said"]), ask_id: str, text: str, enabled: bool, held: orNull(bool) })],
   ["afresh_said", shape({ type: oneOf(["afresh_said"]), ask_id: str, text: str, done: bool })],
+  ["banner_said", shape({ type: oneOf(["banner_said"]), ask_id: str, text: str, up: orNull(bool), picture: str })],
   ["ping", shape({ type: oneOf(["ping"]), t: int })],
   ["pong", shape({ type: oneOf(["pong"]), t: int })],
 ]);

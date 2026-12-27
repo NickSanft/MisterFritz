@@ -63,6 +63,8 @@ Where this differs from the plan's sketch, and why:
 - afresh and afresh_said (plan 27) are Settings › About you's as well: the
   desk's conversation is deleted, and a new one begins. Asked and answered as
   a gw2 is, an older brain's refusal included.
+- banner and banner_said (plan 28) are Settings › Discord's: his banner on
+  Discord, seen, put up and taken down. Asked and answered the same way.
 
 Most models are declared ahead of the server code that sends or reads them,
 so the generated types are whole from the start. Which frames the server
@@ -104,6 +106,8 @@ ToolAct = Literal["read", "write", "watch", "conjure", "snap", "place"]
 WIDGETS_MAX = 8
 # What Settings › About you asks of the brain about Guild Wars 2 (G8).
 Gw2Action = Literal["register", "status", "forget"]
+# What is done with his banner on Discord (plan 28).
+BannerAction = Literal["status", "put_up", "take_down"]
 # A GW2 key is 72 characters; a paste may bring white space with it (as
 # Discord's form allows).
 GW2_KEY_MAX = 100
@@ -182,6 +186,15 @@ class Afresh(BaseModel):
     by an afresh_said with the same ask_id."""
     type: Literal["afresh"] = "afresh"
     ask_id: TurnId
+
+
+class BannerAsk(BaseModel):
+    """Settings › Discord (F23): see his banner, him with tonight's moon, put
+    it up on his Discord profile, or take it down again. Answered by a
+    banner_said with the same ask_id."""
+    type: Literal["banner"] = "banner"
+    ask_id: TurnId
+    action: BannerAction
 
 
 class Ping(BaseModel):
@@ -342,6 +355,17 @@ class AfreshSaid(BaseModel):
     done: bool
 
 
+class BannerSaid(BaseModel):
+    """The brain's answer to a banner: his words, fit to show; the picture
+    itself, a PNG in base64; and whether it is up (null where there is
+    nothing to be done about it from this desk)."""
+    type: Literal["banner_said"] = "banner_said"
+    ask_id: str
+    text: str
+    up: bool | None
+    picture: str
+
+
 # ── widget payloads (PR 14) ──────────────────────────────────────────────────
 
 class ClockPayload(BaseModel):
@@ -455,10 +479,10 @@ class Reminder(BaseModel):
     once: bool = False
 
 
-ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Shown, Gw2, Afresh, Ping, Pong],
+ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Shown, Gw2, Afresh, BannerAsk, Ping, Pong],
                         Field(discriminator="type")]
 ServerFrame = Annotated[Union[Welcome, State, Stt, Token, Mood, Progress, Speech, Speak, Done,
-                              Error, Widget, Fed, Reminder, Gw2Said, AfreshSaid, Ping, Pong],
+                              Error, Widget, Fed, Reminder, Gw2Said, AfreshSaid, BannerSaid, Ping, Pong],
                         Field(discriminator="type")]
 
 _CLIENT_FRAME: TypeAdapter = TypeAdapter(ClientFrame)
@@ -479,7 +503,8 @@ class BadFrame(ValueError):
         self.turn_id = turn_id
 
 
-def parse_client_frame(raw: str | bytes) -> Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | Ping | Pong:
+def parse_client_frame(
+        raw: str | bytes) -> Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | BannerAsk | Ping | Pong:
     """One client frame from its JSON, or BadFrame."""
     try:
         return _CLIENT_FRAME.validate_json(raw)
@@ -501,11 +526,11 @@ def _reason(error: ValidationError) -> str:
 
 
 def _turn_id_of(raw: str | bytes) -> str | None:
-    """The frame's own turn_id when well formed; the ask_id of a gw2 or an
-    afresh stands in for it."""
+    """The frame's own turn_id when well formed; the ask_id of a gw2, an
+    afresh or a banner stands in for it."""
     try:
         obj = json.loads(raw)
-        candidate = obj.get("ask_id") if obj.get("type") in ("gw2", "afresh") else obj.get("turn_id")
+        candidate = obj.get("ask_id") if obj.get("type") in ("gw2", "afresh", "banner") else obj.get("turn_id")
         return _TURN_ID.validate_python(candidate, strict=True)
     except (ValueError, TypeError, AttributeError, RecursionError, ValidationError):
         return None

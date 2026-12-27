@@ -28,6 +28,7 @@ import bot_commands
 from bot_commands import FritzCommands, GW2Commands, handle_tree_error
 import brain_lock
 import discord_answers
+import discord_banner
 import discord_events
 import discord_polls
 import discord_reading
@@ -603,6 +604,7 @@ async def on_ready():
     if _catching_up is None or _catching_up.done():
         _catching_up = asyncio.create_task(relay_router.catch_up(client))
     discord_seals.put_up(client)
+    discord_banner.keep(client)
     if client.get_cog("FritzCommands") is None:
         await client.add_cog(FritzCommands(client, schedule_manager, _answer_command))
     if fritz_utils.GW2_ENABLED and client.get_cog("GW2Commands") is None:

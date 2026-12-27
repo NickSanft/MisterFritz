@@ -34,6 +34,24 @@ class TestTheMoments(unittest.TestCase):
                     self.assertLess(abs(mine - _at(theirs)), timedelta(minutes=30))
 
 
+class TestThePhase(unittest.TestCase):
+    PHASES = (("2026-01-18T19:52", 0), ("2026-04-24T02:32", 0.25), ("2026-08-28T04:18", 0.5), ("2026-11-01T20:28", 0.75),
+              ("2027-01-07T20:24", 0), ("2027-06-11T10:56", 0.25), ("2027-10-15T13:47", 0.5), ("2027-12-20T09:11", 0.75))
+
+    def test_against_the_observatory(self):
+        for moment, phase in self.PHASES:
+            with self.subTest(moment=moment):
+                off = (almanac.moon(_at(moment)) - phase + 0.5) % 1 - 0.5
+                self.assertLess(abs(off) * 29.53 * 24, 1.5)         # hours
+
+    def test_it_only_goes_on(self):
+        """Once a month from 0 to 1, however fast it is going."""
+        hours = [almanac.moon(_at("2026-01-01T00:00") + timedelta(hours=hour)) for hour in range(365 * 24)]
+        steps = [(b - a) % 1 for a, b in zip(hours, hours[1:])]
+        self.assertTrue(all(0.001 < step < 0.002 for step in steps))
+        self.assertTrue(all(0 <= phase < 1 for phase in hours))
+
+
 class TestTheDay(unittest.TestCase):
     def test_half_a_day_on_either_side(self):
         moment = almanac.full_moon(_at("2027-01-22T12:17"))

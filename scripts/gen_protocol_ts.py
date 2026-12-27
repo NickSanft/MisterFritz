@@ -60,7 +60,8 @@ FIXTURES_FILE = "protocol.fixtures.json"
 
 # The module's own Literal aliases, emitted as named types.
 ALIASES = {"Cap": cp.Cap, "TurnState": cp.TurnState, "ErrorCode": cp.ErrorCode,
-           "MoodName": cp.MoodName, "ToolAct": cp.ToolAct, "Gw2Action": cp.Gw2Action}
+           "MoodName": cp.MoodName, "ToolAct": cp.ToolAct, "Gw2Action": cp.Gw2Action,
+           "BannerAction": cp.BannerAction}
 # Server frames' and widget payloads' fields that came after the first
 # desks, by model: an older brain's frame or payload hasn't them, and refused
 # for that it would be lost whole.
@@ -117,6 +118,10 @@ SAMPLE_BY_MODEL = {
     ("Afresh", "ask_id"): "afresh-2",
     ("AfreshSaid", "ask_id"): "afresh-2",
     ("AfreshSaid", "text"): "A new conversation, then.",
+    ("BannerAsk", "ask_id"): "banner-3",
+    ("BannerSaid", "ask_id"): "banner-3",
+    ("BannerSaid", "text"): "It is up, with the full moon.",
+    ("BannerSaid", "picture"): "iVBORw0KGgo=",
     ("ClockPayload", "now"): "2026-11-26T21:15:00-06:00",
     ("ClockPayload", "zone"): "America/Chicago",
     ("WeatherPayload", "code"): 2,
