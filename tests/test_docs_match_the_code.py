@@ -467,13 +467,19 @@ class TestTheAnotherPCWalkthroughIsTheDesks(unittest.TestCase):
 
 class TestWhoGetsTheWordsOfASearch(unittest.TestCase):
     """The README said DuckDuckGo, which had one search in seven. Read from
-    the package as text: imported, it looks for the network."""
+    the package as text: imported, it looks for the network. It says who the
+    pinned ddgs asks, which is what he ships with and what the README's
+    commands install; a newer one (CI's job with every extra) may ask others,
+    and the README is held to those once the pin moves."""
 
     def engines(self):
         try:
             files = importlib.metadata.files("ddgs") or []
         except importlib.metadata.PackageNotFoundError:
             self.skipTest("ddgs isn't installed here")
+        [pinned] = re.findall(r"(?m)^ddgs==(\S+)", (REPO / "requirements.txt").read_text(encoding="utf-8"))
+        if importlib.metadata.version("ddgs") != pinned:
+            self.skipTest(f"the README is about ddgs {pinned}, the pinned one")
         for file in files:
             if file.parent.name != "engines" or file.suffix != ".py":
                 continue
