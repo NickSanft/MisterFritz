@@ -101,6 +101,7 @@ import { browserClock } from "../shared/clock";
 import { Speech } from "./speech";
 import { LipSync, Murmur } from "./lipSync";
 import { Face } from "./face";
+import { WHY_TURN, whyNot } from "./unseen";
 import { speakSentence, voiceReady } from "./voiceLink";
 import { daypart } from "../shared/tour";
 import { TOUR_PREFIX, Tour, parseStep } from "./tour";
@@ -380,7 +381,10 @@ function apply(e: TurnEvent): void {
   const reports = reportsFor(was, turn, e);
   for (const r of reports) void said.send(r);
   // And told to a screen reader, unless he says it aloud (R34).
-  teller.moved(was, turn, e, { aloud: speech.says(turn.turnId), reported: reports.length > 0 });
+  const why = status?.parked === true ? whyNot(was, turn, e) : null;
+  // A reply cut short is told as any, and waits for him with its apology.
+  const begun = turn.reply !== "";
+  if (why === null || begun) teller.moved(was, turn, e, { aloud: speech.says(turn.turnId), reported: reports.length > 0 });
   if (turn.turnId !== was.turnId || (was.phase === "listening" && turn.phase !== "listening")) waitingSince = performance.now();
   // What the card shows now, before what the tool places on it comes.
   if (turn.place !== was.place) hop.placing(turn.turnId, turn.place);
@@ -390,6 +394,33 @@ function apply(e: TurnEvent): void {
     const chars = charCount(plainText(turn.reply)) + charCount(turn.apology ?? "");
     bubbleClock.end(chars, isReminder(turn.turnId) ? REMINDER_HOLD_MS : 0);
   }
+  if (why === null) return;
+  sayWhy(why, begun);
+  // It is about a press nobody will remember by the time he is shown.
+  if (e.kind === "unheard") putAway();
+}
+
+/** His bubble gone at once, painted so: nothing draws while he is hidden. */
+function putAway(): void {
+  bubbleClock.reset();
+  paintBubble(0);
+}
+
+/** Hidden, he says aloud why talking to him came to nothing, where his voice
+ * is; without one a screen reader is told, as of a note. Of a reply that had
+ * `begun` it has been. */
+function sayWhy(why: string, begun: boolean): void {
+  const id = turn.turnId;
+  const as = `${id}${WHY_TURN}`;
+  void voiceReady().then((ready) => {
+    // A press or a question since has his voice now, and the owner's ear.
+    if (turn.turnId !== id) return;
+    if (!begun) teller.line(as, why, ready);
+    if (!ready) return;
+    speech.hear({ type: "speak", turn_id: as, seq: 0, text: why, final: true });
+    // Said, it isn't shown as well when he is back.
+    if (!begun && status?.parked === true) putAway();
+  });
 }
 
 /** A turn of the page's own shown: the tour's. */
@@ -831,10 +862,7 @@ function onStatus(next: AvatarStatus | null): void {
   // His goodbye goes with him: he doesn't come back saying it. Painted now,
   // as nothing draws while he is hidden.
   if (next.parked && goodbye !== null) {
-    if (turn.turnId === goodbye) {
-      bubbleClock.reset();
-      paintBubble(0);
-    }
+    if (turn.turnId === goodbye) putAway();
     goodbye = null;
   }
   // Hidden again after the tour: whole for when he is next shown.

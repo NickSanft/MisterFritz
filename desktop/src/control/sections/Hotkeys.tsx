@@ -16,6 +16,7 @@ import { acceleratorToKeys, keysToAccelerator } from "../../divora/hotkeys";
 import { winNamed } from "../../shared/keys";
 import { HOTKEY_ACTIONS, HOTKEY_DEFAULTS, type HotkeyAction, type HotkeysBound, type HotkeysTyped } from "../api";
 import { Act, Row, Section } from "../layout";
+import { elsewhere, keyName, notHere } from "../pressed";
 import { hotkeyLine, typedLine } from "../view";
 
 /** Each row's name. */
@@ -55,6 +56,16 @@ export function Hotkeys(props: HotkeysProps): JSX.Element {
   createEffect(on(held, () => setRefusals({}), { defer: true }));
   /** Each row's tries, numbered: only the latest one's answer is said. */
   const tries: ByAction<number> = {};
+  /** A key the shell couldn't be told of as the one it is: refused here. */
+  const refuse = (action: HotkeyAction, why: string): void => {
+    tries[action] = (tries[action] ?? 0) + 1;
+    // Cleared first, as a try's is.
+    setRefusals((r) => ({ ...r, [action]: undefined }));
+    batch(() => {
+      setRefusals((r) => ({ ...r, [action]: why }));
+      setTrying((t) => ({ ...t, [action]: false }));
+    });
+  };
   const tryKey = async (action: HotkeyAction, accelerator: string): Promise<void> => {
     if (!accelerator) return;
     const n = (tries[action] = (tries[action] ?? 0) + 1);
@@ -96,6 +107,8 @@ export function Hotkeys(props: HotkeysProps): JSX.Element {
             return t && !said.alert ? { text: `${said.text} ${typedLine(t)}`, alert: false } : said;
           };
           const name = HOTKEY_TITLES[action];
+          /** The mark last pressed, if it is on another key here. */
+          let mark: string | null = null;
           return (
             <Row
               title={name}
@@ -114,7 +127,11 @@ export function Hotkeys(props: HotkeysProps): JSX.Element {
               >
                 <HotkeyCapture
                   value={setting() === null ? null : acceleratorToKeys(setting()!)}
-                  onChange={(chips) => void tryKey(action, keysToAccelerator(chips))}
+                  keyName={(e) => {
+                    mark = elsewhere(e);
+                    return keyName(e);
+                  }}
+                  onChange={(chips) => (mark === null ? void tryKey(action, keysToAccelerator(chips)) : refuse(action, notHere(mark)))}
                   ariaLabel={(state) =>
                     state === "capturing"
                       ? `${name} hotkey: press a key, Esc to cancel`

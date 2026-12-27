@@ -78,6 +78,37 @@ describe("Settings › Hotkeys", () => {
     expect(capture("park")).toHaveTextContent("CtrlWinP");
   });
 
+  it("the number pad's key is bound, not the top row's that types the same", async () => {
+    const { set, capture, setKeys } = mount();
+    fireEvent.click(capture("park"), { detail: 1 });
+    press("5", { keyCode: 0x65, ctrlKey: true, altKey: true } as KeyboardEventInit);
+    fireEvent.click(capture("park"), { detail: 1 });
+    press("+", { keyCode: 0x6b, ctrlKey: true, altKey: true } as KeyboardEventInit);
+    fireEvent.click(capture("park"), { detail: 1 });
+    press("%", { keyCode: 0x35, ctrlKey: true, shiftKey: true } as KeyboardEventInit);
+    await settle();
+    expect(set.mock.calls).toEqual([["park", "Ctrl+Alt+Num5"], ["park", "Ctrl+Alt+NumAdd"], ["park", "Ctrl+Shift+5"]]);
+    for (const [, accel] of set.mock.calls) expect(fixture.hotkeyNames).toContain(accel.split("+").at(-1));
+    setKeys({ ...DEFAULTS, park: "Ctrl+Alt+Num5" });
+    expect(capture("park")).toHaveAccessibleName("Hide or show him hotkey: Ctrl Alt Num5");
+  });
+
+  it("a mark that is on another key here is refused, not bound to that one", async () => {
+    const { view, set, capture } = mount();
+    fireEvent.click(capture("park"), { detail: 1 });
+    press("'", { keyCode: 0xc0, ctrlKey: true, altKey: true } as KeyboardEventInit);
+    await settle();
+    expect(set).not.toHaveBeenCalled();
+    expect(view.getByRole("alert").closest(".row")).toHaveTextContent("Hide or show him");
+    expect(view.getByRole("alert")).toHaveTextContent("Fritz can't use “'” in a key on this keyboard");
+    // The next is tried as ever.
+    fireEvent.click(capture("park"), { detail: 1 });
+    press("j", { keyCode: 0x4a, ctrlKey: true, altKey: true } as KeyboardEventInit);
+    await settle();
+    expect(set.mock.calls).toEqual([["park", "Ctrl+Alt+J"]]);
+    expect(view.queryByRole("alert")).toBeNull();
+  });
+
   it("a refused key is said on its row, which keeps the old key", async () => {
     const why = "Another app already uses Ctrl+Alt+K: pick another.";
     const set = vi.fn(async () => why);

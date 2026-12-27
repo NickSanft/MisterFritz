@@ -66,6 +66,12 @@
     "arrange": "avatar:arrange"
   },
   "hotkeyActions": ["arrange", "park", "prompt", "ptt"],
+  "hotkeyNames": [
+    "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N", "O", "P", "Q",
+    "R", "S", "T", "U", "V", "W", "X", "Y", "Z", "0", "1", "2", "3", "4", "5", "6", "7",
+    "8", "9", "Num0", "Num1", "Num2", "Num3", "Num4", "Num5", "Num6", "Num7", "Num8", "Num9", "NumMultiply", "NumAdd", "NumSubtract", "NumDecimal", "NumDivide"
+  ],
+  "hotkeyMarks": { ";": 186, "=": 187, ",": 188, "-": 189, ".": 190, "/": 191, "`": 192, "[": 219, "\\": 220, "]": 221, "'": 222 },
   "hotkeysTypedSample": {
     "arrange": { "key": "Ctrl+Alt+A", "types": "ą", "keyboard": "Polish", "instead": "Super+Alt+A" },
     "park": null,

@@ -60,7 +60,10 @@ says only the last. A screen reader is told the same as Arrange begins
 The hotkeys are `hotkeys.arrange` (Ctrl+Alt+A), `hotkeys.park`
 (Ctrl+Alt+H), `hotkeys.prompt` (Ctrl+Alt+F) and push-to-talk's
 `hotkeys.ptt` (Ctrl+Alt+V), registered at start and set in Settings ›
-Hotkeys: click a key's field and press the new chord (Esc cancels). It is
+Hotkeys: click a key's field and press the new chord (Esc cancels). The number pad's keys are keys of their own (*Num5*), and a letter or a
+figure is its key whatever your keyboard types with it; a mark that is on
+another key there than on a US keyboard is refused
+([`pressed.ts`](src/control/pressed.ts)). It is
 bound the moment it is saved: checked (Ctrl and Alt together, or Win, or
 F13 to F24 alone; no other action's key), taken from Windows, saved, and
 only then is the old key let go, so a key another app holds is refused on
@@ -912,7 +915,14 @@ cancels one. Let go, a clip of at least 0.3 s waits in the shell for his
 page, which takes it (`ptt_take`, the raw bytes), sends it to the brain as
 one binary frame and its `audio_end`, and shows the brain's turn as a typed
 one is shown; a shorter one, or a microphone that failed, is said in the
-bubble instead. A clip his page hasn't taken within 10 seconds is dropped,
+bubble instead. Hidden, he has no bubble to say it in: he says aloud why
+nothing came of it, if his voice is here (a screen reader is told if not),
+and doesn't show it once he is back, but under a reply that was cut short ([`unseen.ts`](src/avatar/unseen.ts)). The
+key's letter is his until it comes up, so that letting go of Ctrl and Alt
+first doesn't type it into the app in front (`hold_letter`,
+[`hotkeys.rs`](src-tauri/src/hotkeys.rs)); Win+V stays Windows' own. In a
+program that runs as administrator Windows tells other apps of no key, so it
+looks let go of at once: he says so. A clip his page hasn't taken within 10 seconds is dropped,
 and one it has taken is gone from the shell.
 
 The one exception to that is a debug build given `FRITZ_SAVE_CLIPS` (under

@@ -17,7 +17,8 @@ use std::ffi::c_void;
 
 use windows::core::{w, BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    COLORREF, ERROR_INVALID_WINDOW_HANDLE, ERROR_SUCCESS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
+    CloseHandle, COLORREF, ERROR_INVALID_WINDOW_HANDLE, ERROR_SUCCESS, E_ACCESSDENIED, HANDLE, HWND, LPARAM, LRESULT,
+    POINT, RECT, WPARAM,
 };
 use windows::Win32::Graphics::Dwm::{
     DwmFlush, DwmGetWindowAttribute, DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_CLOAKED,
@@ -27,12 +28,18 @@ use windows::Win32::Graphics::Gdi::{
     EnumDisplayMonitors, GetMonitorInfoW, MonitorFromPoint, HDC, HMONITOR, MONITORINFO,
     MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTOPRIMARY,
 };
+use windows::Win32::Security::{
+    GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TokenIntegrityLevel, TOKEN_MANDATORY_LABEL,
+    TOKEN_QUERY,
+};
 use windows::Win32::System::RemoteDesktop::{
     WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW,
     WTS_CURRENT_SERVER_HANDLE, WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTS_SESSIONSTATE_UNLOCK,
 };
 use windows::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, RRF_RT_REG_DWORD};
-use windows::Win32::System::Threading::SetProcessShutdownParameters;
+use windows::Win32::System::Threading::{
+    GetCurrentProcess, OpenProcess, OpenProcessToken, SetProcessShutdownParameters, PROCESS_QUERY_LIMITED_INFORMATION,
+};
 use windows::Win32::UI::HiDpi::{
     GetDpiForMonitor, GetDpiForWindow, GetSystemMetricsForDpi, SetProcessDpiAwarenessContext,
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
@@ -622,6 +629,56 @@ unsafe fn fullscreen_behind(hit: HWND, us: u32, takes: impl Fn(Bounds, bool) -> 
             }
         }
         None
+    }
+}
+
+/// Whether the window in front is of a process with more rights than this
+/// one, as an app run as administrator is. Over it Windows tells this one
+/// that no key is down (`GetAsyncKeyState`), whichever is.
+pub fn front_runs_above_us() -> bool {
+    let mut pid = 0u32;
+    // SAFETY: plain queries; a stale handle leaves the pid 0.
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&raw mut pid)) };
+    pid != 0 && runs_above_us(pid)
+}
+
+fn runs_above_us(pid: u32) -> bool {
+    // SAFETY: a handle opened to be asked about, closed once; this process's
+    // own needs no closing.
+    unsafe {
+        let theirs = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).and_then(|p| {
+            let level = integrity(p);
+            let _ = CloseHandle(p);
+            level
+        });
+        match theirs {
+            Ok(level) => integrity(GetCurrentProcess()).is_ok_and(|ours| level > ours),
+            // One with more rights mostly doesn't let this one look.
+            Err(e) => e.code() == E_ACCESSDENIED,
+        }
+    }
+}
+
+/// A process's integrity level (medium 0x2000, as administrator 0x3000).
+///
+/// # Safety
+/// `process` is a handle that may be asked about.
+unsafe fn integrity(process: HANDLE) -> windows::core::Result<u32> {
+    // SAFETY: the token is closed once; Windows writes the label and its SID
+    // into `label`, room for the longest there is and aligned for it, and the
+    // SID is read while that lives.
+    unsafe {
+        let mut token = HANDLE::default();
+        OpenProcessToken(process, TOKEN_QUERY, &raw mut token)?;
+        let mut label = [0u64; 16];
+        let mut len = 0u32;
+        let room = size_of_val(&label) as u32;
+        let said = GetTokenInformation(token, TokenIntegrityLevel, Some(label.as_mut_ptr().cast()), room, &raw mut len);
+        let _ = CloseHandle(token);
+        said?;
+        let sid = (*label.as_ptr().cast::<TOKEN_MANDATORY_LABEL>()).Label.Sid;
+        let last = u32::from(*GetSidSubAuthorityCount(sid)).saturating_sub(1);
+        Ok(*GetSidSubAuthority(sid, last))
     }
 }
 
@@ -1690,6 +1747,40 @@ pub(crate) mod tests {
         assert!(body("fn covered_but_by(").contains("fullscreen_behind(hit, us, |w, framed| fullscreen_on(w, m, framed))"));
         assert!(body("unsafe fn fullscreen_behind(").contains("takes(Bounds::of(w), framed_maximized(top))"));
         assert_eq!(src.matches("IsZoomed(").count(), 1, "read only through framed_maximized");
+    }
+
+    /// This process runs above none of its own, and Windows' own at the top
+    /// (services.exe) run above it, unless the tests run as administrator
+    /// themselves, where nothing is hidden from them.
+    #[test]
+    fn a_process_with_more_rights_is_known_for_one() {
+        use super::{integrity, runs_above_us};
+        use windows::Win32::System::Diagnostics::ToolHelp::{
+            CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+        };
+        use windows::Win32::System::Threading::GetCurrentProcess;
+        assert!(!runs_above_us(std::process::id()));
+        // SAFETY: this process's own handle.
+        let ours = unsafe { integrity(GetCurrentProcess()) }.unwrap();
+        assert!((0x1000..=0x4000).contains(&ours), "{ours:#x}");
+        let mut services = None;
+        // SAFETY: a snapshot of our own, read into a struct whose size is
+        // set, and closed.
+        unsafe {
+            let all = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0).unwrap();
+            let mut p = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+            let mut more = Process32FirstW(all, &raw mut p).is_ok();
+            while more {
+                let end = p.szExeFile.iter().position(|c| *c == 0).unwrap_or(0);
+                if String::from_utf16_lossy(&p.szExeFile[..end]).eq_ignore_ascii_case("services.exe") {
+                    services = Some(p.th32ProcessID);
+                }
+                more = Process32NextW(all, &raw mut p).is_ok();
+            }
+            let _ = windows::Win32::Foundation::CloseHandle(all);
+        }
+        let services = services.expect("Windows runs one");
+        assert!(ours >= 0x4000 || runs_above_us(services));
     }
 
     /// A dialog is looked past to the window that owns it; one that nothing

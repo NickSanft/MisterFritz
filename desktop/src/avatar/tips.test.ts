@@ -78,7 +78,7 @@ describe("a tip", () => {
     expect(body).toContain('if (may) {\n    apply({ kind: "tip", text: tipWords(tip) });\n    if (tip.tip === "hide") goodbye = turn.turnId;\n  }\n  sendTipped(tip.tip, may).catch(');
     // The goodbye goes with him, or he'd come back still saying it.
     const told = main.slice(main.indexOf("function onStatus("), main.indexOf("function draw("));
-    expect(told).toContain("if (next.parked && goodbye !== null) {\n    if (turn.turnId === goodbye) {\n      bubbleClock.reset();\n      paintBubble(0);\n    }\n    goodbye = null;\n  }");
-    expect(told.indexOf("paintBubble(0)")).toBeLessThan(told.indexOf("\n  draw();"));
+    expect(told).toContain("if (next.parked && goodbye !== null) {\n    if (turn.turnId === goodbye) putAway();\n    goodbye = null;\n  }");
+    expect(told.indexOf("putAway()")).toBeLessThan(told.indexOf("\n  draw();"));
   });
 });

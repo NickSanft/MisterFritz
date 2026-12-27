@@ -226,7 +226,10 @@ describe("telling it", () => {
     expect(main).toContain(`  const reports = reportsFor(was, turn, e);
   for (const r of reports) void said.send(r);
   // And told to a screen reader, unless he says it aloud (R34).
-  teller.moved(was, turn, e, { aloud: speech.says(turn.turnId), reported: reports.length > 0 });
+  const why = status?.parked === true ? whyNot(was, turn, e) : null;
+  // A reply cut short is told as any, and waits for him with its apology.
+  const begun = turn.reply !== "";
+  if (why === null || begun) teller.moved(was, turn, e, { aloud: speech.says(turn.turnId), reported: reports.length > 0 });
 `);
     expect(main).toContain("const teller = new Teller(announce);");
     expect(main).toContain("unsaid: (id) => teller.unsaid(id) });");

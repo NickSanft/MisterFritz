@@ -63,7 +63,7 @@ const INSTEAD: [&str; 2] = ["Super+Alt", "Ctrl+Super+Alt"];
 /// `key_to_vk`), for the keys a layout gives characters to: the letters,
 /// the digits, Space and the marks. The number pad's type theirs with no
 /// key held.
-fn vk_of(key: Code) -> Option<u16> {
+pub(crate) fn vk_of(key: Code) -> Option<u16> {
     let name = key.to_string();
     if let Some([c]) = name.strip_prefix("Key").or_else(|| name.strip_prefix("Digit")).map(str::as_bytes) {
         return Some(u16::from(*c));

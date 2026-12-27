@@ -18,7 +18,9 @@
 //! modifiers, for as long as he listens, and until it comes up again
 //! (`hold_esc`, plan 22's R32). Held with Windows like the rest, so the app
 //! in front never gets that Esc, nor its repeats while those modifiers are
-//! down.
+//! down. And while push-to-talk's own letter is down, the same letter with
+//! fewer of its modifiers (`hold_letter`), or its repeats would go there as
+//! Ctrl+V once Alt is let go of.
 
 use std::collections::BTreeMap;
 use std::str::FromStr;
@@ -45,6 +47,10 @@ pub const PTT: &str = "ptt:hold";
 /// hears of it.
 pub const THROW: &str = "ptt:throw";
 
+/// The id push-to-talk's letter is handled under with fewer of its modifiers
+/// down than its key has: nothing comes of it. No action of its own either.
+pub const LEFT: &str = "ptt:left";
+
 /// The actions a key may be set for: the setting's name, the id its press
 /// is handled under, and what it does (for a refusal naming it).
 pub const ACTIONS: [(&str, &str, &str); 4] = [
@@ -61,7 +67,7 @@ type Entry = (Shortcut, &'static str, String);
 /// The keys registered, for the handler to tell which fired.
 static BOUND: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
 
-/// Taken by `rebind`, `mute`, `hold_esc` and `release` alone, so two rebinds
+/// Taken by `rebind`, `mute`, `hold_esc`, `hold_letter` and `release` alone, so two rebinds
 /// never interleave, and nothing comes between a rebind's look at the keys
 /// and its swap. Each runs on a worker thread, never the main one, where the
 /// plugin's calls inside them wait.
@@ -95,6 +101,7 @@ fn does(id: &str) -> &'static str {
     if id == THROW {
         return "throw away what you are saying";
     }
+    let id = if id == LEFT { PTT } else { id };
     ACTIONS.iter().find(|(_, i, _)| *i == id).map_or("do something else", |(_, _, d)| *d)
 }
 
@@ -338,9 +345,12 @@ pub fn rebind(app: &AppHandle, action: &str, accel: &str) -> Result<(Settings, b
     let _one = REBINDING.lock().unwrap_or_else(|e| e.into_inner());
     let s = crate::settings::get();
     muted_refusal(action, s.audio.muted)?;
-    rebind_with(&Plugin(app), &BOUND, &s.hotkeys, action, accel, |path, accel| {
+    let done = rebind_with(&Plugin(app), &BOUND, &s.hotkeys, action, accel, |path, accel| {
         crate::change_setting(app, path, serde_json::json!(accel))
-    })
+    });
+    // Moved, its old key's coming up reaches Fritz no more.
+    hold_letter_with(&Plugin(app), &BOUND, &LETTER);
+    done
 }
 
 /// Setting push-to-talk's key while it is muted, refused: the owner's call,
@@ -364,7 +374,10 @@ pub fn muted_refusal(action: &str, muted: bool) -> Result<(), String> {
 pub fn mute(app: &AppHandle, on: bool) -> Option<String> {
     let _one = REBINDING.lock().unwrap_or_else(|e| e.into_inner());
     let h = crate::settings::get().hotkeys;
-    mute_with(&Plugin(app), &BOUND, &h, on)
+    let key = mute_with(&Plugin(app), &BOUND, &h, on);
+    // Nor does a key's he let go of.
+    hold_letter_with(&Plugin(app), &BOUND, &LETTER);
+    key
 }
 
 /// Fritz is quitting: every key let go of, so other apps get the chords,
@@ -444,6 +457,73 @@ pub(crate) fn hold_esc_with(keys: &impl Keys, store: &Mutex<Vec<Entry>>, listeni
         Err(e) => {
             tracing::info!(accel, error = %e, "couldn't have the key that throws away what is said");
             false
+        }
+    }
+}
+
+/// Push-to-talk's key, while its letter is down: the letter outlasts the
+/// modifiers, let go of a little before it or long before.
+static LETTER: Mutex<Option<Shortcut>> = Mutex::new(None);
+
+/// Push-to-talk's key has gone down, or its letter has come up, whichever of
+/// `PTT` and `LEFT` Windows tells it as (`id`, held as `s`): said before
+/// anything comes of it.
+pub fn letter_is(id: &str, pressed: bool, s: &Shortcut) {
+    note_letter(&LETTER, id, pressed, s);
+}
+
+fn note_letter(letter: &Mutex<Option<Shortcut>>, id: &str, pressed: bool, s: &Shortcut) {
+    let mut down = letter.lock().unwrap_or_else(|e| e.into_inner());
+    if !pressed {
+        *down = None;
+    } else if id == PTT {
+        *down = Some(*s);
+    }
+}
+
+/// While push-to-talk's letter is down, the letter with fewer of its
+/// modifiers is Fritz's too. Windows keeps a held key's repeats from the app
+/// in front only while exactly its modifiers are down: with Alt let go of
+/// first they would go there as Ctrl+V, and paste. Asked in a rebind's turn
+/// and by what is down then, as `hold_esc` is; from a worker thread only (the
+/// plugin waits on the main thread).
+pub fn hold_letter(app: &AppHandle) {
+    let _one = REBINDING.lock().unwrap_or_else(|e| e.into_inner());
+    hold_letter_with(&Plugin(app), &BOUND, &LETTER);
+}
+
+/// `s` with each smaller set of its modifiers.
+fn with_fewer(s: Shortcut) -> Vec<Shortcut> {
+    let all = s.mods.bits();
+    (0..=all)
+        .filter(|some| some & !all == 0 && *some != all)
+        .map(|some| Shortcut::new(Some(Modifiers::from_bits_truncate(some)), s.key))
+        .collect()
+}
+
+/// `hold_letter`'s work. One that another of Fritz's actions or another app
+/// has (Win+V is Windows' own) is left to it. A letter down for a key that
+/// isn't push-to-talk's any more is forgotten, as nobody tells of its coming
+/// up then. One Windows won't let go of stays in `store`, to be let go of
+/// the next time.
+pub(crate) fn hold_letter_with(keys: &impl Keys, store: &Mutex<Vec<Entry>>, letter: &Mutex<Option<Shortcut>>) {
+    let bound = with_bound(store, |b| b.clone());
+    let down = {
+        let mut down = letter.lock().unwrap_or_else(|e| e.into_inner());
+        *down = down.filter(|s| bound.iter().any(|(b, id, _)| *id == PTT && b == s));
+        *down
+    };
+    let wanted = down.map(with_fewer).unwrap_or_default();
+    for (s, _, _) in bound.iter().filter(|(s, id, _)| *id == LEFT && !wanted.contains(s)) {
+        match keys.unregister(*s) {
+            Ok(()) => with_bound(store, |b| b.retain(|(k, id, _)| *id != LEFT || k != s)),
+            Err(e) => tracing::warn!(error = %e, "couldn't let go of push-to-talk's letter"),
+        }
+    }
+    for s in wanted.into_iter().filter(|s| !bound.iter().any(|(b, _, _)| b == s)) {
+        match keys.register(s) {
+            Ok(()) => with_bound(store, |b| b.push((s, LEFT, s.into_string()))),
+            Err(e) => tracing::debug!(error = %e, "couldn't have push-to-talk's letter with fewer of its modifiers"),
         }
     }
 }
@@ -562,9 +642,9 @@ mod tests {
     use std::sync::Mutex;
 
     use super::{
-        bindings, bound_in, check, chord_problem, hold_esc_with, id_in, muted_refusal, mute_with, parse, rebind_with,
-        refusal, register_with, release_with, with_bound, Entry, Keys, ACTIONS, APPS_OWN_KEYS, NEEDS_A_MODIFIER, PARK,
-        PROMPT, PTT, PTT_MUTED, THROW,
+        bindings, bound_in, check, chord_problem, hold_esc_with, hold_letter_with, id_in, muted_refusal, mute_with,
+        note_letter, parse, rebind_with, refusal, register_with, release_with, with_bound, Entry, Keys, ACTIONS,
+        APPS_OWN_KEYS, LEFT, NEEDS_A_MODIFIER, PARK, PROMPT, PTT, PTT_MUTED, THROW,
     };
     use crate::overlay_machine::HOTKEY_ARRANGE;
     use crate::settings::{Hotkeys, Settings};
@@ -792,6 +872,30 @@ mod tests {
         }
     }
 
+    /// The names Settings' key field gives its keys (pressed.ts) are each the
+    /// key pressed: the number pad's apart from the top row's, and a mark
+    /// for the key Windows has it on.
+    #[test]
+    fn the_fields_names_are_the_keys_pressed() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        for name in fixture["hotkeyNames"].as_array().unwrap() {
+            let name = name.as_str().unwrap();
+            let s: Shortcut = format!("Ctrl+Alt+{name}").parse().unwrap_or_else(|e| panic!("{name}: {e}"));
+            let want = match (name.strip_prefix("Num"), name.as_bytes()) {
+                (Some(on_the_pad), _) => format!("Numpad{on_the_pad}"),
+                (None, [b'0'..=b'9']) => format!("Digit{name}"),
+                _ => format!("Key{name}"),
+            };
+            assert_eq!(s.key.to_string(), want);
+        }
+        for (mark, vk) in fixture["hotkeyMarks"].as_object().unwrap() {
+            let s: Shortcut = format!("Ctrl+Alt+{mark}").parse().unwrap_or_else(|e| panic!("{mark}: {e}"));
+            assert_eq!(crate::altgr::vk_of(s.key).map(u64::from), vk.as_u64(), "{mark}");
+        }
+        // Why the pad's = isn't one of them: it would be E's key.
+        assert!("Ctrl+Alt+NumEqual".parse::<Shortcut>().is_ok(), "known, and never given");
+    }
+
     /// What each held key would type, for Settings: of what is held, not of
     /// the setting, and offering none that is another action's.
     #[test]
@@ -888,7 +992,10 @@ mod tests {
         }
 
         fn name(s: Shortcut) -> String {
-            for accel in ["Ctrl+Alt+A", "Ctrl+Alt+H", "Ctrl+Alt+F", "Ctrl+Alt+V", "Ctrl+Alt+Shift+F13", "Ctrl+Alt+Shift+F14", "Ctrl+Alt+Esc", "Esc"] {
+            for accel in [
+                "Ctrl+Alt+A", "Ctrl+Alt+H", "Ctrl+Alt+F", "Ctrl+Alt+V", "Ctrl+Alt+Shift+F13", "Ctrl+Alt+Shift+F14",
+                "Ctrl+Alt+Esc", "Esc", "Ctrl+V", "Alt+V", "V", "Super+V",
+            ] {
                 if key(accel) == s {
                     return accel.to_owned();
                 }
@@ -1047,6 +1154,142 @@ mod tests {
         let keys = FakeKeys::default();
         assert!(!hold_esc_with(&keys, &store, false, &up));
         assert_eq!(keys.calls(), ["unregister Ctrl+Alt+Esc"]);
+        assert_eq!(*store.lock().unwrap(), defaults_bound());
+    }
+
+    /// The letter his key is held by, and how it stands down.
+    fn letter(down: Option<&str>) -> Mutex<Option<Shortcut>> {
+        Mutex::new(down.map(key))
+    }
+
+    /// While push-to-talk's letter is down, so are its chords with fewer
+    /// modifiers his, and none of them an action's; up, they are every app's
+    /// again. Whether he still listens doesn't come into it.
+    #[test]
+    fn push_to_talks_letter_goes_nowhere_while_it_is_down() {
+        let (keys, store, down) = (FakeKeys::default(), store(), letter(None));
+        hold_letter_with(&keys, &store, &down);
+        assert!(keys.calls().is_empty(), "never his before");
+        let before = bound_in(&store);
+        note_letter(&down, PTT, true, &key("Ctrl+Alt+V"));
+        hold_letter_with(&keys, &store, &down);
+        let mut took = keys.calls();
+        took.sort();
+        assert_eq!(took, ["register Alt+V", "register Ctrl+V", "register V"]);
+        for left in ["Ctrl+V", "Alt+V", "V"] {
+            assert_eq!(id_in(&store, &key(left)), Some(LEFT), "{left}");
+        }
+        assert_eq!(bound_in(&store), before, "no action's key");
+        assert!(ACTIONS.iter().all(|(_, id, _)| *id != LEFT));
+        hold_letter_with(&keys, &store, &down);
+        assert_eq!(keys.calls().len(), 3, "asked again, they are his still");
+        // One of them told as pressed is the letter still down.
+        note_letter(&down, LEFT, true, &key("V"));
+        assert_eq!(*down.lock().unwrap(), Some(key("Ctrl+Alt+V")));
+        note_letter(&down, PTT, false, &key("Ctrl+Alt+V"));
+        hold_letter_with(&keys, &store, &down);
+        let mut gone = keys.calls().split_off(3);
+        gone.sort();
+        assert_eq!(gone, ["unregister Alt+V", "unregister Ctrl+V", "unregister V"]);
+        assert_eq!(*store.lock().unwrap(), defaults_bound());
+    }
+
+    /// Its coming up told by a chord with fewer modifiers, or a press of one
+    /// with nothing known to be down, lets go of them all the same: no plain
+    /// letter is kept from the PC for good.
+    #[test]
+    fn a_letter_whose_coming_up_was_missed_is_let_go_of() {
+        let (keys, store, down) = (FakeKeys::default(), store(), letter(Some("Ctrl+Alt+V")));
+        hold_letter_with(&keys, &store, &down);
+        note_letter(&down, LEFT, false, &key("V"));
+        hold_letter_with(&keys, &store, &down);
+        assert_eq!(*store.lock().unwrap(), defaults_bound());
+        note_letter(&down, LEFT, true, &key("V"));
+        assert_eq!(*down.lock().unwrap(), None);
+    }
+
+    /// Push-to-talk moved or muted while its letter is down: nobody tells of
+    /// its coming up, so its chords go at once, and it isn't taken for down
+    /// when the key is his again.
+    #[test]
+    fn a_letter_down_as_its_key_goes_is_forgotten() {
+        for muted in [false, true] {
+            let (keys, store, down) = (FakeKeys::default(), store(), letter(Some("Ctrl+Alt+V")));
+            hold_letter_with(&keys, &store, &down);
+            if muted {
+                mute_with(&keys, &store, &Hotkeys::default(), true);
+            } else {
+                super::put(&store, PTT, key("Ctrl+Alt+Shift+F13"), "Ctrl+Alt+Shift+F13");
+            }
+            hold_letter_with(&keys, &store, &down);
+            assert!(store.lock().unwrap().iter().all(|(_, id, _)| *id != LEFT));
+            super::put(&store, PTT, key("Ctrl+Alt+V"), "Ctrl+Alt+V");
+            hold_letter_with(&keys, &store, &down);
+            assert!(store.lock().unwrap().iter().all(|(_, id, _)| *id != LEFT), "not taken again");
+        }
+        let src = include_str!("hotkeys.rs").replace("\r\n", "\n");
+        for name in ["pub fn rebind(", "pub fn mute("] {
+            let body = &src[src.find(name).unwrap()..];
+            let body = &body[..body.find("\n}\n").unwrap()];
+            let work = body.find("_with(&Plugin(app), &BOUND, &").unwrap();
+            assert!(work < body.find("hold_letter_with(&Plugin(app), &BOUND, &LETTER);").unwrap(), "{name}");
+        }
+    }
+
+    /// One Windows has (Win+V), another app, or another of his actions is
+    /// left to it; a key that stands alone has none; and quitting lets go of
+    /// them with the rest.
+    #[test]
+    fn a_letters_chords_that_cant_be_had_are_left_alone() {
+        let h = Hotkeys { ptt: "Super+Alt+V".into(), ..Hotkeys::default() };
+        let (keys, store) = (FakeKeys::holding(&["Super+V"]), Mutex::new(bindings(&h)));
+        hold_letter_with(&keys, &store, &letter(Some("Super+Alt+V")));
+        assert_eq!(id_in(&store, &key("Super+V")), None);
+        assert_eq!((id_in(&store, &key("Alt+V")), id_in(&store, &key("V"))), (Some(LEFT), Some(LEFT)));
+        release_with(&keys, &store);
+        assert!(keys.calls().contains(&"unregister V".to_owned()));
+        assert!(store.lock().unwrap().is_empty());
+
+        let h = Hotkeys { ptt: "Ctrl+Alt+Shift+F13".into(), prompt: "F13".into(), ..Hotkeys::default() };
+        let (keys, store) = (FakeKeys::default(), Mutex::new(bindings(&h)));
+        hold_letter_with(&keys, &store, &letter(Some("Ctrl+Alt+Shift+F13")));
+        assert_eq!(id_in(&store, &key("F13")), Some(PROMPT));
+        assert_eq!(keys.calls().len(), 6, "each smaller set of three but the one that is taken: {:?}", keys.calls());
+
+        let h = Hotkeys { ptt: "F13".into(), ..Hotkeys::default() };
+        let (keys, store) = (FakeKeys::default(), Mutex::new(bindings(&h)));
+        hold_letter_with(&keys, &store, &letter(Some("F13")));
+        assert!(keys.calls().is_empty());
+    }
+
+    /// Another action's new key that is one of them is refused as
+    /// push-to-talk's, which is what it is held for.
+    #[test]
+    fn a_letters_chord_is_refused_as_push_to_talks() {
+        let h = Hotkeys { ptt: "Ctrl+Alt+Shift+V".into(), ..Hotkeys::default() };
+        let store = Mutex::new(bindings(&h));
+        hold_letter_with(&FakeKeys::default(), &store, &letter(Some("Ctrl+Alt+Shift+V")));
+        assert_eq!(
+            check(&h, "prompt", "Ctrl+Alt+V", &store.lock().unwrap()),
+            Err("Ctrl+Alt+V is already Fritz's key to talk to him.".to_owned())
+        );
+    }
+
+    /// One Windows won't let go of is still known for his, and tried again.
+    #[test]
+    fn a_letter_that_isnt_let_go_of_is_tried_again() {
+        let (store, down) = (store(), letter(Some("Ctrl+Alt+V")));
+        let stuck = FakeKeys { stuck: vec![key("V")], ..FakeKeys::default() };
+        hold_letter_with(&stuck, &store, &down);
+        note_letter(&down, PTT, false, &key("Ctrl+Alt+V"));
+        hold_letter_with(&stuck, &store, &down);
+        assert_eq!(id_in(&store, &key("V")), Some(LEFT));
+        assert_eq!(id_in(&store, &key("Ctrl+V")), None);
+        assert_eq!(
+            check(&Hotkeys::default(), "prompt", "V", &store.lock().unwrap()),
+            Err(NEEDS_A_MODIFIER.to_owned())
+        );
+        hold_letter_with(&FakeKeys::default(), &store, &down);
         assert_eq!(*store.lock().unwrap(), defaults_bound());
     }
 
@@ -1364,11 +1607,17 @@ mod tests {
         let def = src.find("fn with_bound<").unwrap();
         let body = &src[def..def + src[def..].find("\n}\n").unwrap()];
         let locks: Vec<usize> = src.match_indices(".lock()").map(|(i, _)| i).collect();
-        assert_eq!(locks.len(), 5, "one in with_bound, and REBINDING's for rebind, mute, hold_esc and release");
+        assert_eq!(locks.len(), 8, "one in with_bound, REBINDING's for rebind, mute, hold_esc, hold_letter and release, and the letter's two");
         for at in locks {
             let in_with_bound = at > def && at < def + body.len();
-            assert!(in_with_bound || src[..at].ends_with("REBINDING"), "a lock outside with_bound: {}", &src[at - 40..at]);
+            let named = ["REBINDING", "letter"].iter().any(|l| src[..at].ends_with(l));
+            assert!(in_with_bound || named, "a lock outside with_bound: {}", &src[at - 40..at]);
         }
+        // Nor is the letter's, which the handler takes too: it is let go of
+        // before the first call.
+        let letter = &src[src.find("fn hold_letter_with(").unwrap()..];
+        let let_go = letter.find("        *down\n    };\n").unwrap();
+        assert!(let_go < letter.find("keys.").unwrap());
         let calls: Vec<usize> = src.match_indices("with_bound(").map(|(i, _)| i).collect();
         assert!(calls.len() >= 5, "{}", calls.len());
         for at in calls {
@@ -1379,15 +1628,15 @@ mod tests {
         }
     }
 
-    /// One rebind at a time, and only `rebind`, `mute`, `hold_esc` and
-    /// `release` take that turn: none of those can come between a rebind's
-    /// look at the keys and its swap.
+    /// One rebind at a time, and only `rebind`, `mute`, `hold_esc`,
+    /// `hold_letter` and `release` take that turn: none of those can come
+    /// between a rebind's look at the keys and its swap.
     #[test]
     fn only_what_changes_the_keys_takes_the_rebinding_lock() {
         let src = code(include_str!("hotkeys.rs"));
         let uses = src.lines().filter(|l| !l.trim_start().starts_with("//")).filter(|l| l.contains("REBINDING"));
-        assert_eq!(uses.count(), 5, "its static, rebind, mute, hold_esc and release");
-        for call in ["pub fn rebind(", "pub fn mute(", "pub fn hold_esc(", "pub fn release("] {
+        assert_eq!(uses.count(), 6, "its static, rebind, mute, hold_esc, hold_letter and release");
+        for call in ["pub fn rebind(", "pub fn mute(", "pub fn hold_esc(", "pub fn hold_letter(", "pub fn release("] {
             let at = src.find(call).unwrap();
             let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
             assert!(body.contains("let _one = REBINDING.lock()"), "{body}");
@@ -1409,6 +1658,8 @@ mod tests {
             ("pub fn rebind(", "rebind_with(&Plugin(app), &BOUND, &s.hotkeys, action, accel,"),
             ("pub fn mute(", "mute_with(&Plugin(app), &BOUND, &h, on)"),
             ("pub fn hold_esc(", "hold_esc_with(&Plugin(app), &BOUND, listening(), &ESC_DOWN)"),
+            ("pub fn letter_is(", "note_letter(&LETTER, id, pressed, s);"),
+            ("pub fn hold_letter(", "hold_letter_with(&Plugin(app), &BOUND, &LETTER);"),
             ("pub fn release(", "release_with(&Plugin(app), &BOUND);"),
         ] {
             let at = src.find(call).unwrap_or_else(|| panic!("{call}"));

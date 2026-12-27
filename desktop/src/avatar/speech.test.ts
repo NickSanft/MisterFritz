@@ -503,7 +503,8 @@ describe("the page's use of his voice", () => {
     expect(main).toContain('companion.on("speak", (frame) => {\n  if (frame.turn_id === turn.turnId && !ofHushed(frame)) speech.hear(frame);\n});');
     // And the tour's line, for its own turn still on, where his voice is.
     expect(main).toContain("if (ready && tour.turn === begun.turnId) speech.hear({ type: \"speak\", turn_id: begun.turnId, seq: 0, text: say, final: true });");
-    expect(main.split("speech.hear(").length - 1).toBe(2);
+    // And why he couldn't hear or answer, hidden (unseen.test.ts).
+    expect(main.split("speech.hear(").length - 1).toBe(3);
   });
 
   it("stops him for push-to-talk, a typed question, Never mind and a lost link, first", () => {

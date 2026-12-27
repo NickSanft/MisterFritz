@@ -159,6 +159,12 @@ pub const PTT_CLIP_EVENT: &str = "ptt:clip";
 pub const THROWN_AWAY: &str = "Forgotten, sir.";
 /// What he says of one too short to be anything said.
 pub const TOO_SHORT: &str = "That was too short for me to hear: hold the key while you speak.";
+/// What he says of one over an app Windows keeps from him: whether a key is
+/// down is found by asking (global-hotkey), and over one run as administrator
+/// Windows answers an ordinary program that none is.
+pub const CUT_SHORT: &str = "I heard only the start of that. The app in front seems to run as administrator, and \
+     over those Windows doesn't tell me that you are still holding the key: click another window first, then hold \
+     it and speak.";
 /// A debug build only: once the link is first online, ask the brain this,
 /// through the same path as Ask (a live check's turn with no click).
 pub const PRETEND_SAY_ENV: &str = "FRITZ_PRETEND_SAY";
@@ -356,6 +362,15 @@ fn on_shortcut(app: &AppHandle, shortcut: &Shortcut, event: ShortcutEvent) {
         let Some(id) = hotkeys::id_of(shortcut) else {
             return;
         };
+        // Push-to-talk's letter, down with it and until it is up, is kept
+        // from the app in front; with fewer modifiers it does nothing else.
+        if id == hotkeys::PTT || id == hotkeys::LEFT {
+            hotkeys::letter_is(id, pressed, shortcut);
+            mind_letter(app);
+        }
+        if id == hotkeys::LEFT {
+            return;
+        }
         // A tour gives way to his keys' presses (plan 20).
         if let Some(why) = tour_host::stop_for_hotkey(id).filter(|_| pressed) {
             tour_host::stop(app, why);
@@ -482,6 +497,14 @@ fn mind_esc(app: &AppHandle, press: Option<u64>) {
     });
 }
 
+/// Push-to-talk's letter made Fritz's while it is down, whatever is left of
+/// its modifiers, and every app's again once it is up (`hotkeys::hold_letter`).
+/// On a worker: the plugin waits on the main thread.
+fn mind_letter(app: &AppHandle) {
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || hotkeys::hold_letter(&app));
+}
+
 /// One mute or unmute at a time, so the ears, the setting and the key end
 /// as the last one asked.
 static MUTING: Mutex<()> = Mutex::new(());
@@ -584,7 +607,11 @@ fn clip_heard(app: &AppHandle, press: u64, result: Result<audio_in::Captured, St
     let what = audio_in::describe(&clip);
     if !clip.long_enough() {
         tracing::info!("push-to-talk: {what}; not sent");
-        nothing(TOO_SHORT);
+        let kept_from_us = windows_ext::front_runs_above_us();
+        if kept_from_us {
+            tracing::info!("push-to-talk: the app in front runs with more rights than this one, which hides the key's coming up");
+        }
+        nothing(if kept_from_us { CUT_SHORT } else { TOO_SHORT });
         return;
     }
     let (millis, full, heard) = (clip.millis(), clip.ended == audio_in::Ended::Full, audio_in::Heard::by(clip.peak));
@@ -3560,6 +3587,7 @@ mod tests {
             crate::companion::HE_WILL_HEAR,
             crate::companion::PTT_NOT_CONNECTED,
             super::TOO_SHORT,
+            super::CUT_SHORT,
             super::THROWN_AWAY,
         ];
         for line in his.into_iter().chain(troubles.iter().map(String::as_str)) {
@@ -4785,7 +4813,8 @@ mod tests {
         let short = heard.find("if !clip.long_enough() {").expect("the length is checked");
         let hold = heard.find("audio_in::hold_for_page(clip.pcm)").expect("a clip is held");
         assert!(short < hold);
-        assert!(heard[short..hold].contains("nothing(TOO_SHORT);") && heard[short..hold].contains("return;"));
+        assert!(heard[short..hold].contains("nothing(if kept_from_us { CUT_SHORT } else { TOO_SHORT });\n        return;"));
+        assert!(heard[short..hold].contains("let kept_from_us = windows_ext::front_runs_above_us();"));
         assert!(heard[..short].contains("nothing(&e);"), "a failed clip is told");
         assert!(
             heard.contains("app.emit_to(OVERLAY_LABEL, PTT_NOTHING_EVENT, ptt_nothing_payload(press, why, thrown))"),
@@ -4850,6 +4879,10 @@ mod tests {
         let handler = &all[all.find("fn on_shortcut(").unwrap()..];
         let handler = &handler[..handler.find("\n}\n").unwrap()];
         assert!(handler.contains("} else if id == hotkeys::PTT {\n            push_to_talk(app, pressed);"), "{handler}");
+        // Its letter is minded on both too, before the microphone; told with
+        // fewer modifiers it is nothing more: no tour stops for it.
+        let minded = handler.find("if id == hotkeys::PTT || id == hotkeys::LEFT {\n            hotkeys::letter_is(id, pressed, shortcut);\n            mind_letter(app);\n        }\n        if id == hotkeys::LEFT {\n            return;").expect("the letter");
+        assert!(minded < handler.find("tour_host::stop_for_hotkey(id)").unwrap() && minded < handler.find("push_to_talk(").unwrap());
         let ptt = handler.find("hotkeys::PTT").unwrap();
         assert!(!handler[..ptt].contains("if pressed"), "not only on a press");
     }

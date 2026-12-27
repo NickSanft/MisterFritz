@@ -1,6 +1,6 @@
 // Lifted from DivoraVoiceMod (MIT, Copyright (c) 2026 Divora Contributors),
-// src/components/HotkeyCapture.tsx at 62ed6a5, unchanged below this header. See
-// desktop/LICENSES/DivoraVoiceMod.txt.
+// src/components/HotkeyCapture.tsx at 62ed6a5, unchanged below this header but
+// for `keyName`, Fritz's own. See desktop/LICENSES/DivoraVoiceMod.txt.
 
 // HotkeyCapture — dashed field that captures the next keychord into
 // Kbd chips. Click to arm; Esc cancels. Used by Settings → Hotkeys, the
@@ -32,17 +32,20 @@ export interface HotkeyCaptureProps {
    *  "… press a key, Esc to cancel"). Without it the name is the content,
    *  "Click to set" when unset, as before. */
   ariaLabel?: (state: "set" | "unset" | "capturing") => string;
+  /** Fritz's own: the key's name in place of what it types; null leaves it
+   *  to the field. */
+  keyName?: (e: KeyboardEvent) => string | null;
 }
 
 const MODIFIER_KEYS = new Set(["Control", "Alt", "Shift", "Meta"]);
 
-function formatKey(e: KeyboardEvent): string[] {
+function formatKey(e: KeyboardEvent, keyName: HotkeyCaptureProps["keyName"]): string[] {
   const parts: string[] = [];
   if (e.ctrlKey) parts.push("Ctrl");
   if (e.altKey) parts.push("Alt");
   if (e.shiftKey) parts.push("Shift");
   if (e.metaKey) parts.push("Win");
-  let k = e.key;
+  let k = keyName?.(e) ?? e.key;
   if (k === " ") k = "Space";
   else if (k.length === 1) k = k.toUpperCase();
   if (!MODIFIER_KEYS.has(e.key)) parts.push(k);
@@ -87,7 +90,7 @@ export function HotkeyCapture(props: HotkeyCaptureProps): JSX.Element {
         return;
       }
       if (MODIFIER_KEYS.has(ev.key)) return;
-      const keys = formatKey(ev);
+      const keys = formatKey(ev, props.keyName);
       end();
       props.onChange(keys);
     };
