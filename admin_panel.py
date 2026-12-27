@@ -1797,7 +1797,7 @@ def start_admin_panel(schedule_manager=None) -> Optional[int]:
     remote = companion_bind.address()
 
     def _run() -> None:
-        asyncio.run(_serve_panel(server, remote))
+        asyncio.run(_serve_panel(server, remote, schedule_manager))
 
     t = threading.Thread(target=_run, name="admin-panel", daemon=True)
     t.start()
@@ -1816,7 +1816,7 @@ def start_admin_panel(schedule_manager=None) -> Optional[int]:
     return ADMIN_PANEL_PORT
 
 
-async def _serve_panel(server: uvicorn.Server, remote: Optional[str]) -> None:
+async def _serve_panel(server: uvicorn.Server, remote: Optional[str], schedule_manager=None) -> None:
     """The panel's server and, with COMPANION_BIND, /companion's second
     listener beside it, on this one loop (companion_bind says why one).
 
@@ -1829,7 +1829,7 @@ async def _serve_panel(server: uvicorn.Server, remote: Optional[str]) -> None:
         await server.serve()
         return
     import companion_bind
-    second = asyncio.ensure_future(companion_bind.supervise(remote, ADMIN_PANEL_PORT))
+    second = asyncio.ensure_future(companion_bind.supervise(remote, ADMIN_PANEL_PORT, schedule_manager))
     try:
         await server.serve()
     finally:

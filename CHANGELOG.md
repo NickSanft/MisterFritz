@@ -123,6 +123,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   - `chat_upload_image` returns `width`, `height` and `format` alongside the URL, read off the sniffed bytes rather than anything the client asserted, and sent images render as the framed card with a `1440×900 · PNG` caption.
 
 ### Fixed
+- **A desk on another PC has its reminders.** One that reached him by `COMPANION_BIND` could set none, and one set elsewhere that it had shown came back each time the desktop app started. Now it is as a desk on his own PC.
 - **He sees that a command failed.** Of a test run or a build that wrote more than 10,000 characters he was given the start alone, without its errors or its exit code, and could tell you that all was well. Now how it ended comes first, and of long output he has the start and the end.
 - **npm works on Windows.** `npm` and `npx` are batch files there, and he said that they weren't installed. Now he runs them, and gives them nothing that Windows' command line would take for a command of its own: `npm.cmd run x&whoami` ran `whoami` too. An `npm.cmd` in the workspace is no longer the one that runs. Where there is no `dir` or `type`, he is told which of his tools does the same.
 - **Documents in Windows' own encodings are read.** A text file saved as ANSI or *Unicode*, or a table Excel saved as CSV, was left out of his library, and with a brain you start yourself on Windows so was a CSV in UTF-8 with a name like Łukasz in it. Of a file with some damage the rest is read.

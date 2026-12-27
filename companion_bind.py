@@ -65,11 +65,17 @@ def url(host: str, port: int) -> str:
     return f"ws://{f'[{host}]' if ':' in host else host}:{port}/companion"
 
 
-def app() -> Starlette:
+def app(schedule_manager=None) -> Starlette:
     """/companion and nothing else. Imported here, as create_app imports it,
-    so loading this module never loads the companion."""
+    so loading this module never loads the companion.
+
+    With the panel's own `schedule_manager` on its state, where companion_api
+    looks for it: without, a desk here could set no reminder, and one it had
+    shown came back at each of its starts."""
     import companion_api
-    return Starlette(routes=companion_api.routes())
+    alone = Starlette(routes=companion_api.routes())
+    alone.state.schedule_manager = schedule_manager
+    return alone
 
 
 def _family(host: str) -> socket.AddressFamily:
@@ -95,21 +101,21 @@ def _here(host: str) -> bool:
     return True
 
 
-def _config(host: str, port: int) -> uvicorn.Config:
+def _config(host: str, port: int, schedule_manager=None) -> uvicorn.Config:
     """The panel's own settings (its WebSocket protocol, frame cap and no
     deflate), on `host`. Nothing proxies to this address, so a peer is who
     its own address says, never an X-Forwarded-For it sent. The app has no
     lifespan to run, and a lifespan task left waiting when the panel's loop
     ends is logged as an error."""
     import admin_panel
-    config = admin_panel.server_config(app(), port, host=host)
+    config = admin_panel.server_config(app(schedule_manager), port, host=host)
     config.proxy_headers = False
     config.lifespan = "off"
     config.timeout_graceful_shutdown = SHUTDOWN_S
     return config
 
 
-async def supervise(host: str, port: int) -> None:
+async def supervise(host: str, port: int, schedule_manager=None) -> None:
     """Serve /companion alone on `host` for as long as the loop runs."""
     away = False        # said that it can't listen there, until it has
     while True:
@@ -128,21 +134,21 @@ async def supervise(host: str, port: int) -> None:
                 await asyncio.sleep(RETRY_S)
                 continue
             away = False
-            await _serve(sock, host, port)
+            await _serve(sock, host, port, schedule_manager)
         except (Exception, SystemExit):
             logger.exception("companion: the listener on %s failed; trying again in %ds",
                              url(host, port), RETRY_S)
         await asyncio.sleep(RETRY_S)
 
 
-async def _serve(sock: socket.socket, host: str, port: int) -> None:
+async def _serve(sock: socket.socket, host: str, port: int, schedule_manager=None) -> None:
     """Serve the bound socket until the address goes from this PC, or the
     socket is closed under it. Owns `sock` from here: it is closed on the way
     out however that is, so a later bind finds the port free."""
     server: uvicorn.Server | None = None
     watch: asyncio.Future | None = None
     try:
-        server = uvicorn.Server(_config(host, port))
+        server = uvicorn.Server(_config(host, port, schedule_manager))
         watch = asyncio.ensure_future(_watch(server, sock, host))
         logger.info("Desktop companion also at %s (COMPANION_BIND)", url(host, port))
         await server.serve(sockets=[sock])

@@ -26,7 +26,7 @@ import companion_api
 import companion_bind
 import fritz_utils
 import widgets
-from test_companion_api import TOKEN, WEATHER_ANSWER, CompanionTest, companion_app, hello, wait_for
+from test_companion_api import TOKEN, WEATHER_ANSWER, CompanionTest, FakeAskStuff, companion_app, hello, wait_for
 
 SECOND = "127.0.0.2"
 
@@ -64,13 +64,13 @@ class TestTheSecondListener(CompanionTest):
         for name, value in (("RETRY_S", 0.05), ("PROBE_EVERY_S", 0.05), ("SHUTDOWN_S", 2.0)):
             self.stack.enter_context(patch.object(companion_bind, name, value))
 
-    def serve(self, **knobs) -> None:
+    def serve(self, schedule_manager=None, **knobs) -> None:
         app = self.stack.enter_context(companion_app(**knobs))
         self.port = _free_port()
         self.stack.enter_context(patch.object(admin_panel, "ADMIN_PANEL_PORT", self.port))
         server = uvicorn.Server(admin_panel.server_config(app, self.port))
         self.thread = threading.Thread(
-            target=lambda: asyncio.run(admin_panel._serve_panel(server, SECOND)), daemon=True)
+            target=lambda: asyncio.run(admin_panel._serve_panel(server, SECOND, schedule_manager)), daemon=True)
         self.thread.start()
 
         def stop():
@@ -95,10 +95,11 @@ class TestTheSecondListener(CompanionTest):
         from websockets.sync.client import connect
         return self.stack.enter_context(connect(self.url(host), open_timeout=10, close_timeout=5, **kwargs))
 
-    def desk(self, host, name="nick-pc", **kwargs):
+    def desk(self, host, name="nick-pc", tells_shown=False, **kwargs):
         """A desk connected and welcomed over `host`."""
         sock = self.connect(host, **kwargs)
-        sock.send(json.dumps(hello(client={"id": name, "name": name, "caps": ["text"]})))
+        more = {"tells_shown": True} if tells_shown else {}
+        sock.send(json.dumps(hello(client={"id": name, "name": name, "caps": ["text"]}, **more)))
         welcome = json.loads(sock.recv(timeout=10))
         self.assertEqual(welcome["type"], "welcome", welcome)
         return sock
@@ -240,11 +241,11 @@ class TestTheSecondListener(CompanionTest):
         bind_fails, serve_fails = iter([RuntimeError("bind exploded")]), iter([SystemExit(1)])
         config_fails = iter([RuntimeError("config exploded")])
 
-        def config(host, port):
+        def config(host, port, schedule_manager):
             failure = next(config_fails, None)
             if failure is not None:
                 raise failure
-            return real_config(host, port)
+            return real_config(host, port, schedule_manager)
 
         def bind(host, port):
             failure = next(bind_fails, None)
@@ -252,12 +253,12 @@ class TestTheSecondListener(CompanionTest):
                 raise failure
             return real_bind(host, port)
 
-        async def serve(sock, host, port):
+        async def serve(sock, host, port, schedule_manager):
             failure = next(serve_fails, None)
             if failure is not None:
                 sock.close()
                 raise failure
-            await real_serve(sock, host, port)
+            await real_serve(sock, host, port, schedule_manager)
 
         self.stack.enter_context(patch.object(companion_bind, "_bind", bind))
         self.stack.enter_context(patch.object(companion_bind, "_serve", serve))
@@ -271,6 +272,25 @@ class TestTheSecondListener(CompanionTest):
         self.assertTrue(self.thread.is_alive())
         self.desk("127.0.0.1")
         self.desk(SECOND, "laptop")
+
+    def test_a_desk_there_has_its_reminders(self):
+        """Plan 27, no. 29: it was given no diary, so he had no way to set a
+        reminder for that desk, and one it had shown was never let go: it
+        came again at each start of the desk."""
+        manager = MagicMock()
+        self.serve(manager)
+        self.assertTrue(wait_for(self.listening, 10))
+        ask = self.use(FakeAskStuff())
+        desk = self.desk(SECOND, tells_shown=True)
+        desk.send(json.dumps({"type": "say", "turn_id": "t1", "text": "remind me at four"}))
+        self.assertTrue(wait_for(lambda: ask.calls))
+        self.assertIs(ask.calls[0]["schedule_manager"], manager)
+        self.assertIs(companion_api.show_reminder("desktop-nick-pc", "Tea.", "3f9c2a1b"), False, "kept until it is shown")
+        while json.loads(desk.recv(timeout=10))["type"] != "reminder":
+            pass
+        desk.send(json.dumps({"type": "shown", "schedule_id": "3f9c2a1b"}))
+        self.assertTrue(wait_for(lambda: manager.shown.called))
+        manager.shown.assert_called_once_with("3f9c2a1b")
 
     def test_a_forwarded_for_header_isnt_believed_there(self):
         """Nothing proxies to the second address, so a desk is the address it
@@ -383,9 +403,10 @@ class TestThePanelStartsIt(unittest.TestCase):
                 patch.object(companion_bind, "address", lambda: remote), \
                 patch.object(admin_panel, "_serve_panel", MagicMock(return_value="coroutine")) as serve, \
                 patch.object(admin_panel.asyncio, "run", ran):
-            admin_panel.start_admin_panel()
+            admin_panel.start_admin_panel("the diary")
             targets[0]()
         ran.assert_called_once_with("coroutine")
+        self.assertEqual(serve.call_args.args[2], "the diary")
         return serve.call_args.args[1]
 
     def test_the_address_reaches_the_panels_thread(self):
@@ -408,7 +429,7 @@ class TestThePanelStartsIt(unittest.TestCase):
         it, then and there."""
         ended = []
 
-        async def supervise(host, port):
+        async def supervise(host, port, schedule_manager):
             try:
                 await asyncio.sleep(3600)
             finally:
