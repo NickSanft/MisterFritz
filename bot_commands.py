@@ -26,6 +26,7 @@ import discord_status
 import discord_turns
 import discord_voice
 from discord_answers import linked, say
+from discord_colours import VIOLET
 import file_tools
 import fritz_utils
 from fritz_utils import (
@@ -63,10 +64,6 @@ import voice_message
 import workspace_store
 
 logger = logging.getLogger(__name__)
-
-# Matches --accent in admin_templates/_theme_admin.html so the Discord and web
-# surfaces share one brand colour.
-FRITZ_COLOUR = discord.Colour(0x5B3F30)
 
 
 def _identity(interaction: discord.Interaction) -> str:
@@ -1039,7 +1036,7 @@ class _Rows(discord.ui.LayoutView):
         self.requester, self.origin = canonical_user_id("discord", origin.user.id), origin
         self.operation, self.done, self.act = operation, done, act
         self.buttons, self._one_by_one = [], asyncio.Lock()
-        self.box = discord.ui.Container(discord.ui.TextDisplay(heading), accent_colour=FRITZ_COLOUR)
+        self.box = discord.ui.Container(discord.ui.TextDisplay(heading), accent_colour=VIOLET)
         for key, says, then in rows:
             words, button = discord.ui.TextDisplay(says), discord.ui.Button(label=label)
             button.callback = partial(self._pressed, button, words, key, then)
@@ -1604,7 +1601,7 @@ class FritzCommands(commands.Cog):
         METRICS.increment("discord_commands.health")
         snap = get_health_snapshot()
         total_errors = sum(snap["errors"].values()) if snap["errors"] else 0
-        embed = discord.Embed(title="Mister Fritz — status", colour=FRITZ_COLOUR)
+        embed = discord.Embed(title="Mister Fritz — status", colour=VIOLET)
         embed.add_field(name="Uptime",
                         value=_format_uptime(int(snap["uptime_sec"])), inline=True)
         embed.add_field(name="Messages",
@@ -1632,7 +1629,7 @@ class FritzCommands(commands.Cog):
         embed = discord.Embed(
             title="Mister Fritz — at your service",
             description="DM me, or `@mention` me in a channel, and I shall run the full agent.",
-            colour=FRITZ_COLOUR,
+            colour=VIOLET,
         )
         embed.add_field(name="How to talk to me", value=(
             "• DM or `@mention` — the full agent\n"
@@ -1673,7 +1670,7 @@ class FritzCommands(commands.Cog):
         embed = discord.Embed(
             title=f"Mister Fritz v{__version__}",
             description="_An AI butler of impeccable bearing and barely-concealed weariness._",
-            colour=FRITZ_COLOUR,
+            colour=VIOLET,
             url="https://github.com/NickSanft/MisterFritz",
         )
         embed.add_field(name="Thinking model", value=f"`{THINKING_OLLAMA_MODEL}`", inline=True)

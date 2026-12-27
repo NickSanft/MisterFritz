@@ -19,6 +19,7 @@ import discord
 import discord_here
 import fritz_utils
 from discord_answers import say
+from discord_colours import VIOLET
 from observability import METRICS
 from scheduler import next_time, stamp
 
@@ -172,7 +173,7 @@ class Here(discord_here.Here):
             return THEY_MAY_NOT.format(lacks=lacks)     # he is no way round what the server lets them do
         if channel is None and ends is None:
             ends = starts + timedelta(hours=HOURS)
-        shows = discord.Embed(title=_marked(name), description=_marked(about) or None)
+        shows = discord.Embed(title=_marked(name), description=_marked(about) or None, colour=VIOLET)
         shows.add_field(name=_WHEN, value=stamp(starts), inline=False)
         if ends:
             shows.add_field(name="Until", value=discord.utils.format_dt(ends, "F"), inline=False)

@@ -28,13 +28,9 @@ import discord
 
 import fritz_utils
 from bot_adapters import run_blocking
+from discord_colours import VIOLET
 
 logger = logging.getLogger(__name__)
-
-# Matches bot_commands.FRITZ_COLOUR, and --accent in
-# admin_templates/_theme_admin.html, so every surface shares one brand colour.
-# A test pins the two together rather than trusting them to stay equal.
-RELAY_COLOUR = discord.Colour(0x5B3F30)
 
 # Discord's cap on an embed description, which is where a relayed body goes.
 # The library does not check it — an over-length embed is a 400 at send time.
@@ -190,7 +186,7 @@ def relay_embed(body: str, *, shown_as: str, icon_url: str | None, footer: str) 
     cannot forge the author line whatever markdown they write, and escaping
     would make "verbatim" untrue.
     """
-    embed = discord.Embed(description=body, colour=RELAY_COLOUR,
+    embed = discord.Embed(description=body, colour=VIOLET,
                           timestamp=discord.utils.utcnow())
     embed.set_author(name=shown_as[:256], icon_url=icon_url)
     embed.set_footer(text=footer[:2048])

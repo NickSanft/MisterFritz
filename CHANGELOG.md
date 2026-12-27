@@ -7,6 +7,9 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 ## [Unreleased]
 
+### Changed
+- **His cards on Discord have an edge you can see.** It was a dark brown that vanished on Discord's dark looks, at 1.2 to 1.8 to one. It is violet now, at 3 to one or better on every one of Discord's grounds, dark and light. The event he proposes had no colour, and has it too. The web pages keep their brown.
+
 ### Fixed
 - **`/draw`: three Jokers are no longer "No failures, phew."** Where a deck ran out in the middle of a draw and the next was begun, three or four Jokers could come, and he counted none of them.
 - **Your deck of cards outlives a restart.** Everybody had a new one each time he was started, in the middle of a game too. It is kept in `fritz.db` now, for 40 days after you last drew from it. `/forget all` throws it away, and `/export` says how much of it is left, though not which card comes next.
