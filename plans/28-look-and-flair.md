@@ -582,6 +582,11 @@ already returns both. The prompt's own rule to cite inline goes when the footer
 comes, or he would say it twice. The question must be escaped before it becomes
 a public heading, or a typed link would read as his.
 
+> **Built 2026-12-27** (`library.py`, `front_desk.Lore`). His model has the
+> sources too, as a last line he didn't write, and what it cites in the text all
+> the same is taken out. An answer that begins with "I don't know" names none.
+> Not asked of the real model yet.
+
 **F30 ◐ A front desk: `/help`, `/health`, `/about`** (M). `/help` opens with
 three things people really ask and a menu of topics. `/health` says "I am quite
 well" and then lists his mind, voice, pictures and reminders in plain words,
@@ -589,6 +594,10 @@ each from a check that exists, with the figures behind a button. `/about` has
 his picture and ArenaNet's notice, which is in no command today. *Touches:* plan
 23's "embeds do the job". With it, small lines get his voice: nobody should read
 "Here is your file!" from a butler.
+
+> **Built 2026-12-27** (`front_desk.py`). `/help`'s topics are made from the
+> commands he has, so a new one is told of by itself. ArenaNet's notice stands in
+> `/about` while his Guild Wars 2 commands are on.
 
 ### F. Discord: something to play
 

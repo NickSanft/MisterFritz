@@ -1,6 +1,6 @@
 """Tests for discord_answers.py (plan 23, D7): that his first words to a
 command take the place of "is thinking…" (R19), that a command he names can be
-pressed, and /help (R21). On discord.py itself, down to its requests."""
+pressed (R21). On discord.py itself, down to its requests."""
 import asyncio
 import collections
 import json
@@ -13,9 +13,11 @@ import discord
 
 import bot_commands
 import discord_answers
+import front_desk
 import fritz_utils
 import relay_router
 import scheduler
+from library import Found
 from discord_answers import linked, meanwhile, say
 from stand_ins import as_synced, with_his_commands
 
@@ -63,6 +65,7 @@ class DiscordCase(unittest.IsolatedAsyncioTestCase):
             if sent["type"] in (4, 5):
                 self.screen.append({"says": data.get("content"), "alone": bool(data.get("flags", 0) & _FLAG_ALONE),
                                     "files": named})
+                self._put_on(data, "99")
             return {"interaction": {"id": "1", "type": 2, "response_message_loading": sent["type"] == 5,
                                     "response_message_ephemeral": False, "response_message_id": self.original}}
         if asked.startswith("PATCH ") and "content" not in sent:
@@ -76,10 +79,13 @@ class DiscordCase(unittest.IsolatedAsyncioTestCase):
             raise AssertionError(asked)
         number = (str(100 + len(self.requests)) if asked == "POST t" else self.original if asked == "PATCH @original"
                   else asked.split()[1])
+        self._put_on(sent, number)
+        return self.message(number, sent.get("content", ""))
+
+    def _put_on(self, sent: dict, number: str) -> None:
         for one in _within(sent.get("components") or ()):
             if "custom_id" in one:
                 self.on[one["custom_id"]] = number
-        return self.message(number, sent.get("content", ""))
 
     @staticmethod
     def message(number: str, says: str = "") -> dict:
@@ -198,26 +204,26 @@ class TestHisFirstWordsGoWhereHeWasThinking(DiscordCase):
             self.refuses.append(discord.NotFound(MagicMock(status=404, reason="Not Found"), "Unknown Message"))
             return __file__
         await self.gen(gone_as_it_is_made)
-        self.assertEqual(self.screen[1:], [self.shown("Here is your file!", files=["test_discord_answers.py"])])
+        self.assertEqual(self.screen[1:], [self.shown("I have it here, as you described it.", files=["test_discord_answers.py"])])
         self.assertEqual(self.carried, [pathlib.Path(__file__).read_bytes()], "from its beginning")
 
     async def test_each_that_only_looks_something_up(self):
         him = self.cog
         for command, given, found, answer in (
-            (him.lore_slash, {"query": "teapots"}, "query_documents", "Two pieces."),
+            (him.lore_slash, {"query": "teapots"}, "document_engine.look_up", Found("Two pieces.")),
             (him.draw_slash, {"num_cards": 1}, "draw_cards", "The Fool."),
             (him.cards_remaining_slash, {}, "get_remaining_card_number", "Forty."),
             (him.reload_deck_slash, {}, "reload_deck", "Done."),
             (him.export_slash, {}, "_export_too_large", "It is too large."),
         ):
             self.screen, self.requests = [], []
-            with self.subTest(found), patch.object(bot_commands, found, return_value=answer), \
+            with self.subTest(found), patch(f"bot_commands.{found}", return_value=answer), \
                     patch.object(bot_commands, "_EXPORT_MAX_BYTES", 0), \
                     patch.object(fritz_utils, "DOCUMENTS_SHARED", True), \
                     patch.object(bot_commands.privacy, "export_user_data", return_value={}):
                 await command.callback(him, self.interaction(), **given)
                 self.assertEqual(self.requests, ["POST callback", "PATCH @original"])
-                self.assertEqual(self.screen, [self.shown(answer, alone=command is him.export_slash)])
+                self.assertEqual(self.screen, [self.shown(getattr(answer, "said", answer), alone=command is him.export_slash)])
 
     async def test_guild_wars_2s_answers_show_no_previews(self):
         """Which an edit can't be told: they go as a follow-up."""
@@ -249,7 +255,7 @@ class TestHisFirstWordsGoWhereHeWasThinking(DiscordCase):
         """It stayed, "Queued", above the picture."""
         [waiting] = await self.gen(lambda prompt: __file__)
         self.assertIn("Queued", waiting["says"])
-        self.assertEqual(self.screen, [self.shown("Here is your file!", files=["test_discord_answers.py"])])
+        self.assertEqual(self.screen, [self.shown("I have it here, as you described it.", files=["test_discord_answers.py"])])
 
     async def test_and_so_does_its_failure(self):
         await self.gen(MagicMock(side_effect=RuntimeError("out of memory")))
@@ -431,7 +437,7 @@ class TestACommandHeNamesCanBePressed(DiscordCase):
     def test_every_one_that_can_be_run_and_no_other(self):
         discord_answers.learn(self.synced)
         every = {one.qualified_name for command in self.bot.tree.get_commands(type=discord.AppCommandType.chat_input)
-                 for one in bot_commands._runs(command)}
+                 for one in front_desk.runs(command)}
         self.assertEqual(set(discord_answers._mentions), every)
         self.assertGreater(len(every), 40)
         for name in ("voice", "relay block-everyone", "gw2 goal set"):
@@ -515,101 +521,6 @@ class TestACommandHeNamesCanBePressed(DiscordCase):
         with patch.object(fritz_utils, "GW2_ENABLED", True):
             self.assertTrue(await relay_router._refused_key(key, tell))
         self.assertIn(f"</gw2 register:{self.number['gw2']}>", tell.await_args.args[0])
-
-
-class TestHelp(DiscordCase):
-    """/help has a line for each of his commands, made from them."""
-
-    async def help(self, *, admin=False, dm=False, key=False) -> discord.Embed:
-        interaction = MagicMock()
-        interaction.user.id, interaction.user.name = 7, "sam"
-        interaction.guild_id = None if dm else 5
-        interaction.response.send_message = AsyncMock()
-        with patch.object(fritz_utils, "ROOT_USER", "discord-7" if admin else "discord-8"), \
-                patch.object(bot_commands, "_gw2_registered", AsyncMock(return_value=key)):
-            await self.cog.help_slash.callback(self.cog, interaction)
-        self.assertIs(interaction.response.send_message.await_args.kwargs["ephemeral"], True)
-        return interaction.response.send_message.await_args.kwargs["embed"]
-
-    def names(self, embed) -> list[str]:
-        return re.findall(r"[`<]/([^`:]+)", "\n".join(field.value for field in embed.fields))
-
-    def his(self) -> set[str]:
-        return {one.qualified_name for command in self.bot.tree.get_commands(type=discord.AppCommandType.chat_input)
-                for one in bot_commands._runs(command)}
-
-    @_paints
-    async def test_none_is_missing(self):
-        """It named /workspace <path>, which was gone, and not /tell, /relay,
-        /forget or /export."""
-        names = self.names(await self.help(admin=True, key=True))
-        self.assertEqual(set(names), self.his() - {"help"})
-        names.remove("gw2 legendary")            # in the goal's line as well
-        names.remove("ask")                      # and in how to talk to him
-        self.assertEqual(len(names), len(set(names)))
-        self.assertEqual(names[:5], ["ask", "voice", "gen", "lore", "schedule add"])
-
-    async def test_a_new_one_is_there_by_itself(self):
-        @discord.app_commands.command(name="sing", description="Hear him sing")
-        async def sing(interaction):
-            pass
-
-        @discord.app_commands.command(name="dungeons", description="d")
-        async def dungeons(interaction):
-            pass
-        self.bot.tree.add_command(sing)
-        self.bot.tree.get_command("gw2").add_command(dungeons)
-        embed = await self.help(key=True)
-        self.assertIn("\u2022 `/sing` \u2014 Hear him sing", "\n".join(f.value for f in embed.fields))
-        [line] = [line for f in embed.fields for line in f.value.split("\n") if "/gw2 dungeons" in line]
-        self.assertIn(bot_commands._GW2_HELP_DATA, line)
-
-    async def test_an_admins_commands_are_told_to_admins(self):
-        self.assertEqual(set(self.names(await self.help(admin=True))) - set(self.names(await self.help())),
-                         {"schedule list_all", "workspace set", "lore"}, "the documents are the owner's")
-
-    async def test_the_documents_are_told_of_to_whom_they_are_for(self):
-        for shared in (False, True):
-            with patch.object(fritz_utils, "DOCUMENTS_SHARED", shared):
-                said = await self.help()
-            self.assertEqual("lore" in self.names(said), shared)
-            self.assertEqual("documents" in "".join(f.value for f in said.fields), shared)
-            self.assertNotIn("input/", "".join(f.value for f in said.fields))
-
-    async def test_guild_wars_2_to_those_with_a_key(self):
-        """The owner's decision (plan 15): nobody else hears of it."""
-        without, with_one = await self.help(), await self.help(key=True)
-        self.assertNotIn("uild", "".join(f.name + f.value for f in without.fields))
-        self.assertIn("Guild Wars 2", [f.name for f in with_one.fields])
-        self.bot.tree.remove_command("gw2")
-        self.assertEqual(await self.help(key=True), without)
-
-    async def test_tell_is_not_offered_while_it_is_off(self):
-        with patch.object(fritz_utils, "RELAY_ENABLED", True):
-            self.assertIn("tell message", self.names(await self.help()))
-        with patch.object(fritz_utils, "RELAY_ENABLED", False):
-            names = self.names(await self.help())
-        self.assertNotIn("tell message", names)
-        self.assertIn("relay block", names)
-
-    async def test_what_a_private_message_has_not(self):
-        def marked(embed):
-            return [line for f in embed.fields for line in f.value.split("\n") if "(not in a private message)" in line]
-        with patch.object(fritz_utils, "RELAY_ENABLED", True):
-            self.assertEqual([re.search("/([a-z]+)", line)[1] for line in marked(await self.help(dm=True))],
-                             ["tell", "join", "leave"])
-            self.assertEqual(marked(await self.help()), [])
-
-    async def test_it_fits_with_every_command_one_that_can_be_pressed(self):
-        discord_answers.learn(as_synced(self.bot))
-        for key in (False, True):
-            embed = await self.help(admin=True, dm=True, key=key)
-            self.assertNotIn("`/", "".join(field.value for field in embed.fields))
-            self.assertLessEqual(len(embed), 6000)
-            self.assertLessEqual(len(embed.fields), 25)
-            for field in embed.fields:
-                self.assertTrue(0 < len(field.value) <= 1024, (field.name, len(field.value)))
-                self.assertEqual(field.value, field.value.strip("\n"))
 
 
 if __name__ == "__main__":

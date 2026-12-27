@@ -9,6 +9,7 @@ import ollama
 import almanac
 import discord_status
 import fritz_utils
+from library import Found
 from discord_status import BUSY, GAP_SEC, LOOK_UNWELL_SEC, LOOK_WELL_SEC, ON_ITS_DAY, READY, UNWELL, WAKING
 from tests.test_bot_commands import _fake_interaction, _make_cog, _voice
 
@@ -237,7 +238,7 @@ class TestWhoHeAttendsTo(StatusCase):
         with patch.object(discord_status, "LINE", self.line), _voice(), \
                 patch("bot_commands.ask_stuff", slowly({"text": "Good evening, sir."})), \
                 patch("bot_commands.voice_message.ogg_opus", return_value=None), \
-                patch("bot_commands.query_documents", slowly("found")), \
+                patch("document_engine.look_up", slowly(Found("found"))), \
                 patch("bot_commands.image_guard.lacking", return_value=None), patch("bot_commands._render_image", slowly(__file__)):
             for command, asked in ((cog.voice_slash, {"message": "say this"}), (cog.lore_slash, {"query": "what"}),
                                    (cog.gen_slash, {"prompt": "a cat"})):

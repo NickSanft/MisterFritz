@@ -12,6 +12,7 @@ import httpx
 
 import bot_commands
 import fritz_utils
+import front_desk
 import gw2_client
 import gw2_tools
 
@@ -336,7 +337,7 @@ class TestTheCommand(CommandsCase):
         self.assertEqual([c.value for c in params["what"].choices], ["buying", "selling", "bought", "sold", "delivery"])
         self.assertEqual((params["days"].required, params["days"].min_value, params["days"].max_value),
                          (False, 1, gw2_tools.TRADES_DAYS))
-        self.assertIn("`/gw2 tradingpost`", bot_commands._gw2_help(self.cog.gw2)[0])
+        self.assertIn("`/gw2 tradingpost`", front_desk.gw2_lines(self.cog.gw2)[0])
 
     async def test_a_key_without_tradingpost(self):
         self.key()

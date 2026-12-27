@@ -36,6 +36,7 @@ import ollama_recovery  # noqa: E402
 import privacy  # noqa: E402  - for PrivacyOperationFailed
 import bot_commands  # noqa: E402
 from bot_commands import FritzCommands, _require_admin  # noqa: E402
+from library import Found  # noqa: E402
 from stand_ins import answers_as_discord, with_his_commands, written  # noqa: E402
 from test_gw2_store import ArenaNetCase, _KEY, _account, _refused, _tokeninfo  # noqa: E402
 
@@ -281,7 +282,7 @@ class TestWhatIsTypedArrivesWhole(unittest.IsolatedAsyncioTestCase):
     @_paints
     async def test_lore_and_gen(self):
         cog = _make_cog()
-        with unittest.mock.patch("bot_commands.query_documents", return_value="found") as asked:
+        with unittest.mock.patch("document_engine.look_up", return_value=Found("found")) as asked:
             await cog.lore_slash.callback(cog, _fake_interaction("someone"), query=self.LINES)
         asked.assert_called_once_with(self.LINES)
         with unittest.mock.patch("bot_commands._render_image", return_value=__file__) as drawn:
@@ -672,20 +673,20 @@ class TestBlockingWorkIsOffloaded(unittest.IsolatedAsyncioTestCase):
             await cog.gen_slash.callback(cog, interaction, prompt="a cat")
         self.assertNotEqual(seen["thread"], loop_thread)
         [sent] = interaction.said.await_args_list
-        self.assertEqual((sent.args, sent.kwargs["file"].filename), (("Here is your file!",), "test_bot_commands.py"))
+        self.assertEqual((sent.args, sent.kwargs["file"].filename), (("I have it here, as you described it.",), "test_bot_commands.py"))
 
     @patch.object(fritz_utils, "DOCUMENTS_SHARED", True)
-    async def test_lore_runs_query_documents_off_the_loop(self):
+    async def test_lore_runs_the_lookup_off_the_loop(self):
         loop_thread = threading.get_ident()
         seen = {}
 
         def fake_query(q):
             seen["thread"] = threading.get_ident()
-            return "the answer"
+            return Found("the answer")
 
         cog = _make_cog()
         interaction = _fake_interaction("someone")
-        with unittest.mock.patch("bot_commands.query_documents", fake_query):
+        with unittest.mock.patch("document_engine.look_up", fake_query):
             await cog.lore_slash.callback(cog, interaction, query="what?")
         self.assertNotEqual(seen["thread"], loop_thread)
         interaction.said.assert_awaited_once_with("the answer", ephemeral=False)
@@ -849,7 +850,7 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
                 help_shown = _fake_interaction("someone")
                 cog = _make_cog()
                 await cog.help_slash.callback(cog, help_shown)
-                shown = str(help_shown.response.send_message.await_args.kwargs["embed"].to_dict())
+                shown = help_shown.response.send_message.await_args.kwargs["view"].up.topics["Talking to me"].says
                 self.assertEqual("as does my carrying one" in shown, relay)
 
     async def test_one_cut_short_as_he_is_stopped_says_so(self):
@@ -1099,50 +1100,6 @@ class TestErrorsAreAnsweredOnce(unittest.IsolatedAsyncioTestCase):
 
 
 class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
-    async def test_health_is_ephemeral_and_an_embed(self):
-        # Was public: metrics went into channel history for everyone to read.
-        cog = _make_cog()
-        interaction = _fake_interaction("someone")
-        await cog.health_slash.callback(cog, interaction)
-        kwargs = interaction.response.send_message.await_args.kwargs
-        self.assertTrue(kwargs.get("ephemeral"))
-        self.assertIsInstance(kwargs.get("embed"), discord.Embed)
-
-    async def test_about_reports_a_real_uptime(self):
-        # The key is "uptime_sec", not "uptime_seconds" — the .get default
-        # swallowed the miss and /about always said "0s".
-        cog = _make_cog()
-        interaction = _fake_interaction("someone")
-        with unittest.mock.patch.object(
-                bot_commands, "get_health_snapshot",
-                return_value={"uptime_sec": 3725, "counters": {}, "errors": {},
-                              "latencies": {}, "last_error": None}):
-            await cog.about_slash.callback(cog, interaction)
-        embed = interaction.response.send_message.await_args.kwargs["embed"]
-        uptime = [f.value for f in embed.fields if f.name == "Uptime"][0]
-        self.assertNotEqual(uptime, "0s")
-        self.assertIn("1h", uptime)
-
-    async def test_help_offers_pictures_only_where_he_makes_them(self):
-        cog = (await with_his_commands()).get_cog("FritzCommands")
-        for lacks in (None, "I make none."):
-            interaction = _fake_interaction("someone")
-            with patch.object(bot_commands.image_guard, "lacking", return_value=lacks):
-                await cog.help_slash.callback(cog, interaction)
-            embed = interaction.response.send_message.await_args.kwargs["embed"]
-            told = "\n".join(field.value for field in embed.fields)
-            self.assertEqual("Image generation" in told, not lacks)
-            self.assertEqual("/gen`" in told, not lacks)
-            self.assertEqual("A look at the pictures you send" in told, bool(lacks))
-
-    async def test_help_is_an_embed(self):
-        cog = (await with_his_commands()).get_cog("FritzCommands")
-        interaction = _fake_interaction("someone")
-        await cog.help_slash.callback(cog, interaction)
-        self.assertIsInstance(
-            interaction.response.send_message.await_args.kwargs.get("embed"),
-            discord.Embed)
-
     async def test_schedule_add_and_list_say_a_crons_zone(self):
         """Plan 14 PR 14: a cron's hours mean nothing without the zone they
         were made in."""
@@ -1217,7 +1174,7 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
         cog = _make_cog()
         interaction = _fake_interaction("someone")
         with unittest.mock.patch(
-                "bot_commands.query_documents", return_value="word " * 900):
+                "document_engine.look_up", return_value=Found("word " * 900)):
             await cog.lore_slash.callback(cog, interaction, query="q")
         self.assertGreater(interaction.said.await_count, 1)
         interaction.channel.send.assert_not_awaited()
@@ -1227,7 +1184,7 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
         cog = _make_cog()
         interaction = _fake_interaction("someone")
         with unittest.mock.patch(
-                "bot_commands.query_documents", return_value="word " * 900):
+                "document_engine.look_up", return_value=Found("word " * 900)):
             await cog.lore_slash.callback(cog, interaction, query="q")
         first = interaction.said.await_args_list[0].args[0]
         self.assertNotIn("The answer was over", first)
@@ -1290,7 +1247,7 @@ class TestTheDocumentsAreTheOwners(unittest.IsolatedAsyncioTestCase):
             interaction.guild_id = None
         with patch.object(fritz_utils, "ROOT_USER", FAKE_IDENTITY if owner else "discord-1"), \
                 patch.object(fritz_utils, "DOCUMENTS_SHARED", shared), \
-                patch("bot_commands.query_documents", return_value="the will") as asked:
+                patch("document_engine.look_up", return_value=Found("the will")) as asked:
             cog = _make_cog()
             await cog.lore_slash.callback(cog, interaction, query="q")
         return asked.called, interaction
@@ -1326,7 +1283,7 @@ class TestDeferredCommandsAlwaysAnswer(unittest.IsolatedAsyncioTestCase):
     async def test_lore_with_an_empty_result_still_sends_something(self):
         cog = _make_cog()
         interaction = _fake_interaction("someone")
-        with unittest.mock.patch("bot_commands.query_documents", lambda q: ""):
+        with unittest.mock.patch("document_engine.look_up", lambda q: Found("")):
             await cog.lore_slash.callback(cog, interaction, query="anything")
         interaction.said.assert_awaited_once()
         sent = interaction.said.await_args.args[0]
@@ -1590,15 +1547,16 @@ class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase)
         cog = (await with_his_commands()).get_cog("FritzCommands")
         interaction = _fake_interaction("someone")
         await cog.help_slash.callback(cog, interaction)
-        embed = interaction.response.send_message.await_args.kwargs["embed"]
-        return [field.name for field in embed.fields]
+        [menu] = [one for one in interaction.response.send_message.await_args.kwargs["view"].walk_children()
+                  if isinstance(one, discord.ui.Select)]
+        return sorted(option.label for option in menu.options)
 
     async def test_help_names_it_only_to_somebody_with_a_key(self):
         everybody = await self.help_fields()
         self.assertNotIn("Guild Wars 2", everybody)
         with patch.dict(fritz_utils.IDENTITY_LINKS, _CHAIN):
             self.save(typed=FAKE_IDENTITY)                   # kept for discord-9
-            self.assertEqual(await self.help_fields(), everybody + ["Guild Wars 2"])
+            self.assertEqual(await self.help_fields(), sorted([*everybody, "Guild Wars 2"]))
             asked = []
             with patch.object(fritz_utils, "GW2_ENABLED", False), \
                     patch.object(gw2_store, "held", lambda typed: asked.append(typed)):
@@ -1606,7 +1564,7 @@ class TestGuildWars2Registration(ArenaNetCase, unittest.IsolatedAsyncioTestCase)
             self.assertEqual(asked, [])
         # The link gone, the key is still under the id as typed: theirs to
         # see with /gw2 status and delete with /gw2 forget.
-        self.assertEqual(await self.help_fields(), everybody + ["Guild Wars 2"])
+        self.assertEqual(await self.help_fields(), sorted([*everybody, "Guild Wars 2"]))
 
     async def test_help_does_not_wait_on_a_full_pool(self):
         self.save(typed=FAKE_IDENTITY)

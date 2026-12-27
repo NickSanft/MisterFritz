@@ -18,7 +18,7 @@ import fritz_utils
 import main_discord
 import scheduler
 from fritz_utils import MessageSource
-from stand_ins import as_synced
+from stand_ins import as_synced, written
 from test_discord_answers import COMMAND, PRESS, DiscordCase
 
 ASKER, OTHER, CHANNEL, SERVER, DM = 7, 8, 444, 55, 888
@@ -507,10 +507,8 @@ class TestTheCommand(AskCase):
 
     async def test_help_begins_with_it(self):
         discord_answers.learn(as_synced(self.bot))
-        first, *_ = bot_commands._help_commands(self.bot.tree, admin=False, in_dm=False, documents=True)
-        self.assertRegex(first, r"^• </ask:\d+> — ")
         await self.cog.help_slash.callback(self.cog, self.interaction())
-        self.assertRegex(self.sent["data"]["embeds"][0]["fields"][0]["value"], r"\n• </ask:\d+> — ")
+        self.assertRegex(written(self.sent["data"]["components"])[1], r"</ask:\d+>")
 
 
 if __name__ == "__main__":

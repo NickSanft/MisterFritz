@@ -16,6 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 
+import discord_status
 import discord_voice
 import speech
 from discord_voice import CannotJoin, JOIN_TIMEOUT_SEC, NOT_THERE, NotNow
@@ -1350,12 +1351,13 @@ class TestTheCommands(unittest.IsolatedAsyncioTestCase):
         cog = _make_cog()
         for voice in (None, MagicMock()):
             interaction = _fake_interaction("someone")
-            with patch.object(speech, "voice", lambda: voice):
+            with patch.object(speech, "voice", lambda: voice), \
+                    patch.object(discord_status.LINE, "mind", AsyncMock(return_value="well")):
                 await cog.health_slash.callback(cog, interaction)
-            embed = interaction.response.send_message.await_args.kwargs["embed"]
-            said = next(f.value for f in embed.fields if f.name == "Voice channels")
-            self.assertEqual(said, discord_voice.readiness(voice is not None))
-            self.assertEqual("speech engine" in said, voice is None)
+            up = interaction.said.await_args.kwargs["view"].up
+            self.assertIn(f"**Voice channels** {discord_voice.readiness(voice is not None)}", up.numbers.parts[0])
+            self.assertEqual("speech engine" in up.numbers.parts[0], voice is None)
+            self.assertEqual("**My voice**:" in up.plain.parts[0], voice is None)
 
 
 class TestTheTry(unittest.IsolatedAsyncioTestCase):

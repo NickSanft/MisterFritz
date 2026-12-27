@@ -5,6 +5,7 @@ import os
 import sys
 import time
 import queue
+import re
 import threading
 import json
 import logging
@@ -26,6 +27,7 @@ from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 
 import workspace_search
+from library import Found, Source, from_these
 from ollama_recovery import chat_model, embedder
 from pydantic import BaseModel, Field
 from typing_extensions import TypedDict
@@ -981,7 +983,7 @@ The context is formatted as:
 Content...
 
 When answering:
-1. Cite your sources in the text using the format [Source Name, Page/Line].
+1. Don't name the source or the page in your answer: they are shown beneath it.
 2. If the context does not contain the answer, say "I don't know."
 """
 
@@ -1141,68 +1143,64 @@ def _nothing_there(vectorstore) -> Optional[str]:
     return STILL_READING if reading else NONE_READ_YET if owed else NO_DOCUMENTS
 
 
-def query_documents(user_input: str, include_sources: bool = False):
-    """Execution wrapper returning Answer (and optional structured sources)."""
-    inputs = {"question": user_input, "loop_step": 0}
+def _source(doc: Document) -> Source:
+    where = ""
+    if "page" in doc.metadata:
+        where = f"page {doc.metadata['page'] + 1}"
+    elif "row" in doc.metadata:             # of a table, whose first has the names
+        where = f"row {doc.metadata['row'] + 2}"
+    return Source(os.path.basename(doc.metadata.get("source", "Unknown")), where, doc.page_content.strip())
 
-    final_state = None
 
-    # Run the graph
-    config = {"recursion_limit": 25}
-    # Ensure DB is initialized before first query
+_KNOWS_NOT = re.compile(r"\W*I (?:do not|don.?t) know\b", re.IGNORECASE)
+
+
+def _uncited(said: str, sources: tuple[Source, ...]) -> str:
+    """Without the sources a model puts in the text as [Boiler manual.pdf,
+    page 14], told not to or not: they are said beneath it."""
+    for file in {source.file for source in sources}:
+        said = re.sub(rf"[ \t]*[\[(][^\[\]()\n]*{re.escape(file)}[^\[\]()\n]*[\])]", "", said)
+    return said.strip()
+
+
+def look_up(user_input: str) -> Found:
+    """What the documents say to that, and which of them it is from."""
     try:
+        # Ensure DB is initialized before first query. Anything else it raises
+        # is raised: a store that is refused is said aloud.
         vectorstore = _opened()
+    except _StillReading:
+        return Found(STILL_READING)
     except _CantEmbed as e:
         METRICS.record_error("document_engine.query", e)
         logger.warning("Query error: %s", e)
-        return COULD_NOT_LOOK if not include_sources else {"error": str(e)}
-    except _StillReading:
-        return STILL_READING if not include_sources else {"error": STILL_READING}
-
+        return Found(COULD_NOT_LOOK)
     try:
         if said := _nothing_there(vectorstore):
-            return said if not include_sources else {"answer": said, "citations": []}
+            return Found(said)
+        final_state = {}
         # We iterate through the stream to print progress, but we need the final state
-        for output in app.stream(inputs, config=config):
-            for key, value in output.items():
+        for output in app.stream({"question": user_input, "loop_step": 0}, config={"recursion_limit": 25}):
+            for value in output.values():
                 final_state = value
-    except _StillReading:       # the folder was replaced as he looked
-        return STILL_READING if not include_sources else {"error": STILL_READING}
+    except _StillReading:           # the folder was replaced as he looked
+        return Found(STILL_READING)
     except Exception as e:
         METRICS.record_error("document_engine.query", e)
         logger.warning("Query error: %s", e)
-        return COULD_NOT_LOOK if not include_sources else {"error": str(e)}
+        return Found(COULD_NOT_LOOK)
+    said = final_state.get("generation", NOTHING_ON_THAT)
+    if _KNOWS_NOT.match(said):      # what was read said nothing on that, so it is from none of it
+        return Found(said)
+    sources = tuple(dict.fromkeys(map(_source, final_state.get("documents", []))))
+    return Found(_uncited(said, sources) if sources else said, sources)
 
-    # Extract final generation
-    final_answer = final_state.get("generation", NOTHING_ON_THAT)
-    used_docs = final_state.get("documents", [])
 
-    # Format the sources list programmatically
-    sources_data = []
-    for doc in used_docs:
-        meta = doc.metadata
-        filename = os.path.basename(meta.get("source", "Unknown"))
+def query_documents(user_input: str) -> str:
+    """The same for his model, which has the sources as a last line."""
+    found = look_up(user_input)
+    return f"{found.said}\n\n{from_these(found.sources)}." if found.sources else found.said
 
-        # logic to determine location
-        location = "N/A"
-        if "page" in meta:
-            location = f"Page {meta['page'] + 1}"
-        elif "start_index" in meta:
-            location = f"Start Char {meta['start_index']}"
-
-        sources_data.append({
-            "file": filename,
-            "location": location,
-            "snippet": doc.page_content[:50] + "..."  # First 50 chars as preview
-        })
-
-    # Return a dictionary containing both Answer and Structured Sources
-    if include_sources:
-        return {
-            "answer": final_answer,
-            "citations": sources_data
-        }
-    return final_answer
 
 def _write_diagram():
     """The graph as Mermaid text. See mister_fritz._write_diagram: the PNG

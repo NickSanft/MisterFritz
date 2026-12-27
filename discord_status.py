@@ -82,6 +82,13 @@ class StatusLine:
     def busy(self) -> bool:
         return self._attending > 0
 
+    async def mind(self) -> str:
+        """Whether there is anything he can think with, looked for now: "well",
+        "waking" or "away"."""
+        await self._look()
+        self._stirred.set()             # it may be other than what he shows
+        return "away" if self._unwell else "waking" if self._wakes() else "well"
+
     def doubt(self) -> None:
         """Something went wrong with an answer: is Ollama still there?"""
         self._look_at = self._clock()

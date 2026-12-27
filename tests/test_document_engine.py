@@ -27,6 +27,8 @@ from unittest.mock import MagicMock, patch
 
 import pypdf
 
+from library import Found, Source
+
 
 def _threads_for_readers(max_workers, mp_context):
     """In place of ProcessPoolExecutor: in this process, where the stubs are."""
@@ -951,8 +953,8 @@ class TestAnEmptyLibrary(_RealFolder):
     def test_it_is_said_at_once(self):
         with patch.object(document_engine, "app") as app:
             self.assertEqual(document_engine.query_documents("The gate?"), document_engine.NO_DOCUMENTS)
-            self.assertEqual(document_engine.query_documents("The gate?", include_sources=True),
-                             {"answer": document_engine.NO_DOCUMENTS, "citations": []})
+            self.assertEqual(document_engine.look_up("The gate?"),
+                             (document_engine.NO_DOCUMENTS, ()))
             app.stream.assert_not_called()
             app.stream.return_value = [{"generate_rag": {"generation": "It is green.", "documents": []}}]
             self.write("gate.txt", "the gate is green")
@@ -1019,17 +1021,51 @@ class TestWhereNothingIsToThePoint(unittest.TestCase):
         retriever.return_value.invoke.return_value = [doc]
         with patch.multiple(document_engine, _opened=MagicMock(), get_retriever=retriever, grader_chain=grader,
                             rewriter_chain=self.rewriter, rag_chain=self.rag):
-            return document_engine.query_documents("The gate?", include_sources=True)
+            return document_engine.look_up("The gate?")
 
     def test_no_model_is_asked_to_answer_from_nothing(self):
-        self.assertEqual(self.ask("no"), {"answer": document_engine.NOTHING_ON_THAT, "citations": []})
+        self.assertEqual(self.ask("no"), (document_engine.NOTHING_ON_THAT, ()))
         self.assertEqual(self.rewriter.invoke.call_count, 3)
         self.rag.stream.assert_not_called()
 
     def test_what_is_to_the_point_is_answered_from(self):
         said = self.ask("yes")
-        self.assertEqual((said["answer"], [c["file"] for c in said["citations"]]), ("It is green.", ["a.txt"]))
+        self.assertEqual(said, ("It is green.", (("a.txt", "", "the gate is green"),)))
         self.rewriter.invoke.assert_not_called()
+
+    def test_his_model_has_what_it_is_from_as_a_last_line(self):
+        with patch.object(document_engine, "look_up", return_value=Found("It is green.", (
+                Source("a.txt", "", "x"), Source("b.pdf", "page 3", "y"), Source("b.pdf", "page 3", "z")))):
+            self.assertEqual(document_engine.query_documents("The gate?"), "It is green.\n\nFrom a.txt; b.pdf, page 3.")
+
+
+class TestWhereItIsFrom(unittest.TestCase):
+    """Plan 28, F29: the sources stand beneath an answer, and not in it."""
+
+    def ask(self, says, *metadata) -> Found:
+        docs = [types.SimpleNamespace(metadata=one, page_content=" the gate is green\n") for one in metadata]
+        with patch.multiple(document_engine, _opened=MagicMock(), app=MagicMock(**{
+                "stream.return_value": [{"generate_rag": {"generation": says, "documents": docs}}]})):
+            return document_engine.look_up("The gate?")
+
+    def test_a_page_a_row_and_neither(self):
+        found = self.ask("Green.", {"source": "C:/in/Boiler manual.pdf", "page": 13, "start_index": 800},
+                         {"source": "gates.csv", "row": 0}, {"source": "a.txt", "start_index": 0})
+        self.assertEqual([str(one) for one in found.sources], ["Boiler manual.pdf, page 14", "gates.csv, row 2", "a.txt"])
+        self.assertEqual(found.sources[0].passage, "the gate is green")
+
+    def test_what_the_model_cites_all_the_same_is_taken_out(self):
+        source = {"source": "Boiler (old).pdf", "page": 13}
+        for says in ("It is green [Source: Boiler (old).pdf | Location: Page 14].", "It is green (Boiler (old).pdf, Page 14).",
+                     "It is green [Boiler (old).pdf, Page 14]."):
+            self.assertEqual(self.ask(says, source).said, "It is green.")
+        for kept in ("Boiler (old).pdf says that it is green.", "Green [see a.txt] (or so)."):
+            self.assertEqual(self.ask(kept, source).said, kept)
+
+    def test_none_for_what_they_dont_say(self):
+        for says in ("I don't know.", "I don’t know what colour it is.", "**I do not know.**"):
+            self.assertEqual(self.ask(says, {"source": "a.txt"}), (says, ()))
+        self.assertTrue(self.ask("Nobody knows: I don't know that he wrote it.", {"source": "a.txt"}).sources)
 
 
 class TestWhyItFailedIsForTheLog(unittest.TestCase):
@@ -1050,8 +1086,8 @@ class TestADocumentThatFailedHasAnotherTry(_RealFolder):
         self.away = True
         with self.assertLogs("document_engine", "WARNING"):
             self.assertEqual(document_engine.query_documents("Who has the house?"), document_engine.COULD_NOT_LOOK)
-            self.assertEqual(document_engine.query_documents("Who has the house?", include_sources=True),
-                             {"error": "Ollama is away"})
+            self.assertEqual(document_engine.look_up("Who has the house?"),
+                             (document_engine.COULD_NOT_LOOK, ()))
         self.readers.assert_not_called()           # nothing is read for it
         self.assertIsNone(document_engine._OBSERVER, "a watcher for every search that failed")
         self.away = False
@@ -1300,8 +1336,8 @@ class TestTwoFirstSearchesAtOnce(_RealFolder):
             try:
                 self.assertTrue(reading.wait(timeout=15))
                 self.assertEqual(document_engine.query_documents("The gate?"), document_engine.STILL_READING)
-                self.assertEqual(document_engine.query_documents("The gate?", include_sources=True),
-                                 {"error": document_engine.STILL_READING})
+                self.assertEqual(document_engine.look_up("The gate?"),
+                                 (document_engine.STILL_READING, ()))
             finally:
                 go_on.set()
                 first.join(timeout=15)
@@ -1311,8 +1347,8 @@ class TestTwoFirstSearchesAtOnce(_RealFolder):
         with patch.object(document_engine, "_opened"), \
                 patch.object(document_engine.app, "stream", side_effect=document_engine._StillReading):
             self.assertEqual(document_engine.query_documents("The gate?"), document_engine.STILL_READING)
-            self.assertEqual(document_engine.query_documents("The gate?", include_sources=True),
-                             {"error": document_engine.STILL_READING})
+            self.assertEqual(document_engine.look_up("The gate?"),
+                             (document_engine.STILL_READING, ()))
 
     def test_the_panels_button_before_the_first_search_is_kept(self):
         self.write("a.txt", "words")

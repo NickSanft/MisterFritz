@@ -47,6 +47,7 @@ class Picture(NamedTuple):
     name: str           # of the file, "hand.png"
     data: bytes
     shows: str          # its words, for whoever can't see it
+    beside: bool = False            # small, beside the heading, and not across the card
 
 
 @dataclass(frozen=True)
@@ -69,10 +70,13 @@ class Card:
         return discord.File(io.BytesIO(self.picture.data), self.picture.name) if self.picture else None
 
     def _box(self) -> discord.ui.Container:
-        box = discord.ui.Container(discord.ui.TextDisplay(f"## {mark(self.seal)} {self.heading}"), accent_colour=VIOLET)
-        if self.picture:
-            box.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(
-                f"attachment://{self.picture.name}", description=self.picture.shows[:256])))
+        heading, shown = discord.ui.TextDisplay(f"## {mark(self.seal)} {self.heading}"), self.picture
+        at, says = (f"attachment://{shown.name}", shown.shows[:256]) if shown else ("", "")
+        if shown and shown.beside:
+            heading = discord.ui.Section(heading, accessory=discord.ui.Thumbnail(at, description=says))
+        box = discord.ui.Container(heading, accent_colour=VIOLET)
+        if shown and not shown.beside:
+            box.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(at, description=says)))
         for i, part in enumerate(self.parts):
             if i:
                 box.add_item(discord.ui.Separator())
@@ -82,13 +86,17 @@ class Card:
         return box
 
 
+def on_it(seal: str) -> discord.PartialEmoji | str:
+    """A seal on a button, or in a menu."""
+    return discord_seals.on_button(seal, discord_seals.STOCK[seal].split()[0])
+
+
 class Press(discord.ui.Button):
     """`act`, with the press, which was answered by then: what it does can wait
     on a full pool for longer than Discord does."""
 
     def __init__(self, label: str, act, seal: str | None = None, style=discord.ButtonStyle.secondary, **more) -> None:
-        super().__init__(label=label, style=style, **more,
-                         emoji=discord_seals.on_button(seal, discord_seals.STOCK[seal].split()[0]) if seal else None)
+        super().__init__(label=label, style=style, emoji=on_it(seal) if seal else None, **more)
         self.act = act
 
     async def callback(self, interaction: discord.Interaction) -> None:

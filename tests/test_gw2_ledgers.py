@@ -12,7 +12,7 @@ import discord_cards
 import discord_ledgers
 import discord_pictures
 import gw2_tools
-from bot_commands import _gw2_card_safe
+from bot_commands import _card_safe
 from gw2_ledgers import Ledger, Part, Step
 from test_gw2_legendary import LegendaryCase, SetsCase
 from test_gw2_today import TodayCase
@@ -143,7 +143,7 @@ class TestTheCard(unittest.TestCase):
     WHEN = datetime(2026, 12, 28, tzinfo=timezone.utc)
 
     def card(self, **more):
-        return discord_ledgers.card(Ledger("Wallet", "scales", **more), _gw2_card_safe)
+        return discord_ledgers.card(Ledger("Wallet", "scales", **more), _card_safe)
 
     def test_its_parts(self):
         card = self.card(resets=[("The day resets", self.WHEN), ("the week", self.WHEN)], notes=["Not *shown*"], foot="An hour old",

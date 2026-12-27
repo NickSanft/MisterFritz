@@ -15,8 +15,8 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
-_ART = Path(__file__).resolve().parent / "discord_art"
-_FONT = _ART / "fonts" / "bricolage-grotesque-latin-wght-normal.woff2"
+ART = Path(__file__).resolve().parent / "discord_art"
+_FONT = ART / "fonts" / "bricolage-grotesque-latin-wght-normal.woff2"
 
 # art/build.py's, and the paper his cards are printed on.
 INK, RIM, LILAC, GOLD, DIM, FAINT = "#120d1f", "#7c5cf6", "#cfc3ff", "#e9b14c", "#3b3059", "#8f82ba"

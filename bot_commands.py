@@ -20,7 +20,7 @@ from discord.ext import commands
 
 from bot_adapters import fritz_error, run_blocking, split_into_chunks, why_not
 from cards import draw_cards, get_remaining_card_number, reload_deck
-from document_engine import query_documents
+import document_engine
 import discord_answers
 import discord_cards
 import discord_ledgers
@@ -32,6 +32,7 @@ from discord_answers import linked, say
 from discord_colours import VIOLET
 from discord_seals import mark
 import file_tools
+import front_desk
 import fritz_utils
 from fritz_utils import (
     FAST_OLLAMA_MODEL,
@@ -472,17 +473,6 @@ _GW2_MENU_WAIT_S = 5.0
 # /gw2 data commands running at once, everybody's: each holds a pool thread
 # through many ArenaNet requests, and the same pool runs every model turn.
 _GW2_DATA_AT_ONCE = max(1, fritz_utils.BLOCKING_POOL_SIZE // 4)
-# /help's Guild Wars 2, for somebody who has registered a key, and only for
-# them: what these are for, and what every other of its commands is.
-_GW2_HELP = (
-    (("goal set", "goal clear"), "the legendary I keep in mind for you, which `/gw2 legendary` answers for when you "
-                                 "name none"),
-    (("status",), "the key I hold for you, and what it allows"),
-    (("register",), "replace it, with one that allows more"),
-    (("forget",), "delete it, and your goal"),
-)
-_GW2_HELP_DATA = ("your account and achievements, the Trading Post and how far you are from a legendary, shown only to "
-                  "you unless you `share`, or press *Show everyone* beneath (your own trading post never is)")
 # An armor set's weights, for /gw2 legendary and /gw2 goal set.
 _GW2_WEIGHTS = [app_commands.Choice(name=w, value=w.lower()) for w in ("Light", "Medium", "Heavy")]
 
@@ -625,16 +615,16 @@ def _gw2_ledger(ask):
         ledger = gw2_ledgers.Ledger()
         said = ask(user, ledger)
         try:
-            return said, said, discord_ledgers.card(ledger, _gw2_card_safe) if ledger.title else None
+            return said, said, discord_ledgers.card(ledger, _card_safe) if ledger.title else None
         except Exception as e:
             logger.warning("could not make a /gw2 card, so its words go up: %s", type(e).__name__)
             return said, said, None
     return run
 
 
-def _gw2_card_safe(text: str) -> str:
-    """As _gw2_made_safe, and an address in it is none: a card in words has
-    its preview shown."""
+def _card_safe(text: str) -> str:
+    """As _gw2_made_safe, and an address in it is none: a card that goes up in
+    words would have its preview shown."""
     return _gw2_made_safe(text).replace("://", ":\u200b//")
 
 
@@ -722,57 +712,6 @@ def _gw2_gate(interaction: discord.Interaction) -> tuple:
         return None, "I could not look for your key just now. Try again shortly."
     return None, linked(f"I can no longer use your key. Register it again, or a new one, with {_GW2_REGISTER}."
                         if held else f"Register your key first with {_GW2_REGISTER}.")
-
-
-# What /help lists first of his commands. The others follow as they come.
-_HELP_FIRST = ("ask", "voice", "gen", "lore", "schedule", "tell", "relay")
-
-
-def _runs(command) -> list[app_commands.Command]:
-    """What can be run of it: itself, or a group's, however deep."""
-    if not isinstance(command, app_commands.Group):
-        return [command]
-    return [one for one in command.walk_commands() if isinstance(one, app_commands.Command)]
-
-
-def _help_line(names, what: str) -> str:
-    return "\u2022 " + " \u00b7 ".join(linked(f"`/{name}`") for name in names) + f" \u2014 {what}"
-
-
-def _help_commands(tree: app_commands.CommandTree, *, admin: bool, in_dm: bool, documents: bool) -> list[str]:
-    """A line for each command he has, made from them, so that none is
-    missing. Not Guild Wars 2's, which is for some alone (_gw2_registered),
-    nor the documents' for whom they aren't, nor /gen where he can't."""
-    left_out = ({"help", "gw2"} | (set() if fritz_utils.RELAY_ENABLED else {"tell"}) | (set() if documents else {"lore"})
-                | ({"gen"} if image_guard.lacking() else set()))
-    commands_ = [c for c in tree.get_commands(type=discord.AppCommandType.chat_input) if c.name not in left_out]
-    commands_.sort(key=lambda c: _HELP_FIRST.index(c.name) if c.name in _HELP_FIRST else len(_HELP_FIRST))
-    lines = []
-    for command in commands_:
-        names = [one.qualified_name for one in _runs(command) if admin or not one.description.startswith("(Admin)")]
-        elsewhere = in_dm and command.allowed_contexts is not None and not command.allowed_contexts.dm_channel
-        if names:
-            lines.append(_help_line(names, command.description + (" (not in a private message)" if elsewhere else "")))
-    return lines
-
-
-def _gw2_help(group: app_commands.Group) -> list[str]:
-    told = [name for names, _ in _GW2_HELP for name in names]
-    data = [one.qualified_name for one in _runs(group) if one.qualified_name.removeprefix("gw2 ") not in told]
-    return [_help_line(data, _GW2_HELP_DATA)] + [
-        _help_line([f"gw2 {name}" for name in names], linked(what)) for names, what in _GW2_HELP]
-
-
-def _add_lines(embed: discord.Embed, name: str, lines: list[str]) -> None:
-    """`lines` under `name`, in as many fields as they need: one takes 1,024
-    characters, and a command that can be pressed is forty."""
-    value = ""
-    for line in lines:
-        if value and len(value) + len(line) + 1 > 1024:
-            embed.add_field(name=name, value=value, inline=False)
-            name, value = "\u200b", ""
-        value += ("\n" if value else "") + line
-    embed.add_field(name=name, value=value, inline=False)
 
 
 async def _gw2_registered(interaction: discord.Interaction) -> bool:
@@ -1654,94 +1593,43 @@ class FritzCommands(commands.Cog):
     @app_commands.command(name="hello", description="Say hello to the bot")
     async def hello_slash(self, interaction: discord.Interaction):
         METRICS.increment("discord_commands.hello")
-        await interaction.response.send_message(f"Hello, {_display(interaction)}!")
+        await interaction.response.send_message(f"At your service, {_display(interaction)}.")
 
-    @app_commands.command(name="health", description="Check the system health metrics")
+    @app_commands.command(name="health", description="Ask how he is: his mind, his voice, your reminders")
     async def health_slash(self, interaction: discord.Interaction):
         METRICS.increment("discord_commands.health")
+        # Theirs alone to see: it was the one answer that put figures into a
+        # channel's history. Ollama is asked, which may take seconds not to answer.
+        await interaction.response.defer(ephemeral=True, thinking=True)
         snap = get_health_snapshot()
-        total_errors = sum(snap["errors"].values()) if snap["errors"] else 0
-        embed = discord.Embed(title="Mister Fritz — status", colour=VIOLET)
-        embed.add_field(name="Uptime",
-                        value=_format_uptime(int(snap["uptime_sec"])), inline=True)
-        embed.add_field(name="Messages",
-                        value=str(snap["counters"].get("discord_messages", 0)), inline=True)
-        embed.add_field(name="Errors", value=str(total_errors), inline=True)
-        embed.add_field(name="Voice channels",
-                        value=discord_voice.readiness(speech.voice() is not None), inline=False)
-        if snap["latencies"]:
-            lat = "\n".join(
-                f"{n}: {s['avg_sec']:.2f}s (n={s['count']})"
-                for n, s in snap["latencies"].items()
-            )
-            embed.add_field(name="Latency", value=lat[:1024], inline=False)
-        if snap["last_error"]:
-            # Name only — the message could carry a path or a token.
-            name, _ts, _msg = snap["last_error"]
-            embed.set_footer(text=f"Last error: {name}")
-        # Ephemeral now: this was the one interaction reply in the file that
-        # posted metrics into channel history for everyone to read.
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        up_for = _format_uptime(int(snap["uptime_sec"]))
+        manager = self.schedule_manager
+        kept = manager is not None and manager.scheduler.running
+        waiting = 0
+        if kept:
+            try:
+                waiting = len(await run_blocking(manager.list_schedules, _identity(interaction)))
+            except Exception as e:
+                logger.warning("/health could not count reminders: %s", type(e).__name__)
+        plain = front_desk.health(await discord_status.LINE.mind(), (kept, waiting), up_for)
+        await front_desk.Health(plain, front_desk.figures(snap, up_for), interaction.user.id).put_up(interaction)
 
     @app_commands.command(name="help", description="Show what Mister Fritz can do")
     async def help_slash(self, interaction: discord.Interaction):
         METRICS.increment("discord_commands.help")
-        embed = discord.Embed(
-            title="Mister Fritz — at your service",
-            description="DM me, or `@mention` me in a channel, and I shall run the full agent.",
-            colour=VIOLET,
-        )
-        embed.add_field(name="How to talk to me", value=(
-            "• DM or `@mention` — the full agent\n"
-            + linked("• `/ask` — much the same, and in a channel only you see it. "
-                     "A poll or a server event takes a message" + (", as does my carrying one\n" if relay_tool_on() else "\n")) +
-            "• **Apps → Ask Fritz about this**, on any message — I read it, and only you see what I say\n"
-            + ("• **Apps → Tell through Fritz**, on a person in a server — I carry them your exact words\n"
-               if fritz_utils.RELAY_ENABLED else "") +
-            "• Attach an image and I shall analyse it\n"
-            "• Send a voice message and I shall transcribe it"
-        ), inline=False)
-        documents = fritz_utils.may_search_documents(_identity(interaction))
-        embed.add_field(name="Tools at my disposal", value=(
-            "• Web search and page scraping\n"
-            + ("• A search of the documents kept on this host\n" if documents else "") +
-            "• Per-user memory of past conversations\n"
-            + ("• A look at the pictures you send\n" if image_guard.lacking() else "• Image generation and analysis\n") +
-            "• Dice, the time, and scheduled reminders"
-        ), inline=False)
         admin = fritz_utils.is_admin(canonical_user_id("discord", interaction.user.id),
                                      display_name=interaction.user.name)
-        _add_lines(embed, "Slash commands",
-                   _help_commands(self.bot.tree, admin=admin, in_dm=interaction.guild_id is None, documents=documents))
-        gw2 = self.bot.tree.get_command("gw2")
-        if gw2 is not None and await _gw2_registered(interaction):
-            _add_lines(embed, "Guild Wars 2", _gw2_help(gw2))
-        embed.set_footer(text="Run /about for version and storage details.")
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        topics = front_desk.topics(self.bot.tree, admin=admin, in_dm=interaction.guild_id is None,
+                                   documents=fritz_utils.may_search_documents(_identity(interaction)),
+                                   carries=relay_tool_on(), gw2=await _gw2_registered(interaction))
+        await front_desk.Help(topics, interaction.user.id).put_up(interaction)
 
-    @app_commands.command(name="about", description="Show version, models, and data storage info")
+    @app_commands.command(name="about", description="Who he is: his version, his models, and where what he knows is kept")
     async def about_slash(self, interaction: discord.Interaction):
         METRICS.increment("discord_commands.about")
-        snap = get_health_snapshot()
-        # BUG FIX: the key is "uptime_sec" (observability.py), not
-        # "uptime_seconds". The .get default silently swallowed the miss, so
-        # /about reported "0s" on every single invocation.
-        uptime = _format_uptime(int(snap.get("uptime_sec", 0)))
-        embed = discord.Embed(
-            title=f"Mister Fritz v{__version__}",
-            description="_An AI butler of impeccable bearing and barely-concealed weariness._",
-            colour=VIOLET,
-            url="https://github.com/NickSanft/MisterFritz",
-        )
-        embed.add_field(name="Thinking model", value=f"`{THINKING_OLLAMA_MODEL}`", inline=True)
-        embed.add_field(name="Fast model", value=f"`{FAST_OLLAMA_MODEL}`", inline=True)
-        embed.add_field(name="Uptime", value=uptime, inline=True)
-        embed.add_field(name="Data storage", value=(
-            "Conversation summaries, memories, and schedules live on this host "
-            "and nowhere else. Documents dropped in `input/` are indexed into a "
-            "local ChromaDB."
-        ), inline=False)
-        await interaction.response.send_message(embed=embed, ephemeral=True)
+        card = await asyncio.to_thread(front_desk.about, __version__, THINKING_OLLAMA_MODEL, FAST_OLLAMA_MODEL,
+                                       _format_uptime(int(get_health_snapshot()["uptime_sec"])))
+        await discord_cards.Up(card, ephemeral=True).put_up(interaction)
 
     # ── AI / content ──────────────────────────────────────────────────────────
 
@@ -1939,7 +1827,7 @@ class FritzCommands(commands.Cog):
                     output_file = await run_blocking(_render_image, prompt)
             with open(output_file, "rb") as made:
                 picture = discord.File(io.BytesIO(made.read()), os.path.basename(output_file))
-            await say(interaction, "Here is your file!", file=picture, ephemeral=False)
+            await say(interaction, "I have it here, as you described it.", file=picture, ephemeral=False)
         except Exception as e:
             # record=False: time_block already recorded this failure and
             # re-raised it, so recording again double-counts the error.
@@ -1952,6 +1840,10 @@ class FritzCommands(commands.Cog):
             await interaction.response.send_message(
                 "Those are my owner's own papers, and I open them for nobody else.", ephemeral=True)
             return
+        # It heads the answer, for whoever may read that.
+        if fritz_utils.secret_shaped(query):
+            await _refuse_key(interaction)
+            return
         # Theirs alone to ask about, and to read: not a whole channel's.
         private = not fritz_utils.DOCUMENTS_SHARED and interaction.guild_id is not None
         await interaction.response.defer(thinking=True, ephemeral=private)
@@ -1960,7 +1852,13 @@ class FritzCommands(commands.Cog):
         # which walks DOC_FOLDER and ingests the whole corpus — unbounded
         # first-call latency, previously on the event loop.
         with discord_status.LINE.attending(), METRICS.time_block("discord_commands.lore"):
-            original_response = await run_blocking(query_documents, query)
+            found = await run_blocking(document_engine.look_up, query)
+        if found.sources:
+            # Where they are for everybody, so is the passage; else for whom
+            # they are, who alone may ask.
+            await front_desk.Lore(query, found, _card_safe, None if fritz_utils.DOCUMENTS_SHARED else interaction.user.id,
+                                  private=private).put_up(interaction)
+            return
         # Continuations go through say(), not channel.send: the latter posts
         # detached messages that can interleave with other traffic. The old
         # "The answer was over 2000 …" header announced an implementation
@@ -1969,9 +1867,7 @@ class FritzCommands(commands.Cog):
         # subject — and split_into_chunks returns [] for it, so without a
         # fallback the deferred interaction is never answered and the user
         # watches "thinking…" until it expires.
-        for chunk in split_into_chunks(original_response) or [
-            "The library holds nothing on that, sir."
-        ]:
+        for chunk in split_into_chunks(found.said) or ["The library holds nothing on that."]:
             await say(interaction, chunk, ephemeral=private)
 
     # ── Voice channel ─────────────────────────────────────────────────────────

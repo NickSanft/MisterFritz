@@ -16,6 +16,7 @@ import httpx
 
 import bot_commands
 import fritz_utils
+import front_desk
 import gw2_client
 import gw2_store
 import gw2_tools
@@ -130,7 +131,7 @@ class TestTheGroup(CommandsCase):
                          (False, 200))
 
     def test_help_names_every_command_within_a_field(self):
-        lines = bot_commands._gw2_help(self.cog.gw2)
+        lines = front_desk.gw2_lines(self.cog.gw2)
         self.assertLessEqual(len("\n".join(lines)), 1024)
         self.assertIn("unless you `share`", lines[0])
         for name in _COMMANDS:
