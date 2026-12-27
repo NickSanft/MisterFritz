@@ -140,7 +140,7 @@ class TestTheMenu(MenuCase):
             with patch.object(fritz_utils, "RELAY_ENABLED", on):
                 await self.cog.help_slash.callback(self.cog, self.interaction_of())
             *_, help_ = self.bot._connection._view_store._synced_message_views.values()
-            self.assertEqual("**Apps → Tell through Fritz**" in help_.up.topics["Talking to me"].says, on)
+            self.assertEqual("**Apps → Tell through Fritz**" in "\n".join(help_.up.topics["Talking to me"].says), on)
 
     def interaction_of(self):
         return DiscordCase.interaction(self)

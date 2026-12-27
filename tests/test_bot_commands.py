@@ -850,7 +850,7 @@ class TestVoice(unittest.IsolatedAsyncioTestCase):
                 help_shown = _fake_interaction("someone")
                 cog = _make_cog()
                 await cog.help_slash.callback(cog, help_shown)
-                shown = help_shown.response.send_message.await_args.kwargs["view"].up.topics["Talking to me"].says
+                shown = "\n".join(help_shown.response.send_message.await_args.kwargs["view"].up.topics["Talking to me"].says)
                 self.assertEqual("as does my carrying one" in shown, relay)
 
     async def test_one_cut_short_as_he_is_stopped_says_so(self):

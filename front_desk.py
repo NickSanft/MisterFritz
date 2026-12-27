@@ -62,7 +62,7 @@ def gw2_lines(group: app_commands.Group) -> list[str]:
 class Topic(NamedTuple):
     name: str
     seal: str
-    says: str
+    says: tuple[str, ...]
 
 
 _TALKING, _REST = "Talking to me", "And besides"
@@ -80,22 +80,22 @@ _TOPICS = (
 )
 
 
-def _talking(*, carries: bool, documents: bool) -> str:
+def _talking(*, carries: bool, documents: bool) -> tuple[str, str]:
     """What he can be asked without a command. `carries`: whether he can carry
     a message for whoever asks him to."""
-    return "\n".join(filter(None, (
+    ways = "\n".join(filter(None, (
         "Send me a message, or `@mention` me in a channel, and ask as you would anybody.",
         linked("`/ask` is much the same, and in a channel only you see it. A poll or a server event takes a message")
         + (", as does my carrying one." if carries else "."),
         "**Apps → Ask Fritz about this**, on any message: I read it, and only you see what I say.",
         "**Apps → Tell through Fritz**, on a person in a server: I carry them your exact words."
         if fritz_utils.RELAY_ENABLED else "",
-        "",
-        "I search the web and read its pages, tell the time and keep reminders, roll dice, remember what you tell me"
-        + (", look through the documents kept on this host" if documents else "")
-        + (", and look at the pictures you send." if image_guard.lacking() else ", look at the pictures you send, and paint new ones."),
         "A voice message I listen to.",
     )))
+    return ways, (
+        "I search the web and read its pages, tell the time and keep reminders, roll dice, remember what you tell me"
+        + (", look through the documents kept on this host" if documents else "")
+        + (", and look at the pictures you send." if image_guard.lacking() else ", look at the pictures you send, and paint new ones."))
 
 
 def topics(tree: app_commands.CommandTree, *, admin: bool, in_dm: bool, documents: bool, carries: bool,
@@ -109,7 +109,7 @@ def topics(tree: app_commands.CommandTree, *, admin: bool, in_dm: bool, document
     named = {name for _, _, names in _TOPICS for name in names}
     out = []
     for topic, seal, names in _TOPICS:
-        lines = [_talking(carries=carries, documents=documents)] if topic == _TALKING else []
+        lines = []
         for name in names if topic != _REST else [name for name in his if name not in named]:
             if (command := his.get(name)) is None:
                 continue
@@ -117,10 +117,13 @@ def topics(tree: app_commands.CommandTree, *, admin: bool, in_dm: bool, document
             elsewhere = in_dm and command.allowed_contexts is not None and not command.allowed_contexts.dm_channel
             if can:
                 lines.append(_line(can, command.description + (" (not in a private message)" if elsewhere else "")))
+        said = _talking(carries=carries, documents=documents) if topic == _TALKING else ()
         if lines:
-            out.append(Topic(topic, seal, "\n".join(lines)))
+            said += ("\n".join(lines),)
+        if said:
+            out.append(Topic(topic, seal, said))
     if gw2 and (group := tree.get_command("gw2")) is not None:
-        out.insert(-1, Topic("Guild Wars 2", "laurel", "\n".join(gw2_lines(group))))
+        out.insert(-1, Topic("Guild Wars 2", "laurel", ("\n".join(gw2_lines(group)),)))
     return out
 
 
@@ -133,13 +136,13 @@ class Help(discord_cards.Up):
 
     def _page(self) -> Card:
         if topic := self.topics.get(self.at):
-            return Card(topic.seal, topic.name, (topic.says,))
+            return Card(topic.seal, topic.name, topic.says)
         return Card("fritz", "At your service", (
             linked("Send me a message, or `@mention` me in a channel. `/ask` does it with nobody looking on."),
             "**What people ask of me**\n"
             "“Remind me tomorrow at nine to ring the dentist.”\n"
             "“What does this say?”, with a picture, or in reply to a message\n"
-            "“Look up when the last train to Nashville goes.”",
+            "“Look up how long an egg wants to be soft.”",
         ), "All else I do is under a topic below.")
 
     def rows(self) -> list[list[discord.ui.Item]]:

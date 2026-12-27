@@ -93,7 +93,7 @@ class TestTheMenu(ChosenCase):
     async def test_help_has_it(self):
         await self.cog.help_slash.callback(self.cog, self.interaction(COMMAND))
         [help_] = self.bot._connection._view_store._synced_message_views.values()
-        self.assertIn("**Apps → Ask Fritz about this**", help_.up.topics["Talking to me"].says)
+        self.assertIn("**Apps → Ask Fritz about this**", "\n".join(help_.up.topics["Talking to me"].says))
 
     async def test_its_form_shows_which_message_it_is(self):
         form = await self.choose(says="# *Low*\nwater " + "now " * 100, by=someone(name="**Ann**"))

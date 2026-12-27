@@ -32,7 +32,7 @@ class TestHelp(CardCase):
             await self.cog.help_slash.callback(self.cog, self.interaction(server=not dm))
         self.assertIs(self.screen[-1]["alone"], True)
         [*_, view] = self.bot._connection._view_store._synced_message_views.values()
-        return {topic.name: topic.says for topic in view.up.topics.values()}
+        return {topic.name: "\n".join(topic.says) for topic in view.up.topics.values()}
 
     def names(self, topics) -> list[str]:
         return re.findall(r"[`<]/([^`:]+)", "\n".join(line for says in topics.values() for line in says.split("\n")
@@ -123,7 +123,7 @@ class TestHelp(CardCase):
                 await self.press(menu, name, server=False)
                 self.assertEqual(self.requests[-2:], ["POST callback", "PATCH @original"])
                 self.assertTrue(self.says()[0].endswith(name))
-                self.assertEqual(self.says()[1], says)
+                self.assertEqual("\n".join(self.says()[1:]), says)
                 [menu] = self.to_press()
                 self.assertEqual([one["label"] for one in menu["options"] if one.get("default")], [name])
 

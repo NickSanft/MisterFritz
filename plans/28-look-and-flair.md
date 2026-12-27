@@ -585,7 +585,8 @@ a public heading, or a typed link would read as his.
 > **Built 2026-12-27** (`library.py`, `front_desk.Lore`). His model has the
 > sources too, as a last line he didn't write, and what it cites in the text all
 > the same is taken out. An answer that begins with "I don't know" names none.
-> Not asked of the real model yet.
+> Asked of the real model that day, of two small made-up files: the right
+> answer, file and row each time, and no source where they say nothing.
 
 **F30 ◐ A front desk: `/help`, `/health`, `/about`** (M). `/help` opens with
 three things people really ask and a menu of topics. `/health` says "I am quite
@@ -621,7 +622,8 @@ ms each. Saved rolls and a chart of your luck come after.
 > **Built 2026-12-27** (`dice.py`, `discord_games.Rolls`): the parser throws as
 > it reads, and what it can't read it says, rolling nothing. A card holds ten
 > throws, and the next is on a new one. His tool takes the notation as one
-> string and gets the sums done; not tried on the real model yet. Saved rolls
+> string and gets the sums done: six ways of asking, six times the right dice
+> on the real model that day. Saved rolls
 > and the chart aren't built.
 
 **F32 ◐ `/draw`, mended and dealt as a hand** (S for the mending, M with faces).
