@@ -39,6 +39,9 @@ import google_mcp
 import mister_fritz
 import setup_steps
 
+# Before _Loaded has a fake one stand in for it.
+THE_CALL, THE_SESSION = google_mcp._call, google_mcp._session
+
 OWNER = "discord-1"
 ADDRESS = "Owner.Name@example.com"
 SCHEMA = {"type": "object",
@@ -98,14 +101,15 @@ class _Loaded(unittest.TestCase):
         p = patch.dict(google_mcp._TOOLS, clear=True)
         p.start()
         self.addCleanup(p.stop)
-        self.calls = []
+        self.calls, self.kept_for = [], []
         self.answers = []
         p = patch.object(google_mcp, "_call", self._call)
         p.start()
         self.addCleanup(p.stop)
 
-    async def _call(self, name, args):
+    async def _call(self, name, args, keep_s=0.0):
         self.calls.append((name, args))
+        self.kept_for.append(keep_s)
         return self.answers.pop(0) if self.answers else answer("Nothing new.", "(end)")
 
     def sign_in(self, address=ADDRESS, folder=None, **held):
@@ -313,6 +317,172 @@ class TheServer(_Loaded):
             asyncio.run(use())
         with open(log, encoding="utf-8") as f:
             self.assertEqual(f.read(), "new\n")
+
+
+class TheKeptServer(_Loaded):
+    """A turn's calls share a server (_Kept): each start of one takes some
+    three seconds."""
+
+    def setUp(self):
+        super().setUp()
+        self.sign_in()
+        self.begun, self.ended, self.asked = [], [], []
+        self.says = lambda number, name: answer(f"{name} of {number}")
+        for name, value in (("_call", THE_CALL), ("_session", self._session), ("_KEPT", None)):
+            p = patch.object(google_mcp, name, value)
+            p.start()
+            self.addCleanup(p.stop)
+        self.addCleanup(self.over)
+
+    def over(self):
+        """End the one that is kept, before the fakes are taken away."""
+        async def end():
+            if google_mcp._KEPT is not None:
+                google_mcp._KEPT.end()
+                await asyncio.wait({google_mcp._KEPT.task}, timeout=5)
+        google_mcp._on_the_loop(end(), 10)
+
+    @contextlib.asynccontextmanager
+    async def _session(self, *how):
+        number = len(self.begun) + 1
+        self.begun.append(asyncio.current_task())
+
+        async def call_tool(name, args):
+            self.asked.append((number, name))
+            said = self.says(number, name)
+            return await said if asyncio.iscoroutine(said) else said
+
+        try:
+            yield types.SimpleNamespace(call_tool=call_tool)
+        finally:
+            self.assertIs(asyncio.current_task(), self.begun[number - 1], "left in the task it was entered in")
+            self.ended.append(number)
+
+    def call(self, name="look", keep_s=60.0, within=10):
+        return google_mcp._text(google_mcp._on_the_loop(google_mcp._call(name, {}, keep_s), within).content)
+
+    def wait_until(self, done):
+        until = time.monotonic() + 5
+        while not done():
+            self.assertLess(time.monotonic(), until)
+            time.sleep(0.01)
+
+    def test_a_turns_calls_share_one(self):
+        self.assertEqual([self.call(), self.call("read"), self.call()], ["look of 1", "read of 1", "look of 1"])
+        self.assertEqual(self.ended, [])
+
+    def test_it_is_ended_once_nothing_more_is_asked(self):
+        self.call(keep_s=0.05)
+        self.wait_until(lambda: self.ended == [1])
+        self.assertEqual(self.call(), "look of 2")
+
+    def test_a_cards_look_has_one_of_its_own_and_keeps_none(self):
+        self.assertEqual(self.call(keep_s=0.0), "look of 1")
+        self.assertEqual(self.ended, [1], "before its answer is given")
+        self.assertIsNone(google_mcp._KEPT)
+
+    def test_a_cards_look_uses_the_one_there_is_and_keeps_it_no_longer(self):
+        self.call(keep_s=0.3)
+        self.assertEqual(self.call(keep_s=0.0), "look of 1")
+        self.assertEqual(self.ended, [], "nor less long")
+        self.wait_until(lambda: self.ended == [1])
+
+    def test_not_with_tokens_that_have_changed_since(self):
+        """A sign-in anew, perhaps as they had signed out: that one may hold
+        what it was given before."""
+        self.call()
+        changed = os.path.getmtime(google_mcp.credentials_file()) + 5
+        os.utime(google_mcp.credentials_file(), (changed, changed))
+        self.assertEqual(self.call(), "look of 2")
+        self.wait_until(lambda: self.ended == [1])
+
+    def test_its_own_writing_of_them_is_no_change(self):
+        """workspace-mcp writes them anew, each hour, in the middle of a call."""
+        def says(number, name):
+            written = os.path.getmtime(google_mcp.credentials_file()) + 5
+            os.utime(google_mcp.credentials_file(), (written, written))
+            return answer(f"{name} of {number}")
+
+        self.says = says
+        self.assertEqual([self.call(), self.call(), self.call()], ["look of 1"] * 3)
+
+    def test_an_error_ends_it(self):
+        """One that asks for a sign-in holds that sign-in's port."""
+        self.says = lambda number, name: answer(WANTED, error=True)
+        self.assertIn("ACTION REQUIRED", self.call())
+        self.wait_until(lambda: self.ended == [1])
+        self.says = lambda number, name: answer(f"{name} of {number}")
+        self.assertEqual(self.call(), "look of 2")
+
+    def test_what_is_lost_with_one_that_died_is_asked_again(self):
+        self.call()
+
+        def says(number, name):
+            if number == 1:
+                raise ConnectionError("the server is gone")
+            return answer(f"{name} of {number}")
+
+        self.says = says
+        self.assertEqual(self.call(), "look of 2")
+        self.assertEqual(self.ended, [1])
+        self.assertEqual(self.call(), "look of 2", "which is kept in its place")
+
+    def test_but_once_and_what_fails_of_a_new_one_is_told(self):
+        self.call()
+
+        def says(number, name):
+            raise ConnectionError(f"{number} is gone")
+
+        self.says = says
+        with self.assertRaisesRegex(ConnectionError, "2 is gone"):
+            self.call()
+        self.assertEqual((self.ended, google_mcp._KEPT), ([1, 2], None))
+
+    def test_one_that_never_answers_is_ended(self):
+        self.says = lambda number, name: asyncio.sleep(30) if number == 1 else answer(f"{name} of {number}")
+        with self.assertRaises(TimeoutError):
+            self.call(within=0.2)
+        self.wait_until(lambda: self.ended == [1])
+        self.assertEqual(self.call(), "look of 2")
+
+    def test_a_server_that_cant_be_started_is_told_as_it_was(self):
+        def missing(*how):
+            raise FileNotFoundError("uvx")
+
+        with patch.object(google_mcp, "_session", missing), self.assertRaises(FileNotFoundError):
+            self.call()
+
+    def test_a_turn_keeps_it_and_a_card_does_not(self):
+        with patch.object(google_mcp, "_call", self._call):
+            self.load()
+            google_mcp._read("get_events", {"query": "x"}, _config())
+            google_mcp._read("get_events", {"query": "x"}, None)
+        self.assertEqual(self.kept_for, [google_mcp.KEPT_OPEN_S, 0.0])
+
+    def test_over_a_process_of_its_own(self):
+        """With mcp's own client, whose session has to be entered and left in
+        one task."""
+        its = os.path.join(self.folder, "server.py")
+        with open(its, "w", encoding="utf-8") as f:
+            f.write("import os\n"
+                    "from mcp.server.fastmcp import FastMCP\n"
+                    "server = FastMCP('its')\n"
+                    "@server.tool()\n"
+                    "def who() -> str:\n"
+                    "    return str(os.getpid())\n"
+                    "@server.tool()\n"
+                    "def end() -> str:\n"
+                    "    os._exit(3)\n"
+                    "server.run()\n")
+        with patch.object(google_mcp, "_session", THE_SESSION), \
+                patch.object(google_mcp, "server_command", return_value=(sys.executable, [its])):
+            first = self.call("who")
+            self.assertEqual(self.call("who"), first)
+            with self.assertRaises(Exception):
+                self.call("end", within=30)
+            second = self.call("who")
+            self.assertTrue(second.isdigit() and second != first, second)
+            self.over()
 
 
 class _SignInFakes(_Loaded):
@@ -1219,7 +1389,7 @@ class TheWrappedTool(_Loaded):
                 google_mcp._SIGN_IN_WANTED = None
                 os.utime(self.sign_in(token="old"), (1000, 1000))
 
-                async def call(name, args):
+                async def call(name, args, keep_s):
                     self.sign_in(token="new")
                     return answer(error, error=True)
 
@@ -1277,7 +1447,7 @@ class TheWrappedTool(_Loaded):
     def test_one_call_at_a_time(self):
         held = []
 
-        async def call(name, args):
+        async def call(name, args, keep_s):
             held.append(google_mcp._CALLING.locked())
             return answer("ok")
 
@@ -1406,12 +1576,107 @@ class TheWrappedTool(_Loaded):
         self.assertEqual(len(self.calls), 2)
 
     def test_a_call_that_never_answers_is_given_up(self):
-        async def hang(name, args):
+        async def hang(name, args, keep_s):
             await asyncio.sleep(30)
 
         with patch.object(google_mcp, "_call", hang), patch.object(google_mcp, "CALL_TIMEOUT_S", 0.2), \
                 self.assertRaises(TimeoutError):
             self.tool().invoke({"query": "x"}, config=_config())
+
+
+class WhatHeCantOpen(_Loaded):
+    """What workspace-mcp 2.8.0 says of tools the model hasn't, and of a
+    picture, in its own words (gmail_tools.py, drive_tools.py)."""
+
+    def told(self, said, *more, tool="search_gmail_messages"):
+        self.load("get_drive_file_content")
+        self.sign_in()
+        self.answers = [types.SimpleNamespace(isError=False, content=[
+            types.SimpleNamespace(type="text", text=said), *more])]
+        return google_mcp.tools()[tool][0].invoke({"query": "x"}, config=_config())
+
+    @staticmethod
+    def attached(number, message="m1"):
+        an_id = f"ANGjdJ_{number}-" + "x" * 360
+        return (f"{number}. invoice-{number}.pdf (application/pdf, 34.0 KB)\n   Attachment ID: {an_id}\n"
+                f"   Use get_gmail_attachment_content(message_id='{message}', attachment_id='{an_id}', "
+                f"attachment_index={number - 1}) to download")
+
+    def test_attachments_are_named_and_no_more(self):
+        said = self.told("Subject: Bill\n\n--- BODY ---\nSee attached.\n\n--- ATTACHMENTS ---\n"
+                         + "\n".join(self.attached(n) for n in (1, 2)))
+        self.assertEqual(said, "Subject: Bill\n\n--- BODY ---\nSee attached.\n\n" + google_mcp.ONLY_NAMED
+                         + "\n1. invoice-1.pdf (application/pdf, 34.0 KB)\n2. invoice-2.pdf (application/pdf, 34.0 KB)")
+
+    def test_so_five_mails_with_three_each_all_reach_him(self):
+        mails = [f"Subject: Mail {m}\n\n--- BODY ---\nThe words of {m}.\n\n--- ATTACHMENTS ---\n"
+                 + "".join(self.attached(n, f"m{m}") + "\n" for n in (1, 2, 3)) for m in range(1, 6)]
+        whole = "Retrieved 5 messages:\n\n" + "\n---\n\n".join(mails)
+        self.assertGreater(len(whole), google_mcp.RESULT_MAX_CHARS)
+        said = self.told(whole)
+        for m in range(1, 6):
+            self.assertIn(f"The words of {m}.", said)
+        self.assertNotIn("cut short", said)
+        self.assertNotIn("get_gmail_attachment_content", said)
+
+    def test_a_thread_that_comes_as_json(self):
+        thread = {"content": "Hello\n--- ATTACHMENTS ---\n" + self.attached(1) + "\n", "analysis": {"n": 1}}
+        for how in ({}, {"indent": 2}):
+            said = json.loads(self.told(json.dumps(thread, **how)))
+            self.assertEqual(said, {"content": "Hello\n" + google_mcp.ONLY_NAMED
+                                    + "\n1. invoice-1.pdf (application/pdf, 34.0 KB)\n", "analysis": {"n": 1}})
+
+    def test_a_mails_own_words_are_left_alone(self):
+        """What isn't written as workspace-mcp writes it: somebody's words."""
+        body = ("--- BODY ---\nAttachment ID: 7\nUse get_gmail_attachment_content(x) to download\n"
+                "--- ATTACHMENTS ---\nnone, I forgot")
+        self.assertEqual(self.told(body), body)
+
+    HEAD = 'File: "till.png" (ID: f1, Type: image/png, Version: 3)\nLink: https://drive.google.com/f1\n\n--- CONTENT ---\n'
+
+    def test_a_scan_is_said_to_be_one_he_cant_read(self):
+        for hint in ("[Could not extract text from PDF (812 bytes) - the file may be scanned/image-only. Use "
+                     "get_drive_file_download_url to get a direct download link instead.]",
+                     "[SVG is not UTF-8 text (it may be a compressed .svgz) - 812 bytes. Use "
+                     "get_drive_file_download_url to get the file instead.]"):
+            said = self.told(self.HEAD + hint, tool="get_drive_file_content")
+            self.assertTrue(said.endswith(f" {google_mcp.BY_ITS_LINK}]"), said)
+            self.assertNotIn("download", said)
+
+    def test_a_picture_is_one_he_cant_see(self):
+        image = types.SimpleNamespace(type="image", data="aGk=", mimeType="image/png")
+        said = self.told(self.HEAD + "[Image attached as image content - 81234 bytes]", image,
+                         tool="get_drive_file_content")
+        self.assertEqual(said, self.HEAD + google_mcp.PICTURE_UNSEEN)
+        for letters in ("[base64_image:image/bmp]" + "Qk0+" * 4000,
+                        "[Image is 900,000 bytes, 1,200,024 characters as base64, over the default page size of 100,000 "
+                        "(set by WORKSPACE_MCP_MAX_CONTENT_CHARS). Pass full_content=True to get it anyway, or use "
+                        "get_drive_file_download_url to get the file instead.]"):
+            self.assertEqual(self.told(self.HEAD + letters, tool="get_drive_file_content"),
+                             self.HEAD + google_mcp.PICTURE_UNSEEN)
+
+    def test_words_that_look_like_one_are_left_as_they_are(self):
+        """Somebody's mail or file with such lines in it: all that came after
+        them was taken away, the next mails among it."""
+        for text in ("Subject: a log\n\n--- CONTENT ---\n[base64_image:x]\nand the rest\n\nSubject: the next mail",
+                     self.HEAD.replace("image/png", "text/plain") + "[base64_image:x]\nand the rest",
+                     self.HEAD.replace("image/png", "text/plain") + "A log.\n" + self.HEAD + "[base64_image:x]\nand"):
+            self.assertEqual(self.told(text, tool="get_drive_file_content"), text)
+
+    def test_the_drive_tool_is_described_so(self):
+        """Its own words, as workspace-mcp 2.8.0 has them."""
+        wrapped = google_mcp._wrap(types.SimpleNamespace(name="get_drive_file_content", inputSchema=SCHEMA, description=(
+            "Retrieves the content of a specific Google Drive file by ID, supporting files in shared drives.\n\n"
+            "• PDFs → text extracted with pypdf when possible; scanned/image-only PDFs\n  fall back to a download hint.\n"
+            "• Images (PNG, JPEG, GIF, WebP) → returned as MCP image content after the\n  metadata header. SVG → "
+            "returned as its markup; raster images it embeds\n  as base64 are attached as image content, numbered to "
+            "match their place\n  in the markup. BMP and TIFF → base64 text, or a download hint when over\n  the "
+            "default page size.\n• Any other file → downloaded; tries UTF-8 decode, else notes binary.")))
+        self.assertEqual(wrapped.description, (
+            "Retrieves the content of a specific Google Drive file by ID, supporting files in shared drives.\n\n"
+            "• PDFs → text extracted with pypdf when possible; scanned/image-only PDFs\n  can't be read.\n"
+            "• Pictures → can't be seen from here: you are given their name, kind and link.\n"
+            "• Any other file → downloaded; tries UTF-8 decode, else notes binary."))
 
 
 class TheOwnerAlone(_Loaded):
@@ -2242,10 +2507,10 @@ class AtAGlance(_Loaded):
         self.answers = [answer(EVENTS)]
         answered = self._call
 
-        async def call(name, args):
+        async def call(name, args, keep_s):
             if name == "search_gmail_messages":
                 raise TimeoutError()
-            return await answered(name, args)
+            return await answered(name, args, keep_s)
 
         with patch.object(google_mcp, "_call", call):
             said = google_mcp.tools()[google_mcp.GLANCE_TOOL][0].invoke({}, config=_config())

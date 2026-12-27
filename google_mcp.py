@@ -1,9 +1,10 @@
 """Google, read-only, for the owner alone (plan 14, PR 15).
 
 workspace-mcp (taylorwilsdon's, MIT; PyPI `workspace-mcp`) is an MCP server
-this module starts over stdio (the `mcp` package's client), for each call,
-read-only (`--read-only --tools gmail drive calendar`, Google's read-only
-scopes and no tool that writes), for one user, in its own folder
+this module starts over stdio (the `mcp` package's client) when it is asked
+for something, and keeps for a turn's next call (_Kept), read-only
+(`--read-only --tools gmail drive calendar`, Google's read-only scopes and no
+tool that writes), for one user, in its own folder
 (GOOGLE_MCP_CREDENTIALS_DIR: its sign-in tokens, its log, anything it would
 save). Its tools are listed once, as the brain starts (start), kept here
 wrapped (tools), and mister_fritz._per_user_tools offers them on the owner's
@@ -45,11 +46,13 @@ What the wrapping does:
   open a browser: workspace-mcp opens one for a sign-in whenever its tokens
   won't do, and every other server is given a BROWSER that opens nothing
   (no_browser), as its sign-in page would come up on this computer with
-  nobody there, and couldn't finish (its process ends with the call).
+  nobody there, and couldn't finish (its process ends with that call).
   One call at a time, so a model step asking for several starts one;
 - it says Google's own errors to the model as a ValueError's (the address
   and any link taken out), and caps what comes back, as scrape_web caps a
-  page, with no reading on past it (READ_ON).
+  page, with no reading on past it (READ_ON);
+- it takes out what workspace-mcp says of tools the model hasn't, and has it
+  told of a picture that it can't be seen (_as_he_can).
 
 Withheld from the model: start_google_auth (signing in is the owner's, at
 their keyboard: sign_in, from scripts/setup.py --google), the two tools that save a mail's attachment or a
@@ -164,6 +167,11 @@ CALL_TIMEOUT_S = 90.0
 # One answer, as scrape_web's page: past this it would crowd the
 # conversation, and Fritz himself, out of the model's context.
 RESULT_MAX_CHARS = 8000
+
+# How long a turn's server is kept for the turn's next call, or for the next
+# question's: one takes some three seconds to start, and a call of one that
+# runs a seventh of a second beside Google's own time.
+KEPT_OPEN_S = 120.0
 # What of an answer the address is looked for in at most (the rest is past
 # the cut anyway): a stranger's mail can be a megabyte, and the scrub holds
 # the brain's one interpreter while it looks.
@@ -646,9 +654,91 @@ async def _list_tools() -> list:
                 return listed
 
 
-async def _call(name: str, args: dict):
-    async with _session() as session:
-        return await session.call_tool(name, args)
+class _Kept:
+    """A workspace-mcp that stays for more calls than one. It is opened, asked
+    and ended in a task of its own, as mcp's client has to be entered and left
+    in the same one; all of this is on the module's loop."""
+
+    def __init__(self) -> None:
+        self.asked: asyncio.Queue = asyncio.Queue()
+        self.tokens: float | None = None        # when they were last written, as it last answered
+        self.task = asyncio.get_running_loop().create_task(self._stay())
+        # It can end with nobody asking anything of it: what of is its log's.
+        self.task.add_done_callback(lambda task: task.cancelled() or task.exception())
+
+    async def _stay(self) -> None:
+        now = asyncio.get_running_loop().time
+        async with _session() as session:
+            wanted, until = await self.asked.get(), 0.0
+            while wanted is not None:
+                name, args, keep_s, answer = wanted
+                result = await session.call_tool(name, args)
+                if not answer.done():
+                    answer.set_result(result)
+                until = max(until, now() + keep_s)
+                try:
+                    wanted = await asyncio.wait_for(self.asked.get(), max(0.0, until - now()))
+                except TimeoutError:
+                    return
+
+    async def call(self, name: str, args: dict, keep_s: float):
+        """The tool's answer. Whatever goes wrong ends the server, and is
+        raised here."""
+        answer = asyncio.get_running_loop().create_future()
+        self.asked.put_nowait((name, args, keep_s, answer))
+        try:
+            await asyncio.wait({answer, self.task}, return_when=asyncio.FIRST_COMPLETED)
+        except asyncio.CancelledError:          # given up: the call goes on in there
+            self.task.cancel()
+            raise
+        if not answer.done():
+            if not self.task.cancelled():
+                self.task.result()              # raises what ended it
+            raise ConnectionError("Google's server had just ended")
+        self.tokens = _tokens_changed_at()
+        return answer.result()
+
+    def fit(self) -> bool:
+        """Whether it may be asked: it runs, with the tokens there are."""
+        return not self.task.done() and self.tokens == _tokens_changed_at()
+
+    def end(self) -> None:
+        self.asked.put_nowait(None)
+
+
+# The one there is, or was.
+_KEPT: _Kept | None = None
+
+
+async def _call(name: str, args: dict, keep_s: float = 0.0):
+    """Tool `name`'s answer, from the server that is kept, if there is one,
+    or from another, which is then kept for `keep_s`; without it (a desk
+    card's look), it is ended at once, and one that is kept not kept longer.
+
+    An answer that is an error ends the server too: if it asks for a sign-in,
+    that server holds SIGN_IN_PORT until it ends."""
+    global _KEPT
+    kept, _KEPT = _KEPT, None
+    if kept is not None and not kept.fit():
+        kept.end()
+        kept = None
+    result = None
+    if kept is not None:
+        # All of its tools only read, so what is lost with a server that has
+        # ended since is asked again.
+        with contextlib.suppress(Exception):
+            result = await kept.call(name, args, keep_s)
+    if result is None:
+        if not keep_s:
+            async with _session() as session:
+                return await session.call_tool(name, args)
+        kept = _Kept()
+        result = await kept.call(name, args, keep_s)
+    if result.isError:
+        kept.end()
+    else:
+        _KEPT = kept
+    return result
 
 
 def sign_in(say=print, wait_s: float = SIGN_IN_WAIT_S) -> bool:
@@ -788,6 +878,11 @@ def _link(said: str) -> str | None:
     return found.group(0) if found else None
 
 
+# Of a picture, which is no part of what he is given.
+PICTURE_UNSEEN = ("[This is a picture, and you can't see it from here. Say so, don't guess what is in it, and give "
+                  "its link.]")
+
+
 def _text(content) -> str:
     """An answer's content as text: its text blocks joined, anything else
     named."""
@@ -796,8 +891,42 @@ def _text(content) -> str:
         text = getattr(block, "text", None)
         if text is None and isinstance(block, dict):
             text = block.get("text")
-        parts.append(text if isinstance(text, str) else f"[{getattr(block, 'type', 'content')}]")
+        kind = getattr(block, "type", "content")
+        parts.append(text if isinstance(text, str) else PICTURE_UNSEEN if kind == "image" else f"[{kind}]")
     return "\n".join(part for part in parts if part)
+
+
+# What workspace-mcp writes beneath each attachment of a mail: its id, twice,
+# for a tool that is withheld. Of five mails with three each, they were most of
+# what he may be given, and the last two mails never came. Where a thread comes
+# as JSON (include_analysis), the ends of its lines are written \\n.
+_ATTACHMENT_ID = re.compile(r"(?:\n|\\n) {3}Attachment ID: [^\n\\]*"
+                            r"(?:\n|\\n) {3}Use get_gmail_attachment_content\([^\n\\]*\) to download")
+_ATTACHED = "--- ATTACHMENTS ---"
+ONLY_NAMED = "--- ATTACHMENTS (they can't be opened from here, only named) ---"
+# ...of a file in Drive it has no words of...
+_DOWNLOAD_HINT = re.compile(r"Use get_drive_file_download_url to get (?:a direct download link|the file) instead\.")
+BY_ITS_LINK = "It can't be read from here: the link above opens it."
+# ...and for a picture there: that it is attached (_text says what it is), or
+# the picture itself in letters, or that it is too large for that. Only where
+# the answer begins as that of a picture does: anybody's mail or file may have
+# such words in it.
+_PICTURE = re.compile(r"\A(File: [^\n]*, Type: image/[^\n]*\nLink: [^\n]*\n\n--- CONTENT ---\n)(?:(\[Image attached as image content - \d+ bytes\]\n)"
+                      r"|\[base64_image:[^\]\n]+\].*|\[Image is [\d,]+ bytes, [^\]]*\])", re.DOTALL)
+# ...and as the Drive tool's description has these.
+_PICTURES_TOLD = re.compile(r"• Images \(PNG.*?(?=\n[ \t]*•|\Z)", re.DOTALL)
+_PICTURES_AS_HE_CAN = "• Pictures → can't be seen from here: you are given their name, kind and link."
+_SCANS_TOLD = "fall back to a download hint"
+
+
+def _as_he_can(text: str) -> str:
+    """An answer without what workspace-mcp says of tools the model hasn't,
+    and of pictures as if they were there."""
+    text, named = _ATTACHMENT_ID.subn("", text)
+    if named:
+        text = text.replace(_ATTACHED, ONLY_NAMED)
+    text = _DOWNLOAD_HINT.sub(BY_ITS_LINK, text)
+    return _PICTURE.sub(lambda m: m[1] + ("" if m[2] else PICTURE_UNSEEN), text)
 
 
 # A character of the owner's address as an answer may write it, besides
@@ -1006,7 +1135,9 @@ class _GoogleTool(BaseTool):
             written = _tokens_changed_at()
             started = time.monotonic()
             try:
-                result = _on_the_loop(_call(self.name, args), CALL_TIMEOUT_S)
+                # A desk card's look comes with no turn, and by the clock.
+                result = _on_the_loop(_call(self.name, args, KEPT_OPEN_S if flags is not None else 0.0),
+                                      CALL_TIMEOUT_S)
             finally:
                 # To the brain's log, not its metrics: /health shows those
                 # to anyone on Discord.
@@ -1026,7 +1157,7 @@ class _GoogleTool(BaseTool):
             raise ValueError(NOT_A_SAVED_MAIL)
         if self.name in UTC_TOOLS:
             text = _UTC_TIME.sub(lambda m: datetime.fromisoformat(m[0]).astimezone(_zone()).isoformat(), text)
-        return _capped(text)
+        return _capped(_as_he_can(text))
 
 
 def _by_his_clock(args: dict) -> dict:
@@ -1140,7 +1271,8 @@ def _wrap(listed) -> BaseTool:
              "properties": {k: _offered(k, v, told) for k, v in (schema.get("properties") or {}).items()
                             if k not in hidden},
              "required": [k for k in (schema.get("required") or []) if k not in hidden]}
-    description = _described(listed.description or listed.name, hidden)
+    description = _PICTURES_TOLD.sub(_PICTURES_AS_HE_CAN, _described(listed.description or listed.name, hidden))
+    description = description.replace(_SCANS_TOLD, "can't be read")
     if "time_min" in shown["properties"]:
         description = (f"{_without_utc(description)}\n\nTimes are by the clock in {fritz_utils.SCHEDULE_TIMEZONE}: write "
                        "time_min and time_max without a Z or an offset, a whole day as that day and the next.")
