@@ -1469,7 +1469,10 @@ class TestWhatFellDueWhileThePcSlept(unittest.IsolatedAsyncioTestCase):
         self.assertAlmostEqual((at - before).total_seconds(), 300, delta=5, msg="and when it was for")
 
     async def test_what_repeats_runs_once_if_not_long_after(self):
-        for expr in ("0 9 * * *", "1m"):
+        # Of the day's own time, the next is half a day off: with one that fell
+        # due while it slept, that one runs, as it should.
+        far = datetime.now(ZoneInfo(self.module.fritz_utils.SCHEDULE_TIMEZONE)) + timedelta(hours=12)
+        for expr in (f"0 {far.hour} * * *", "1m"):
             for restored in (False, True):
                 for asleep, runs in ((timedelta(hours=2), 1), (timedelta(hours=5), 0)):
                     with self.subTest(expr=expr, restored=restored, asleep=asleep):
