@@ -101,15 +101,21 @@ def _within(points, w, h):
     return odd
 
 
+def _both(size):
+    """A picture's width and height: one number is a square."""
+    return (size, size) if isinstance(size, int) else size
+
+
 def covered(size, mark):
     """How much of each pixel the mark covers, 0 to 1, its own alphas in it.
     Where two strokes meet, the fuller one counts, so no joint shows."""
-    out = np.zeros((size, size))
+    wide, tall = _both(size)
+    out = np.zeros((tall, wide))
     for stroke in mark:
         points, half = stroke["points"], stroke["width"] / 2
         if not half and not stroke["fill"]:
             continue
-        there = _window(points, half + 1, size, size)
+        there = _window(points, half + 1, wide, tall)
         h, w = (part.stop - part.start for part in there)
         points = [(x - there[1].start, y - there[0].start) for x, y in points]
         far = _far([*points, points[0]] if stroke["fill"] else points, half + 1, w, h)
@@ -130,30 +136,33 @@ def softened(cover, sigma):
 
 
 class Sheet:
-    """A square picture that starts out clear. Drawn `fine` times as large and
-    then brought down, which is what makes the small ones even."""
+    """A picture that starts out clear, `size` pixels square or (wide, tall).
+    Drawn `fine` times as large and then brought down, which is what makes the
+    small ones even."""
 
     def __init__(self, size, fine=2):
-        self.size, self.fine = size, fine
-        self.side = size * fine
-        self.rgb, self.a = np.zeros((self.side, self.side, 3)), np.zeros((self.side, self.side))
+        self.size, self.fine = _both(size), fine
+        self.full = tuple(n * fine for n in self.size)
+        self.side = self.full[0]
+        self.rgb, self.a = np.zeros((*self.full[::-1], 3)), np.zeros(self.full[::-1])
 
-    def lay(self, cover, paint):
-        """`paint`, a hex or a picture of colour, over what is there."""
-        paint = colour(paint) if isinstance(paint, str) else paint
-        self.a = cover + self.a * (1 - cover)
+    def lay(self, cover, paint, x=0, y=0):
+        """`paint`, a hex or a picture of colour, over what is there: its top
+        left at (x, y), as drawn."""
+        paint, at = colour(paint) if isinstance(paint, str) else paint, np.s_[y:y + cover.shape[0], x:x + cover.shape[1]]
+        self.a[at] = cover + self.a[at] * (1 - cover)
         # Kept multiplied by its alpha, so bringing it down mixes it right.
-        self.rgb = paint * cover[..., None] + self.rgb * (1 - cover[..., None])
+        self.rgb[at] = paint * cover[..., None] + self.rgb[at] * (1 - cover[..., None])
 
     def draw(self, mark, paint):
         """A mark in this picture's own pixels (`placed`)."""
         f = self.fine
-        self.lay(covered(self.side, [{**s, "points": [(x * f, y * f) for x, y in s["points"]], "width": s["width"] * f}
+        self.lay(covered(self.full, [{**s, "points": [(x * f, y * f) for x, y in s["points"]], "width": s["width"] * f}
                                      for s in mark]), paint)
 
     def picture(self):
-        n, f = self.size, self.fine
-        a = self.a.reshape(n, f, n, f).mean((1, 3))
-        rgb = self.rgb.reshape(n, f, n, f, 3).mean((1, 3)) / np.maximum(a, 1e-9)[..., None]
+        (w, h), f = self.size, self.fine
+        a = self.a.reshape(h, f, w, f).mean((1, 3))
+        rgb = self.rgb.reshape(h, f, w, f, 3).mean((1, 3)) / np.maximum(a, 1e-9)[..., None]
         rgb[a <= 0] = 0
         return Image.fromarray((np.dstack([rgb, a]) * 255 + 0.5).clip(0, 255).astype("uint8"), "RGBA")

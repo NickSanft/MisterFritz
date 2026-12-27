@@ -288,7 +288,7 @@ least 0.9 of its T-pose girth at rest.
 needs the logged-in desktop's GPU, and falls back to Cycles on the CPU,
 lit by an even white world, when Workbench fails or renders nothing. A
 render with nothing in it is an error, never a reading.
-`--out-dir` must be outside the repo: pictures of him stay out of it.
+`--out-dir` must be outside the repo: the review's pictures stay out of it.
 `fritz_review.py` holds everything the review works out from what it
 reads, so CI tests it (`tests/test_model_review.py`).
 

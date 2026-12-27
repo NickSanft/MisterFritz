@@ -1,0 +1,15 @@
+{
+  "about": "How he stands in pictures drawn from his model (art/him.py): each bone's turns from the T-pose about x, then y, then z, in radians, as his movements' poses have them (desktop/model/design/clips.json). turned: how far he is turned to one side, in radians.",
+  "holds the moon up": {
+    "turned": -0.22,
+    "bones": {
+      "neck": [0.02, -0.08, 0.02], "head": [0.03, -0.1, 0.05],
+      "rightUpperArm": [0, 0.2, 1.12], "rightLowerArm": [2.3, -0.2, 1.45], "rightHand": [0.25, 0, -0.3],
+      "rightIndexProximal": [0, 0, 0.12], "rightIndexIntermediate": [0, 0, 0.2], "rightIndexDistal": [0, 0, 0.12],
+      "rightMiddleProximal": [0, 0, 0.12], "rightMiddleIntermediate": [0, 0, 0.2], "rightMiddleDistal": [0, 0, 0.12],
+      "rightRingProximal": [0, 0, 0.12], "rightRingIntermediate": [0, 0, 0.2], "rightRingDistal": [0, 0, 0.12],
+      "rightLittleProximal": [0, 0, 0.12], "rightLittleIntermediate": [0, 0, 0.2], "rightLittleDistal": [0, 0, 0.12],
+      "leftUpperArm": [0.0457, 0, -1.4825], "leftLowerArm": [0, -0.1554, -0.029]
+    }
+  }
+}

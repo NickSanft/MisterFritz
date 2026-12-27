@@ -108,10 +108,12 @@ say what comes along when an older Fritz is brought over. Tests ask for all thre
 
 ## Changing a picture
 
-His icons, his picture for Discord and his seals there are drawn by
+His icons, and his picture, banners and seals for Discord, are drawn by
 [`art/build.py`](art/build.py), from marks kept as numbers: his face's in
 `desktop/model/design/face.json`, the desktop app's sigils in `Sigil.tsx`, and
-the rest in `art/design/marks.json`. Change those, never a PNG. Then run
+the rest in `art/design/marks.json`. On the banners he is drawn from the model
+the desk wears, in a pose of `art/design/poses.json`. Change those, never a PNG.
+Then run
 
 ```
 python art/build.py

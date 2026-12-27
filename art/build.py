@@ -7,12 +7,14 @@
 With numpy and Pillow alone, which he needs anyway. The marks have one source
 each: his face's are in desktop/model/design/face.json, the desk's sigils in
 desktop/src/divora/sigils/Sigil.tsx, and the rest in art/design/marks.json.
+He himself is drawn from the model the desk wears (him.py).
 tests/test_art.py draws them all again and compares, so a mark that changes
 there needs this run once more.
 
 Not shipped: what it draws is.
 """
 import argparse
+import functools
 import io
 import json
 import math
@@ -20,6 +22,7 @@ import struct
 import sys
 from pathlib import Path
 
+import banner
 import ink
 import numpy as np
 import sigils
@@ -58,13 +61,17 @@ def _whole(mark):
     return [{**stroke, "alpha": 1.0} for stroke in mark]
 
 
-def _round_him(size, far, tall, width):
-    """His six marks round the middle of a picture."""
+def _six(x, y, far, tall, width):
+    """His six marks round (x, y), that far from it and that tall."""
     for n, name in enumerate(SIX):
         turn = 360 / len(SIX) * n
         a = math.radians(turn)
-        yield ink.placed(_whole(ink.of_face(FACE[name], width)), size * tall / ink.BOX,
-                         size * (0.5 + far * math.sin(a)), size * (0.5 - far * math.cos(a)), turn)
+        yield ink.placed(_whole(ink.of_face(FACE[name], width)), tall / ink.BOX, x + far * math.sin(a), y - far * math.cos(a), turn)
+
+
+def _round_him(size, far, tall, width):
+    """His six marks round the middle of a picture, by shares of its size."""
+    return _six(size / 2, size / 2, size * far, size * tall, width)
 
 
 # --- The app's icon and the tray's --------------------------------------------
@@ -207,6 +214,11 @@ def avatar(size=1024):
     return sheet.picture().convert("RGB")
 
 
+@functools.cache
+def _sky():
+    return banner.sky(list(_six(*banner.MIDDLE, banner.RING, 34, 2.2)))
+
+
 # --- Drawing them where they belong -------------------------------------------
 
 
@@ -223,6 +235,8 @@ def pictures():
         yield ICONS / name, lambda size=size: _png(tile(size))
     yield ICONS / "tray.png", lambda: _png(tray())
     yield DISCORD / "avatar.png", lambda: _png(avatar())
+    for n in range(banner.EIGHTHS):
+        yield DISCORD / "banners" / f"{n}.png", lambda n=n: _png(banner.banner(n, _sky()))
     for name in SEALS:
         yield DISCORD / "seals" / f"{name}.png", lambda name=name: _png(seal(name))
 
