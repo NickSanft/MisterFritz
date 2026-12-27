@@ -37,7 +37,7 @@ import {
   NODES, SPIN_S, circleReach, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, spinWait, threadLong,
   threadOf, type CircleFrame, type Ink,
 } from "./circle";
-import { DueList, DueLoop, type Layer } from "./due";
+import { DueList, DueLoop, steady, type Layer } from "./due";
 import { Freshness, GONE_EVENT, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseGone, parseSeen } from "./feed";
 import { FRITZ_CMD, FRITZ_EVENT, Follow, parsePlace } from "./follow";
 import { TILE, grainOf, noiseTile, type Grain } from "./grain";
@@ -154,7 +154,7 @@ const study: Layer = {
   },
   box: () => circle.over(follow.x, follow.y, circleReach(radiusFor(follow.size))),
   draw: () => {
-    circleAt = performance.now();
+    circleAt = steady(circleAt, circleWait(), performance.now());
     circleOld = false;
     drawn.circle += 1;
     if (ink && follow.presence > 0) {
@@ -202,7 +202,7 @@ const summons: Layer = {
     return ring ? flare.over(ring.x, ring.y, ring.open + RING_REACH) : flare.over(0, 0, 0);
   },
   draw: () => {
-    flareAt = performance.now();
+    flareAt = steady(flareAt, MOVING_MS, performance.now());
     const ring = ringNow();
     if (ink && ring) {
       const k = ink;
@@ -237,8 +237,10 @@ const run = new SceneRun((_t, dt) => {
     shown = true;
   }
   frames += 1;
-  if (!looping) watchStale();
-  else if (dt === 0) loop.wake();
+  if (!looping) {
+    restedAt = now;
+    watchStale();
+  } else if (dt === 0) loop.wake();
 }, loop, stirring);
 
 /** The light over the whole page as the hour has it, and the grain over it. */
@@ -255,22 +257,32 @@ function drawBackdrop(c: CanvasRenderingContext2D, colours: Ramp): void {
   c.restore();
 }
 
+/** The circle's nodes as things are now, and which are lit. */
+const nodesNow = (): Pick<CircleFrame["nodes"][number], "name" | "lit">[] =>
+  nodesShown((n) => fresh.known(n)).map((name) => ({ name, lit: fresh.lit(name, performance.now(), online) }));
+
+/** Whether the circle drawn isn't as things are now: a node come or gone, a
+ * thread lit or dark. Never so with none drawn. */
+function nodesChanged(): boolean {
+  const told = (nodes: ReturnType<typeof nodesNow>): string => nodes.map((n) => `${n.name} ${n.lit}`).join();
+  return circled !== null && told(circled.nodes) !== told(nodesNow());
+}
+
 /** The circle where it is round Fritz, at scene time `t`, on its canvas. */
 function drawStudyCircle(k: Ink, t: number): void {
   const { x, y, presence } = follow;
   const r = radiusFor(follow.size);
-  const shown = nodesShown((n) => fresh.known(n));
-  const arc = nodeArc(x, y, r, size.width, size.height, widgets.boxes(), shown.length)
+  const nodes = nodesNow();
+  const arc = nodeArc(x, y, r, size.width, size.height, widgets.boxes(), nodes.length)
     ?? [-Math.PI, Math.PI];
-  const angles = nodeAngles(shown.length, arc);
-  const now = performance.now();
+  const angles = nodeAngles(nodes.length, arc);
   const frame: CircleFrame = {
     x,
     y,
     r,
     presence,
     spin: (t / SPIN_S) * Math.PI * 2,
-    nodes: shown.map((name, i) => ({ name, angle: angles[i]!, lit: fresh.lit(name, now, online) })),
+    nodes: nodes.map((n, i) => ({ ...n, angle: angles[i]! })),
   };
   circled = frame;
   circle.draw(x, y, circleReach(r), dpr, (c) => drawCircle(c, frame, k, glyphs));
@@ -314,6 +326,14 @@ function redrawSoon(): void {
   }, SOON_MS);
 }
 
+/** Word came of a widget, or of the link: the circle again if it changes
+ * that. Most of it doesn't (the clock comes every minute, to a covered page
+ * and a resting one too), and only puts off when a thread is to go dark. */
+function redrawChanged(): void {
+  if (nodesChanged()) redrawSoon();
+  else if (run.now !== "loop") watchStale();
+}
+
 /** Drawn again now, under a cover too: what was on a canvas is gone (a
  * resize, a GPU reset), or what is there was only now asked for, as the
  * page starts. Else that would be seen from the moment the cover goes until
@@ -339,12 +359,22 @@ function keepSoon(): void {
 /** A still scene draws again when a lit thread's widget goes stale, which
  * no event says, and every STILL_MS while it can be seen, for its hour. */
 let staleTimer: ReturnType<typeof setTimeout> | null = null;
+/** When its last still frame was drawn, by the page's clock (ms). */
+let restedAt = 0;
 function watchStale(): void {
   if (staleTimer !== null) clearTimeout(staleTimer);
   staleTimer = null;
-  const left = (fresh.untilStale(performance.now()) ?? Number.POSITIVE_INFINITY) + 50;
-  const wait = Math.min(left, run.now === "still" ? STILL_MS : Number.POSITIVE_INFINITY);
-  if (wait < Number.POSITIVE_INFINITY) staleTimer = setTimeout(redrawSoon, delayOf(wait));
+  const now = performance.now();
+  const left = (fresh.untilStale(now) ?? Number.POSITIVE_INFINITY) + 50;
+  const again = run.now === "still" ? Math.max(0, restedAt + STILL_MS - now) : Number.POSITIVE_INFINITY;
+  const wait = Math.min(left, again);
+  if (wait === Number.POSITIVE_INFINITY) return;
+  staleTimer = setTimeout(() => {
+    staleTimer = null;
+    if (run.now === "loop") return;
+    if (nodesChanged() || (run.now === "still" && performance.now() - restedAt >= STILL_MS)) redrawSoon();
+    else watchStale();
+  }, delayOf(wait));
 }
 
 // For the live checks, as the avatar's page has its own: what the scene is
@@ -523,6 +553,7 @@ async function boot(): Promise<void> {
     displayEvents += 1;
     if (on && !displayOn) {
       snapNext = true;
+      // The page's clock may have stood while the PC slept.
       lightDue = Number.NEGATIVE_INFINITY;
     }
     displayOn = on;
@@ -613,7 +644,7 @@ async function boot(): Promise<void> {
     online = s.link === "online";
     adrift.heard(online, performance.now());
     refreshLit();
-    redrawSoon();
+    redrawChanged();
   });
   const link = await asked(STATUS_CMD, () => linkEvents, (v) => parseCompanionStatus(v) ?? undefined);
   if (link) {
@@ -630,7 +661,7 @@ async function boot(): Promise<void> {
       if (isWidget(name)) widgets.forget(name, now);
     }
     refreshLit();
-    redrawSoon();
+    redrawChanged();
   });
   await me.listen<unknown>(SEEN_EVENT, (e) => {
     const s = parseSeen(e.payload);
@@ -639,7 +670,7 @@ async function boot(): Promise<void> {
     fresh.hear(s, now);
     heard(s.name, s.payload, s.ageMs, now);
     refreshLit();
-    redrawSoon();
+    redrawChanged();
   });
   try {
     const all = await invoke<unknown>(NOW_CMD);

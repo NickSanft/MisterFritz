@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeClock } from "../shared/testClock";
 import { NODE_R, circleReach, drawCircle, threadOf, type CircleFrame } from "./circle";
-import { DueList, DueLoop, GAP_MS, round, type Box, type Layer } from "./due";
+import { DueList, DueLoop, GAP_MS, round, steady, type Box, type Layer } from "./due";
 import { OPEN, PORTAL_S, RING_REACH, drawPortal, ringAt } from "./portal";
 import { SPARK_REACH, drawSpark, sparkAt } from "./spark";
 
@@ -96,6 +96,28 @@ describe("the scene's due list", () => {
     expect(list.wait(1)).toBeGreaterThanOrEqual(GAP_MS);
     list.all(60_000);
     expect([light.drawn, circle.drawn]).toEqual([2, 3]);
+  });
+});
+
+describe("when a layer counts as drawn", () => {
+  it("is when it was due, if it was only late, so that lateness never adds up", () => {
+    expect(steady(100, 30, 130)).toBe(130);
+    expect(steady(100, 30, 143)).toBe(130);
+    let [at, now] = [0, 0];
+    for (let i = 0; i < 90; i++) {
+      now = Math.max(now, at + 1000 / 30) + 13;
+      at = steady(at, 1000 / 30, now);
+    }
+    expect(now).toBeLessThan(3020);
+  });
+
+  it("is now, drawn early, or late by a whole step, and the first time", () => {
+    expect(steady(100, 30, 120)).toBe(120);
+    expect(steady(100, 30, 160)).toBe(160);
+    expect(steady(100, 30, 99_999)).toBe(99_999);
+    expect(steady(100, Number.POSITIVE_INFINITY, 7000)).toBe(7000);
+    expect(steady(Number.NEGATIVE_INFINITY, 30, 5)).toBe(5);
+    expect(steady(Number.NEGATIVE_INFINITY, Number.POSITIVE_INFINITY, 5)).toBe(5);
   });
 });
 

@@ -336,7 +336,7 @@ describe("when the study scene draws", () => {
     // in the open on a maximised window, so his circle is there to be seen
     // the moment it goes.
     expect(main).toContain("function redrawSoon(): void {\n  if (covered) {\n    keepSoon();\n    return;\n  }\n");
-    expect(main).toContain("staleTimer = setTimeout(redrawSoon, delayOf(wait));");
+    expect(main).toContain("function redrawChanged(): void {\n  if (nodesChanged()) redrawSoon();\n");
     // And what a page that starts under one asks for.
     expect(main).toContain("  if (place !== undefined) {\n    follow.set(place);\n    drawAgain();\n  }");
     expect(main).toContain("  if (screen !== undefined) widgets.setScreen(screen);\n  drawAgain();");

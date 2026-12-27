@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import wire from "../avatar/wire.fixture.json";
 import protocol from "../shared/protocol.fixtures.json";
+import { radiusFor, spinWait } from "./circle";
 
 const shell = vi.hoisted(() => ({
   answers: new Map<string, unknown>(),
@@ -155,7 +156,8 @@ async function over(ms: number): Promise<ReturnType<typeof framesOf>> {
 /** What the page cost until plan 28, counted by this same test (his first
  * size, 3772 by 2206 pixels): ten frames a second, and this many megapixels
  * changed in one, by the motion level. The scene keeps to half of it,
- * whatever is put on it. */
+ * whatever is put on it; round a larger Fritz the ticks have further to go,
+ * so it draws more often, and keeps to half the pixels. */
 const WAS = { frames: 10, megapixels: { 1: 13.2, 0.6: 12.6 } } as const;
 
 describe("what the scene costs", () => {
@@ -168,6 +170,13 @@ describe("what the scene costs", () => {
     expect(now.ids.get("circle")! / 300).toBeGreaterThan(1);
     expect(now.ids.get("spark")! / 300).toBeGreaterThan(1);
     expect(now.ids.get("backdrop")).toBe(5);
+  });
+
+  it("is under half of what it was round a Fritz twice the size, too", async () => {
+    await open(1, { ...HIM, x: 950 * DPR, y: 560 * DPR, size: 920 * DPR });
+    const now = await cost(300);
+    const one = (await over(20_000)).find((f) => `${f.ids}` === "circle")!;
+    expect(now.megapixels).toBeLessThan((WAS.frames * one.pixels) / 1e6 / 2);
   });
 
   it("is one light a minute on a monitor he isn't on", async () => {
@@ -200,6 +209,60 @@ describe("what the scene costs", () => {
   });
 });
 
+describe("the light", () => {
+  it("is drawn with something that moves, a little before its minute, not in a frame of its own", async () => {
+    await open(1);
+    const lights = (await over(300_000)).filter((f) => f.ids.includes("backdrop"));
+    expect(lights).toHaveLength(5);
+    for (const f of lights) expect(f.ids.length, `${f.ids}`).toBeGreaterThan(1);
+  });
+
+  it("is drawn as the display comes on, whatever the page's clock says: it may have stood while the PC slept", async () => {
+    await open(1);
+    await over(9000);
+    say("power:display", false);
+    await over(3000);
+    work = [];
+    say("power:display", true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(framesOf(work)[0]?.ids).toContain("backdrop");
+  });
+});
+
+/** The brain's clock, as the shell passes it on to every page each minute. */
+const minute = (ttlS = 90): void => say("widget:seen", { ...(answers.get("widgets_now") as { name: string }[]).find((w) => w.name === "clock")!, ttlS });
+
+describe("what comes of the brain's word", () => {
+  it.each(["covered", "at rest", "without him"])("is no frame, while it changes nothing drawn: %s", async (how) => {
+    await open(1, how === "without him" ? null : HIM);
+    if (how === "covered") say("wallpaper:covered", true);
+    else say("power:easy", true);
+    await over(5000);
+    const seen: ReturnType<typeof framesOf> = [];
+    for (let i = 0; i < 60; i++) {
+      minute();
+      seen.push(...(await over(60_000)));
+    }
+    // At rest, its own six in the hour.
+    expect(seen).toHaveLength(how === "covered" ? 0 : 6);
+  });
+
+  it.each(["covered", "at rest"])("is a thread gone dark once a widget isn't heard in its time, and lit as it is again: %s", async (how) => {
+    await open(1);
+    say(how === "covered" ? "wallpaper:covered" : "power:easy", true);
+    await over(5000);
+    for (let i = 0; i < 3; i++) {
+      minute();
+      expect(await over(60_000)).toEqual([]);
+    }
+    // Ninety seconds after the last.
+    expect(await over(29_000)).toEqual([]);
+    expect((await over(2000)).map((f) => f.ids.includes("circle"))).toEqual([true]);
+    minute();
+    expect((await over(2000)).map((f) => f.ids.includes("circle"))).toEqual([true]);
+  });
+});
+
 describe("the scene at rest", () => {
   it.each(["motion at functional", "told to go easy"])("is one frame, and another every ten minutes: %s", async (why) => {
     await open(why.startsWith("motion") ? 0 : 1);
@@ -220,6 +283,18 @@ describe("the scene at rest", () => {
     await over(60_000);
     say("power:easy", false);
     expect((await over(10_000)).length).toBeGreaterThan(15);
+  });
+
+  it("flares its ring for him while it goes easy, and sends out no spark meanwhile", async () => {
+    await open(1);
+    await over(12_000);
+    expect(canvasOf("spark").width).toBeGreaterThan(0);
+    say("power:easy", true);
+    await over(1000);
+    say("wallpaper:portal", { x: 200 * DPR, y: 200 * DPR, size: 300 * DPR });
+    const flare = await over(3000);
+    expect(flare.filter((f) => f.ids.includes("ring")).length).toBeGreaterThan(20);
+    expect(flare.some((f) => f.ids.includes("spark"))).toBe(false);
   });
 
   it("still sets its circle after him, and rests again", async () => {
@@ -253,6 +328,25 @@ describe("what moves on the scene", () => {
     expect((await over(10_000)).length).toBeLessThan(100);
   });
 
+  it("keeps to thirty a second though its timers are late, as the PC's are: his circle, and a ring", async () => {
+    await open(1);
+    await over(20_000);
+    const set = window.setTimeout;
+    vi.spyOn(window, "setTimeout").mockImplementation(((cb: () => void, ms = 0) => set(cb, ms > 1 ? ms + 12 : ms)) as never);
+    say("wallpaper:fritz", place(300, 500));
+    const rate = (seen: { at: number }[]): number => ((seen.length - 1) * 1000) / (seen[seen.length - 1]!.at - seen[0]!.at);
+    const way = (await over(1000)).filter((f) => f.ids.includes("circle"));
+    expect(way.length).toBeGreaterThan(20);
+    expect(rate(way)).toBeGreaterThan(28);
+    expect(rate(way)).toBeLessThan(32);
+    await over(5000);
+    say("wallpaper:portal", { x: 1500 * DPR, y: 200 * DPR, size: 300 * DPR });
+    const flare = (await over(1000)).filter((f) => f.ids.includes("ring"));
+    expect(flare.length).toBeGreaterThan(20);
+    // A few of its frames give way to the ticks' and the spark's, far from it.
+    expect(rate(flare)).toBeGreaterThan(23);
+  });
+
   it("is one thing at a time, where drawing two would redraw all that is between them", async () => {
     await open(1);
     await over(11_000);
@@ -270,10 +364,27 @@ describe("what moves on the scene", () => {
     expect((await over(3000)).some((f) => f.ids.includes("ring"))).toBe(false);
   });
 
+  it.each([1, 0.6])("turns its circle as slowly as the motion level has it, at %d", async (motion) => {
+    await open(motion);
+    await over(5000);
+    const due = (60 * motion) / spinWait(radiusFor(HIM.size / DPR));
+    const drawn = (await cost(60)).ids.get("circle")!;
+    // Some are drawn a little early, with the spark.
+    expect(drawn / due).toBeGreaterThan(0.95);
+    expect(drawn / due).toBeLessThan(1.35);
+  });
+
   it("shows a thread go dark at once, and its spark with it", async () => {
     await open(1);
     await over(12_000);
     expect(canvasOf("spark").width).toBeGreaterThan(0);
+    // At any moment of the ticks' own steps, half a second apart.
+    for (const [i, link] of ["offline", "online", "offline", "online"].entries()) {
+      say("companion:status", { ...wire.companionStatusSamples.hearing, link });
+      expect((await over(60)).some((f) => f.ids.includes("circle")), `${link}, ${i}`).toBe(true);
+      await over(110);
+    }
+    await over(20_000);
     say("companion:status", { ...wire.companionStatusSamples.hearing, link: "offline" });
     const next = await over(60);
     expect(next.some((f) => f.ids.includes("circle"))).toBe(true);

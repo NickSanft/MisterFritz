@@ -53,6 +53,15 @@ export function round(a: Box, b: Box): Box {
   };
 }
 
+/** When a layer drawn at `now` counts as drawn, `each` ms after `last`: when
+ * it was due, if it was only late, so that one drawn thirty times a second is,
+ * though every timer comes a little after its time. Early, or late by a whole
+ * step or more: now. Pure. */
+export function steady(last: number, each: number, now: number): number {
+  const due = last + each;
+  return now >= due && now - due < each ? due : now;
+}
+
 export class DueList {
   private last = Number.NEGATIVE_INFINITY;
 

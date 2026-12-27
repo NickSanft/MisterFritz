@@ -102,12 +102,13 @@ describe("the nodes", () => {
     // were (the page itself isn't run here).
     const main = readFileSync(path.join(here, "main.ts"), "utf8");
     const draw = main.slice(main.indexOf("function drawStudyCircle"));
-    expect(draw).toContain("const shown = nodesShown((n) => fresh.known(n));");
-    expect(draw).toContain("const angles = nodeAngles(shown.length, arc);");
-    expect(draw).toContain("nodes: shown.map((name, i) =>");
+    expect(main).toContain("nodesShown((n) => fresh.known(n)).map((name) => ({ name, lit: fresh.lit(name, performance.now(), online) }));");
+    expect(draw).toContain("const nodes = nodesNow();");
+    expect(draw).toContain("const angles = nodeAngles(nodes.length, arc);");
+    expect(draw).toContain("nodes: nodes.map((n, i) => ({ ...n, angle: angles[i]! })),");
     // On a stretch clear of the cards drawn now, for as many as are shown,
     // and drawn again as the cards come and move.
-    expect(draw).toContain("nodeArc(x, y, r, size.width, size.height, widgets.boxes(), shown.length)");
+    expect(draw).toContain("nodeArc(x, y, r, size.width, size.height, widgets.boxes(), nodes.length)");
     expect(main).toMatch(/const widgets = mountWidgets\([^;]*, \(\) => redrawSoon\(\)\);/);
   });
 

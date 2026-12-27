@@ -35,7 +35,7 @@ describe("the page's cards (plan 22, R25)", () => {
     expect(main).toContain("const adrift = new Adrift(performance.now());");
     expect(main).toContain("const holds = (name: string, now: number): boolean => fresh.lit(name, now, !adrift.at(now));");
     expect(main).toContain("  widgets.setLit(Object.fromEntries(WIDGETS.map((n) => [n, holds(n, now)])));\n  widgets.setAway(adrift.at(now));\n");
-    expect(main).toContain("lit: fresh.lit(name, now, online)");
+    expect(main).toContain("lit: fresh.lit(name, performance.now(), online)");
     // Counted from every change of the link, and the answer as it starts.
     expect(main).toContain('    online = s.link === "online";\n    adrift.heard(online, performance.now());\n    refreshLit();');
     expect(main).toContain('  if (link) {\n    online = link.link === "online";\n    adrift.heard(online, performance.now());\n  }');
@@ -106,7 +106,7 @@ describe("which widgets are fresh", () => {
     expect(gone).toContain("fresh.forget(name, now);");
     expect(gone).toContain("if (isWidget(name)) widgets.forget(name, now);");
     expect(gone).toContain("refreshLit();");
-    expect(gone).toContain("redrawSoon();");
+    expect(gone).toContain("redrawChanged();");
   });
 
   it("holds one with no ttl until the next", () => {

@@ -132,7 +132,7 @@ def weather_params(place: tuple[float, float]) -> dict:
         "latitude": f"{place[0]:.2f}",
         "longitude": f"{place[1]:.2f}",
         "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day,cloud_cover",
-        "daily": "temperature_2m_max,temperature_2m_min,sunrise,sunset",
+        "daily": "temperature_2m_max,temperature_2m_min",
         "temperature_unit": "fahrenheit" if fahrenheit else "celsius",
         "wind_speed_unit": "mph" if fahrenheit else "kmh",
         "timezone": "auto",
@@ -149,7 +149,6 @@ def parse_weather(data: dict) -> WeatherPayload:
     fahrenheit = fritz_utils.WEATHER_UNIT == "fahrenheit"
     code = int(current["weather_code"])
     place, cloud = fritz_utils.weather_place(), current.get("cloud_cover")
-    rise, fall = _sun(daily, observed)
     return WeatherPayload(
         temperature=float(current["temperature_2m"]),
         feels_like=float(current["apparent_temperature"]),
@@ -166,22 +165,7 @@ def parse_weather(data: dict) -> WeatherPayload:
         latitude=round(place[0]) if place else None,
         longitude=round(place[1]) if place else None,
         cloud=round(cloud) if cloud is not None else None,
-        sunrise=rise,
-        sunset=fall,
     )
-
-
-def _sun(daily: dict, observed: datetime) -> tuple[str | None, str | None]:
-    """When the sun rises and sets today, or neither: on a day it doesn't
-    rise, Open-Meteo gives one time for both, and on one it doesn't set,
-    midnight and the next. Never what the weather is lost for."""
-    try:
-        rise, fall = (datetime.fromisoformat(daily[which][0]).replace(tzinfo=observed.tzinfo) for which in ("sunrise", "sunset"))
-    except (KeyError, IndexError, TypeError, ValueError):
-        return None, None
-    if not timedelta(0) < fall - rise < timedelta(days=1):
-        return None, None
-    return rise.isoformat(timespec="minutes"), fall.isoformat(timespec="minutes")
 
 
 async def fetch_weather(place: tuple[float, float]) -> dict:

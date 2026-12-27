@@ -122,7 +122,6 @@ class TestWhatIsGenerated(unittest.TestCase):
         this it would lose each of them whole."""
         self.assertEqual(gen.ADDED, {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place"),
                                      ("WeatherPayload", "latitude"), ("WeatherPayload", "longitude"), ("WeatherPayload", "cloud"),
-                                     ("WeatherPayload", "sunrise"), ("WeatherPayload", "sunset"),
                                      ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"),
                                      ("Reminder", "once"), ("Error", "silent"), ("Done", "by_then")},
                          "only these: each weakens the desk's check of its frame or payload")

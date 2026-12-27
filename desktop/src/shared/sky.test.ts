@@ -81,6 +81,12 @@ describe("the sky a scene draws", () => {
     expect(here.sun.altitude).toBeGreaterThan(60);
     expect(apart(here.sun.azimuth, 180)).toBeLessThan(3);
     expect(skyAt(noon, { latitude: 51, longitude: 180 }).sun.altitude).toBeLessThan(-14);
+    // Three hours west of Greenwich noon comes at three, and as far east at nine.
+    for (const [hour, longitude] of [[15, -45], [9, 45]] as const) {
+      const there = skyAt(Date.UTC(2026, 5, 21, hour), { latitude: 51, longitude }).sun;
+      expect(there.altitude, `${longitude}`).toBeGreaterThan(60);
+      expect(apart(there.azimuth, 180), `${longitude}`).toBeLessThan(3);
+    }
     // The same moon hangs the other way up in the south.
     const evening = Date.UTC(2026, 11, 17, 0);
     const [north, south] = [45, -45].map((latitude) => skyAt(evening, { latitude, longitude: -90 }).moon);

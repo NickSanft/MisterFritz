@@ -362,9 +362,10 @@ export interface ClockPayload {
  *
  * And for the study's own sky (plan 28, F2), which an older brain leaves
  * out too: `latitude` and `longitude` to the nearest degree, enough for
- * where the sun and moon stand; `cloud`, how much of the sky it covers, in
- * percent; and today's `sunrise` and `sunset`, as `observed_at`, null where
- * the sun does neither that day.
+ * where the sun and moon stand, and `cloud`, how much of the sky it covers,
+ * in percent. Never when the sun rises or sets there: a few days of that,
+ * to the minute, place a town far nearer than a degree does. The desk works
+ * its own out from the degree.
  */
 export interface WeatherPayload {
   temperature: number;
@@ -382,8 +383,6 @@ export interface WeatherPayload {
   latitude?: number | null;
   longitude?: number | null;
   cloud?: number | null;
-  sunrise?: string | null;
-  sunset?: string | null;
 }
 
 /**
@@ -553,7 +552,7 @@ export function isServerFrame(x: unknown): x is ServerFrame {
 /** Each widget's payload's fields, by the widget's name. */
 const PAYLOAD_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["clock", shape({ now: str, zone: str })],
-  ["weather", shape({ temperature: num, feels_like: num, high: num, low: num, unit: oneOf(["F", "C"]), code: int, summary: str, wind: num, wind_unit: oneOf(["mph", "km/h"]), is_day: bool, observed_at: str, place: orMissing(orNull(str)), latitude: orMissing(orNull(int)), longitude: orMissing(orNull(int)), cloud: orMissing(orNull(int)), sunrise: orMissing(orNull(str)), sunset: orMissing(orNull(str)) })],
+  ["weather", shape({ temperature: num, feels_like: num, high: num, low: num, unit: oneOf(["F", "C"]), code: int, summary: str, wind: num, wind_unit: oneOf(["mph", "km/h"]), is_day: bool, observed_at: str, place: orMissing(orNull(str)), latitude: orMissing(orNull(int)), longitude: orMissing(orNull(int)), cloud: orMissing(orNull(int)) })],
   ["desk", shape({ last: orNull(shape({ asked: str, answered: str, mood: orNull(oneOf(MOOD_NAME_VALUES)), at: str })), note: orNull(shape({ text: str, at: str })) })],
   ["agenda", shape({ day: str, events: listOf(shape({ title: str, start: str, end: str, all_day: bool })), more: bool, read_at: orMissing(orNull(str)) })],
   ["inbox", shape({ unread: int, more: bool, subjects: listOf(str), read_at: orMissing(orNull(str)) })],

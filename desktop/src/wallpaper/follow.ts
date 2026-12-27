@@ -88,7 +88,7 @@ export class Follow {
   }
 
   /** On its way after him, not only fading: what wants the faster rate
-   * (repaint.ts). */
+   * (main.ts). */
   get travelling(): boolean {
     const p = this.place;
     return p !== null && Math.hypot(p.x / this.dpr - this.x, p.y / this.dpr - this.y) >= 0.25;
