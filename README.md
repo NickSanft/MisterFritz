@@ -116,7 +116,7 @@ Mister Fritz runs the LLMs locally via Ollama, so hardware is the dominant cost.
 | `mxbai-embed-large` (embeddings) | ~1 GB | ~2 GB | Always loaded for RAG and memory. |
 | Stable Diffusion XL (image gen) | ~8 GB | not viable on CPU | First run downloads ~7 GB of weights. |
 | Kokoro (his voice) | none | ~0.2 GB | Runs on four of the processor's cores, and takes about half as long as the speech lasts. Let go after ten quiet minutes, as Whisper (his hearing) is. |
-| Coqui XTTS v2 (his voice, the other choice) | ~2 GB | ~4 GB | First run downloads ~2 GB of weights. |
+| Coqui XTTS v2 (his voice, the other choice) | ~2 GB | ~4 GB | First run downloads ~2 GB of weights, once you have agreed to its licence ([`COQUI_TOS_AGREED`](#voice-and-transcription)). |
 
 The `gemma4-fritz`, `gpt-oss`, `llama3.2` and `llava` figures are as loaded at the
 modelfiles' 32k context (`num_ctx 32768`), measured with Ollama 0.40.16
@@ -562,7 +562,7 @@ See [Direct-message relay](#direct-message-relay) for what the feature does.
 
 ### Voice and transcription
 
-On Discord (`/voice`) he speaks with the engine he has at your desk, Kokoro, on the processor: as George, unless `KOKORO_VOICE` names another (the one chosen in the desktop app is the desk's alone). Fetch his voice in the desktop app (Settings › Voice), or with `python desktop/scripts/fetch_voice.py`; about 122 MB, once, and he needs no restart. On Linux fetch it with `--dest`, name the folder in `KOKORO_DIR`, and install the system's `espeak-ng` (from the code: it hasn't been tried there). The Docker image has neither the script nor `espeak-ng`, so there he speaks with XTTS alone. Until it is fetched he speaks with XTTS if the `voice` extra is installed, and otherwise says what he lacks. What he says is never written to a file that stays.
+On Discord (`/voice`) he speaks with the engine he has at your desk, Kokoro, on the processor: as George, unless `KOKORO_VOICE` names another (the one chosen in the desktop app is the desk's alone). Fetch his voice in the desktop app (Settings › Voice), or with `python desktop/scripts/fetch_voice.py`; about 122 MB, once, and he needs no restart. On Linux fetch it with `--dest`, name the folder in `KOKORO_DIR`, and install the system's `espeak-ng` (from the code: it hasn't been tried there). The Docker image has neither the script nor `espeak-ng`, so there he speaks with XTTS alone. Until it is fetched he speaks with XTTS if the `voice` extra is installed and you have agreed to XTTS's licence (`COQUI_TOS_AGREED`, below), and otherwise says what he lacks. What he says is never written to a file that stays.
 
 With `/voice` he comes to the voice channel you are in, and says it there. What several people ask for he says one after another. While he is saying something in one channel, `/voice` from another in the same server doesn't take him away; `/join` does. If you are in none, he says it in the one he is in. He leaves some ten seconds after the last of it; have him stay with `/join`, and he is there until he has had nothing to say for five minutes. Either way he goes once only bots are left.
 
@@ -575,6 +575,7 @@ A voice note sent to him is answered in writing, and then with the same words as
 | Variable | Default | Description |
 |---|---|---|
 | `VOICE_ENGINE` | `kokoro` | What speaks on Discord: `kokoro`, or `xtts`, the `voice` extra's Coqui XTTS, on the graphics card. Anything else refuses to start. |
+| `COQUI_TOS_AGREED` | *(unset)* | `1` says that you agree to XTTS's licence, [Coqui's CPML](https://coqui.ai/cpml), for non-commercial use, or have bought another from them. Coqui's own library reads it, before it fetches XTTS (~2 GB, and again in each new container). Unset, he does without XTTS and his log says so: he never agrees for you. Kokoro asks for nothing of the kind. |
 | `KOKORO_DIR` | the desktop app's | The folder Kokoro and espeak-ng are in: `%APPDATA%\com.divora.fritz\tts` unless set. |
 | `KOKORO_VOICE` | `bm_george` | Which of Kokoro's seven voices: `bm_george`, `bf_emma`, `am_michael`, `am_puck`, `af_heart`, `af_bella` or `af_aoede`. The desk's is chosen in the desktop app. |
 | `DISCORD_VOICE_REPLIES` | `true` | Whether a voice note on Discord is answered with a voice message, after the written answer. `false`: in writing alone, at its usual length. What he is asked in the chat of the voice channel he stays in, he says there all the same. |

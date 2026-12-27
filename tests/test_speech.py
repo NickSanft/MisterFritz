@@ -1,9 +1,11 @@
 """What he says aloud on Discord, and which voice says it (speech.py, plan 23,
 R40). No voice is loaded: Kokoro's files aren't there, or are empty, and XTTS
 is a stand-in."""
+import contextlib
 import genericpath
 import io
 import math
+import os
 import pathlib
 import sys
 import tempfile
@@ -24,6 +26,7 @@ from scheduler import moment
 from tests.test_kokoro_voice import WINDOWS_FILES
 
 RATE = 24_000
+XTTS = speech.Xtts
 
 
 class Voices(unittest.TestCase):
@@ -156,13 +159,72 @@ class TestWhichVoice(Voices):
         self.assertIsNone(speech.voice())
 
 
+@contextlib.contextmanager
+def coqui(engine):
+    """Coqui's library, as far as his voice goes into it: the class whose
+    ask_tos asks at the console (TTS/utils/manage.py, 0.27.3), and `engine`,
+    which is given it, for TTSEngine."""
+    class ModelManager:
+        @staticmethod
+        def ask_tos(folder):
+            raise AssertionError("asked at the console, for good")
+
+        def fetch(self, agreed):
+            if not agreed and not self.ask_tos("its folder"):
+                raise Exception(" [!] You must agree to the terms of service to use this model.")
+
+    manage = types.SimpleNamespace(ModelManager=ModelManager)
+    with patch.dict("sys.modules", {"TTS": types.ModuleType("TTS"), "TTS.utils": types.ModuleType("TTS.utils"),
+                                    "TTS.utils.manage": manage,
+                                    "tts": types.SimpleNamespace(TTSEngine=lambda: engine(ModelManager()))}):
+        yield ModelManager
+
+
+class TestItsLicence(Voices):
+    """Coqui's, for non-commercial use: whether it is agreed to is the
+    owner's to say, and nobody is waited for."""
+
+    def setUp(self):
+        super().setUp()
+        for patcher in (patch.object(speech, "Xtts", XTTS), patch.object(speech, "_not_agreed", False)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_unagreed_he_has_no_voice_and_says_how_to_agree(self):
+        with coqui(lambda manager: manager.fetch(False)) as manager, self.assertLogs("speech", "WARNING") as log, \
+                patch.object(fritz_utils, "VOICE_ENGINE", "xtts"), patch("builtins.input", side_effect=AssertionError):
+            asks = manager.ask_tos
+            speech.load()
+            self.assertIs(manager.ask_tos, asks, "his own to ask again")
+            self.assertIsNone(speech.voice())
+            for part in ("licence", "`COQUI_TOS_AGREED=1`", "coqui.ai/cpml"):
+                self.assertIn(part, speech.lacking())
+        self.assertEqual([r.levelname for r in log.records], ["WARNING"])
+        self.assertIn("set COQUI_TOS_AGREED=1", log.output[0])
+        self.assertNotIn("COQUI_TOS_AGREED", os.environ, "never for them")
+
+    def test_agreed_it_is_only_fetched(self):
+        engine = MagicMock()
+        with coqui(lambda manager: manager.fetch(True) or engine):
+            speech.load()
+        self.assertIs(speech.voice()._engine, engine)
+
+    def test_what_else_goes_wrong_is_still_an_error(self):
+        def breaks(manager):
+            raise RuntimeError("CUDA out of memory")
+        with coqui(breaks), self.assertLogs("speech", "ERROR") as log:
+            speech.load()
+        self.assertIn("CUDA out of memory", log.output[0])
+        self.assertFalse(speech._loading.locked(), "and it can be tried again")
+
+
 class TestXtts(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.file = pathlib.Path(folder.name) / "speech_1.wav"
         engine = MagicMock(generate_speech=MagicMock(return_value=str(self.file)))
-        with patch.dict("sys.modules", tts=types.SimpleNamespace(TTSEngine=lambda: engine)):
+        with coqui(lambda manager: engine):
             self.xtts = speech.Xtts()
 
     def test_its_file_is_read_and_goes(self):

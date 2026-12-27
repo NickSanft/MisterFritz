@@ -356,6 +356,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         for module, name, value in (
             (main_discord, "_models_prewarmed", False),
             (main_discord, "_schedules_started", False),
+            (main_discord, "_finding_his_voice", None),
             (speech, "_voice", None),           # so his voice is looked for
             (admin_panel, "_PANEL_THREAD", None),
         ):
@@ -391,6 +392,11 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         self.status = status.start()
         self.addCleanup(status.stop)
 
+    async def ready(self):
+        """on_ready, and the voice it has looked for behind it."""
+        await main_discord.on_ready()
+        await main_discord._finding_his_voice
+
     def _loading_tts(self, outcome):
         """What comes of XTTS, the slow voice he may have at start: Kokoro's
         files are never there in a test (conftest)."""
@@ -420,7 +426,7 @@ class TestTheGuildWars2Cog(OnReadyCase):
     async def test_on_it_is_added_once_across_reconnects(self):
         with patch.object(main_discord.fritz_utils, "GW2_ENABLED", True),                 self._loading_tts({"return_value": MagicMock()}):
             for _ in range(3):
-                await main_discord.on_ready()
+                await self.ready()
         self.assertEqual([call.args[0] for call in self.client.add_cog.await_args_list],
                          [self.cog, self.gw2_cog])
         self.assertEqual((main_discord.FritzCommands.call_count, main_discord.GW2Commands.call_count), (1, 1))
@@ -437,13 +443,13 @@ class TestTheGuildWars2Cog(OnReadyCase):
         self.client.tree.sync = AsyncMock(side_effect=[synced, OSError("no network")])
         for _ in range(2):
             with self._loading_tts({"return_value": MagicMock()}):
-                await main_discord.on_ready()
+                await self.ready()
             self.assertEqual(main_discord.discord_answers.linked("Try /voice."), "Try </voice:12>.")
 
     async def test_off_it_is_never_made(self):
         with self._loading_tts({"return_value": MagicMock()}):
             for _ in range(2):
-                await main_discord.on_ready()
+                await self.ready()
         main_discord.GW2Commands.assert_not_called()
         self.client.add_cog.assert_awaited_once_with(self.cog)
 
@@ -455,7 +461,7 @@ class TestTheGuildWars2Cog(OnReadyCase):
 
         self.client.add_cog.side_effect = _add_cog
         with patch.object(main_discord.fritz_utils, "GW2_ENABLED", True),                 self._loading_tts({"return_value": MagicMock()}),                 self.assertLogs("main_discord", "ERROR") as logs:
-            await main_discord.on_ready()
+            await self.ready()
         self.assertIn("The /gw2 commands could not be added", logs.output[0])
         self.assertIs(self.client.tree.on_error, main_discord.handle_tree_error)
         self.client.tree.sync.assert_awaited_once()
@@ -476,7 +482,7 @@ class TestABrokenVoiceExtraDoesNotTakeTheBootWithIt(OnReadyCase):
     async def test_the_commands_still_register(self):
         with self._loading_tts({"side_effect": RuntimeError("CUDA out of memory")}):
             with self.assertLogs("speech", level="ERROR"):
-                await main_discord.on_ready()
+                await self.ready()
         self.assert_the_bot_came_up()
         self.assertIsNone(speech.voice(), "his voice is the only thing lost")
 
@@ -488,7 +494,7 @@ class TestABrokenVoiceExtraDoesNotTakeTheBootWithIt(OnReadyCase):
             # Of his voice's log alone: asyncio puts a warning in its own for
             # a step that took over 0.1 s, as one may on a busy machine.
             with self.assertLogs("speech", level="WARNING") as caught:
-                await main_discord.on_ready()
+                await self.ready()
         # The level is the distinction, not the wording: both messages
         # mention the extra, so only "WARNING and nothing worse" says this
         # path is still the ordinary absent-extra one.
@@ -503,7 +509,7 @@ class TestABrokenVoiceExtraDoesNotTakeTheBootWithIt(OnReadyCase):
             kept.append(self.status.keep.call_count)
             return MagicMock()
         with self._loading_tts({"side_effect": load}):
-            await main_discord.on_ready()
+            await self.ready()
         self.assertEqual(kept, [1])
         client, warming = self.status.keep.call_args.args
         self.assertIs(client, self.client)
@@ -515,10 +521,32 @@ class TestABrokenVoiceExtraDoesNotTakeTheBootWithIt(OnReadyCase):
         with patch.object(main_discord, "_warming", None):
             self.assertFalse(warming())
         # Discord forgets it with the connection.
-        await main_discord.on_ready()
+        await self.ready()
         self.assertEqual(self.status.keep.call_count, 2)
         await main_discord.on_resumed()
         self.status.again.assert_called_once_with()
+
+    async def test_it_is_said_to_be_coming_while_he_still_starts(self):
+        """Discord may take its time over his commands, which are there from
+        the last run: /voice told people to install what they had."""
+        answered, said = threading.Event(), []
+        self.addCleanup(answered.set)
+
+        async def sync():
+            while not xtts.called:
+                await asyncio.sleep(0.01)
+            said.append(speech.lacking())
+            return []
+
+        def load():
+            answered.wait(20)
+            return MagicMock()
+        self.client.tree.sync = AsyncMock(side_effect=sync)
+        with self._loading_tts({"side_effect": load}) as xtts:
+            await asyncio.wait_for(main_discord.on_ready(), 10)
+            answered.set()
+            await main_discord._finding_his_voice
+        self.assertIn("still being made ready", said[0])
 
     async def test_it_is_loaded_away_from_the_loop(self):
         """Its import alone takes 17 seconds, and Discord drops a bot whose
@@ -529,11 +557,34 @@ class TestABrokenVoiceExtraDoesNotTakeTheBootWithIt(OnReadyCase):
             where.append(threading.current_thread())
             return engine
         with self._loading_tts({"side_effect": load}), self.assertLogs(level="INFO") as log:
-            await main_discord.on_ready()
+            await self.ready()
         self.assertIsNot(where[0], threading.main_thread())
         self.assertIs(speech.voice(), engine)
         self.assertNotIn("no speech engine", next(line for line in log.output if "Voice channels:" in line))
         self.assert_the_bot_came_up()
+
+    async def test_nothing_waits_for_it(self):
+        """XTTS's licence question was waited for by the slash commands and
+        the schedules, for good: nobody reads a console full of a log."""
+        answered = threading.Event()
+        self.addCleanup(answered.set)
+
+        def load():
+            answered.wait(20)
+            return MagicMock()
+        with self._loading_tts({"side_effect": load}) as xtts:
+            await asyncio.wait_for(main_discord.on_ready(), 10)
+            self.assert_the_bot_came_up()
+            finding = main_discord._finding_his_voice
+            while not xtts.called:
+                await asyncio.sleep(0.01)
+            self.assertIn("still being made ready", speech.lacking())
+            await main_discord.on_ready()
+            self.assertIs(main_discord._finding_his_voice, finding, "one is enough, however often he connects")
+            answered.set()
+            await finding
+        self.assertEqual(xtts.call_count, 1)
+        self.assertIsNone(speech.lacking())
 
 
 class TestWhatNeedsNoDiscord(OnReadyCase):
@@ -567,7 +618,7 @@ class TestWhatNeedsNoDiscord(OnReadyCase):
         main_discord.start_what_needs_no_discord()
         with self._loading_tts({"return_value": MagicMock()}):
             for _ in range(3):
-                await main_discord.on_ready()
+                await self.ready()
         main_discord.ScheduleManager.assert_called_once_with(self.client)
         self.scheduler.start.assert_called_once_with()
         main_discord.prewarm_models.assert_called_once()
@@ -577,8 +628,8 @@ class TestWhatNeedsNoDiscord(OnReadyCase):
         self.scheduler.start.side_effect = [RuntimeError("the database is locked"), None]
         with self._loading_tts({"return_value": MagicMock()}):
             with self.assertRaises(RuntimeError):
-                await main_discord.on_ready()
-            await main_discord.on_ready()
+                await self.ready()
+            await self.ready()
         self.assertEqual(self.scheduler.start.call_count, 2)
 
 
@@ -596,7 +647,7 @@ class TestOnReadyIsIdempotent(OnReadyCase):
 
     async def reconnect(self, times=2):
         for _ in range(times):
-            await main_discord.on_ready()
+            await self.ready()
 
     async def test_one_scheduler_however_many_reconnects(self):
         with self._loading_tts({"return_value": MagicMock()}):
@@ -671,7 +722,7 @@ class TestOnReadyIsIdempotent(OnReadyCase):
         engine = MagicMock(name="Xtts")
         with self._loading_tts({"side_effect": [RuntimeError("model download failed"), engine]}) as xtts:
             with self.assertLogs("speech", level="ERROR"):
-                await main_discord.on_ready()
+                await self.ready()
             self.assertIsNone(speech.voice())
             await self.reconnect(times=3)
         self.assertIs(speech.voice(), engine)

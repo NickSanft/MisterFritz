@@ -53,6 +53,9 @@ _NO_ESPEAK = ("My voice is on this instance, but not `espeak-ng`, which it needs
               "then only ask me again.")
 _NO_XTTS = ("I regret that I have no voice on this instance. Install the optional speech dependencies with "
             "`pip install -c requirements.txt -e \".[voice]\"` and restart me.")
+_NOT_AGREED = ("My voice is on this instance, but whoever runs me hasn't agreed to its licence: Coqui's, for "
+               "non-commercial use (<https://coqui.ai/cpml>). If they do, they set `COQUI_TOS_AGREED=1` and restart me.")
+_NOT_YET = "My voice is still being made ready. Do ask me again in a little while."
 
 
 class Voice(Protocol):
@@ -60,12 +63,32 @@ class Voice(Protocol):
         """A sentence, as samples from -1 to 1. Slow: for a worker thread."""
 
 
+class NotAgreed(Exception):
+    """XTTS's licence isn't agreed to, which is for the owner alone to do."""
+
+
 class Xtts:
     """Coqui's XTTS, behind the same `say`."""
 
     def __init__(self):
+        from TTS.utils.manage import ModelManager
         from tts import TTSEngine
-        self._engine = TTSEngine()
+
+        # Before it fetches the model, Coqui's library asks whoever sits at
+        # the console to agree to its licence, and waits for good: here that
+        # is somewhere among the log's lines, or nobody at all, in a
+        # container. So it is told no, and load says how to agree.
+        # COQUI_TOS_AGREED, or having agreed before, keeps it from asking.
+        asked = []
+        ask, ModelManager.ask_tos = ModelManager.__dict__["ask_tos"], staticmethod(lambda folder: asked.append(folder))
+        try:
+            self._engine = TTSEngine()
+        except Exception as e:
+            if asked:
+                raise NotAgreed from e
+            raise
+        finally:
+            ModelManager.ask_tos = ask
         self._speaking = threading.Lock()
 
     def say(self, text: str) -> np.ndarray:
@@ -80,6 +103,8 @@ class Xtts:
 # ── which voice ──────────────────────────────────────────────────────────────
 
 _voice: Voice | None = None
+_loading = threading.Lock()     # held while load is at it
+_not_agreed = False
 
 
 def _kokoro() -> KokoroVoice:
@@ -104,8 +129,10 @@ def lacking() -> str | None:
     """What whoever wants his voice is told when he has none."""
     if voice():
         return None
+    if _loading.locked():
+        return _NOT_YET
     if fritz_utils.VOICE_ENGINE == "xtts":
-        return _NO_XTTS
+        return _NOT_AGREED if _not_agreed else _NO_XTTS
     if _kokoro().missing() == ["espeak-ng"]:
         return _NO_ESPEAK
     return _NO_KOKORO if sys.platform == "win32" else _NO_KOKORO_ELSEWHERE
@@ -113,9 +140,12 @@ def lacking() -> str | None:
 
 def load() -> None:
     """Find him a voice as he starts. Slow when it is XTTS, whose import alone
-    takes some 17 seconds: for a worker thread. Never raises: without a voice
-    the rest of him starts all the same."""
-    global _voice
+    takes some 17 seconds, and its first download much longer: for a worker
+    thread, and nothing waits for it. Never raises. Asked again while it is at
+    it, it leaves it at that."""
+    global _voice, _not_agreed
+    if not _loading.acquire(blocking=False):
+        return
     kokoro = ""
     try:
         if voice() is not None:
@@ -125,12 +155,19 @@ def load() -> None:
         _voice = Xtts()
     except ImportError as e:
         logger.warning("He has no voice, so /voice is disabled: %sthe [voice] extra isn't installed (%s).", kokoro, e)
+    except NotAgreed:
+        _not_agreed = True
+        logger.warning("He has no voice, so /voice is disabled: %sthe licence of XTTS isn't agreed to. It is Coqui's, for "
+                       "non-commercial use (https://coqui.ai/cpml). If you agree to it, set COQUI_TOS_AGREED=1 where he "
+                       "is started, or in .env, and restart him.", kokoro)
     except Exception:
         # The extra is there and its engine won't come up: a failed download
         # of its 2 GB, no room on the graphics card, a broken cache.
         logger.exception("TTS failed to load, so /voice is disabled: %sthe [voice] extra is broken.", kokoro)
     else:
         logger.info("He speaks with XTTS.")
+    finally:
+        _loading.release()
 
 
 # ── what he says ─────────────────────────────────────────────────────────────

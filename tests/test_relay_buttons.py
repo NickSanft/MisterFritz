@@ -275,7 +275,7 @@ class TestRegistration(unittest.TestCase):
                       main_discord.client.extra_events.get("on_interaction", []))
 
     def test_registration_happens_at_import_not_in_on_ready(self):
-        """on_ready loads TTS (~17 s) before add_cog, and a press in that
+        """on_ready comes late, and does more before add_cog: a press in that
         window matched nothing and vanished; on a reconnect, add_cog raises
         before any line after it runs."""
         src = (REPO / "main_discord.py").read_text(encoding="utf-8")
@@ -285,8 +285,7 @@ class TestRegistration(unittest.TestCase):
     def test_on_ready_checks_it(self):
         src = (REPO / "main_discord.py").read_text(encoding="utf-8")
         body = src.split("async def on_ready(", 1)[1].split("\nasync def ", 1)[0]
-        self.assertLess(body.index("relay_router.ensure_installed(client)"),
-                        body.index("await run_blocking(speech.load)"))
+        self.assertLess(body.index("relay_router.ensure_installed(client)"), body.index("await "))
 
     def test_on_readys_check_repairs_a_bare_client_loudly(self):
         bot = commands.Bot(command_prefix="$", intents=discord.Intents.default())

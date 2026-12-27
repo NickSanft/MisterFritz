@@ -345,8 +345,8 @@ class TestHeavyImportsRunOffTheEventLoop(unittest.TestCase):
         self.assertNotIn("from image_generator import", gen)
 
     def test_tts_load_imports_inside_the_offloaded_callable(self):
-        """speech.Xtts imports it as it is made, speech.load makes it, and
-        on_ready has a worker do that."""
+        """speech.Xtts imports it as it is made, speech.load makes it, and a
+        worker does that."""
         src = self._source("speech.py")
         self.assertEqual(src.count("from tts import"), 1)
         made = src.split("class Xtts", 1)[1].split("def say(", 1)[0]

@@ -495,14 +495,14 @@ def make_client() -> commands.Bot:
 client = make_client()
 
 # The relayed DM's buttons. Registered HERE, at import, and not beside add_cog
-# in on_ready as plan 12 first said. on_ready loads TTS (~17 s) before add_cog,
-# and every press in that window would have matched nothing and been dropped
-# without a word; on a reconnect, add_cog raises before any line after it
-# runs. Registration needs no event loop and survives every READY. A missed
-# one is invisible until the next restart and then breaks every relayed DM
-# ever sent — so on_ready checks it, and tests/test_relay_buttons.py imports
-# this module and checks it too. Also adds the listener that handles [Reply]
-# form submissions.
+# in on_ready as plan 12 first said. on_ready comes once he is logged in and
+# has his servers, and does more before add_cog: every press until then would
+# have matched nothing and been dropped without a word; on a reconnect, add_cog
+# raises before any line after it runs. Registration needs no event loop and
+# survives every READY. A missed one is invisible until the next restart and
+# then breaks every relayed DM ever sent — so on_ready checks it, and
+# tests/test_relay_buttons.py imports this module and checks it too. Also adds
+# the listener that handles [Reply] form submissions.
 relay_router.install(client)
 # The one for *Tell through Fritz*'s form, the one that stops him and those
 # beneath an event, for the same reason.
@@ -514,6 +514,7 @@ schedule_manager = None
 _schedules_started = False
 _models_prewarmed = False
 _warming = None         # the thread that loads the models
+_finding_his_voice = None       # the task that does
 
 
 def start_what_needs_no_discord() -> None:
@@ -543,23 +544,31 @@ def start_what_needs_no_discord() -> None:
         _models_prewarmed = True
 
 
+async def _find_his_voice() -> None:
+    """In a worker thread, the import of it too: XTTS's takes some 17 seconds,
+    and this loop is Discord's heartbeat, which may not wait for ten."""
+    await run_blocking(speech.load)
+    logger.info("Voice channels: %s", discord_voice.readiness(speech.voice() is not None))
+
+
 @client.event
 async def on_ready():
-    global _schedules_started
+    global _schedules_started, _finding_his_voice
     relay_router.ensure_installed(client)
     # The relay tool's way onto this loop (relay_service), whether or not it
     # is switched on: mister_fritz offers it only then.
     relay_service.install(asyncio.get_running_loop(), partial(relay_agent.deliver, client))
-    # Before his voice, which can take its time.
+    # Before all that follows, which can take its time.
     discord_status.LINE.keep(client, lambda: _warming is not None and _warming.loading())
+    # Waited for by nothing: XTTS may be fetching its 2 GB. The schedules and
+    # the slash commands once waited for it, and for good where it asked about
+    # its licence. Begun before them, so that /voice can say it is coming.
+    if _finding_his_voice is None or _finding_his_voice.done():
+        _finding_his_voice = asyncio.create_task(_find_his_voice())
     # No `loop` binding needed here any more — run_blocking gets its own.
     # on_message still binds one, for run_coroutine_threadsafe in the
     # streaming/progress callbacks; do not remove that one.
-    # In a worker thread, the import of it too: XTTS's takes some 17 seconds,
-    # and this loop is Discord's heartbeat, which may not wait for ten. It
-    # raises nothing: what follows (the schedules, the panel, the slash
-    # commands) is not his voice's to stop.
-    await run_blocking(speech.load)
+
     # discord.py dispatches `ready` on every READY, not only the first, so
     # everything below here runs again on each gateway reconnect — routine on a
     # home connection. It is all process-wide, and each step is guarded on its
@@ -587,7 +596,6 @@ async def on_ready():
     await relay_housekeeping(schedule_manager)
     if client.get_cog("FritzCommands") is None:
         await client.add_cog(FritzCommands(client, schedule_manager, _answer_command))
-        logger.info("Voice channels: %s", discord_voice.readiness(speech.voice() is not None))
     if fritz_utils.GW2_ENABLED and client.get_cog("GW2Commands") is None:
         # /gw2 (plan 15, G4) is there only while Guild Wars 2 is on, and the
         # sync below takes it away again once it is off. Guarded like the cog

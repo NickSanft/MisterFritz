@@ -49,6 +49,7 @@ NOT_SETTINGS = {
 READ_BY_DEPENDENCIES = {
     "ANONYMIZED_TELEMETRY": "chromadb reads it from the environment itself",
     "AUTO_DOWNLOAD_NLTK": "unstructured reads it at import",
+    "COQUI_TOS_AGREED": "coqui-tts reads it before it fetches XTTS",
 }
 
 
