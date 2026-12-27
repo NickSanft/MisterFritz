@@ -9,6 +9,7 @@ document_engine has a heavy import chain (chroma, langchain, easyocr,
 PyMuPDF, watchdog). We stub the few that aren't installable in this
 environment so the import itself succeeds.
 """
+import codecs
 import importlib.machinery
 import importlib.util
 import json
@@ -321,7 +322,7 @@ class TestAFolderOfAnySizeIsStored(unittest.TestCase):
 
         saved("what,much\nrent,900\n")
         self.assertIn("900", "".join(self._stored()))
-        with patch.object(document_engine, "CSVLoader", side_effect=PermissionError("open in Excel")), \
+        with patch.object(document_engine, "_read_table", side_effect=PermissionError("open in Excel")), \
                 self.assertLogs("document_engine", "WARNING"):
             saved("what,much\nrent,950\n")
         self.assertIn("900", "".join(self._stored()))
@@ -409,8 +410,8 @@ class TestTheParsersAreNotHandedUnboundedInput(unittest.TestCase):
     the behaviour the cap exists to bound.)
     """
 
-    LOADERS = ("UnstructuredWordDocumentLoader", "UnstructuredExcelLoader",
-               "CSVLoader", "TextLoader")
+    LOADERS = ("UnstructuredWordDocumentLoader", "UnstructuredExcelLoader")
+    READERS = ("_read_table", "_read_text")
 
     def setUp(self):
         self.tmp = pathlib.Path(tempfile.mkdtemp())
@@ -424,6 +425,10 @@ class TestTheParsersAreNotHandedUnboundedInput(unittest.TestCase):
             instance.load.return_value = ["a document"]
             patcher = unittest.mock.patch.object(
                 document_engine, name, unittest.mock.MagicMock(return_value=instance))
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        for name in self.READERS:
+            patcher = unittest.mock.patch.object(document_engine, name, return_value=["a document"])
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -464,7 +469,7 @@ class TestTheParsersAreNotHandedUnboundedInput(unittest.TestCase):
                 with unittest.mock.patch.object(document_engine, "DOC_MAX_FILE_MB", 1):
                     self.assertEqual(
                         document_engine.load_document_by_extension(big), [])
-        for name in self.LOADERS:
+        for name in self.LOADERS + self.READERS:
             getattr(document_engine, name).assert_not_called()
 
     def test_every_format_within_the_cap_still_loads(self):
@@ -678,6 +683,58 @@ class TestAFileThatWasntReadIsTriedAgain(unittest.TestCase):
         self.start()
         self.assertEqual(self.added(), {"sums.xlsx"})
 
+class TestATextFileOfAnyEncoding(unittest.TestCase):
+    """What Windows' older editors write, and Excel as CSV, was left out: the
+    way it was to be told took a package that is nowhere in the list."""
+
+    def setUp(self):
+        self.tmp = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def _read(self, name, raw):
+        path = self.tmp / name
+        path.write_bytes(raw)
+        docs = document_engine.load_document_by_extension(str(path))
+        return docs and "\n".join(d.page_content for d in docs)
+
+    def test_it_is_read(self):
+        for encoding in ("utf-8", "utf-8-sig", "utf-16", "cp1252"):
+            with self.subTest(encoding):
+                self.assertEqual(self._read("a.txt", "Le café, 20 €".encode(encoding)), "Le café, 20 €")
+                self.assertEqual(self._read("a.md", "# Café".encode(encoding)), "# Café")
+                self.assertEqual(self._read("a.csv", "what,much\ncafé,20 €\n".encode(encoding)), "what: café\nmuch: 20 €")
+        self.assertEqual(self._read("b.csv", "who,where\nŁukasz,Łódź\n".encode()), "who: Łukasz\nwhere: Łódź")
+        self.assertEqual(self._read("c.txt", "a \ufffd in it".encode()), "a \ufffd in it")
+        for name in ("a.txt", "a.csv"):
+            self.assertFalse(self._read(name, b""))
+
+    def test_it_is_as_langchain_had_it(self):
+        """What is in the library already is read the same way."""
+        from langchain_community.document_loaders import CSVLoader, TextLoader
+        for name, loader, words in (("a.txt", TextLoader, "one\r\ntwo\rthree\n\nfour"),
+                                    ("a.csv", CSVLoader, ' what ,much,\r\n" rent, all ",900\n,\r\na,b,c,d , e\n\n"two\r\nlines",1,2\n')):
+            with self.subTest(name):
+                path = self.tmp / name
+                path.write_bytes(words.encode())
+                self.assertEqual(document_engine.load_document_by_extension(str(path)), loader(str(path), encoding="utf-8").load())
+
+    def test_of_one_with_some_damage_the_rest_is_read(self):
+        """Not all of it in the wrong letters for one that is bad."""
+        words = "what,where\nКлючи,в подвале\n"
+        self.assertEqual(self._read("a.txt", words.encode()[:-2]), words[:-2] + "\ufffd")
+        self.assertEqual(self._read("a.csv", words.encode() + b"\xff,\n"), "what: Ключи\nwhere: в подвале\nwhat: \ufffd\nwhere: ")
+        self.assertEqual(self._read("a.txt", codecs.BOM_UTF8 + words.encode() + b"\xff"), words + "\ufffd")
+        for words in (words, "plain words"):
+            self.assertEqual(self._read("a.txt", words.encode("utf-16") + b"!"), words + "\ufffd")
+        self.assertEqual(self._read("a.txt", "Le café, à 20 €".encode("cp1252") + b"\x81"), "Le café, à 20 €\ufffd")
+
+    def test_what_is_no_text_is_not(self):
+        for name in ("a.txt", "a.csv"):
+            with self.subTest(name), self.assertLogs("document_engine", "WARNING") as said:
+                self.assertIsNone(self._read(name, b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"))
+                self.assertIn("it isn't text", said.output[0])
+
+
 class _RealFolder(unittest.TestCase):
     """A folder that is really watched, named as it is by default, and a real
     Chroma. The readers are threads, and what takes a minute takes a moment."""
@@ -887,6 +944,94 @@ class TestWhatIsTakenAwayIsForgotten(_RealFolder):
             self.soon({self.named("a.txt"): "new words", self.named("b.txt"): "and more"})
 
 
+class TestAnEmptyLibrary(_RealFolder):
+    """He is new, or his owner has put nothing there: each question was
+    searched for four times over, and four times put to a model."""
+
+    def test_it_is_said_at_once(self):
+        with patch.object(document_engine, "app") as app:
+            self.assertEqual(document_engine.query_documents("The gate?"), document_engine.NO_DOCUMENTS)
+            self.assertEqual(document_engine.query_documents("The gate?", include_sources=True),
+                             {"answer": document_engine.NO_DOCUMENTS, "citations": []})
+            app.stream.assert_not_called()
+            app.stream.return_value = [{"generate_rag": {"generation": "It is green.", "documents": []}}]
+            self.write("gate.txt", "the gate is green")
+            self.soon({self.named("gate.txt"): "the gate is green"})
+            self.assertEqual(document_engine.query_documents("The gate?"), "It is green.")
+
+    def test_not_while_the_first_one_is_being_read(self):
+        reading, go_on, real = threading.Event(), threading.Event(), document_engine.load_document_by_extension
+        self.addCleanup(go_on.set)
+
+        def load(path):
+            reading.set()
+            go_on.wait(timeout=15)
+            return real(path)
+        with patch.object(document_engine, "load_document_by_extension", load), patch.object(document_engine, "app"):
+            self.assertEqual(document_engine.query_documents("The gate?"), document_engine.NO_DOCUMENTS)
+            self.write("gate.txt", "the gate is green")
+            self.assertTrue(reading.wait(timeout=15))
+            self.assertEqual(document_engine.query_documents("The gate?"), document_engine.STILL_READING)
+            go_on.set()
+            self.soon({self.named("gate.txt"): "the gate is green"})
+
+    def test_nor_where_the_first_one_couldnt_be_read_yet(self):
+        with patch.object(document_engine, "app"), self.assertLogs("document_engine", "WARNING"):
+            self.assertEqual(document_engine.query_documents("The gate?"), document_engine.NO_DOCUMENTS)
+            self.away = True
+            self.write("gate.txt", "the gate is green")
+            self.until(lambda: self.named("gate.txt") in document_engine._OWED)
+            self.until(lambda: not document_engine.INGESTION_QUEUE.unfinished_tasks)
+            self.assertEqual(document_engine.query_documents("The gate?"), document_engine.NONE_READ_YET)
+            self.away = False
+            self.soon({self.named("gate.txt"): "the gate is green"})
+
+    def test_one_stored_as_he_looks_is_there(self):
+        """What is read is asked for before what there is."""
+        store = MagicMock()
+
+        def count():
+            waiting.unfinished_tasks = 0
+            return 0
+        store._collection.count.side_effect = count
+        with patch.object(document_engine, "INGESTION_QUEUE") as waiting:
+            waiting.unfinished_tasks = 1
+            self.assertEqual(document_engine._nothing_there(store), document_engine.STILL_READING)
+
+    def test_a_worker_that_fails_doesnt_leave_him_reading_for_good(self):
+        document_engine._opened()
+        with patch.object(document_engine, "_process_one_ingestion", side_effect=RuntimeError("no")), \
+                self.assertLogs("document_engine", "WARNING"):
+            document_engine.INGESTION_QUEUE.put(("add", self.named("a.txt")))
+            self.until(lambda: not document_engine.INGESTION_QUEUE.unfinished_tasks)
+        self.assertEqual(document_engine.query_documents("The gate?"), document_engine.NO_DOCUMENTS)
+
+
+class TestWhereNothingIsToThePoint(unittest.TestCase):
+    def ask(self, relevant):
+        doc = types.SimpleNamespace(metadata={"source": "a.txt"}, page_content="the gate is green")
+        self.rewriter, self.rag = MagicMock(), MagicMock()
+        self.rewriter.invoke.return_value = "another way"
+        self.rag.stream.return_value = iter(["It is green."])
+        grader = MagicMock()
+        grader.batch.side_effect = lambda asked: [types.SimpleNamespace(binary_score=relevant) for _ in asked]
+        retriever = MagicMock()
+        retriever.return_value.invoke.return_value = [doc]
+        with patch.multiple(document_engine, _opened=MagicMock(), get_retriever=retriever, grader_chain=grader,
+                            rewriter_chain=self.rewriter, rag_chain=self.rag):
+            return document_engine.query_documents("The gate?", include_sources=True)
+
+    def test_no_model_is_asked_to_answer_from_nothing(self):
+        self.assertEqual(self.ask("no"), {"answer": document_engine.NOTHING_ON_THAT, "citations": []})
+        self.assertEqual(self.rewriter.invoke.call_count, 3)
+        self.rag.stream.assert_not_called()
+
+    def test_what_is_to_the_point_is_answered_from(self):
+        said = self.ask("yes")
+        self.assertEqual((said["answer"], [c["file"] for c in said["citations"]]), ("It is green.", ["a.txt"]))
+        self.rewriter.invoke.assert_not_called()
+
+
 class TestWhyItFailedIsForTheLog(unittest.TestCase):
     def test_whoever_asked_is_shown_no_path_of_this_pc(self):
         """Ollama may name the model's file, in its owner's folder."""
@@ -936,19 +1081,19 @@ class TestADocumentThatFailedHasAnotherTry(_RealFolder):
     def test_one_held_shut_as_it_was_saved_is_read_when_it_is_let_go(self):
         path = self.write("rent.csv", "what,much\nrent,900\n")
         self.assertIn("900", "".join(self.stored()))
-        real = document_engine.CSVLoader
-        with patch.object(document_engine, "CSVLoader", side_effect=PermissionError("open in Excel")), \
+        real = document_engine._read_table
+        with patch.object(document_engine, "_read_table", side_effect=PermissionError("open in Excel")), \
                 self.assertLogs("document_engine", "WARNING"):
             path.write_text("what,much\nrent,950 now\n", encoding="utf-8")
             self.until(lambda: document_engine._OWED.get(self.named("rent.csv"), (0,))[0] >= 2)
             self.assertIn("900", "".join(self.stored()))
-        self.assertIs(document_engine.CSVLoader, real)
+        self.assertIs(document_engine._read_table, real)
         self.soon({self.named("rent.csv"): "what: rent\nmuch: 950 now"})
 
     def test_one_that_failed_as_the_index_was_built_too(self):
         self.write("a.csv", "what,much\nrent,900\n")
         self.write("b.txt", "words")
-        with patch.object(document_engine, "CSVLoader", side_effect=PermissionError("open in Excel")), \
+        with patch.object(document_engine, "_read_table", side_effect=PermissionError("open in Excel")), \
                 self.assertLogs("document_engine", "WARNING"):
             self.assertEqual(self.stored(), ["words"])
         self.soon({self.named("a.csv"): "what: rent\nmuch: 900", self.named("b.txt"): "words"})
@@ -977,7 +1122,7 @@ class TestADocumentThatFailedHasAnotherTry(_RealFolder):
         """Given up on, or down to a try an hour, it is another document now."""
         path = self.write("rent.csv", "what,much\nrent,900\n")
         self.stored()
-        with patch.object(document_engine, "CSVLoader", side_effect=PermissionError("open in Excel")), \
+        with patch.object(document_engine, "_read_table", side_effect=PermissionError("open in Excel")), \
                 self.assertLogs("document_engine", "WARNING"):
             document_engine._OWED[self.named("rent.csv")] = (9, time.monotonic() + 1000)
             path.write_text("what,much\nrent,950 now\n", encoding="utf-8")

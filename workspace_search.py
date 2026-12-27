@@ -50,10 +50,10 @@ SKIPPED_FOLDERS = frozenset({
 })
 
 
-# What a text file may begin with to say how it is written.
 # The most of a line with a match in it that is shown, in characters.
 LONGEST_LINE = 300
-_MARKS = ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be"))
+# What a text file may begin with to say how it is written.
+MARKS = ((codecs.BOM_UTF8, "utf-8"), (codecs.BOM_UTF16_LE, "utf-16-le"), (codecs.BOM_UTF16_BE, "utf-16-be"))
 
 
 class Written(NamedTuple):
@@ -73,7 +73,7 @@ def written(raw: bytes) -> Written | None:
     ones; or None, for what can't be. Most are UTF-8, and nothing else reads
     as that by chance. An older file, or a table Excel saved as CSV, is in the
     code page of the PC it is from: this one's, or the West's."""
-    ways = [(encoding, mark) for mark, encoding in _MARKS if raw.startswith(mark)]
+    ways = [(encoding, mark) for mark, encoding in MARKS if raw.startswith(mark)]
     for encoding, mark in ways or [("utf-8", b""), (locale.getencoding(), b""), ("cp1252", b"")]:
         try:
             read = Written(raw[len(mark):].decode(encoding), encoding, mark)

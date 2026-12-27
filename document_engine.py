@@ -1,5 +1,6 @@
 import atexit
 import contextlib
+import csv
 import os
 import sys
 import time
@@ -24,6 +25,7 @@ from concurrent.futures.process import BrokenProcessPool
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler
 
+import workspace_search
 from ollama_recovery import chat_model, embedder
 from pydantic import BaseModel, Field
 from typing_extensions import TypedDict
@@ -31,9 +33,7 @@ from typing_extensions import TypedDict
 from langchain_community.document_loaders import (
     UnstructuredWordDocumentLoader,
     PyPDFLoader,
-    UnstructuredExcelLoader,
-    CSVLoader,
-    TextLoader
+    UnstructuredExcelLoader
 )
 from langchain_community.vectorstores.utils import filter_complex_metadata
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -77,6 +77,10 @@ MOST_TRIES = 30
 WAITS_FOR_IT = 60.0
 STILL_READING = ("I am still reading the documents that are new here, and answer from none of them until I am "
                  "through. Ask me again in a few minutes.")
+# These save the models' time, and /lore shows them as they are.
+NO_DOCUMENTS = "There is nothing in my library: no document has been put there that I could read."
+NONE_READ_YET = "I haven't been able to read what is in my library so far. I go on trying, and my log says why."
+NOTHING_ON_THAT = "The library holds nothing on that."
 # Why is in the log alone: /lore shows this as it is, and Ollama's own words
 # may name a path on this PC.
 COULD_NOT_LOOK = "I could not look through the documents just now. My log says why."
@@ -217,6 +221,40 @@ def load_pdf_with_ocr_fallback(file_path: str) -> Optional[List[Document]]:
         return None
 
 
+def _text_of(file_path: str) -> str:
+    """What a text file says. Windows' older editors write UTF-16 and code
+    pages, and Excel a table as CSV in the PC's: read as UTF-8 alone those
+    were left out. Of one with some damage the rest is read. Not text at all
+    is an error."""
+    with open(file_path, "rb") as f:
+        raw = f.read()
+    mark, encoding = next(((mark, encoding) for mark, encoding in workspace_search.MARKS if raw.startswith(mark)),
+                          (b"", "utf-8"))
+    text = raw[len(mark):].decode(encoding, errors="replace")
+    if "\0" in text:
+        raise ValueError("it isn't text")
+    bad = text.count("\ufffd")
+    # In a code page's text next to no letter with an accent reads as UTF-8.
+    if mark or not bad or len(text) - len(text.encode("ascii", "ignore")) > 2 * bad:
+        return text
+    read = workspace_search.written(raw)
+    return read.text if read else raw.decode("cp1252", errors="replace")
+
+
+def _read_text(file_path: str) -> List[Document]:
+    text = io.StringIO(_text_of(file_path), newline=None).read()        # its line ends as \n
+    return [Document(page_content=text, metadata={"source": file_path})]
+
+
+def _read_table(file_path: str) -> List[Document]:
+    """One for each row of a CSV, its cells named by the first."""
+    def cell(what):         # a list of them, where a row has more than the first
+        return ",".join(each.strip() for each in what) if isinstance(what, list) else what and what.strip()
+    rows = csv.DictReader(io.StringIO(_text_of(file_path), newline=""))
+    return [Document(page_content="\n".join(f"{cell(name)}: {cell(what)}" for name, what in row.items()),
+                     metadata={"source": file_path, "row": n}) for n, row in enumerate(rows)]
+
+
 def load_document_by_extension(file_path: str) -> Optional[List[Document]]:
     """
     Selects the appropriate loader based on file extension.
@@ -260,11 +298,9 @@ def load_document_by_extension(file_path: str) -> Optional[List[Document]]:
             loader = UnstructuredExcelLoader(file_path, mode="elements")
             return loader.load()
         elif ext == '.csv':
-            loader = CSVLoader(file_path)
-            return loader.load()
+            return _read_table(file_path)
         elif ext in ['.txt', '.md']:
-            loader = TextLoader(file_path, encoding='utf-8', autodetect_encoding=True)
-            return loader.load()
+            return _read_text(file_path)
         return []
     except Exception as e:
         METRICS.record_error("document_engine.load", e)
@@ -553,6 +589,7 @@ def ingestion_worker():
     text_splitter = _text_splitter()
 
     while True:
+        items: list = []
         try:
             # Block until at least one event arrives.
             try:
@@ -560,13 +597,13 @@ def ingestion_worker():
             except queue.Empty:
                 _try_one_again()
                 continue
+            items.append(first_item)
 
             # Brief debounce — let burst events arrive.
             time.sleep(SETTLES_IN)
 
             # Drain everything currently in the queue. Non-blocking — we just
             # take whatever's already there at this moment.
-            items = [first_item]
             while True:
                 try:
                     items.append(INGESTION_QUEUE.get_nowait())
@@ -607,10 +644,6 @@ def ingestion_worker():
                 if {"gone", "delete"} & set(pending.values()):
                     _forget_the_gone(vectorstore)
 
-            # Mark every consumed item done so queue.join() works.
-            for _ in items:
-                INGESTION_QUEUE.task_done()
-
             if shutdown:
                 logger.info("Ingestion worker received shutdown signal; exiting")
                 return
@@ -618,6 +651,11 @@ def ingestion_worker():
         except Exception as e:
             METRICS.record_error("document_engine.worker", e)
             logger.warning("Worker error: %s", e)
+        finally:
+            # Each is dealt with, however it went: queue.join() waits for
+            # that, and _nothing_there asks.
+            for _ in items:
+                INGESTION_QUEUE.task_done()
 
 
 # --- PART 1: OPTIMIZED INGESTION ENGINE ---
@@ -1064,9 +1102,8 @@ def decide_to_generate(state):
     loop_step = state.get("loop_step", 0)
 
     if not filtered_documents:
-        if loop_step >= 3:
-            return "generate"
-        return "transform_query"
+        # From nothing the model could only say that it doesn't know, or worse.
+        return "nothing" if loop_step >= 3 else "transform_query"
     return "generate"
 
 
@@ -1083,7 +1120,7 @@ workflow.add_edge("retrieve", "grade_documents")
 workflow.add_conditional_edges(
     "grade_documents",
     decide_to_generate,
-    {"transform_query": "transform_query", "generate": "generate_rag"},
+    {"transform_query": "transform_query", "generate": "generate_rag", "nothing": END},
 )
 workflow.add_edge("transform_query", "retrieve")
 workflow.add_edge("generate_rag", END)
@@ -1092,6 +1129,17 @@ app = workflow.compile()
 
 
 # --- ENTRY POINT ---
+
+def _nothing_there(vectorstore) -> Optional[str]:
+    """What to say where the library is empty, as it is when he is new; None
+    where it isn't. Each question was still searched for four times, and put
+    to the models as often."""
+    # Asked before the count: one may be stored in between.
+    reading, owed = INGESTION_QUEUE.unfinished_tasks, bool(_OWED)
+    if vectorstore._collection.count() != 0:
+        return None
+    return STILL_READING if reading else NONE_READ_YET if owed else NO_DOCUMENTS
+
 
 def query_documents(user_input: str, include_sources: bool = False):
     """Execution wrapper returning Answer (and optional structured sources)."""
@@ -1103,7 +1151,7 @@ def query_documents(user_input: str, include_sources: bool = False):
     config = {"recursion_limit": 25}
     # Ensure DB is initialized before first query
     try:
-        _opened()
+        vectorstore = _opened()
     except _CantEmbed as e:
         METRICS.record_error("document_engine.query", e)
         logger.warning("Query error: %s", e)
@@ -1112,6 +1160,8 @@ def query_documents(user_input: str, include_sources: bool = False):
         return STILL_READING if not include_sources else {"error": STILL_READING}
 
     try:
+        if said := _nothing_there(vectorstore):
+            return said if not include_sources else {"answer": said, "citations": []}
         # We iterate through the stream to print progress, but we need the final state
         for output in app.stream(inputs, config=config):
             for key, value in output.items():
@@ -1124,7 +1174,7 @@ def query_documents(user_input: str, include_sources: bool = False):
         return COULD_NOT_LOOK if not include_sources else {"error": str(e)}
 
     # Extract final generation
-    final_answer = final_state.get("generation", "No answer generated.")
+    final_answer = final_state.get("generation", NOTHING_ON_THAT)
     used_docs = final_state.get("documents", [])
 
     # Format the sources list programmatically
