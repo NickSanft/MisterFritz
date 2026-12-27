@@ -1,8 +1,10 @@
 """The colour of his cards on Discord (plan 28, F22)."""
 import unittest
+from unittest.mock import AsyncMock, patch
 
 import discord
 
+import discord_status
 import relay_format
 from discord_colours import VIOLET
 from tests.test_bot_commands import _fake_interaction, _make_cog
@@ -40,8 +42,10 @@ class TestEveryCardHasIt(EventCase):
             with self.subTest(name):
                 interaction = _fake_interaction("someone")
                 command = getattr(cog, f"{name}_slash")
-                await command.callback(cog, interaction)
-                self.assertEqual(interaction.response.send_message.await_args.kwargs["embed"].colour, VIOLET)
+                with patch.object(discord_status.LINE, "mind", AsyncMock(return_value="well")):
+                    await command.callback(cog, interaction)
+                sent = interaction.said.await_args or interaction.response.send_message.await_args
+                self.assertEqual([box.accent_colour for box in sent.kwargs["view"].children], [VIOLET])
 
     def test_what_he_carries(self):
         card = relay_format.relay_embed("hello", shown_as="@ann", icon_url=None, footer="f")

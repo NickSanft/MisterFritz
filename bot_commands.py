@@ -1645,7 +1645,7 @@ class FritzCommands(commands.Cog):
     async def about_slash(self, interaction: discord.Interaction):
         METRICS.increment("discord_commands.about")
         card = await asyncio.to_thread(front_desk.about, __version__, THINKING_OLLAMA_MODEL, FAST_OLLAMA_MODEL,
-                                       _format_uptime(int(get_health_snapshot()["uptime_sec"])))
+                                       _format_uptime(int(get_health_snapshot()["uptime_sec"])), gw2=fritz_utils.GW2_ENABLED)
         await discord_cards.Up(card, ephemeral=True).put_up(interaction)
 
     # ── AI / content ──────────────────────────────────────────────────────────

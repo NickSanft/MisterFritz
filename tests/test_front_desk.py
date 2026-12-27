@@ -224,7 +224,7 @@ class TestLore(CardCase):
 
     async def lore(self, query="What *colour*?", found=FOUND, shared=True, server=True):
         for patcher in (patch.object(fritz_utils, "DOCUMENTS_SHARED", shared), patch.object(fritz_utils, "ROOT_USER", "discord-7"),
-                        patch("document_engine.look_up", return_value=found)):
+                        patch("bot_commands.document_engine.look_up", return_value=found)):
             patcher.start()
             self.addCleanup(patcher.stop)
         await self.cog.lore_slash.callback(self.cog, self.interaction(server=server), query=query)

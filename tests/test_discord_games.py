@@ -1,5 +1,6 @@
 """Tests for discord_games.py (plan 28, F31 to F33), on discord.py itself."""
 import asyncio
+import contextlib
 import io
 import itertools
 import os
@@ -30,6 +31,17 @@ class GameCase(CardCase):
             patcher = patch.object(lines, "NOW_AND_THEN", 0)
             patcher.start()
             self.addCleanup(patcher.stop)
+
+    @contextlib.contextmanager
+    def the_first_edit_is_slow(self):
+        """So that one that didn't wait for it would be written over."""
+        real, slow = discord_cards.Up._show, [0.1, 0]
+
+        async def show(up, view):
+            await asyncio.sleep(slow.pop(0) if slow else 0)
+            await real(up, view)
+        with patch.object(discord_cards.Up, "_show", show):
+            yield
 
     def pressable(self, label):
         [one] = [one for one in self.to_press() if one.get("label") == label]
@@ -76,7 +88,7 @@ class TestRoll(GameCase):
 
     async def test_pressed_twice_at_once_both_stand(self):
         await self.roll(3)
-        with patch.object(dice.CHANCE, "randint", side_effect=[8, 9]):
+        with patch.object(dice.CHANCE, "randint", side_effect=[8, 9]), self.the_first_edit_is_slow():
             button = self.pressable("Again")
             await asyncio.gather(self.press(button), self.press(button))
         self.assertEqual(sorted(self.says()[1:]), ["1d20 (3) = **3**", "1d20 (8) = **8**", "1d20 (9) = **9**"])
@@ -226,7 +238,8 @@ class TestHand(GameCase):
         self.stack(*[f"{n} of Spades" for n in range(2, 10)])
         await self.draw(1)
         button = self.pressable("Draw one more")
-        await asyncio.gather(*(self.press(button) for _ in range(3)))
+        with self.the_first_edit_is_slow():
+            await asyncio.gather(*(self.press(button) for _ in range(3)))
         self.assertEqual(self.says()[1], "2 of Spades · 3 of Spades · 4 of Spades · 5 of Spades")
 
     async def test_a_hand_grows_to_a_deck(self):
@@ -300,6 +313,21 @@ class TestLock(GameCase):
             await self.press(self.pressable(one))
         self.assertEqual(self.off(), ["Watch", "Bell", "Eye", "Quill", "Key", "Compass", "Blade"])
         self.assertEqual(daily_lock.look("discord-7").tries, (), "nothing is tried before they say so")
+
+    async def test_one_sigil_pressed_twice_at_once_is_picked_once(self):
+        await self.lock()
+        button = self.pressable("Bell")
+        await asyncio.gather(self.press(button), self.press(button))
+        self.assertEqual(self.says()[2], "🔔 ▫️ ▫️ ▫️")
+
+    async def test_refused_as_a_card_it_is_still_theirs_alone(self):
+        self.refuses += [None, _no()]
+        with self.assertLogs("discord_cards", "WARNING"):
+            await self.lock()
+        self.assertIn("**🗝️ The day's lock**", self.screen[-1]["says"])
+        await self.press(self.pressable("Bell"))
+        self.assertEqual(self.requests[-1], "POST t")
+        self.assertTrue(self.screen[-1]["alone"])
 
     async def test_a_try_and_the_one_that_opens_it(self):
         await self.lock()

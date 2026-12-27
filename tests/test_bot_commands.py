@@ -282,7 +282,7 @@ class TestWhatIsTypedArrivesWhole(unittest.IsolatedAsyncioTestCase):
     @_paints
     async def test_lore_and_gen(self):
         cog = _make_cog()
-        with unittest.mock.patch("document_engine.look_up", return_value=Found("found")) as asked:
+        with unittest.mock.patch("bot_commands.document_engine.look_up", return_value=Found("found")) as asked:
             await cog.lore_slash.callback(cog, _fake_interaction("someone"), query=self.LINES)
         asked.assert_called_once_with(self.LINES)
         with unittest.mock.patch("bot_commands._render_image", return_value=__file__) as drawn:
@@ -686,7 +686,7 @@ class TestBlockingWorkIsOffloaded(unittest.IsolatedAsyncioTestCase):
 
         cog = _make_cog()
         interaction = _fake_interaction("someone")
-        with unittest.mock.patch("document_engine.look_up", fake_query):
+        with unittest.mock.patch("bot_commands.document_engine.look_up", fake_query):
             await cog.lore_slash.callback(cog, interaction, query="what?")
         self.assertNotEqual(seen["thread"], loop_thread)
         interaction.said.assert_awaited_once_with("the answer", ephemeral=False)
@@ -1162,7 +1162,7 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
         cog = _make_cog()
         interaction = _fake_interaction("someone")
         with unittest.mock.patch(
-                "document_engine.look_up", return_value=Found("word " * 900)):
+                "bot_commands.document_engine.look_up", return_value=Found("word " * 900)):
             await cog.lore_slash.callback(cog, interaction, query="q")
         self.assertGreater(interaction.said.await_count, 1)
         interaction.channel.send.assert_not_awaited()
@@ -1172,7 +1172,7 @@ class TestEmbedsAndBounds(unittest.IsolatedAsyncioTestCase):
         cog = _make_cog()
         interaction = _fake_interaction("someone")
         with unittest.mock.patch(
-                "document_engine.look_up", return_value=Found("word " * 900)):
+                "bot_commands.document_engine.look_up", return_value=Found("word " * 900)):
             await cog.lore_slash.callback(cog, interaction, query="q")
         first = interaction.said.await_args_list[0].args[0]
         self.assertNotIn("The answer was over", first)
@@ -1235,7 +1235,7 @@ class TestTheDocumentsAreTheOwners(unittest.IsolatedAsyncioTestCase):
             interaction.guild_id = None
         with patch.object(fritz_utils, "ROOT_USER", FAKE_IDENTITY if owner else "discord-1"), \
                 patch.object(fritz_utils, "DOCUMENTS_SHARED", shared), \
-                patch("document_engine.look_up", return_value=Found("the will")) as asked:
+                patch("bot_commands.document_engine.look_up", return_value=Found("the will")) as asked:
             cog = _make_cog()
             await cog.lore_slash.callback(cog, interaction, query="q")
         return asked.called, interaction
@@ -1271,7 +1271,7 @@ class TestDeferredCommandsAlwaysAnswer(unittest.IsolatedAsyncioTestCase):
     async def test_lore_with_an_empty_result_still_sends_something(self):
         cog = _make_cog()
         interaction = _fake_interaction("someone")
-        with unittest.mock.patch("document_engine.look_up", lambda q: Found("")):
+        with unittest.mock.patch("bot_commands.document_engine.look_up", lambda q: Found("")):
             await cog.lore_slash.callback(cog, interaction, query="anything")
         interaction.said.assert_awaited_once()
         sent = interaction.said.await_args.args[0]

@@ -226,14 +226,14 @@ def _him() -> bytes:
     return out.getvalue()
 
 
-def about(version: str, thinks: str, quick: str, up_for: str) -> Card:
-    """Not on the event loop: his picture is made smaller."""
+def about(version: str, thinks: str, quick: str, up_for: str, *, gw2: bool) -> Card:
+    """`gw2`: whether he shows anything of ArenaNet's. Not on the event loop: his picture is made smaller."""
     return Card("fritz", f"Mister Fritz {version}", tuple(filter(None, (
         f"_An AI butler of impeccable bearing and barely-concealed weariness._\n[His code]({HOME})",
         f"**Thinks with** `{thinks}`\n**Does quick things with** `{quick}`\n**Up for** {up_for}",
         "What was said, what I remember of you and your reminders live on this host and nowhere else. "
         "So do the documents I am given.",
-        f"-# {ARENANET}" if fritz_utils.GW2_ENABLED else ""))),
+        f"-# {ARENANET}" if gw2 else ""))),
         picture=Picture("fritz.png", _him(), "His ringed bow tie, with his six marks round it", beside=True))
 
 
