@@ -6,6 +6,7 @@ import tempfile
 import threading
 from contextlib import contextmanager
 
+import numpy as np
 from pydub import AudioSegment
 from pydub.silence import detect_nonsilent
 
@@ -42,6 +43,9 @@ _RATE = 16000             # what Whisper listens to, in samples a second
 _TARGET_DBFS = -20.0      # normalise clips to this loudness level
 _SILENCE_THRESH_OFFSET = -16  # dB below clip dBFS → silence threshold
 _MIN_SILENCE_MS = 100     # runs of silence shorter than this are kept
+# Whisper's own is four, whatever the processor has. About half of its cores,
+# as two of them may be one core's; past eight there is little more to gain.
+_THREADS = min(8, max(4, (os.cpu_count() or 4) // 2))
 
 
 def _let_go() -> None:
@@ -56,6 +60,44 @@ def _let_go() -> None:
 
 
 _quiet = QuietSpell(_hearing, _let_go)
+
+
+def _listen_once(model) -> None:
+    """Have `model` listen to a clip's first half minute once, and not twice.
+    With no language set, faster-whisper has Whisper's encoder hear it to tell
+    which it is, throws away what came of that, and has it hear the same again
+    for the words: half the wait of a short line. Here the first is kept for
+    the second. Each clip is heard on one thread, so each thread keeps its
+    own; and it is used only for the very same sound, so if faster-whisper
+    comes to do it otherwise, it is as if this weren't here."""
+    if not hasattr(model, "detect_language"):
+        return                              # before faster-whisper 1.1, which did it otherwise
+    detect, encode = model.detect_language, model.encode
+    kept = threading.local()
+
+    def detect_language(audio=None, features=None, **how):
+        if features is None:
+            return detect(audio=audio, **how)
+        if features.shape[-1] < 2:
+            return "en", 0.0, []            # no speech was found: no words to come, in any language
+        kept.asked, kept.first = True, None
+        try:
+            # Without the last frame, a hundredth of a second of the silence
+            # put after the clip, which is left out for the words too.
+            return detect(features=features[..., :-1], **how)
+        finally:
+            kept.asked = False
+
+    def encode_once(features):
+        first, kept.first = getattr(kept, "first", None), None
+        if first is not None and np.array_equal(first[0], features):
+            return first[1]
+        heard = encode(features)
+        if getattr(kept, "asked", False):
+            kept.first = (features, heard)
+        return heard
+
+    model.detect_language, model.encode = detect_language, encode_once
 
 
 def _get_model():
@@ -78,7 +120,10 @@ def _get_model():
             WHISPER_MODEL,
             device=WHISPER_DEVICE,
             compute_type=WHISPER_COMPUTE_TYPE,
+            # 0 is as OMP_NUM_THREADS says, where somebody has set it.
+            cpu_threads=0 if os.environ.get("OMP_NUM_THREADS") else _THREADS,
         )
+        _listen_once(_whisper_model)
         logger.info("faster-whisper model loaded")
     return _whisper_model
 

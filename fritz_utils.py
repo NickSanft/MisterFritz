@@ -1552,8 +1552,7 @@ WHISPER_VAD_FILTER: bool = os.environ.get("WHISPER_VAD_FILTER", "true").lower() 
 # Silero hears no speech in is passed over before Whisper decodes it.
 # Without it, a held push-to-talk clip of a quiet room took about 15 s on
 # the CPU, Whisper hunting for words in the noise stt normalises up; with
-# it, such a clip comes back empty without being decoded (with
-# WHISPER_LANGUAGE blank, one encoder pass still guesses its language). A
+# it, such a clip comes back empty without being listened to at all. A
 # voice in another room is still speech to it. "false": Whisper decodes
 # every clip, as before (its silent ends still trimmed). If the filter can't
 # load (it needs onnxruntime), stt warns once and hears clips without it.

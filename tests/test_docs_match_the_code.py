@@ -33,6 +33,7 @@ NOT_SETTINGS = {
     "COMMIT": "likewise",
     "ROLLBACK": "likewise",
     "OPENBLAS_NUM_THREADS": "numpy's, set to 1 as he starts, unless the PC has it already",
+    "OMP_NUM_THREADS": "OpenMP's: where the PC has it, his hearing's threads are as it says",
     "PATH": "the OS variable the exec scrub always forces through, not a knob",
     "APPDATA": "Windows' own folder for programs' settings: GOOGLE_MCP_CREDENTIALS_DIR's default is in it",
     "LOCALAPPDATA": "the OS per-user folder, not a knob: secret_box keeps the Guild Wars 2 secret in it",

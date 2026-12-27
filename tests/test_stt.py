@@ -14,6 +14,8 @@ import types
 import unittest
 from unittest.mock import MagicMock, patch
 
+import numpy as np
+
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -274,6 +276,28 @@ class TestTranscribe(unittest.TestCase):
             stt.transcribe("c.ogg")
 
         MockWhisperModel.assert_called_once()
+
+    def test_the_one_loaded_listens_once(self):
+        import stt
+        stub, model, _ = _make_faster_whisper_stub("hi")
+        with patch.object(stt, "_listen_once") as once:
+            self._heard_each(stub, "a.ogg", "b.ogg")
+        once.assert_called_once_with(model)
+
+    def test_it_has_more_of_a_processor_that_has_more(self):
+        import importlib
+
+        import stt
+        self.addCleanup(importlib.reload, stt)
+        for cores, threads in ((24, 8), (16, 8), (12, 6), (8, 4), (4, 4), (2, 4), (None, 4)):
+            with patch("os.cpu_count", return_value=cores):
+                importlib.reload(stt)
+            for theirs, given in (("", threads), ("3", 0)):
+                with self.subTest(cores=cores, theirs=theirs), patch.dict(os.environ, {"OMP_NUM_THREADS": theirs}):
+                    stub, _, made = _make_faster_whisper_stub("hi")
+                    stt._whisper_model = None
+                    self._heard_each(stub, "a.ogg")
+                    self.assertEqual(made.call_args.kwargs["cpu_threads"], given)
 
     def _heard_each(self, stub, *paths):
         import stt
@@ -672,6 +696,126 @@ class TestHowLongAClipIs(unittest.TestCase):
                 clip.writeframes(b"\0\0" * 24000)
             self.assertEqual(stt.length_s(path), 1.5)
             self.assertIsNone(stt.length_s(os.path.join(folder, "none.wav")))
+
+
+class TestListeningOnce(unittest.TestCase):
+    """faster-whisper ran Whisper's encoder over a clip twice, once to tell
+    the language: half the wait of each line spoken to him."""
+
+    class Whisper:
+        """As faster-whisper's: it asks for the language with all of a clip's
+        frames, and then for the words without the last."""
+
+        def __init__(self):
+            self.heard = []
+
+        def encode(self, features):
+            self.heard.append(features.copy())
+            return f"{len(self.heard)}: {features.sum()}"
+
+        def detect_language(self, audio=None, features=None, segments=1):
+            if features is None:
+                return "of the sound itself"
+            return self.encode(self.fit(features)), segments
+
+        @staticmethod
+        def fit(features):
+            return np.pad(features, ((0, 0), (0, 10 - features.shape[-1])))[:, :10] if features.shape[-1] < 10 else features[:, :10]
+
+        def transcribe(self, features):
+            language = self.detect_language(features=features, segments=1)
+            return language, [self.encode(self.fit(features[:, :-1][:, at:at + 10])) for at in range(0, features.shape[-1] - 1, 10)]
+
+    def setUp(self):
+        import stt
+        self.model = self.Whisper()
+        stt._listen_once(self.model)
+
+    def test_a_clip_is_listened_to_once(self):
+        for frames, times in ((7, 1), (10, 1), (11, 1), (12, 2), (25, 3)):
+            with self.subTest(frames=frames):
+                clip = np.random.default_rng(frames).random((4, frames))
+                self.model.heard.clear()
+                (language, segments), words = self.model.transcribe(clip)
+                self.assertEqual((len(self.model.heard), len(words), segments), (times, times, 1))
+                self.assertEqual(language, words[0], "the first half minute's, for both")
+                # And what it hears for the words is what it always was.
+                plain = self.Whisper()
+                plain.transcribe(clip)
+                for ours, theirs in zip(self.model.heard, plain.heard[1:], strict=True):
+                    np.testing.assert_array_equal(ours, theirs)
+
+    def test_other_sound_is_listened_to(self):
+        clip, other = np.ones((4, 5)), np.full((4, 10), 2.0)
+        self.model.detect_language(features=clip)
+        self.assertEqual(self.model.encode(other), "2: 80.0")
+        # Nor is one kept past the first that follows it, nor one that wasn't
+        # heard for its language.
+        self.model.encode(self.Whisper.fit(clip[:, :-1]))
+        self.model.encode(self.Whisper.fit(clip[:, :-1]))
+        self.assertEqual(len(self.model.heard), 4)
+
+    def test_each_of_two_clips_has_its_own(self):
+        both, heard = threading.Barrier(2, timeout=10), {}
+
+        def hear(n):
+            clip = np.full((4, 5), float(n))
+            self.model.detect_language(features=clip)
+            both.wait()
+            heard[n] = self.model.encode(self.Whisper.fit(clip[:, :-1])).split(": ")[1]
+
+        clips = [threading.Thread(target=hear, args=(n,)) for n in (1, 2)]
+        for clip in clips:
+            clip.start()
+        for clip in clips:
+            clip.join(10)
+        self.assertEqual((heard, len(self.model.heard)), ({1: "16.0", 2: "32.0"}, 2))
+
+    def test_silence_has_no_language(self):
+        """The filter leaves one frame of a clip with no speech in it."""
+        self.assertEqual(self.model.detect_language(features=np.zeros((4, 1))), ("en", 0.0, []))
+        self.assertEqual(self.model.heard, [])
+
+    def test_one_that_never_listened_twice_is_left_alone(self):
+        import stt
+        older = types.SimpleNamespace(encode=len)
+        stt._listen_once(older)
+        self.assertIs(older.encode, len)
+
+    def test_the_sound_itself_is_left_to_faster_whisper(self):
+        self.assertEqual(self.model.detect_language(audio=np.zeros(5)), "of the sound itself")
+
+    @unittest.skipUnless(importlib.util.find_spec("faster_whisper"), "needs faster-whisper")
+    def test_faster_whisper_still_does_it_so(self):
+        """Its own code, with only Whisper's encoder and decoder stood in for:
+        a version that does it otherwise is heard twice again, and says so here."""
+        import stt
+        from faster_whisper import WhisperModel
+        from faster_whisper.feature_extractor import FeatureExtractor
+
+        model = object.__new__(WhisperModel)
+        model.feature_extractor, model.logger = FeatureExtractor(), MagicMock()
+        model.model = MagicMock(is_multilingual=True)
+        model.model.detect_language.return_value = [[("<|en|>", 0.9)]]
+        model.frames_per_second = 100
+        model.max_length, model.num_samples_per_token, model.time_precision = 448, 320, 0.02
+        model.tokens_per_second, model.input_stride = 50, 2
+        model.hf_tokenizer = MagicMock(token_to_id=lambda token: 1)
+        model.hf_tokenizer.encode.return_value.ids = [1]
+        heard = []
+        model.encode = lambda features: heard.append(features) or object()
+        stt._listen_once(model)
+        words = []
+
+        def decode(encoded, *_):
+            words.append(encoded)
+            raise EOFError              # what comes after is Whisper's
+
+        model.generate_with_fallback = decode
+        segments, info = model.transcribe(np.random.default_rng(1).normal(0, 0.1, 48_000).astype(np.float32))
+        with self.assertRaises(EOFError):
+            list(segments)
+        self.assertEqual((info.language, len(heard), len(words)), ("en", 1, 1))
 
 
 if __name__ == "__main__":

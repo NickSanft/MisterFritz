@@ -581,7 +581,7 @@ A voice note sent to him is answered in writing, and then with the same words as
 | `WHISPER_MODEL` | `small` | `tiny` / `base` / `small` / `medium` / `large-v2` / `large-v3`. |
 | `WHISPER_DEVICE` | `cpu` | Set `cuda` if a GPU is available. |
 | `WHISPER_COMPUTE_TYPE` | `int8` | `int8` (fastest CPU), `float16` (best GPU), `float32` (accurate CPU). |
-| `WHISPER_LANGUAGE` | — | Force a language (e.g. `en`) to skip auto-detection. Blank auto-detects. |
+| `WHISPER_LANGUAGE` | — | Force a language (e.g. `en`), so that a short line is never taken for another. Blank auto-detects, which takes hardly any longer. |
 | `WHISPER_BEAM_SIZE` | `5` | Higher is more accurate and slower. |
 | `WHISPER_INITIAL_PROMPT` | see `.env.example` | Seeds transcription with context, which helps with proper nouns and domain vocabulary. |
 | `WHISPER_VAD_FILTER` | `true` | Voice activity detection: what holds no speech is passed over before Whisper decodes it, so a clip of a quiet room comes back quickly. `false` has Whisper decode every clip. |
