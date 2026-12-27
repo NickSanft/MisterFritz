@@ -391,6 +391,9 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         look = patch.object(main_discord.discord_servers, "look", AsyncMock())
         self.looked = look.start()
         self.addCleanup(look.stop)
+        seals = patch.object(main_discord.discord_seals, "put_up", MagicMock())
+        self.put_up = seals.start()
+        self.addCleanup(seals.stop)
         # His own asks the Ollama of whoever runs the tests.
         status = patch.object(main_discord.discord_status, "LINE", MagicMock())
         self.status = status.start()
@@ -419,6 +422,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         self.looked.assert_awaited_once_with(self.client)
         # The answers he was in the middle of as he was last stopped.
         self.tidied.assert_awaited_once_with(self.client)
+        self.put_up.assert_called_once_with(self.client)
 
 
 class TestTheGuildWars2Cog(OnReadyCase):

@@ -27,6 +27,7 @@ import discord_turns
 import discord_voice
 from discord_answers import linked, say
 from discord_colours import VIOLET
+from discord_seals import mark
 import file_tools
 import fritz_utils
 from fritz_utils import (
@@ -1101,7 +1102,7 @@ _PRESETS = (
 )
 
 
-_NOT_HERE = ("❌ I may not write in this channel, sir, so nothing I was to say here would arrive. No schedule was made. "
+_NOT_HERE = ("{seal} I may not write in this channel, sir, so nothing I was to say here would arrive. No schedule was made. "
              "Use `/schedule add` in a channel I may write in, or in a private message to me.")
 
 
@@ -1278,7 +1279,7 @@ class FritzCommands(commands.Cog):
             return
         if interaction.guild_id is not None and not scheduler.may_write_there(interaction):
             # Each would be written here, as a message like any other.
-            await interaction.response.send_message(_NOT_HERE, ephemeral=True)
+            await interaction.response.send_message(_NOT_HERE.format(seal=mark("refused")), ephemeral=True)
             return
         try:
             schedule_id = self.schedule_manager.add_schedule(
@@ -1293,16 +1294,16 @@ class FritzCommands(commands.Cog):
             made = {"id": schedule_id, "schedule": scheduler.read_every(every), "timezone": fritz_utils.SCHEDULE_TIMEZONE}
             coming = _next_line(self.schedule_manager, made)
             await interaction.response.send_message(
-                f"✅ Schedule `{schedule_id}` created.\n"
+                f"{mark('done')} Schedule `{schedule_id}` created.\n"
                 f"**When:** {schedule_when(made)}\n"
                 + (f"{coming}\n" if coming else "")
                 + f"**Prompt:** {_echo(prompt)}",
                 ephemeral=True,
             )
         except scheduler.TooManySchedules as e:
-            await interaction.response.send_message(f"❌ {linked(str(e))}", ephemeral=True)
+            await interaction.response.send_message(f"{mark('refused')} {linked(str(e))}", ephemeral=True)
         except ValueError as e:             # says back what they typed
-            await interaction.response.send_message(f"❌ {e}", ephemeral=True)
+            await interaction.response.send_message(f"{mark('refused')} {e}", ephemeral=True)
         except Exception as e:
             await _reply_error(interaction, "discord_commands.schedule_add", e)
 
@@ -1372,14 +1373,14 @@ class FritzCommands(commands.Cog):
             removed = self.schedule_manager.remove_schedule(schedule_id, whose.get(schedule_id, me))
             if removed:
                 await interaction.response.send_message(
-                    f"✅ Schedule `{schedule_id}` removed.", ephemeral=True
+                    f"{mark('done')} Schedule `{schedule_id}` removed.", ephemeral=True
                 )
             else:
                 await interaction.response.send_message(
-                    f"❌ No schedule found with ID `{schedule_id}`.", ephemeral=True
+                    f"{mark('refused')} No schedule found with ID `{schedule_id}`.", ephemeral=True
                 )
         except PermissionError as e:
-            await interaction.response.send_message(f"❌ {e}", ephemeral=True)
+            await interaction.response.send_message(f"{mark('refused')} {e}", ephemeral=True)
         except Exception as e:
             await _reply_error(interaction, "discord_commands.schedule_remove", e)
 
@@ -1462,7 +1463,7 @@ class FritzCommands(commands.Cog):
         METRICS.increment("discord_commands.forget.memories")
         await self._forget_one(
             interaction, "memories", privacy.forget_memories,
-            report=lambda count: f"✅ Removed {count} memory entry(ies).",
+            report=lambda count: f"{mark('done')} Removed {count} memory entry(ies).",
         )
 
     @forget.command(name="conversation", description="Reset your conversation thread — next message starts fresh")
@@ -1471,7 +1472,7 @@ class FritzCommands(commands.Cog):
         await self._forget_one(
             interaction, "conversation", privacy.forget_conversation,
             report=lambda count: (
-                f"✅ Cleared {count} checkpoint row(s). Your next message "
+                f"{mark('done')} Cleared {count} checkpoint row(s). Your next message "
                 "starts a fresh thread."),
         )
 
@@ -1481,7 +1482,7 @@ class FritzCommands(commands.Cog):
         await self._forget_one(
             interaction, "schedules", privacy.forget_schedules,
             self.schedule_manager,
-            report=lambda count: f"✅ Cancelled {count} schedule(s).",
+            report=lambda count: f"{mark('done')} Cancelled {count} schedule(s).",
         )
 
     @forget.command(
@@ -1550,7 +1551,7 @@ class FritzCommands(commands.Cog):
             # An export that silently omits a section is worse than a partial
             # one: somebody checking what is held about them would read the
             # absence as an answer.
-            note += ("\n\n⚠️ Incomplete: I could not read "
+            note += (f"\n\n{mark('caution')} Incomplete: I could not read "
                      f"{', '.join(sorted(data['failed']))}. What is there is "
                      "complete; that part is missing, not empty.")
         await say(interaction, note, file=attachment, ephemeral=True)
@@ -2001,9 +2002,9 @@ class FritzCommands(commands.Cog):
         can = ("In your conversations I can now list, read, write, change and search files there"
                f"{', and run programs' if runs else ''}. ")
         if _shown_paths(interaction):
-            said = f"✅ Workspace ready at `{path}`, on the PC I run on. {can}What you put in that folder, I can reach."
+            said = f"{mark('done')} Workspace ready at `{path}`, on the PC I run on. {can}What you put in that folder, I can reach."
         else:
-            said = (f"✅ Your workspace is ready: {_SOMEWHERE_HERE}. {can}To put one there, ask me to write it, "
+            said = (f"{mark('done')} Your workspace is ready: {_SOMEWHERE_HERE}. {can}To put one there, ask me to write it, "
                     "or attach a short text file and ask me to keep it there.")
         await interaction.response.send_message(said, ephemeral=True)
 
@@ -2014,7 +2015,7 @@ class FritzCommands(commands.Cog):
         removed = workspace_store.remove(author)
         if removed:
             await interaction.response.send_message(
-                "✅ Workspace disabled. Your files were not deleted — re-enable any time.",
+                f"{mark('done')} Workspace disabled. Your files were not deleted — re-enable any time.",
                 ephemeral=True,
             )
         else:
@@ -2040,7 +2041,7 @@ class FritzCommands(commands.Cog):
             return
         workspace_store.set_path(author, expanded)
         await interaction.response.send_message(
-            f"✅ Workspace set to `{expanded}`. File tools active in conversations.",
+            f"{mark('done')} Workspace set to `{expanded}`. File tools active in conversations.",
             ephemeral=True,
         )
 

@@ -233,6 +233,7 @@ py-modules = [
     "discord_polls",
     "discord_reading",
     "discord_reminders",
+    "discord_seals",
     "discord_servers",
     "discord_status",
     "discord_answers",

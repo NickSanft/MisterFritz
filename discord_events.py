@@ -20,6 +20,7 @@ import discord_here
 import fritz_utils
 from discord_answers import say
 from discord_colours import VIOLET
+from discord_seals import dressed
 from observability import METRICS
 from scheduler import next_time, stamp
 
@@ -179,7 +180,7 @@ class Here(discord_here.Here):
             shows.add_field(name="Until", value=discord.utils.format_dt(ends, "F"), inline=False)
         shows.add_field(name=_WHERE, value=channel.mention if channel else _marked(where or SOMEWHERE), inline=False)
         in_reply = {"reference": self._asked.to_reference(fail_if_not_exists=False)} if may.read_message_history else {}
-        await self._channel.send(SHALL_I, embed=shows, view=_under(
+        await self._channel.send(dressed(SHALL_I), embed=shows, view=_under(
             MakeButton(asker.id, int(starts.timestamp()), int(ends.timestamp()) if ends else 0, channel.id if channel else 0),
             NeverMindButton(asker.id)), **in_reply)
         return PROPOSED.format(starts=stamp(starts))
@@ -253,7 +254,7 @@ class MakeButton(_Button, discord.ui.DynamicItem[discord.ui.Button],
             await say(interaction, event, ephemeral=True)
             return
         METRICS.increment("discord_events")
-        made = MADE.format(url=event.url) + (START_IT if self.channel else "")
+        made = dressed(MADE.format(url=event.url)) + (START_IT if self.channel else "")
         under = _under(*([StartButton(self.asker, event.id)] if self.channel else []), CallOffButton(self.asker, event.id))
         try:
             await interaction.edit_original_response(content=made, view=under)
@@ -361,7 +362,8 @@ class StartButton(_OnOneMade, discord.ui.DynamicItem[discord.ui.Button],
             await interaction.edit_original_response(content=OVER, view=None)
             said = GONE_ALREADY
         else:
-            await interaction.edit_original_response(content=BEGUN.format(url=event.url), view=_under(CallOffButton(self.asker, self.event)))
+            await interaction.edit_original_response(content=dressed(BEGUN.format(url=event.url)),
+                                                          view=_under(CallOffButton(self.asker, self.event)))
         if said:
             await say(interaction, said, ephemeral=True)
 

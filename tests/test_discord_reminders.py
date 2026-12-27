@@ -138,7 +138,7 @@ class TestAPress(ReminderCase):
     async def test_done(self):
         await self.comes()
         await self.press("Done")
-        self.assertEqual((self.says(), self.there[REMINDER]["components"]), (f"-# Done: {WORDS}", []))
+        self.assertEqual((self.says(), self.there[REMINDER]["components"]), (f"-# ✅ Done: {WORDS}", []))
         self.assertEqual((self.kept(), self.told), ([], []))
 
     async def test_later(self):
@@ -151,7 +151,7 @@ class TestAPress(ReminderCase):
                 self.assertLess(abs(self.due() - datetime.now(timezone.utc) - timedelta(minutes=minutes)), timedelta(seconds=20))
                 [row] = self.kept()
                 self.assertEqual((row["user_id"], row["channel_id"], row["prompt"], row["ping"]), (f"discord-{ANN}", CHANNEL, WORDS, ANN))
-                self.assertEqual(self.says(), f"-# Put off until <t:{int(self.due().timestamp())}:f>: {WORDS}")
+                self.assertEqual(self.says(), f"-# 🔔 Put off until <t:{int(self.due().timestamp())}:f>: {WORDS}")
                 self.assertEqual(self.there[REMINDER]["components"], [])
                 job = self.manager.scheduler.add_job.call_args
                 self.assertEqual(job.args[0], self.manager._say)
@@ -182,7 +182,7 @@ class TestAPress(ReminderCase):
         await self.press("In an hour", "In an hour", "In 10 minutes", "Done")
         self.assertEqual(len(self.kept()), 1)
         self.assertLess(abs(self.due() - datetime.now(timezone.utc) - timedelta(hours=1)), timedelta(seconds=20))
-        self.assertTrue(self.says().startswith("-# Put off until "))
+        self.assertTrue(self.says().startswith("-# 🔔 Put off until "))
 
     async def test_a_press_discord_never_heard_the_answer_to(self):
         """It is set all the same; the next press says so, and sets no other."""
@@ -194,7 +194,7 @@ class TestAPress(ReminderCase):
         self.assertEqual((len(self.kept()), self.there[REMINDER]), (1, before))
         await self.press("Done")
         self.assertEqual(len(self.kept()), 1)
-        self.assertTrue(self.says().startswith("-# Put off until "))
+        self.assertTrue(self.says().startswith("-# 🔔 Put off until "))
 
     async def test_one_that_comes_too_late_for_discord_does_nothing(self):
         """They are told there that it failed. It was put off all the same,
@@ -206,7 +206,7 @@ class TestAPress(ReminderCase):
             await self.press("In an hour")
         self.assertEqual((self.kept(), self.says()), ([], f"<@{ANN}> {WORDS}"))
         await self.press("Done")
-        self.assertEqual((self.kept(), self.says()), ([], f"-# Done: {WORDS}"))
+        self.assertEqual((self.kept(), self.says()), ([], f"-# ✅ Done: {WORDS}"))
 
     async def test_a_busy_fritz_db_holds_nobody_else_up(self):
         await self.comes()
@@ -232,7 +232,7 @@ class TestAPress(ReminderCase):
         await self.press("In an hour")
         self.assertEqual(discord_reminders._answered, {REMINDER: None})
         await self.press("Done", message={**self.there[REMINDER], "content": WORDS, "components": self.before})
-        self.assertTrue(self.says().startswith("-# Put off until "), "a press that was on its way")
+        self.assertTrue(self.says().startswith("-# 🔔 Put off until "), "a press that was on its way")
         with patch.object(discord_reminders, "_MOST_ANSWERED", 2):
             discord_reminders._answered.update({1: None, 2: None})
             del discord_reminders._answered[REMINDER]
@@ -285,7 +285,7 @@ class TestTomorrowAtNine(ReminderCase):
         expected = scheduler.at_nine(datetime.now(timezone.utc))
         await self.press("Tomorrow at 9")
         self.assertEqual(self.due(), expected)
-        self.assertEqual(self.says(), f"-# Put off until <t:{int(expected.timestamp())}:f>: {WORDS}")
+        self.assertEqual(self.says(), f"-# 🔔 Put off until <t:{int(expected.timestamp())}:f>: {WORDS}")
 
 
 class TestItsWords(ReminderCase):

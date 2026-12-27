@@ -20,14 +20,17 @@ import fritz_utils
 import scheduler
 from bot_adapters import run_blocking
 from discord_answers import say
+from discord_seals import mark
 from observability import METRICS
 
 logger = logging.getLogger(__name__)
 
 NOT_YOURS = "That reminder is somebody else's to answer."
 NOT_KEPT = "I couldn't put that off just now, I'm afraid. It is as it was: do try again."
-DONE = "-# Done: {words}"
-PUT_OFF = "-# Put off until {when}: {words}"
+# With a seal each: the reminder itself has none, since a phone's notification
+# has only the name of one (":bell:").
+DONE = "-# {seal} Done: {words}"
+PUT_OFF = "-# {seal} Put off until {when}: {words}"
 # Of its words, in that line.
 _MOST_SHOWN = 200
 
@@ -108,12 +111,12 @@ class ReminderButton(discord.ui.DynamicItem[discord.ui.Button],
         again = _ANSWERS[self.answer][1]
         METRICS.increment(f"discord_reminders.{self.answer}")
         if again is None:
-            return DONE.format(words=line)
+            return DONE.format(seal=mark("done"), words=line)
         at = again(datetime.now(timezone.utc))
         # As his tool keeps one: under whom they are linked to.
         who = fritz_utils.resolve_identity(fritz_utils.canonical_user_id("discord", self.asker))
         _keeper().schedule_once(channel_id, who, at, words, mention=self.asker)
-        return PUT_OFF.format(when=discord.utils.format_dt(at, "f"), words=line)
+        return PUT_OFF.format(seal=mark("bell"), when=discord.utils.format_dt(at, "f"), words=line)
 
 
 def under(asker: int) -> discord.ui.View:

@@ -20,6 +20,7 @@ import time
 
 import discord
 
+import discord_seals
 import fritz_utils
 from bot_adapters import FENCE, only_spoken_of
 from observability import METRICS
@@ -153,11 +154,15 @@ def beneath(said: str, why: str) -> str:
 
 def _says_what_he_does(line: str) -> bool:
     """Whether a line is one of those that stand above an answer while he
-    writes it (main_discord.THINKING, mister_fritz.TOOL_NOTICES)."""
+    writes it (main_discord.THINKING, mister_fritz.TOOL_NOTICES), with his
+    seal or with the stock emoji in its place."""
     import google_mcp
     from mister_fritz import TOOL_NOTICES
-    return (line.startswith("✍️ *") or line == STOPPING or line in TOOL_NOTICES.values()
-            or line in {said for _, said, _ in google_mcp.NOTICES} or line == google_mcp.ANY_NOTICE[0])
+    seal, said = discord_seals.split(line)
+    if seal == "fritz":
+        return said.startswith("*")
+    notices = STOPPING, *TOOL_NOTICES.values(), *(notice for _, notice, _ in google_mcp.NOTICES), google_mcp.ANY_NOTICE[0]
+    return (seal, said) in map(discord_seals.split, notices)
 
 
 def left_at(content: str) -> str:
@@ -268,7 +273,8 @@ class StopButton(discord.ui.DynamicItem[discord.ui.Button], template=r"fritz:sto
 
     def __init__(self, asker: int) -> None:
         self.asker = asker
-        super().__init__(discord.ui.Button(label="Stop", emoji="⏹️", custom_id=f"fritz:stop:{asker}"))
+        super().__init__(discord.ui.Button(
+            label="Stop", emoji=discord_seals.on_button("halt", "⏹️"), custom_id=f"fritz:stop:{asker}"))
 
     @classmethod
     async def from_custom_id(cls, interaction, item, match, /):

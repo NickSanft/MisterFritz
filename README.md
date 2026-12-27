@@ -109,6 +109,8 @@ If it is he who is stopped, or started again, every answer he is writing ends th
 
 His status says whether he can answer: *At your service*, *Attending to a request* while he answers somebody on Discord, *Waking up* while his models load, and *Indisposed* when Ollama can't be reached. Everybody who shares a server with him sees the same one, and it names nobody. On a full moon, a solstice or an equinox he has other words for being at your service, for the 24 hours round its exact moment: the same everywhere, so it doesn't tell anybody where he runs.
 
+What he does and how it went have seals of his own there in place of stock emoji: a book while he consults the library, a square on *Stop*, a tick or a cross on what a command came to. As he first connects he puts these 24 up among his application's own emoji, where no server has to allow them, and he looks at each start whether one is missing or was drawn anew. Until one is there, the stock emoji it replaces stands. They are drawn by `art/build.py`, as his icons are, and are in `discord_art/`.
+
 A relayed DM also carries **Apps → Block this sender** and `[Reply]` / `[Not now]` / `[Block sender]` buttons, so a recipient never has to learn a command to answer it or to stop it.
 
 ---
@@ -236,7 +238,7 @@ He hears a voice note without it too, with faster-whisper's own decoder, and nee
 - **macOS/Linux**: `brew install ffmpeg` or `apt-get install -y ffmpeg`
 
 ### 4. A Discord bot (to have him on Discord)
-On [Discord's developer page](https://discord.com/developers/applications) press *New Application* and give it the name he should have. Under *Bot*, press *Reset Token* and copy what it shows: that is `DISCORD_BOT_TOKEN`. He needs none of the *Privileged Gateway Intents*, and with *Public Bot* off only you can add him to a server.
+On [Discord's developer page](https://discord.com/developers/applications) press *New Application* and give it the name he should have. Under *Bot*, press *Reset Token* and copy what it shows: that is `DISCORD_BOT_TOKEN`. He needs none of the *Privileged Gateway Intents*, and with *Public Bot* off only you can add him to a server. For his picture, press the icon at the top of *Bot* and choose [`discord_art/avatar.png`](discord_art/avatar.png); he never changes it himself.
 
 Then ask him into your server, with your application's ID in this address:
 ```

@@ -101,7 +101,7 @@ SETUPTOOLS = ("setuptools==80.9.0 "
               "--hash=sha256:062d34222ad13e0cc312a4c02d73f059e86a4acbfbdea8f8f76b28c99f306922")
 
 # What he reads beside his code.
-FOLDERS = ("admin_static", "admin_templates", "gw2_data", "skills")
+FOLDERS = ("admin_static", "admin_templates", "discord_art", "gw2_data", "skills")
 
 # What is no use to him: what builds and installs packages, the programs pip
 # writes (they name the folder they were built in), windows drawn with Tk,

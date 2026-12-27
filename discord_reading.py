@@ -22,6 +22,7 @@ import discord
 
 import discord_events
 import discord_polls
+import discord_seals
 import discord_turns
 import fritz_utils
 import relay_format
@@ -347,7 +348,7 @@ def _written(message) -> str:
             said.append(discord_events.unmarked(shown) if discord_events.is_one(embed) else shown)
     if getattr(message, "poll", None):      # which none that is forwarded has
         said.append(discord_polls.in_words(message.poll))
-    return unstamped("\n".join(filter(None, said)))
+    return unstamped(discord_seals.named("\n".join(filter(None, said))))
 
 
 async def _read_quoted(message, whose: str, nothing: str, got: Reading, room: _Room, user_id: str, listen) -> str:
@@ -386,7 +387,7 @@ async def read(got: Reading, ctx, forwarded: list, me, user_id: str, listen) -> 
     make out."""
     room = _Room(got)
     # His name alone is no word to him, where something came with it.
-    typed = ctx.clean_content if _MENTION.sub("", ctx.content).strip() else ""
+    typed = discord_seals.named(ctx.clean_content) if _MENTION.sub("", ctx.content).strip() else ""
     part = _Part("\n\n".join(filter(None, (typed, discord_polls.in_words(ctx.poll) if ctx.poll else ""))))
     part.stickers = [_name(sticker.name) for sticker in ctx.stickers]
     await _read_attachments(ctx.attachments, part, got, room, user_id, listen)
@@ -464,7 +465,7 @@ def _between_them(message, ctx, me) -> bool:
 async def read_command(got: Reading, typed: str, attachments: list, user_id: str, listen) -> None:
     """What was `typed` for a command, and the files given with it, as read()
     does a message's."""
-    part = _Part(typed.strip())
+    part = _Part(discord_seals.named(typed.strip()))
     await _read_attachments(attachments, part, got, _Room(got), user_id, listen)
     got.words = part.says()
     if not (got.words or got.images):
@@ -504,7 +505,7 @@ async def read_chosen(got: Reading, message, typed: str, whose: str, user_id: st
     it, as read() does a forwarded one. All of it is quoted, their own as
     well: they may have written it to somebody else."""
     got.quoted = await _read_whole(message, whose, NOTHING_THERE, got, _Room(got), user_id, listen)
-    got.words = typed or CHOSEN_ALONE
+    got.words = discord_seals.named(typed) or CHOSEN_ALONE
     if not got.quoted:
         got.refusal = got.refuses(True)         # a question about nothing
 

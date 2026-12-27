@@ -32,6 +32,7 @@ import discord_events
 import discord_polls
 import discord_reading
 import discord_reminders
+import discord_seals
 import discord_servers
 import discord_status
 import discord_turns
@@ -179,7 +180,7 @@ class StreamingMessageHandler:
 
     async def set_status(self, status: str | None):
         """Show or clear the progress line inside the placeholder message."""
-        self.status_text = status
+        self.status_text = status and discord_seals.dressed(status)
         await self.update_text(self.pending_text or self.current_text)
 
     async def update_text(self, new_text: str):
@@ -601,6 +602,7 @@ async def on_ready():
     # After every login, as a PC that slept logs in anew. Waited for by nothing.
     if _catching_up is None or _catching_up.done():
         _catching_up = asyncio.create_task(relay_router.catch_up(client))
+    discord_seals.put_up(client)
     if client.get_cog("FritzCommands") is None:
         await client.add_cog(FritzCommands(client, schedule_manager, _answer_command))
     if fritz_utils.GW2_ENABLED and client.get_cog("GW2Commands") is None:
@@ -968,7 +970,8 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
 
     thinking = f"✍️ *Analyzing {len(read.images)} image(s)...*" if read.images else THINKING
     in_reply = _in_reply_to(ctx)
-    status_msg = await ctx.channel.send(thinking, view=discord_turns.stop_button(turn), **in_reply)
+    status_msg = await discord_seals.sent(lambda: ctx.channel.send(
+        discord_seals.dressed(thinking), view=discord_turns.stop_button(turn), **in_reply))
 
     streaming_handler = StreamingMessageHandler(status_msg, loop, quiet_links=google_mcp.quiet_links(user_id),
                                                 in_reply=in_reply)
@@ -1150,7 +1153,7 @@ class _CommandAnswer:
         while handler.is_updating:
             await asyncio.sleep(0.1)
         try:
-            await self._interaction.edit_original_response(content=handler.head + TOO_SLOW, view=None)
+            await self._interaction.edit_original_response(content=handler.head + discord_seals.dressed(TOO_SLOW), view=None)
         except _DISCORD_AWAY as e:
             logger.warning("It couldn't be said that an answer comes later: %s: %s", type(e).__name__, e)
 
@@ -1176,8 +1179,9 @@ async def _answer_command(interaction: discord.Interaction, words: str, alone: b
     with discord_turns.taking(interaction.id, interaction.user.id) as turn, discord_status.LINE.attending():
         # At once, and not put off: it has the button that stops him, and what
         # is sent now without link previews stays without.
-        shown = await interaction.response.send_message(
-            head + THINKING, view=discord_turns.stop_button(turn), ephemeral=ephemeral, suppress_embeds=quiet)
+        shown = await discord_seals.sent(lambda: interaction.response.send_message(
+            head + discord_seals.dressed(THINKING), view=discord_turns.stop_button(turn), ephemeral=ephemeral,
+            suppress_embeds=quiet))
         answer = _CommandAnswer(interaction, shown.message_id, ephemeral)
         handler = StreamingMessageHandler(answer, asyncio.get_running_loop(), quiet_links=quiet, head=head)
         turn.shows(handler, None if ephemeral else interaction.channel_id)
