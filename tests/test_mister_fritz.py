@@ -179,9 +179,12 @@ class TestHistoryWindow(unittest.TestCase):
             for i, message in enumerate(conversation, 1):
                 if isinstance(message, HumanMessage):
                     window = _history_window(conversation[:i])
-                    self.assertEqual(window, conversation[i - len(window):i])
                     if window:
+                        # The turn's own message whole, and each before it whole or as it is kept.
+                        self.assertIs(window[-1], message)
                         self.assertIsInstance(window[0], HumanMessage)
+                        for told, said in zip(window, conversation[i - len(window):i]):
+                            self.assertIn(told.content, (said.content, mister_fritz._as_kept(said).content))
                     size = mister_fritz.count_tokens_approximately(window)
                     self.assertLessEqual(size, budget)
                     found.append((window[0].id if window else None, size))
@@ -203,15 +206,63 @@ class TestHistoryWindow(unittest.TestCase):
     def test_a_long_message_leaves_less_of_what_was_before(self):
         # Three quarters wouldn't hold it, so it has what the budget does.
         long = [*_thread(4, "y" * 200), HumanMessage(content="z" * 3300, id="long"), AIMessage(content="Quite.", id="a"),
-                HumanMessage(content="and now?", id="now")]
-        *_, (at_it, size), (after, _) = self._begins(long, 1000)
-        self.assertEqual((at_it, after), ("h3", "h3"))
+                HumanMessage(content="and now?", id="now"), AIMessage(content="w" * 200, id="b"), HumanMessage(content="then?", id="then")]
+        *_, (at_it, size), (after, _), (at_last, _) = self._begins(long, 1000)
+        self.assertEqual((at_it, after, at_last), ("h3", "h3", "h1"), "once room has to be made, it is made of what is long")
         self.assertGreater(size, 900)
 
-    def test_one_that_fits_no_window_ends_what_was_before_it(self):
-        long = [*_thread(2), HumanMessage(content="z" * 9000, id="long"), AIMessage(content="Quite.", id="a"),
-                HumanMessage(content="and now?", id="now"), AIMessage(content="As before.", id="b"), HumanMessage(content="So.", id="so")]
-        self.assertEqual([start for start, _ in self._begins(long, 1000)], ["h0", "h0", None, "now", "now"])
+    def test_a_pasted_text_is_whole_for_as_long_as_it_fits(self):
+        """The next question is of it, as often as not: it was cut to 600
+        characters as soon as it was answered."""
+        text = "What does the third clause say?\n" + "clause " * 1100
+        asked = [HumanMessage(content=text, id="text"), AIMessage(content="That the rent is due.", id="a"),
+                 HumanMessage(content="and the fourth?", id="now")]
+        window = _history_window(asked)
+        self.assertEqual(len(window), 3)
+        self.assertTrue(all(a is b for a, b in zip(window, asked)))
+        self.assertGreater(len(text), 0.25 * 4 * mister_fritz.HISTORY_TOKEN_BUDGET, "long enough to be shortened")
+
+    def test_one_that_fits_no_window_goes_alone_and_ends_nothing(self):
+        """By the turn after a text file it was gone, and with it his answer
+        about it and that Anna comes on Friday."""
+        anna = "My sister Anna arrives on Friday at ten."
+        long = [HumanMessage(content=anna, id="anna"), AIMessage(content="Very good.", id="a0"),
+                HumanMessage(content="What was the best month?\n\n[The file sums.csv:]\n" + "z" * 9000 + "the end", id="long"),
+                AIMessage(content="May. My second point is June.", id="a"), HumanMessage(content="and your second point?", id="now"),
+                AIMessage(content="As before.", id="b"), HumanMessage(content="When does she arrive?", id="so")]
+        self.assertEqual([start for start, _ in self._begins(long, 1000)], ["anna", None, "anna", "anna"])
+        with patch.object(mister_fritz, "HISTORY_TOKEN_BUDGET", 1000):
+            now, later = _history_window(long[:5]), _history_window(long)
+        self.assertEqual([m.content for m in (now[0], now[3], now[4])], [anna, long[3].content, long[4].content])
+        self.assertTrue(now[3] is long[3] and now[4] is long[4])
+        its = now[2].content
+        self.assertTrue(its.startswith("What was the best month?\n\n[The file sums.csv:]\nzzz"), its)
+        self.assertTrue(its.endswith("the end"), its)
+        self.assertIn(mister_fritz._LEFT_OUT_SINCE, its)
+        self.assertEqual(len(its), 1000 + len(mister_fritz._LEFT_OUT_SINCE))
+        self.assertEqual([m.id for m in later], [m.id for m in long])
+        self.assertEqual(later[2].content, its, "the same each turn, or all behind it is read anew")
+        self.assertEqual(long[2].content.count("z"), 9000, "what is kept with the conversation is whole")
+
+    def test_what_is_long_and_what_is_not(self):
+        """A quarter of the budget; and nothing is cut to be longer than it was."""
+        note = mister_fritz._LEFT_OUT_SINCE
+        for budget, long in ((1000, 1000), (1, 1), (3, 3)):
+            with patch.object(mister_fritz, "HISTORY_TOKEN_BUDGET", budget):
+                for kind in (HumanMessage, AIMessage):
+                    fits = kind(content="#" * (long + len(note)))
+                    self.assertIs(mister_fritz._as_kept(fits), fits)
+                    over = kind(content="#" * (long + len(note)) + "$", id="7", additional_kwargs={"gw2": True})
+                    short = mister_fritz._as_kept(over)
+                    self.assertEqual(len(short.content), long + len(note))
+                    self.assertEqual(short.content.endswith("$"), budget == 1000)
+                    self.assertEqual((short.id, short.additional_kwargs, type(short)), ("7", {"gw2": True}, kind))
+                    parts = kind(content=[{"type": "text", "text": "y" * 9000}])
+                    self.assertIs(mister_fritz._as_kept(parts), parts)
+
+    def test_a_long_answer_of_his_ends_nothing_either(self):
+        long = [*_thread(1), AIMessage(content="w" * 9000, id="a"), HumanMessage(content="go on", id="now")]
+        self.assertEqual(self._begins(long, 1000)[-1][0], "h0")
 
 
 class TestExecutorInputs(unittest.TestCase):

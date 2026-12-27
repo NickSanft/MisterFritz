@@ -414,6 +414,20 @@ class WhyHeCannotThink(unittest.TestCase):
         self.assertEqual((raised.status_code, raised.error), (404, MISSING))
         self.assertIn("`gemma4-fritz`", why_not(raised, owner=True))
 
+    def test_more_than_he_can_be_asked_at_once(self):
+        """It had the general words, each time it was sent, and nothing said
+        that it was too long."""
+        for said in ("the prompt is longer than the context length (33353 > 32768); shorten it",
+                     "the request exceeds the available context size, try increasing it"):
+            raised = self._raised(ollama.ResponseError(said, 400))
+            self.assertIsInstance(raised, ollama_recovery.TooLong)
+            self.assertIsInstance(raised, ollama.ResponseError, "of the kind it was")
+            self.assertEqual((raised.status_code, raised.error), (400, said))
+            for owner in (True, False):
+                self.assertIn("more than I can keep in mind at once", why_not(raised, owner=owner))
+        for said, status in (("invalid options", 400), ("the prompt is longer than the context length", 500)):
+            self.assertIsNone(why_not(self._raised(ollama.ResponseError(said, status))), said)
+
     def test_who_runs_him_says_where_the_model_is_to_be_had(self):
         for desk, where in (("true", "Settings \u203a Brain"), ("false", "Prerequisites")):
             with patch.dict("os.environ", {"FRITZ_STOP_WITH_STDIN": desk}):

@@ -637,7 +637,9 @@ usable remains, say briefly what he can't read and run no turn.
 >   message together: 100 KB of them wouldn't fit beside his instructions and
 >   the conversation. He says when he read only the beginning. A long one takes
 >   the conversation's whole budget (`HISTORY_TOKEN_BUDGET`), so the next message
->   no longer has it before it.
+>   no longer has it before it. (Since 2026-12-26 it has the beginning and the
+>   end of it, and his answer; and what fits is counted in tokens too, of which
+>   figures are many.)
 > - JSON, YAML and the like count as text, and so does a file of no type Discord
 >   knows, if it reads as text.
 > - *Where there is something to answer as well,* he answers it, and what he

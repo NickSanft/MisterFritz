@@ -26,6 +26,7 @@ import discord_turns
 import fritz_utils
 import relay_format
 import stt
+import tokens
 from bot_adapters import run_blocking
 from observability import METRICS
 from scheduler import unstamped
@@ -34,9 +35,12 @@ logger = logging.getLogger(__name__)
 
 # The largest text file he reads, and how much text the files and forwarded
 # messages of one message may bring him between them: the model's context
-# holds his own instructions, and the conversation, as well.
+# holds his own instructions, and the conversation, as well. In tokens too: so
+# many characters are 7,000 of prose but 24,000 of a table of figures, and
+# beside the owner's 11,000 of instructions there was no room for those.
 TEXT_FILE_MAX_BYTES = 100 * 1024
 TEXT_MAX_CHARS = 24_000
+TEXT_MAX_TOKENS = 10_000
 # How long a forwarded message waits for what its sender says of it: words put
 # in Discord's Forward window come as a message of their own, right after.
 COMMENT_WAIT_S = 1.5
@@ -195,18 +199,26 @@ class _Part:
 
 
 class _Room:
-    """How many more characters of files and forwarded text fit."""
+    """How much more of files and forwarded text fits, in characters and in
+    tokens."""
 
     def __init__(self, got: Reading) -> None:
-        self.left, self._got = TEXT_MAX_CHARS, got
+        self.left, self.tokens, self._got = TEXT_MAX_CHARS, TEXT_MAX_TOKENS, got
+
+    def beside(self, got: Reading) -> "_Room":
+        """What is left of it, for what is read into `got`."""
+        room = _Room(got)
+        room.left, room.tokens = self.left, self.tokens
+        return room
 
     def take(self, text: str, shown: str) -> str:
         """As much of `text` as fits. What doesn't is passed over, by the name
         he is `shown` it by; but a key is looked for in all of it."""
         if fritz_utils.secret_shaped(text):
             self._got.held = text
-        fits = text[:self.left]
+        fits = tokens.cut(text[:self.left], self.tokens)
         self.left -= len(fits)
+        self.tokens = max(0, self.tokens - tokens.about(fits))
         if len(fits) < len(text):
             self._got.passes(CUT_SHORT if fits else NO_ROOM, shown)
         return fits
@@ -421,10 +433,8 @@ async def _read_replied(got: Reading, ctx, me, room: _Room, user_id: str, listen
     # delete their message.
     its = Reading()
     its.fetched = got.fetched
-    its_room = _Room(its)
-    its_room.left = room.left
     says = "" if fritz_utils.secret_shaped(seen) else await _read_whole(
-        message, whose(message, me, ctx.author), NOTHING_BEFORE, its, its_room, user_id, listen)
+        message, whose(message, me, ctx.author), NOTHING_BEFORE, its, room.beside(its), user_id, listen)
     if its.held or fritz_utils.secret_shaped(seen) or fritz_utils.secret_shaped(says):
         got.passes(KEY_THERE)
         return

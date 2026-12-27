@@ -220,6 +220,19 @@ class ModelMissing(CannotThink, ollama.ResponseError):
         self.to_owner = f"Ollama hasn't the model I think with, sir: `{model}`. {where}"
 
 
+# Ollama where a request is longer than the model's context, with nothing left
+# in it to leave out (its llm/llama_server.go), and llama.cpp's own words.
+TOO_LONG = ("longer than the context length", "exceeds the available context size")
+
+
+class TooLong(CannotThink, ollama.ResponseError):
+    """What they sent is more than the model can be asked at once. The one of
+    these that asking again won't mend."""
+
+    to_owner = to_anyone = ("I'm afraid that is more than I can keep in mind at once. Do send me less of it, or a part at "
+                            "a time.")
+
+
 # Ollama not there. A streamed request's error is httpx's own; of a whole
 # one's, the ollama client makes Python's.
 _NOT_THERE = (httpx.ConnectError, httpx.ConnectTimeout, ConnectionError)
@@ -234,6 +247,8 @@ def _saying_why(model: str):
     except _NOT_THERE as e:
         raise OllamaAway(str(e) or type(e).__name__) from e
     except ollama.ResponseError as e:
+        if e.status_code == 400 and any(said in str(e.error) for said in TOO_LONG):
+            raise TooLong(str(e.error), 400) from e
         # A 404 that names no model is of something else that answers there.
         if e.status_code != 404 or "model" not in str(e.error).lower():
             raise

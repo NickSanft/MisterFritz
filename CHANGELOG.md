@@ -120,6 +120,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   - `chat_upload_image` returns `width`, `height` and `format` alongside the URL, read off the sniffed bytes rather than anything the client asserted, and sent images render as the framed card with a `1440×900 · PNG` caption.
 
 ### Fixed
+- **A long file no longer makes him forget what came before it.** By the message after a very long one (some 15,000 characters) he had lost the file, his own answer about it and all you had said earlier. Now, when room has to be made, he keeps the beginning and the end of what is long, and more of the conversation around it.
+- **A table of figures fits, or he says that it doesn't.** A text file within his limit on Discord could still be too long for him if it was all figures, and each time he said only that it did not go to plan. Now such a file is cut sooner, and he says he read only the beginning. Whatever else is too long for him he says is too long.
 - **One thing you say often no longer hides the rest of what he knows.** He kept it again each time, and up to eight copies came with your message in place of eight different things. Now the same words are kept once, and the copies he has take one place.
 - **Two things he remembers that begin alike are both found.** He knew each by its first words, so of "you are allergic to nuts" and "you are allergic to cats" a search could give him only the one that mattered less.
 - **A schedule of yours is not a new fact each day.** He went through its words for something to remember every time it came.

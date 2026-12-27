@@ -976,6 +976,22 @@ def _now_iso() -> str:
 
 # How much of HISTORY_TOKEN_BUDGET a conversation that has outgrown it is cut to.
 _HISTORY_KEPT = 0.75
+# One message that is more than this part of it (a text file is in the message
+# it came with) is cut to this part, as room has to be made.
+_LONG_MESSAGE = 0.25
+_LEFT_OUT_SINCE = " [\u2026 part of a long message is left out here: you no longer have it before you \u2026] "
+
+
+def _as_kept(msg):
+    """`msg` as the window has it once room had to be made: of a long one the
+    beginning, where a question about a file is, and the end, where one about
+    a pasted text is."""
+    long = int(HISTORY_TOKEN_BUDGET * 4 * _LONG_MESSAGE)        # chars/4, as the window's sums
+    if not isinstance(msg.content, str) or len(msg.content) <= long + len(_LEFT_OUT_SINCE):
+        return msg
+    end = long // 4
+    return msg.model_copy(update={
+        "content": msg.content[:long - end] + _LEFT_OUT_SINCE + msg.content[len(msg.content) - end:]})
 
 
 def _history_window(messages: list) -> list:
@@ -993,6 +1009,11 @@ def _history_window(messages: list) -> list:
     where it did for as long as it fits. Where that is follows from the
     messages alone, gone through a turn at a time: nothing is kept of it.
 
+    As it is cut, the long messages before the newest are shortened first
+    (_as_kept), and stay so; until then each is whole. One long file used to
+    end the window: by the next turn it, his answer about it and all that was
+    said before were gone.
+
     Returns [] when there is nothing usable: the window is off, or the newest
     message alone is over the budget. Callers MUST handle that and send the
     latest message by itself.
@@ -1001,8 +1022,9 @@ def _history_window(messages: list) -> list:
         return []
     try:
         # chars/4, with no tokenizer for his model to be had. The sums, so
-        # that any stretch of the conversation is one subtraction.
-        upto = list(accumulate((count_tokens_approximately([m]) for m in messages), initial=0))
+        # that any stretch of the conversation is a subtraction or two.
+        kept = [_as_kept(m) for m in messages]
+        whole, short = (list(accumulate((count_tokens_approximately([m]) for m in of), initial=0)) for of in (messages, kept))
     except Exception as e:
         # Non-fatal: a bad window is not worth failing the turn over.
         logger.warning("History trim failed (non-fatal): %s", e)
@@ -1010,18 +1032,25 @@ def _history_window(messages: list) -> list:
     # It never opens on one of his replies: a transcript that starts
     # mid-exchange reads as though the person said nothing.
     turns = [i for i, m in enumerate(messages) if isinstance(m, HumanMessage)]
+    cut = 0         # those before it are shortened
+
+    def held(begin: int, end: int) -> int:
+        """How much that stretch held on the turn of message `end`, or holds on this one."""
+        since = max(begin, cut)
+        return short[since] - short[begin] + whole[end + 1] - whole[since]
 
     def begins(end: int, most: float) -> int | None:
         """Where the longest stretch begins that ends with message `end` and holds at most so much."""
-        return next((i for i in turns if i <= end and upto[end + 1] - upto[i] <= most), None)
+        return next((i for i in turns if i <= end and held(i, end) <= most), None)
 
     start = turns[0] if turns else None
     for end in sorted({*turns, len(messages) - 1}):
-        if start is None or upto[end + 1] - upto[start] > HISTORY_TOKEN_BUDGET:
+        if start is None or held(start, end) > HISTORY_TOKEN_BUDGET:
+            cut = end
             start = begins(end, HISTORY_TOKEN_BUDGET * _HISTORY_KEPT)
             if start is None:            # the newest message leaves no such room
                 start = begins(end, HISTORY_TOKEN_BUDGET)
-    window = [] if start is None else messages[start:]
+    window = [] if start is None else [*kept[start:max(start, cut)], *messages[max(start, cut):]]
     if not window:
         METRICS.increment("history_window_overflow")
         return []

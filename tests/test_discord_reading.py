@@ -26,6 +26,7 @@ import google_mcp
 import main_discord
 import mister_fritz
 import relay_format
+import tokens
 import widgets
 from fritz_utils import MessageSource
 from test_discord_client import FRITZ, OTHER, _bot, _said
@@ -397,6 +398,22 @@ class TestTheirOwnWords(Reading):
         self.assertEqual(said, "Quite so.\n\n-# I read only the beginning of “bb.txt”: it is too long to keep in mind whole. "
                                "I had no room left for “ccc.txt”: do send it by itself.")
 
+    async def test_a_table_of_figures_is_cut_sooner(self):
+        """So many characters of one are three times the tokens of prose. It
+        was within his limit, and there was no room for it: he answered that
+        it did not go to plan, each time it was sent."""
+        prose = ("The tide was out, and the boats lay on the sand. " * 500)[:discord_reading.TEXT_MAX_CHARS]
+        figures = "".join(f"{n * 7919 % 100000:05d},{n * 104729 % 1000000:06d}\n" for n in range(2000))[:discord_reading.TEXT_MAX_CHARS]
+        self.contents = {"a.txt": prose.encode()}
+        self.assertEqual(await self.say("", _file("a.txt")), ["Quite so."])
+        self.assertIn(prose.strip(), self.turn()[0])
+        self.contents = {"sums.csv": figures.encode(), "b.txt": b"And this."}
+        [said] = await self.say("Which was best?", _file("sums.csv"), _file("b.txt"))
+        words = self.turn()[0]
+        self.assertTrue(words.startswith(f"Which was best?\n\n[The file sums.csv:]\n{figures[:9000]}"))
+        self.assertTrue(discord_reading.TEXT_MAX_TOKENS * 0.9 < tokens.about(words) <= discord_reading.TEXT_MAX_TOKENS + 50, tokens.about(words))
+        self.assertIn("I read only the beginning of “sums.csv”", said)
+
     async def test_stickers_by_their_names(self):
         await self.say("", sticker_items=[_sticker("Wave"), _sticker('Good\n"night"')])
         self.assertEqual(self.turn()[0], "[A sticker: Wave]\n\n[A sticker: Good 'night']")
@@ -654,6 +671,11 @@ class TestAReply(Reading):
             said, answering, _ = await self.reply("and?", self.replies_to("Low water is at six."), _file())
         self.assertEqual(answering, f"{self.HIS}Low water", "after what they sent themselves")
         self.assertIn("I read only the beginning of that message", said[0])
+        self.contents["sums.csv"] = b"7" * 60
+        with patch.object(discord_reading, "TEXT_MAX_TOKENS", 60):
+            said, answering, _ = await self.reply("and?", self.replies_to("Low water is at six."), _file("sums.csv"))
+        self.assertEqual(answering, "")
+        self.assertIn("I had no room left for that message", said[0])
 
     async def test_a_recording_in_it(self):
         _, answering, _ = await self.reply("and?", self.replies_to("", _note(), by=ASKER))
