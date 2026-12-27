@@ -42,7 +42,7 @@ describe("whether he is to go easy on the PC", () => {
   it("is heard by his page before it asks, an event winning over the answer", () => {
     const main = read("./main.ts");
     const [heard, asked] = [
-      "  await listen<unknown>(EASY_EVENT, (e) => {\n    const on = parseEasy(e.payload);\n    if (on === null) return;\n    easyEvents += 1;\n    easy = on;\n  });",
+      "  await getCurrentWindow().listen<unknown>(EASY_EVENT, (e) => {\n    const on = parseEasy(e.payload);\n    if (on === null) return;\n    easyEvents += 1;\n    easy = on;\n  });",
       "  const easyHeard = easyEvents;\n  void fetchEasy().then((on) => {\n    easy = afterAsking(on, easyHeard, easyEvents, easy);\n  });",
     ].map((s) => main.indexOf(s));
     expect(heard).toBeGreaterThan(-1);
@@ -53,7 +53,7 @@ describe("whether he is to go easy on the PC", () => {
     const main = read("../wallpaper/main.ts");
     expect(main).toContain("  const goEasy = (on: boolean): void => {\n    easy = on;\n    run.setEasy(on);\n  };\n");
     const [heard, asked] = [
-      "  await listen<unknown>(EASY_EVENT, (e) => {\n    const on = parseEasy(e.payload);\n    if (on === null) return;\n    easyEvents += 1;\n    goEasy(on);\n  });",
+      "  await me.listen<unknown>(EASY_EVENT, (e) => {\n    const on = parseEasy(e.payload);\n    if (on === null) return;\n    easyEvents += 1;\n    goEasy(on);\n  });",
       "  const heardEasy = easyEvents;\n  goEasy(afterAsking(await fetchEasy(), heardEasy, easyEvents, easy));",
     ].map((s) => main.indexOf(s));
     expect(heard).toBeGreaterThan(-1);

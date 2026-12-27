@@ -3,7 +3,7 @@
 // animation, a transition or a smooth scroll keeps the compositor presenting
 // every vsync (see check-paced.mjs); the avatar animates only through the
 // paced loop, writing its styles from the tick, the study scene only through
-// it, and the prompt and the tour's panel not at all. Two passes, for each page in PAGES:
+// its own (src/wallpaper/due.ts), and the prompt and the tour's panel not at all. Two passes, for each page in PAGES:
 // - the source: every stylesheet the page reaches through its imports
 //   (scripts/reach.mjs), and the page's own <style> and style= attributes;
 // - with --dist, after `vite build`: the built page's linked stylesheets

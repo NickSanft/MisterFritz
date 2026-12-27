@@ -1018,8 +1018,9 @@ async function main(): Promise<void> {
     quiet = q;
   });
   // He is to go easy on the PC, or needn't any more (plan 26, E6): from his
-  // next frame.
-  await listen<unknown>(EASY_EVENT, (e) => {
+  // next frame. This window's own word: a plain listen would hear the study's
+  // too, which goes easy on battery, as he doesn't (easy.rs).
+  await getCurrentWindow().listen<unknown>(EASY_EVENT, (e) => {
     const on = parseEasy(e.payload);
     if (on === null) return;
     easyEvents += 1;

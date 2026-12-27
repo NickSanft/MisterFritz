@@ -1299,7 +1299,8 @@ nothing is drawn while the display is off, while the PC is locked, or on a
 monitor where nobody could see it: under another app's fullscreen window (a
 game, a video), or behind one window that covers all of the screen but the
 taskbar, as a maximised one does. There it stops without hiding anything, so
-nothing flashes when it comes back. A window has to have been there for a
+nothing flashes when it comes back; behind it, one frame every ten minutes
+keeps what is seen first true to the hour. A window has to have been there for a
 second or so; once it goes, the scene moves again within 0.6 s. Two windows
 side by side don't stop it, nor does one Windows says can be seen through.
 Fritz himself doesn't mind a maximised window: he steps aside for a

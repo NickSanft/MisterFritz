@@ -79,6 +79,8 @@
   --accent-ink: #1B6A8B;
   --line-glow: rgba(27, 106, 139, 0.40);
   --accent-bg: rgba(27, 106, 139, 0.13);
+  --btn-glow: rgba(27, 106, 139, 0.31);
+  --btn-glow-over: rgba(27, 106, 139, 0.44);
   --card-edge: rgba(27, 106, 139, 0.18);
 }
 
@@ -86,5 +88,7 @@
   --accent-ink: #9E5410;
   --line-glow: rgba(158, 84, 16, 0.40);
   --accent-bg: rgba(158, 84, 16, 0.13);
+  --btn-glow: rgba(158, 84, 16, 0.32);
+  --btn-glow-over: rgba(158, 84, 16, 0.45);
   --card-edge: rgba(158, 84, 16, 0.18);
 }

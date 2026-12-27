@@ -119,7 +119,7 @@ describe("his inks", () => {
       for (const accent of ["abyssal", "ember"]) {
         const look = LOOKS[`${combo}, ${accent}`];
         for (const s of ["--bg", "--surface-0", "--surface-1", "--surface-2"]) {
-          for (const [glow, least, most] of [["--line-glow", 0.98, 1.3], ["--accent-bg", 0.98, 1.1], ["--card-edge", 0.98, 1.2]] as const) {
+          for (const [glow, least, most] of [["--line-glow", 0.98, 1.3], ["--accent-bg", 0.98, 1.1], ["--card-edge", 0.98, 1.2], ["--btn-glow", 0.98, 1.2], ["--btn-glow-over", 0.98, 1.25]] as const) {
             const k = strength(glow, look, s) / strength(glow, house, s);
             expect(k, `${glow} on ${s}, ${combo}, ${accent}`).toBeGreaterThanOrEqual(least);
             expect(k, `${glow} on ${s}, ${combo}, ${accent}`).toBeLessThanOrEqual(most);
@@ -127,10 +127,9 @@ describe("his inks", () => {
         }
         // In the accent's own hue, and nothing of the house's.
         const [r, g, b] = [1, 3, 5].map((i) => parseInt(token("--accent-ink", look).slice(i, i + 2), 16));
-        for (const glow of ["--line-glow", "--accent-bg", "--card-edge"]) {
+        for (const glow of ["--line-glow", "--accent-bg", "--card-edge", "--btn-glow", "--btn-glow-over"]) {
           expect(token(glow, look), `${glow}, ${combo}, ${accent}`).toMatch(new RegExp(`^rgba\\(${r}, ${g}, ${b}, `));
         }
-        for (const glow of ["--btn-glow", "--btn-glow-over"]) expect(token(glow, look)).not.toContain("124, 92, 246");
       }
       // The house's own are as they were lifted.
       expect(token("--line-glow", house)).toBe(`rgba(124, 92, 246, 0.4${combo.endsWith("light") ? 5 : 0})`);

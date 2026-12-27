@@ -220,8 +220,8 @@ stays interesting when it is true and a little different tomorrow.
   adds the place's coordinates rounded to a degree, plus sunrise, sunset and
   cloud, to the same Open-Meteo call (`widgets.py:134`,
   `companion_protocol.py:328`). Tried with a public city, the answer grows from
-  677 to 1,623 bytes, with no new request. With no town set, the moon is still
-  right and the day runs from six to six by the PC's clock.
+  677 to 1,623 bytes, with no new request. With no town set, the moon's
+  phase is still right and the day runs from six to six by the PC's clock.
 - Weather code and day or night reach the page now and are drawn nowhere
   (`src/shared/protocol.ts:312`).
 

@@ -123,9 +123,10 @@ export class DueLoop implements Loop {
     return this.on;
   }
 
-  /** A running one is left as it is. */
+  /** A running one is left as it is, but one with nothing it waits for
+   * (`wait` had no end) starts afresh: things may have changed since. */
   start(): void {
-    if (this.on) return;
+    if (this.on && this.timer !== null) return;
     this.on = true;
     this.last = null;
     this.arm(0);

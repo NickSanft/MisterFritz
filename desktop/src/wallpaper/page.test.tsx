@@ -11,22 +11,28 @@ import { radiusFor, spinWait } from "./circle";
 const shell = vi.hoisted(() => ({
   answers: new Map<string, unknown>(),
   heard: new Map<string, ((e: { payload: unknown }) => void)[]>(),
+  /** What it listens to as any window would. */
+  plain: new Map<string, ((e: { payload: unknown }) => void)[]>(),
 }));
-const { answers, heard } = shell;
+const { answers, heard, plain } = shell;
 vi.mock("@tauri-apps/api/core", () => ({
   invoke: async (cmd: string) => {
     if (!shell.answers.has(cmd)) throw new Error(`no answer for ${cmd}`);
     return shell.answers.get(cmd);
   },
 }));
-const listen = vi.hoisted(() => async (event: string, cb: (e: { payload: unknown }) => void) => {
-  shell.heard.set(event, [...(shell.heard.get(event) ?? []), cb]);
+const listen = vi.hoisted(() => (all: boolean) => async (event: string, cb: (e: { payload: unknown }) => void) => {
+  for (const by of all ? [shell.heard, shell.plain] : [shell.heard]) by.set(event, [...(by.get(event) ?? []), cb]);
   return () => undefined;
 });
-vi.mock("@tauri-apps/api/event", () => ({ listen }));
-vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: () => ({ listen }) }));
+vi.mock("@tauri-apps/api/event", () => ({ listen: listen(true) }));
+vi.mock("@tauri-apps/api/webviewWindow", () => ({ getCurrentWebviewWindow: () => ({ listen: listen(false) }) }));
 
+/** The shell tells this page, or every page. */
 const say = (event: string, payload: unknown): void => heard.get(event)?.forEach((cb) => cb({ payload }));
+/** The shell tells another window alone: Tauri has a plain listen hear that
+ * as well, and a window's own not. */
+const sayElsewhere = (event: string, payload: unknown): void => plain.get(event)?.forEach((cb) => cb({ payload }));
 
 /** The owner's screen, in CSS pixels, two of the canvas's to one. */
 const [WIDE, HIGH, DPR] = [1886, 1103, 2];
@@ -106,6 +112,7 @@ beforeEach(() => {
   vi.resetModules();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date", "performance"], now: new Date("2026-12-27T21:41:07Z") });
   heard.clear();
+  plain.clear();
   answers.clear();
   work = [];
   document.body.innerHTML = ["backdrop", "circle", "spark", "ring"].map((id) => `<canvas id="${id}" width="0" height="0"></canvas>`).join("") + '<div id="widgets"></div>';
@@ -200,8 +207,13 @@ describe("what the scene costs", () => {
     await open(1);
     say("wallpaper:covered", true);
     await over(1000);
-    expect(await over(3_600_000)).toEqual([]);
+    // But for the frame it keeps, true to the hour.
+    const kept = await over(3_600_000);
+    expect(kept.length).toBeGreaterThanOrEqual(5);
+    expect(kept.length).toBeLessThanOrEqual(6);
+    for (const f of kept) expect(f.ids).toEqual(["backdrop", "circle"]);
     say("power:display", false);
+    expect(await over(3_600_000)).toEqual([]);
     say("wallpaper:covered", false);
     expect(await over(3_600_000)).toEqual([]);
     say("power:display", true);
@@ -243,8 +255,8 @@ describe("what comes of the brain's word", () => {
       minute();
       seen.push(...(await over(60_000)));
     }
-    // At rest, its own six in the hour.
-    expect(seen).toHaveLength(how === "covered" ? 0 : 6);
+    // Its own six in the hour.
+    expect(seen).toHaveLength(6);
   });
 
   it.each(["covered", "at rest"])("is a thread gone dark once a widget isn't heard in its time, and lit as it is again: %s", async (how) => {
@@ -275,6 +287,53 @@ describe("the scene at rest", () => {
     expect(day).toHaveLength(6);
     for (const f of day) expect(f.ids).toEqual(["backdrop", "circle"]);
     expect(day[1]!.at - day[0]!.at).toBeCloseTo(600_000, -3);
+    // None with the display off, and no timer goes round for them.
+    say("power:display", false);
+    const set = vi.spyOn(window, "setTimeout");
+    expect(await over(3_600_000)).toEqual([]);
+    expect(set.mock.calls.length + vi.getTimerCount()).toBeLessThan(200);
+  });
+
+  it("hears what it is told itself, not what his page is: on battery he goes on as he was", async () => {
+    await open(1);
+    sayElsewhere("power:easy", true);
+    expect((await over(10_000)).length).toBeGreaterThan(15);
+    say("power:easy", true);
+    await over(5000);
+    // Somebody is back, and the PC still on battery: his page's news alone.
+    sayElsewhere("power:easy", false);
+    sayElsewhere("wallpaper:covered", true);
+    sayElsewhere("wallpaper:fritz", place(300, 300));
+    expect(await over(60_000)).toEqual([]);
+  });
+
+  it("goes on after a GPU reset in the middle of a ring, held still at the time", async () => {
+    await open(1);
+    say("power:easy", true);
+    await over(5000);
+    say("wallpaper:portal", { x: 200 * DPR, y: 200 * DPR, size: 300 * DPR });
+    await over(300);
+    canvasOf("backdrop").dispatchEvent(new Event("contextlost"));
+    await over(10_000);
+    canvasOf("backdrop").dispatchEvent(new Event("contextrestored"));
+    await over(5000);
+    say("power:easy", false);
+    expect((await over(10_000)).length).toBeGreaterThan(15);
+  });
+
+  it("keeps the light under a cover within ten minutes of the hour, for the moment it goes", async () => {
+    await open(1);
+    say("wallpaper:covered", true);
+    await over(5000);
+    const lights = (seen: ReturnType<typeof framesOf>): number => seen.filter((f) => f.ids.includes("backdrop")).length;
+    expect(lights(await over(26 * 60_000))).toBe(2);
+    // Not with the display off, and then as it comes on.
+    say("power:display", false);
+    expect(await over(3_600_000)).toEqual([]);
+    work = [];
+    say("power:display", true);
+    expect(lights(framesOf(work))).toBe(1);
+    expect(lights(await over(26 * 60_000))).toBe(2);
   });
 
   it("goes on once it needn't go easy any more", async () => {

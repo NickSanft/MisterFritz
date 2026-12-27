@@ -359,6 +359,9 @@ function keepSoon(): void {
 /** A still scene draws again when a lit thread's widget goes stale, which
  * no event says, and every STILL_MS while it can be seen, for its hour. */
 let staleTimer: ReturnType<typeof setTimeout> | null = null;
+/** Whether it shows one frame for as long as it lasts: held still, or under a
+ * cover, where the frame kept is the first seen as the cover goes. */
+const resting = (): boolean => run.now === "still" || covered;
 /** When its last still frame was drawn, by the page's clock (ms). */
 let restedAt = 0;
 function watchStale(): void {
@@ -366,13 +369,13 @@ function watchStale(): void {
   staleTimer = null;
   const now = performance.now();
   const left = (fresh.untilStale(now) ?? Number.POSITIVE_INFINITY) + 50;
-  const again = run.now === "still" ? Math.max(0, restedAt + STILL_MS - now) : Number.POSITIVE_INFINITY;
+  const again = resting() ? Math.max(0, restedAt + STILL_MS - now) : Number.POSITIVE_INFINITY;
   const wait = Math.min(left, again);
   if (wait === Number.POSITIVE_INFINITY) return;
   staleTimer = setTimeout(() => {
     staleTimer = null;
     if (run.now === "loop") return;
-    if (nodesChanged() || (run.now === "still" && performance.now() - restedAt >= STILL_MS)) redrawSoon();
+    if (nodesChanged() || (resting() && performance.now() - restedAt >= STILL_MS)) redrawSoon();
     else watchStale();
   }, delayOf(wait));
 }
@@ -563,13 +566,16 @@ async function boot(): Promise<void> {
   displayOn = afterAsking(await fetchDisplayOn(), heardDisplay, displayEvents, displayOn);
   run.setDisplay(displayOn);
 
+  // This window's own word: a plain listen would hear every study scene's,
+  // and his page's.
+  const me = getCurrentWebviewWindow();
   // Whether the scene is to go easy on the PC.
   let easyEvents = 0;
   const goEasy = (on: boolean): void => {
     easy = on;
     run.setEasy(on);
   };
-  await listen<unknown>(EASY_EVENT, (e) => {
+  await me.listen<unknown>(EASY_EVENT, (e) => {
     const on = parseEasy(e.payload);
     if (on === null) return;
     easyEvents += 1;
@@ -578,8 +584,6 @@ async function boot(): Promise<void> {
   const heardEasy = easyEvents;
   goEasy(afterAsking(await fetchEasy(), heardEasy, easyEvents, easy));
 
-  // This window's own word: a plain listen would hear every study scene's.
-  const me = getCurrentWebviewWindow();
   let coveredEvents = 0;
   await me.listen<unknown>(COVERED_EVENT, (e) => {
     if (typeof e.payload !== "boolean") return;

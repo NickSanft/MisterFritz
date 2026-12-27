@@ -33,9 +33,10 @@ export interface Loop {
 }
 
 /** The scene's clock and its loop. Scene time moves only while the loop
- * runs, at the owner's motion factor, so the backdrop picks up where it
- * stopped, and rests where it is at functional. Nothing is drawn before
- * the first theme (the page has no colours until then).
+ * runs, at the owner's motion factor, so the circle's turn and its spark pick
+ * up where they stopped, and rest where they are at functional; the light goes
+ * by the clock (backdrop.ts). Nothing is drawn before the first theme (the
+ * page has no colours until then).
  *
  * While it is to go easy on the PC (avatar/easy.ts: energy saver on, nobody
  * there, or, for the scene alone, on battery) it rests too, but not from

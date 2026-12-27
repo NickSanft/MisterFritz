@@ -73,7 +73,7 @@ function main() {
       for (const v of violations(text, file.endsWith(".html"), /\.[jt]sx$/.test(file))) found.push(`${path.relative(root, file)}:${v}`);
     }
     if (found.length) {
-      console.error(`\n${name} may animate only through PacedLoop:\n`);
+      console.error(`\n${name} may animate only through its own paced timer (avatar/PacedLoop.ts, or the study scene's wallpaper/due.ts):\n`);
       for (const v of found) console.error(v);
       process.exit(1);
     }

@@ -4,8 +4,9 @@
  * are, worked out here from the time and the place alone, asking nobody.
  *
  * The place comes with the weather, to the nearest degree (the brain's
- * widgets.py). With no town set the moon is as true, and the day runs from
- * six to six by the PC's clock.
+ * widgets.py). With no town set the moon's phase is as true, but it hangs as
+ * seen from 45 degrees north, and the day runs from six to six by the PC's
+ * clock.
  *
  * Angles are in degrees, longitudes east; `d` is days since noon UTC on 1
  * January 2000 (`days`). Good for what is drawn, not for navigating: against
