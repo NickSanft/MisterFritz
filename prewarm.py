@@ -2,11 +2,11 @@
 and let go of the ones he pinned as he stops (let_go).
 
 Asks each model a message needs for one token in a background thread: the one
-left loaded over his own prompt, which the first message then finds read
-(mister_fritz.read_his_prompt), or else over a long one that says nothing
-(WARM_CHAT), and the embedder over a few sentences, so that its runner has
-done its first large batch too. A model that only looks at pictures isn't
-loaded: the first picture does that.
+left loaded over his own prompt and nothing before it, which the first message
+then finds read (mister_fritz.read_his_prompt), or else over a long one that
+says nothing (WARM_CHAT), and the embedder over a few sentences, so that its
+runner has done its first large batch too. A model that only looks at pictures
+isn't loaded: the first picture does that.
 An Ollama that isn't there is waited for, and models he pins are loaded again
 once it has been away (Warming): it often updates itself as the PC starts, and
 comes back with none.
@@ -74,20 +74,28 @@ def _is_away(error: Optional[Exception]) -> bool:
     return isinstance(error, (httpx.NetworkError, httpx.ConnectTimeout, httpx.RemoteProtocolError, ConnectionError))
 
 
-def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = ".") -> Optional[Exception]:
+def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: Optional[str] = ".") -> Optional[Exception]:
     """Ask for one token over `prompt`, which loads the model into
     Ollama's resident set, once more if Ollama's runner for it crashes
-    (ollama_recovery). What went wrong, if anything did."""
+    (ollama_recovery). Without a prompt it is loaded, or kept if it is, and
+    asked nothing. What went wrong, if anything did."""
     try:
         from ollama_recovery import call_with_recovery
-        call_with_recovery(
-            model,
-            client.chat,
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            options={"num_predict": 1},
-            keep_alive=keep_alive,
-        )
+        if prompt is None:
+            # A generate with no prompt is Ollama's load; or its unload, where
+            # nothing is to be kept (0): what it is asked first loads it then.
+            did = call_with_recovery(model, client.generate, model=model, keep_alive=keep_alive)
+            if getattr(did, "done_reason", None) == "unload":
+                return None
+        else:
+            call_with_recovery(
+                model,
+                client.chat,
+                model=model,
+                messages=[{"role": "user", "content": prompt}],
+                options={"num_predict": 1},
+                keep_alive=keep_alive,
+            )
         logger.info("Pre-warmed Ollama model: %s", model)
         return None
     except Exception as e:
@@ -117,6 +125,12 @@ def _mind_its_context(client, model: str) -> None:
     logger.warning("%s was loaded for %s tokens at once, and he counts on %s: what doesn't fit is dropped, somebody's "
                    "question with it. README > Troubleshooting says how to set num_ctx on the model.",
                    model, f"{holds:,}", f"{fritz_utils.MODEL_CONTEXT:,}")
+
+
+def _crashes() -> int:
+    """How often a runner of Ollama's has crashed since he started."""
+    from observability import METRICS
+    return METRICS.snapshot()["counters"].get("ollama_runner_crash", 0)
 
 
 def _say_not_loaded(model: str, e: Exception) -> None:
@@ -280,7 +294,7 @@ class Warming(threading.Thread):
         client = ollama.Client(host=fritz_utils.OLLAMA_HOST, timeout=httpx.Timeout(LOAD_TIMEOUT_S, connect=LOOK_TIMEOUT_S))
         wrong: dict[str, Optional[Exception]] = {}
 
-        def goes_on(ask: Callable[..., Optional[Exception]], model: str, *more: str) -> bool:
+        def goes_on(ask: Callable[..., Optional[Exception]], model: str, *more: Optional[str]) -> bool:
             """Ask it, and whether there is any use in asking for the next."""
             if _ending.is_set():
                 return False
@@ -288,8 +302,14 @@ class Warming(threading.Thread):
             # One that took LOAD_TIMEOUT_S may have gone without a word.
             return not (_is_away(wrong[model]) or isinstance(wrong[model], httpx.ReadTimeout))
 
+        # The one that reads his prompt is asked nothing before it. After a
+        # restart it often has that very prompt read still, and a question
+        # unlike it has Ollama put it by first: 500 MB off the graphics card,
+        # over which the driver failed nine times, after a long standby each
+        # time (ollama_recovery).
+        first = WARM_CHAT if self._read_prompt is None else None
         for m in self._chat_models:
-            if not goes_on(_prewarm_one, m, WARM_CHAT if m == self._left and self._read_prompt is None else "."):
+            if not goes_on(_prewarm_one, m, first if m == self._left else "."):
                 return False
             if wrong[m] is None and m == self._left:
                 _mind_its_context(client, m)
@@ -301,6 +321,7 @@ class Warming(threading.Thread):
         if self._read_prompt is not None and self._left and wrong[self._left] is None:
             if _ending.is_set():
                 return False
+            crashed = _crashes()
             try:
                 self._read_prompt()
             except Exception as e:
@@ -308,6 +329,11 @@ class Warming(threading.Thread):
                     return False
                 logger.info("His prompt could not be read ahead (%s): the first message has it read.", type(e).__name__)
                 if not goes_on(_prewarm_one, self._left, WARM_CHAT):
+                    return False
+            # A crash over it has the others unloaded, by Ollama or to make
+            # room (ollama_recovery).
+            for m in self._embedding_models if _crashes() != crashed else ():
+                if wrong[m] is None and not goes_on(_prewarm_embedding, m):
                     return False
         # As it stops, it may still say that a model couldn't be loaded.
         return all(e is None for e in wrong.values()) or self._loaded() is not None

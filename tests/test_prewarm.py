@@ -5,6 +5,7 @@ We mock the `ollama` module so the tests don't require a live Ollama
 instance — what we care about is that prewarm_models passes the right
 arguments and silently swallows failures.
 """
+import json
 import pathlib
 import subprocess
 import sys
@@ -106,32 +107,127 @@ class TestPrewarmModels(unittest.TestCase):
         self.assertLess(len(self.prewarm.WARM_EMBED), 4 * 300)
         self.assertGreater(len(self.prewarm.WARM_EMBED), 4 * 100)
 
-    def _reading(self, read_prompt, chat=None) -> list:
+    def _reading(self, read_prompt, fails=None) -> list:
         """What is asked of whom, in order, where he has a prompt to read."""
         did = []
-        self.fake.chat.side_effect = chat or (lambda **k: did.append((k["model"], k["messages"][0]["content"])))
+        self.fake.chat.side_effect = fails or (lambda **k: did.append((k["model"], k["messages"][0]["content"])))
+        self.fake.generate.side_effect = fails or (lambda **k: did.append(("loaded", k)))
         self.fake.embed.side_effect = lambda **k: did.append(k["model"])
         _wait_for(self.prewarm.prewarm_models(chat_models=("llava", "gemma4-fritz"), embedding_models=("mxbai-embed-large",),
                                               read_prompt=lambda: read_prompt(did)))
         return did
 
     def test_his_own_prompt_is_read_in_place_of_the_long_one(self):
-        """Last of all, as it may wait for his tools to load."""
+        """Last of all, as it may wait for his tools to load. The model is
+        asked nothing before it: one word had Ollama copy what it had read
+        off the graphics card, and nine times it crashed over that."""
         did = self._reading(lambda did: did.append("his prompt"))
-        self.assertEqual(did, [("llava", "."), ("gemma4-fritz", "."), "mxbai-embed-large", "his prompt"])
+        self.assertEqual(did, [("llava", "."), self.ONLY_LOADED, "mxbai-embed-large", "his prompt"])
+
+    # With a prompt, or anything else to go by, Ollama would have it answer.
+    ONLY_LOADED = ("loaded", {"model": "gemma4-fritz", "keep_alive": "5m"})
 
     def test_where_it_can_t_be_read_the_long_one_is(self):
         def fails(did):
             raise RuntimeError("no tools")
         with self.assertLogs(self.prewarm.logger, "INFO") as logs:
             did = self._reading(fails)
-        self.assertEqual(did, [("llava", "."), ("gemma4-fritz", "."), "mxbai-embed-large", ("gemma4-fritz", self.prewarm.WARM_CHAT)])
+        self.assertEqual(did, [("llava", "."), self.ONLY_LOADED, "mxbai-embed-large", ("gemma4-fritz", self.prewarm.WARM_CHAT)])
         self.assertTrue(any("His prompt could not be read ahead (RuntimeError)" in line for line in logs.output))
 
     def test_a_model_that_would_not_load_is_asked_no_more(self):
         def missing(**k):
             raise RuntimeError("ollama down")
-        self.assertEqual(self._reading(lambda did: did.append("his prompt"), chat=missing), ["mxbai-embed-large"])
+        self.assertEqual(self._reading(lambda did: did.append("his prompt"), fails=missing), ["mxbai-embed-large"])
+
+    def test_one_loaded_for_his_prompt_is_minded_as_any_other(self):
+        """What it was loaded for, that it isn't there, and a crash as it
+        loads, after which it is loaded once more."""
+        import fritz_utils
+        import ollama_recovery
+        read = MagicMock()
+
+        def warmed():
+            self.prewarm._ending.clear()        # which _wait_for sets
+            _wait_for(self.prewarm.prewarm_models(chat_models=("mine",), read_prompt=read))
+
+        self._loaded_for(mine=4096)
+        with patch.object(fritz_utils, "MODEL_CONTEXT", 32768), self.assertLogs("prewarm", "WARNING") as said:
+            warmed()
+        self.assertIn("mine was loaded for 4,096 tokens", said.output[0])
+        read.assert_called_once_with()
+
+        class Missing(Exception):
+            status_code = 404
+        read.reset_mock()
+        self.fake.generate.side_effect = Missing("model 'mine' not found")
+        with self.assertLogs("prewarm", "WARNING") as said:
+            warmed()
+        self.assertIn("Ollama has no model 'mine': make it", said.output[0])
+        read.assert_not_called()
+
+        self.fake.generate.reset_mock()
+        self.fake.generate.side_effect = [ollama_recovery.ollama.ResponseError(ollama_recovery.RUNNER_CRASH, 500), None]
+        with patch.object(ollama_recovery, "make_room", return_value=[]), self.assertLogs("ollama_recovery", "WARNING"):
+            warmed()
+        self.assertEqual(self.fake.generate.call_count, 2)
+        read.assert_called_once_with()
+        self.fake.chat.assert_not_called()
+
+    def test_a_crash_over_his_prompt_leaves_nothing_unloaded(self):
+        """It is asked again (RecoveringChatOllama), but the crash has the
+        embedder unloaded, and nothing else loads that before it is needed.
+        Without one it isn't asked again: on a small card it would put out the
+        model that has just read his prompt."""
+        from observability import METRICS
+
+        def crashes(did):
+            METRICS.increment("ollama_runner_crash")
+            did.append("his prompt")
+
+        def fails_too(did):
+            crashes(did)
+            raise RuntimeError("no tools")
+        begun = [("llava", "."), self.ONLY_LOADED, "mxbai-embed-large", "his prompt"]
+        self.assertEqual(self._reading(crashes), [*begun, "mxbai-embed-large"])
+        self.prewarm._ending.clear()        # which _wait_for sets
+        self.assertEqual(self._reading(fails_too), [*begun, ("gemma4-fritz", self.prewarm.WARM_CHAT), "mxbai-embed-large"])
+
+    def test_nor_is_one_that_isnt_there_asked_twice(self):
+        from observability import METRICS
+
+        class Missing(Exception):
+            status_code = 404
+        self.fake.embed.side_effect = Missing("model 'finder' not found")
+        with self.assertLogs("prewarm", "WARNING") as said:
+            _wait_for(self.prewarm.prewarm_models(chat_models=("mine",), embedding_models=("finder",),
+                                                  read_prompt=lambda: METRICS.increment("ollama_runner_crash")))
+        self.assertEqual(len(said.output), 1)
+        self.fake.embed.assert_called_once()
+
+    def test_kept_for_no_time_it_is_not_said_to_be_loaded(self):
+        """OLLAMA_KEEP_ALIVE=0: to Ollama that call is an unload."""
+        for did, said in (("unload", 0), ("load", 1)):
+            with self.subTest(did), self.assertLogs("prewarm", "INFO") as log:
+                self.prewarm.logger.info("so that there is a line")
+                self.fake.generate.return_value = types.SimpleNamespace(done_reason=did)
+                self.assertIsNone(self.prewarm._prewarm_one(self.fake, "mine", 0, None))
+            self.assertEqual(sum("Pre-warmed" in line for line in log.output), said)
+
+    def test_what_loads_a_model_asks_it_nothing(self):
+        """As it goes to Ollama, whose rule is: no prompt, and it is only
+        loaded."""
+        import ollama_recovery
+        sent = {}
+
+        def answers(request):
+            sent[request.url.path] = json.loads(request.content)
+            return httpx.Response(200, json={"model": "mine", "response": "", "done": True, "done_reason": "load"})
+        client = ollama_recovery.ollama.Client(host="http://127.0.0.1:9", transport=httpx.MockTransport(answers))
+        self.assertIsNone(self.prewarm._prewarm_one(client, "mine", -1, None))
+        self.assertEqual(list(sent), ["/api/generate"])
+        self.assertEqual({k: v for k, v in sent["/api/generate"].items() if v not in (None, "", False)},
+                         {"model": "mine", "keep_alive": -1})
 
     def _loaded_for(self, **contexts):
         self.fake.ps.return_value = types.SimpleNamespace(models=[
@@ -243,7 +339,7 @@ class _ComesAndGoes:
         self.there, self.loaded, self.did = there, [], []
         self.quits, self.back_at_once, self.looks, self.back_after = {}, False, 0, None
         fake.ps.side_effect = self.ps
-        fake.chat.side_effect = lambda **k: self.load(k["model"])
+        fake.chat.side_effect = fake.generate.side_effect = lambda **k: self.load(k["model"])
         fake.embed.side_effect = lambda **k: self.load(k["model"])
 
     def quit(self, back_after=None):
@@ -646,7 +742,8 @@ class TestWarmingOrder(unittest.TestCase):
         self.fake.show.side_effect = Missing("model 'llava' not found")
         read = MagicMock()
         with self.assertLogs(self.prewarm.logger, "WARNING") as said:
-            self.assertEqual(self._warmed(**self._with_llava(), read_prompt=read), ["gpt-oss"])
+            self._warmed(**self._with_llava(), read_prompt=read)
+        self.assertEqual([c.kwargs["model"] for c in self.fake.generate.call_args_list], ["gpt-oss"])
         self.assertEqual(len(said.output), 1)
         self.assertIn("Ollama has no model 'llava': make it", said.output[0])
         read.assert_called_once_with()

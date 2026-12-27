@@ -23,15 +23,19 @@ again. What makes the second try work is the finding above: unload every other
 model first, so the one asked for loads alone. One retry only: if it fails
 again, the error is the caller's, as before.
 
-As it is asked: seen once, with Ollama 0.40.26 on the same card, at a restart
-of the brain's. The runner of a gemma4-fritz loaded 46 minutes before ran out
-of the card's memory over the warm-up's one word: HTTP 500 "model runner has
-unexpectedly stopped ... CUDA error: out of memory". What had filled the card
-isn't known; nine seconds later it was as free as at any start. Ollama drops
-the dead runner by itself and loads the model anew for the second try. The
-others are unloaded first only if it was memory that ran out. Whoever waited
-for the same runner is told in other words that it is gone, and asks again
-too. Only before the first word has reached the caller, here as well: of a
+As it is asked: seen nine times on 26 and 27 December 2026, with Ollama 0.40.26
+on the same card (driver 621.47), at restarts of the brain's, each after 34
+minutes or more of the PC's standby: HTTP 500 "model runner has unexpectedly
+stopped ... CUDA error: out of memory". It wasn't memory. The warm-up asked the
+loaded gemma4-fritz over one word, for which llama-server first copied what it
+had read before (some 500 MB) off the card, and Windows logged an error of the
+graphics driver's (nvlddmkm, 153) a second or so before each. Why it began
+that day isn't known. The warm-up asks no such word before his prompt any more
+(prewarm). That copy is still made for a question unlike the one before it, his
+prompt after a very long conversation among them. Ollama drops the dead runner
+by itself and loads the model anew for the second try. The others are unloaded
+first where it says that it was memory. Whoever waited for the same runner is
+told in other words that it is gone, and asks again too. Only before the first word has reached the caller, here as well: of a
 streamed answer that has begun, the error is a line of it, and no 500.
 
 And saying why he can't think at all (CannotThink): Ollama isn't there, or it
