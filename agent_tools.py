@@ -851,7 +851,9 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
         Give one of these two, whichever they said, and never work out the one from the other:
         delay_minutes: how long from now, in minutes: 30 for "in half an hour".
         at: a time on their clock, "15:00" or "3:00 PM", never "3:00" alone, for the next time it is that.
-        For another day put the day first: "tomorrow 09:00", "friday 09:00" or "2026-12-24 09:00".
+        For another day put the day first, by the name they gave it: "tomorrow 09:00", "friday 09:00". Which
+        date that is is worked out here: never work it out yourself. "2026-12-24 09:00" is only for a day
+        they gave no such name.
         timezone_name: only if they named another place's clock ("3 PM Paris time"): "Europe/Paris", with
         at as they said it.
         The answer gives the time as <t:...> tags. Tell them the time with those, copied exactly:
@@ -960,7 +962,9 @@ def make_desk_reminder_tool(user_id: str, schedule_manager) -> BaseTool:
         Give one of these two, whichever they said, and never work out the one from the other:
         delay_minutes: how long from now, in minutes: 30 for "in half an hour".
         at: a time on their clock, "15:00" or "3:00 PM", never "3:00" alone, for the next time it is that.
-        For another day put the day first: "tomorrow 09:00", "friday 09:00" or "2026-12-24 09:00".
+        For another day put the day first, by the name they gave it: "tomorrow 09:00", "friday 09:00". Which
+        date that is is worked out here: never work it out yourself. "2026-12-24 09:00" is only for a day
+        they gave no such name.
         timezone_name: only if they named another place's clock ("3 PM Paris time"): "Europe/Paris", with
         at as they said it.
         It comes once. You can't set one that repeats here: say so if they ask for one. Tell them the

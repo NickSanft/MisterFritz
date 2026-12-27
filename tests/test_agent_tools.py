@@ -545,6 +545,8 @@ class TestTheOneShotReminderBelongsToWhoeverAskedForIt(unittest.TestCase):
             self.manager.schedule_once.assert_not_called()
         said = " ".join(tool.description.split())
         self.assertIn("never work out the one from the other", said)
+        self.assertIn("by the name they gave it", said, "told the date, he worked out Friday's and was a day out")
+        self.assertIn("never work it out yourself", said)
         self.assertIn("is read in Europe/Paris", said)
 
     def test_with_nothing_to_say_there_is_none(self):
@@ -724,7 +726,7 @@ class TestAReminderSetAtTheDesk(unittest.TestCase):
         nothing comes without it; and not of its own config."""
         self.assertEqual(self.tool.name, "schedule_message")
         for said in ("desktop", "It comes once", "never say you will remind them", "tomorrow 09:00",
-                     "never work out the one from the other"):
+                     "never work out the one from the other", "by the name they gave it", "never work it out yourself"):
             self.assertIn(said, " ".join(self.tool.description.split()))
         self.assertNotIn("Discord", self.tool.description)
         # Whose clock it is: the brain's, which may be in another zone.

@@ -374,7 +374,7 @@ class TestHeKnowsWhatTimeItIs(unittest.TestCase):
         clock = MagicMock(wraps=datetime.datetime)
         clock.now.side_effect = lambda zone=None: self.NOW.astimezone(zone)
         clock.fromisoformat = datetime.datetime.fromisoformat
-        for target, name, value in ((mister_fritz, "datetime", MagicMock(datetime=clock, timezone=datetime.timezone)),
+        for target, name, value in ((mister_fritz, "datetime", MagicMock(datetime=clock, timezone=datetime.timezone, timedelta=datetime.timedelta)),
                                     (mister_fritz.fritz_utils, "SCHEDULE_TIMEZONE", "America/Chicago"),
                                     (mister_fritz, "get_user_profile", lambda user_id: self.profile)):
             patcher = patch.object(target, name, value)
@@ -382,14 +382,16 @@ class TestHeKnowsWhatTimeItIs(unittest.TestCase):
             self.addCleanup(patcher.stop)
         self.profile = {}
 
-    def _told(self, *ago, scheduled=False, by=None) -> str:
+    def _told(self, *ago, scheduled=False, by=None, asked="Good morning.", beside="") -> str:
         """With messages of theirs so many minutes `ago`, the newest last."""
         said = [HumanMessage(content="x", additional_kwargs={
             "ts": (self.NOW - datetime.timedelta(minutes=m)).isoformat(timespec="seconds"), **({"by": by} if by else {})}) for m in ago]
         return mister_fritz._when([*said, AIMessage(content="Good night.", additional_kwargs={"ts": self.NOW.isoformat()}),
-                                   HumanMessage(content="Good morning.")], "discord-1", scheduled)
+                                   HumanMessage(content=asked)], "discord-1", scheduled, beside)
 
     TODAY = "It is Thursday 24 December 2026, 20:55 (America/Chicago)."
+    AHEAD = (" The days to come: Friday 25 December, Saturday 26 December, Sunday 27 December, Monday 28 December, "
+             "Tuesday 29 December, Wednesday 30 December, Thursday 31 December.")
 
     def test_the_day_and_the_time_where_he_keeps_it(self):
         self.assertEqual(self._told(), self.TODAY)
@@ -399,6 +401,38 @@ class TestHeKnowsWhatTimeItIs(unittest.TestCase):
     def test_theirs_where_he_knows_it(self):
         self.profile = {"timezone": "Asia/Tokyo"}
         self.assertEqual(self._told(), "It is Friday 25 December 2026, 11:55 (Asia/Tokyo).")
+        told = self._told(asked="What's on my calendar on Friday?")
+        self.assertTrue(told.startswith("It is Friday 25 December 2026, 11:55 (Asia/Tokyo). The days to come: Saturday 26 December, "), told)
+        self.assertTrue(told.endswith(", Thursday 31 December, Friday 1 January."), told)
+
+    def test_the_days_to_come_where_one_is_spoken_of(self):
+        """The model can't count them: Friday's diary was looked for on
+        another day. On every message they cost it lookups of other things."""
+        for asked in ("Remind me on Friday at noon.", "what's on MONDAYS?", "Anything on this week?", "a quiet weekend?", "free thurs?",
+                      "Lunch on Wed, then."):
+            with self.subTest(asked=asked):
+                self.assertEqual(self._told(asked=asked), self.TODAY + self.AHEAD)
+        for asked in ("Which character has Marauder's gear?", "Remind me tomorrow at nine.", "Is it sunny?", "Money, money.", "my friend"):
+            with self.subTest(asked=asked):
+                self.assertEqual(self._told(asked=asked), self.TODAY)
+        self.assertEqual(self._told(asked="Remind me of this.", beside="Dinner on Friday?"), self.TODAY + self.AHEAD)
+        before = [HumanMessage(content="What's on my calendar on Friday?"), AIMessage(content="Nothing, sir."), HumanMessage(content="And at noon?")]
+        self.assertEqual(mister_fritz._when(before, "discord-1"), self.TODAY + self.AHEAD)
+        # What he said of one himself, in passing, asks for none.
+        his = [HumanMessage(content="Hello."), AIMessage(content="I trust your Friday was tolerable."), HumanMessage(content="It was.")]
+        self.assertEqual(mister_fritz._when(his, "discord-1"), self.TODAY)
+
+    def test_what_came_beside_the_message_counts(self):
+        agent = _RecordingAgent()
+        state = {"messages": [HumanMessage(content="Remind me of this.", additional_kwargs={"ctx": "User is texting"})],
+                 "image_paths": [], "user_image_paths": []}
+        for quoted, told in (("Dinner on Friday?", True), ("Dinner?", False)):
+            flags = mister_fritz._TurnFlags()
+            flags.quoted = quoted
+            with patch.object(mister_fritz, "_get_conversation_agent", return_value=agent), \
+                    patch.object(mister_fritz, "search_memories_internal", return_value="{}"):
+                executor(state, config={"metadata": {"user_id": "tester", "turn_flags": flags}})
+            self.assertEqual(self.AHEAD in agent.seen["messages"][-1].content, told, quoted)
 
     def test_how_long_since_they_wrote(self):
         for ago, said in ((0, None), (59, None), (60, "an hour"), (89, "an hour"), (91, "2 hours"), (540, "9 hours"),
@@ -455,7 +489,8 @@ class TestHeKnowsWhatTimeItIs(unittest.TestCase):
     def test_a_reply_may_say_what_day_it_is(self):
         """Told the date, he says it: "as of 24 December" was a count nothing
         gave, and the whole reply was thrown away and asked again."""
-        when = self.TODAY + " Their last message before this one in this conversation was 19 hours ago."
+        when = (self.TODAY + self.AHEAD.replace("Thursday 31 December", "Thursday 31 December, Friday 1 January")
+                + " Their last message before this one in this conversation was 19 hours ago.")
         said = HumanMessage(content="How many clovers have I?", additional_kwargs={"ctx": "User is texting"})
         framed = mister_fritz._framed_for_model(said, when=when)
         gw2 = mister_fritz.gw2_tools
@@ -463,9 +498,10 @@ class TestHeKnowsWhatTimeItIs(unittest.TestCase):
                 ("As of 24 December, sir, you hold 7.", []), ("On December 24th, 2026 you held 7.", []),
                 ("It is **24 December 2026**, 20:55: 7.", []), ("As of the 24th of December, at 8:55 pm: 7.", []),
                 ("24 Dec: 7 of them.", []), ("As of 2026-12-24 you hold 7.", []), ("You last asked 19 hours ago: 7.", []),
-                ("In 2026 you have found 7.", []),
+                ("In 2026 you have found 7.", []), ("You hold 7, and it resets on Monday, 28 December.", []),
+                ("On December 31st, 2026 you hold 7.", []), ("On the 1st of January, 2027, you will hold 7.", []),
                 ("As of 24 December you hold 24 clovers.", ["24"]), ("You hold 2026 clovers, sir.", ["2026"]),
-                ("As of 25 December you hold 7.", ["25"]), ("You hold 19 clovers.", ["19"])):
+                ("As of 23 December you hold 7.", ["23"]), ("You hold 28 clovers.", ["28"]), ("You hold 19 clovers.", ["19"])):
             with self.subTest(reply=reply):
                 answer = ToolMessage(content="Mystic Clover: 7", tool_call_id="1", name="gw2_find_item")
                 its, shown = mister_fritz._what_it_was_shown({"messages": [

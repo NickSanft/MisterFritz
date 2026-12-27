@@ -826,14 +826,25 @@ def _framed_for_model(msg, just_asked: str = "", quoted: str = "", seen: str = "
 
 # What was said longer ago than this (seconds) wasn't a moment ago.
 _A_WHILE = 3600
+# Words of a day by its name, or of a week.
+_OF_A_DAY = re.compile(r"\b(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:days?)?\b|\bweek", re.IGNORECASE)
 
 
-def _when(messages: list, user_id: str, scheduled: bool = False) -> str:
+def _when(messages: list, user_id: str, scheduled: bool = False, beside: str = "") -> str:
     """The day and the time, by their own clock if he knows where they are;
     and, where a while has gone by, how long ago they last wrote. Nothing else
     tells him: he had to think of asking a tool, or guessed, and last night's
     "good night" stood right above this morning's message. A schedule's turn
-    (`scheduled`) is no message of theirs. "" if it can't be told."""
+    (`scheduled`) is no message of theirs.
+
+    And the dates of the seven days to come, where this message, their last
+    one or what came `beside` it speaks of one: he can't count them. Told on a
+    Saturday that it was the 26th, Gemma 4 looked for Friday's diary on the
+    27th, 4 times of 4, and never with these. Not on every message: with them
+    it answered from what was said before, where a tool was to be called
+    ("which character has Marauder's gear?": the tool 16 times of 34, and 42 of
+    49 without them).
+    "" if it can't be told."""
     try:
         zone = _zone_named(str(get_user_profile(user_id).get("timezone") or "")) if user_id else None
     except Exception as e:
@@ -844,6 +855,9 @@ def _when(messages: list, user_id: str, scheduled: bool = False) -> str:
         told = f"It is {now:%A} {now.day} {now:%B %Y, %H:%M} ({now.tzinfo})."
         last = next((m for m in reversed(messages[:-1]) if isinstance(m, HumanMessage)
                      and m.additional_kwargs.get("by") != BY_REMINDER), None)
+        if any(_OF_A_DAY.search(words) for words in (beside, *(_chunk_text(m) for m in (last, *messages[-1:]) if m))):
+            ahead = (now.date() + datetime.timedelta(days=n) for n in range(1, 8))
+            told += f" The days to come: {', '.join(f'{day:%A} {day.day} {day:%B}' for day in ahead)}."
         written = last.additional_kwargs.get("ts") if last is not None and not scheduled else None
         gone = (now - datetime.datetime.fromisoformat(written)).total_seconds() if written else 0
         if gone >= _A_WHILE:
@@ -1525,20 +1539,24 @@ def _but_the_time(msg) -> str:
     return _chunk_text(msg).replace(when, "", 1) if when else _chunk_text(msg)
 
 
-_TOLD_WHEN = re.compile(r"It is \w+ (\d+) (\w+) (\d{4}), (\d\d):(\d\d) .*?(?: was (\d+ \w+) ago\.)?$")
+_TOLD_WHEN = re.compile(r"It is \w+ \d+ \w+ (\d{4}), (\d\d):(\d\d) .*?(?: was (\d+ \w+) ago\.)?$")
+_TOLD_DAY = re.compile(r"day (\d+) (\w+)")
 
 
 def _but_what_he_was_told_of_it(said: str, when: str) -> str:
-    """What he `said` without the day, the time and how long it has been, as
+    """What he `said` without the days, the time and how long it has been, as
     he was told them (_when): "as of 24 December, sir, you hold 7" is no
     count of 24. The 24 by itself is still one."""
     told = _TOLD_WHEN.match(when or "")
     if told is None:
         return said
-    day, month, year, hour, minute, ago = told.groups()
-    nth, named = rf"{day}(?:st|nd|rd|th)?", f"(?:{month}|{month[:3]})"
-    forms = [rf"{nth}\s+(?:of\s+)?{named}(?:,?\s+{year})?", rf"{named}\s+(?:the\s+)?{nth}(?:,?\s+{year})?",
-             rf"{year}-\d\d-{day.zfill(2)}", rf"in\s+{year}", f"{hour}:{minute}", f"{int(hour) % 12 or 12}:{minute}"]
+    year, hour, minute, ago = told.groups()
+    forms = [rf"in\s+{year}", f"{hour}:{minute}", f"{int(hour) % 12 or 12}:{minute}"]
+    its_year = rf"(?:,?\s+(?:{year}|{int(year) + 1}))?"        # the days to come may be the next one's
+    for day, month in _TOLD_DAY.findall(when):
+        nth, named = rf"{day}(?:st|nd|rd|th)?", f"(?:{month}|{month[:3]})"
+        forms += [rf"{nth}\s+(?:of\s+)?{named}{its_year}", rf"{named}\s+(?:the\s+)?{nth}{its_year}",
+                  rf"(?:{year}|{int(year) + 1})-\d\d-{day.zfill(2)}"]
     if ago:
         forms.append(ago)
     return re.sub(rf"\b(?:{'|'.join(forms)})\b", " ", said, flags=re.IGNORECASE)
@@ -2412,7 +2430,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # forward. With no history (budget disabled, empty state, or a single
     # oversized message) it goes alone: never a system-prompt-only input.
     latest = (_framed_for_model(messages[-1], just_asked, turn_flags.quoted, seen, turn_flags.answering, "\n".join(filter(None, known)),
-                                "\n".join(rules), _when(messages, user_id, metadata.get("surface") == "scheduler"))
+                                "\n".join(rules), _when(messages, user_id, metadata.get("surface") == "scheduler",
+                                                       "\n".join(filter(None, (turn_flags.answering, turn_flags.quoted, seen)))))
               if messages else ("user", ""))
     inputs = {"messages": [("system", system_prompt), *_closed(history[:-1]), latest]}
 

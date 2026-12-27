@@ -577,8 +577,9 @@ def read_as(gw2_tools, call: dict) -> dict:
 def run_case(mf, gw2_tools, case: dict, i: int) -> dict:
     thread = f"probe-{uuid.uuid4().hex}"
     RUNNING["case"] = case
-    # Not today's date: the brain tells him none but by a tool, which is a
-    # source, and a date would pass the figures of one made up.
+    # Not today's date, though the brain tells him it (mister_fritz._when): as
+    # a source it would pass the figures of one made up. A reply that names it
+    # is read as one with a figure no tool gave.
     sources = [case["prompt"]]
     if case.get("asked"):
         gw2_tools.note_asked(USER, case["asked"])
