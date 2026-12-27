@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import os
 import platform
+import re
 import shutil
 import sys
 import threading
@@ -162,6 +163,19 @@ def check_ollama(host: str) -> list[dict]:
     sys.exit(1)
 
 
+def mind_the_environment(host: str) -> None:
+    """Say so where this PC's own OLLAMA_HOST isn't the one that is written:
+    he goes by that one, and it is set for Ollama more often than for him."""
+    said = os.environ.get("OLLAMA_HOST", "").strip()
+    try:
+        if not said or setup_steps.address(said) == setup_steps.address(host):
+            return
+    except setup_steps.Failed:
+        pass
+    warn(f"OLLAMA_HOST is {said} in this PC's environment, which goes before .env: "
+         f"he will look for Ollama there, not at {host}, until it is taken out.")
+
+
 # ── Step 3: model setup ──────────────────────────────────────────────────────
 
 def _show_download(progress: dict) -> None:
@@ -206,8 +220,8 @@ def _to_fetch(models: list[dict], name: str) -> str:
 
 def _named(existing: dict[str, str], setting: str) -> str:
     """The model .env has for `setting`, by its plain name: people write it
-    in quotes, or as `ollama list` does, with :latest."""
-    return existing.get(setting, "").strip("\"'").removesuffix(":latest")
+    as `ollama list` does, with :latest."""
+    return value_of(existing, setting).removesuffix(":latest")
 
 
 def choose_models(existing: dict[str, str], models: list[dict]) -> tuple[str, str]:
@@ -236,16 +250,36 @@ def choose_eyes(existing: dict[str, str], thinking: str) -> str:
     return named
 
 
+def mind_their_own(host: str, thinking: str, fast: str) -> None:
+    """See to the models .env names that are none of setup's: whether they
+    are there, and whether what he thinks with has his context, which one
+    pulled by hand hasn't. What is quick gets small jobs, and needs none."""
+    for name in dict.fromkeys((thinking, fast)):
+        if name in setup_steps.MODELS:
+            continue
+        try:
+            if setup_steps.context(name, host) is not None or name != thinking:
+                continue
+            warn(f"{name} has no context set on it, and Ollama gives one of those as little as 4,096 tokens: "
+                 "less than his instructions and tools alone.")
+            if confirm(f"Set his {setup_steps.CONTEXT:,} on it? It takes more of the graphics card then, "
+                       "whatever uses it."):
+                setup_steps.set_context(name, host)
+                success(f"{name} has his context")
+        except setup_steps.Failed as e:
+            warn(e.say)
+
+
 def ensure_models(host: str, models: list[dict]) -> None:
     section("Setting up models")
-    for model in models:
+    for i, model in enumerate(models):
         name, size = model["name"], model["download"]
         if model["ready"]:
             success(f"{name} is ready already")
             continue
         info(f"Getting {name} ready" + (f": {size / 1e9:.1f} GB to download (this takes a while) …" if size else " …"))
         try:
-            _hearing_ctrl_c(setup_steps.models, [name], host, _show_download)
+            _hearing_ctrl_c(setup_steps.models, [name], host, _show_download, sum(m["download"] for m in models[i + 1:]))
             success(f"{name} is ready")
         except KeyboardInterrupt:
             print()
@@ -255,6 +289,8 @@ def ensure_models(host: str, models: list[dict]) -> None:
             err(e.say)
             if not confirm("Continue with the rest of the setup anyway?", default=False):
                 sys.exit(1)
+            if e.why == "no_room":      # which was looked for for them all
+                return
 
 
 # ── Step 4: the Discord bot ──────────────────────────────────────────────────
@@ -317,7 +353,9 @@ def gather_root_user(existing: str | None, owner: dict | None = None) -> str:
 # ── Step 6: write .env ───────────────────────────────────────────────────────
 
 def parse_env(path: Path) -> dict[str, str]:
-    """Minimal .env parser — KEY=VALUE per line, ignores comments and blanks."""
+    """Minimal .env parser — KEY=VALUE per line, ignores comments and blanks.
+    Each value as it is written there, to be written back so: value_of has
+    what it says."""
     out: dict[str, str] = {}
     if not path.exists():
         return out
@@ -326,8 +364,26 @@ def parse_env(path: Path) -> dict[str, str]:
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, _, value = line.partition("=")
-        out[key.strip()] = value.strip()
+        # As a shell would have it, and the brain takes it too.
+        out[re.sub(r"^export\s+", "", key.strip())] = value.strip()
     return out
+
+
+def value_of(existing: dict[str, str], setting: str) -> str:
+    """What .env has `setting` be, as the brain reads it (python-dotenv):
+    without its quotes, or a comment after it."""
+    value = existing.get(setting, "")
+    quoted = re.match(r"""(["'])(.*?)\1\s*(#.*)?$""", value)
+    return quoted[2] if quoted else re.sub(r"(^|\s+)#.*", "", value).rstrip()
+
+
+def as_written(value: str) -> str:
+    """`value` as .env is to have it, so that it is read back whole: a # in it
+    would begin a comment, and quotes around it would go."""
+    if not re.search(r"""(^|\s)#|^["']""", value):
+        return value
+    mark = '"' if "'" in value else "'"
+    return f"{mark}{value}{mark}"
 
 
 def write_env(values: dict[str, str]) -> None:
@@ -445,8 +501,8 @@ def gather_google_settings(existing: dict[str, str]) -> dict[str, str]:
     """GOOGLE_SETTINGS, each kept from .env or asked for (none echoed back)."""
     values = {}
     for name, question in GOOGLE_SETTINGS:
-        if existing.get(name) and confirm(f"{name} is in .env. Keep it?", default=True):
-            values[name] = existing[name]
+        if (kept := value_of(existing, name)) and confirm(f"{name} is in .env. Keep it?", default=True):
+            values[name] = kept
         else:
             values[name] = prompt(question)
     return values
@@ -498,29 +554,30 @@ def main() -> None:
     print("Press Ctrl+C at any time to abort.")
 
     existing = parse_env(ENV_PATH)
-    host = existing.get("OLLAMA_HOST") or setup_steps.OLLAMA_HOST
+    host = value_of(existing, "OLLAMA_HOST") or setup_steps.OLLAMA_HOST
 
     check_python()
     models = check_ollama(host)
+    mind_the_environment(host)
     thinking, fast = choose_models(existing, models)
     eyes = choose_eyes(existing, thinking)
     needed = {thinking, fast, MEMORY, eyes or setup_steps.eyes_for(thinking)}
-    ensure_models(host, [m for m in models if m["name"] in needed])
+    mind_their_own(host, thinking, fast)
+    # The smallest first: once Ollama has a model, there is a folder to look
+    # for room in (setup_steps._kept_in).
+    ensure_models(host, sorted((m for m in models if m["name"] in needed), key=lambda m: m["download"]))
 
-    token, bot = gather_discord(existing.get("DISCORD_BOT_TOKEN") or None)
-    root_user = gather_root_user(existing.get("ROOT_USER") or None, bot and bot["owner"])
+    token, bot = gather_discord(value_of(existing, "DISCORD_BOT_TOKEN") or None)
+    root_user = gather_root_user(value_of(existing, "ROOT_USER") or None, bot and bot["owner"])
 
     cuda_hint()
     memory_hint(host)
 
     write_env({
         **existing,
-        "DISCORD_BOT_TOKEN": token,
-        "ROOT_USER": root_user,
-        "OLLAMA_HOST": host,
-        THINKING: thinking,
-        FAST: fast,
-        VISION: eyes,
+        **{setting: as_written(value) for setting, value in (
+            ("DISCORD_BOT_TOKEN", token), ("ROOT_USER", root_user), ("OLLAMA_HOST", host),
+            (THINKING, thinking), (FAST, fast), (VISION, eyes))},
     })
 
     section("All set")

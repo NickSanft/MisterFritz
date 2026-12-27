@@ -8,6 +8,10 @@
         <tr><th>Version</th><td><code>{{ version }}</code></td></tr>
         <tr><th>Uptime</th><td>{{ uptime_sec }}s</td></tr>
     </table>
+    {% for model, holds in small %}
+    <p><strong><code>{{ model }}</code> takes only {{ "{:,}".format(holds) }} tokens at once, and he counts on {{ "{:,}".format(counts_on) }}.</strong>
+        He forgets what he was just asked, or can't answer: his README's Troubleshooting says how to set the model right.</p>
+    {% endfor %}
 </div>
 
 <div class="card">

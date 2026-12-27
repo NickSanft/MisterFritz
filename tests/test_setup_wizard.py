@@ -90,6 +90,31 @@ class TestParseEnv(unittest.TestCase):
         self.assertEqual(fritz_setup.parse_env(path), {"KEY": "value"})
 
 
+class TestWhatAValueSays(unittest.TestCase):
+    def test_as_the_brain_reads_it(self):
+        """In quotes, or with a comment behind it, it was taken with them: he
+        was looked for at an address in quotes, and Discord was asked about a
+        token that had them."""
+        from dotenv import dotenv_values
+        for line, says in (('A="http://a-pc:11434"', "http://a-pc:11434"), ("A='x' # his", "x"), ('A="a # b"', "a # b"),
+                           ("A=x   # his", "x"), ("A=x#y", "x#y"), ("A = x ", "x"), ("export A=x", "x"), ("export\tA=x", "x"),
+                           ('A=""', ""), ("A=", ""), ('A="x" #"', "x"), ("A=it's", "it's")):
+            with self.subTest(line=line):
+                path = Path(tempfile.mkdtemp()) / ".env"
+                path.write_text(line + "\n", encoding="utf-8")
+                self.assertEqual(fritz_setup.value_of(fritz_setup.parse_env(path), "A"), says)
+                self.assertEqual(dotenv_values(path)["A"], says)
+        self.assertEqual(fritz_setup.value_of({}, "A"), "")
+        # And what is written back is read as what it was.
+        for value in ("plain", "", "Nick #1", "#1", "a#1", "'quoted'", '"quoted"', "it's #1", "http://127.0.0.1:11434"):
+            with self.subTest(written=value):
+                path.write_text(f"A={fritz_setup.as_written(value)}\n", encoding="utf-8")
+                self.assertEqual(dotenv_values(path)["A"], value)
+                self.assertEqual(fritz_setup.value_of(fritz_setup.parse_env(path), "A"), value)
+        self.assertEqual(fritz_setup.as_written("discord-42"), "discord-42")
+        self.assertEqual(fritz_setup.value_of({"A": "# paste it here"}, "A"), "", "an empty one, with a note")
+
+
 class TestWriteEnv(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -243,9 +268,14 @@ class TestTheModels(WizardCase):
                    [dict(zip(("name", "ready", "download"), m)) for m in models], models=self.models, **questions)
 
     def test_only_what_isnt_ready_is_got(self):
-        self.ensure(("a", True, 0), ("b", False, 5_000_000_000), ("c", False, 0))
+        self.ensure(("a", True, 0), ("b", False, 0), ("c", False, 5_000_000_000), ("d", False, 9_000_000_000))
         self.assertEqual([c.args for c in self.models.call_args_list],
-                         [([name], "http://host", fritz_setup._show_download) for name in ("b", "c")])
+                         [([name], "http://host", fritz_setup._show_download, later)
+                          for name, later in (("b", 14_000_000_000), ("c", 9_000_000_000), ("d", 0))])
+
+    def test_no_room_for_them_all_is_asked_about_once(self):
+        self.ensure(("a", False, 1), ("b", False, 2), ("c", False, 3), answers=[{}, _failed("no_room")], confirms=[True])
+        self.assertEqual(self.models.call_count, 2)
 
     def test_one_that_fails_is_said_and_the_rest_are_their_choice(self):
         two = (("a", False, 1), ("b", False, 1))
@@ -286,11 +316,57 @@ class TestTheModels(WizardCase):
             self.assertEqual(bool(out.getvalue()), terminal)
 
 
+class TestAModelOfTheirOwn(WizardCase):
+    def see(self, thinking, fast, contexts, **questions):
+        self.set_context = MagicMock()
+        self.context = MagicMock(side_effect=contexts)
+        self.asked(fritz_setup.mind_their_own, "http://host", thinking, fast, context=self.context,
+                   set_context=self.set_context, **questions)
+
+    def test_one_with_no_context_is_given_his_if_they_say_so(self):
+        self.see("a", "b", contexts=[None, 8192], confirms=[True])
+        self.set_context.assert_called_once_with("a", "http://host")
+        self.assertIn("a has no context set on it", self.warn.call_args.args[0])
+        self.see("a", "a", contexts=[None], confirms=[False])
+        self.set_context.assert_not_called()
+
+    def test_what_is_quick_needs_none_and_setups_own_have_it(self):
+        self.see("gpt-oss", "a", contexts=[None])
+        self.context.assert_called_once_with("a", "http://host")
+        self.warn.assert_not_called()
+        self.see("gemma4-fritz", "gemma4-fritz", contexts=[])
+
+    def test_one_that_isnt_there_or_wont_have_it_is_said_and_no_end_of_it(self):
+        self.see("a", "b", contexts=[_failed("no_model"), 1])
+        self.warn.assert_called_once_with("said for no_model")
+        with self.assertRaises(AssertionError):
+            self.set_context.assert_called()
+
+
+class TestAnotherOllamaInTheEnvironment(WizardCase):
+    def said(self, there: str, host: str = "http://127.0.0.1:11434") -> int:
+        with patch.dict(os.environ, {"OLLAMA_HOST": there}):
+            self.asked(fritz_setup.mind_the_environment, host)
+        return self.warn.call_count
+
+    def test_it_goes_before_env_so_it_is_said(self):
+        self.assertEqual(self.said("http://a-pc:11434"), 1)
+        for part in ("http://a-pc:11434", "http://127.0.0.1:11434", "before .env"):
+            self.assertIn(part, self.warn.call_args.args[0])
+        self.assertEqual(self.said("file:///x"), 1)
+
+    def test_the_same_one_by_another_name_is_nothing_to_say(self):
+        for there in ("", "0.0.0.0", "localhost:11434", "http://127.0.0.1:11434/"):
+            with self.subTest(there=there):
+                self.assertEqual(self.said(there), 0)
+
+
 class TestTheWholeWizard(WizardCase):
-    def wizard(self, env: str = "", **questions) -> dict[str, str]:
+    def wizard(self, env: str = "", downloads: dict | None = None, **questions) -> dict[str, str]:
         """The .env it leaves, begun with `env`."""
+        self.discord = MagicMock(return_value=BOT)
         self.ollama = MagicMock(return_value={"version": "0", "models": [
-            {"name": name, "ready": False, "download": 1}
+            {"name": name, "ready": False, "download": (downloads or {}).get(name, 1)}
             for name in ("gemma4-fritz", "gpt-oss", "llama3.2", "llava", "mxbai-embed-large")]})
         self.models = MagicMock()
         with tempfile.TemporaryDirectory() as tmp, \
@@ -300,8 +376,9 @@ class TestTheWholeWizard(WizardCase):
                 patch.object(fritz_setup, "memory_hint") as self.memory_hint, patch("builtins.print"):
             if env:
                 fritz_setup.ENV_PATH.write_text(env, encoding="utf-8")
-            self.asked(fritz_setup.main, discord=MagicMock(return_value=BOT), ollama=self.ollama,
+            self.asked(fritz_setup.main, discord=self.discord, ollama=self.ollama,
                        models=self.models, **questions)
+            self.text = fritz_setup.ENV_PATH.read_text(encoding="utf-8")
             return fritz_setup.parse_env(fritz_setup.ENV_PATH)
 
     def test_what_discord_said_reaches_the_owners_question(self):
@@ -321,6 +398,37 @@ class TestTheWholeWizard(WizardCase):
         self.assertEqual([c.args[:2] for c in self.models.call_args_list],
                          [([name], "http://a-pc:11434") for name in ("gpt-oss", "llama3.2", "llava", "mxbai-embed-large")])
         self.assertEqual(written["VISION_MODEL"], "")
+
+    def test_what_env_has_in_quotes_or_with_a_note_is_used_without(self):
+        env = ('DISCORD_BOT_TOKEN="old"\nROOT_USER=discord-5   # me\nOLLAMA_HOST=\'http://a-pc:11434\' # upstairs\n'
+               'WEATHER_PLACE="1,2 Here"   # kept as it stands\nexport THINKING_OLLAMA_MODEL=gpt-oss\n')
+        written = self.wizard(env, confirms=[True, True, True])
+        self.ollama.assert_called_once_with("http://a-pc:11434")
+        self.discord.assert_called_once_with("old")
+        self.assertEqual({k: written[k] for k in ("DISCORD_BOT_TOKEN", "ROOT_USER", "OLLAMA_HOST", "THINKING_OLLAMA_MODEL", "WEATHER_PLACE")},
+                         {"DISCORD_BOT_TOKEN": "old", "ROOT_USER": "discord-5", "OLLAMA_HOST": "http://a-pc:11434",
+                          "THINKING_OLLAMA_MODEL": "gpt-oss", "WEATHER_PLACE": '"1,2 Here"   # kept as it stands'})
+        self.assertNotIn("\nexport ", self.text, "it would have come after what was chosen, and won")
+
+    def test_a_name_with_a_number_sign_is_whole_when_it_is_written_back(self):
+        written = self.wizard("DISCORD_BOT_TOKEN=old\nROOT_USER='Nick #1'\n", confirms=[False, True, True])
+        self.assertEqual(fritz_setup.value_of(written, "ROOT_USER"), "Nick #1")
+
+    def test_another_ollama_in_the_environment_is_said_as_he_is_set_up(self):
+        with patch.dict(os.environ, {"OLLAMA_HOST": "http://a-pc:11434"}):
+            self.wizard(prompts=["new"], confirms=[False, True])
+        self.assertIn("goes before .env", " ".join(c.args[0] for c in self.warn.call_args_list))
+
+    def test_the_smallest_is_got_first(self):
+        """Then Ollama has a folder that can be looked at for room."""
+        self.wizard(prompts=["new"], confirms=[False, True], downloads={"gemma4-fritz": 8, "mxbai-embed-large": 1})
+        self.assertEqual([c.args[0] for c in self.models.call_args_list], [["mxbai-embed-large"], ["gemma4-fritz"]])
+
+    def test_a_model_of_their_own_is_looked_at(self):
+        env = "DISCORD_BOT_TOKEN=old\nROOT_USER=discord-5\nTHINKING_OLLAMA_MODEL=qwen3:8b\nFAST_OLLAMA_MODEL=llama3.2\n"
+        looked = MagicMock(return_value=8192)
+        self.wizard(env, confirms=[True, True, True], context=looked)
+        looked.assert_called_once_with("qwen3:8b", "http://127.0.0.1:11434")
 
     def test_only_what_he_thinks_with_is_got_and_written_down(self):
         for gpt_oss, his, eyes in ((False, "gemma4-fritz", []), (True, "gpt-oss", [["llava"]])):

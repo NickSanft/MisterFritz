@@ -23,6 +23,7 @@ source, so a new one has to be classified here before the suite goes green.
 import ast
 import json
 import os
+import re
 import subprocess
 import sys
 import unittest
@@ -32,6 +33,8 @@ import yaml
 
 REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO))
+
+import setup_steps  # noqa: E402
 
 # Every configurable path the bot writes to, and the module that resolves it.
 # TestTheInventoryIsComplete below fails if a new one appears and is not here.
@@ -168,6 +171,14 @@ class DeploymentCase(unittest.TestCase):
         return (("compose", self.compose), ("kubernetes", self.kubernetes))
 
 
+class TestABlankPathIsOneLeftOut(unittest.TestCase):
+    def test_each_is_what_it_is_unset(self):
+        """compose hands .env's `DB_NAME=` on as it stands, and SQLite takes ""
+        for a database it throws away."""
+        settings = sorted(set(STATE_PATHS) - {"INDEXED_FILES_PATH"})
+        self.assertEqual(_resolved(dict.fromkeys(settings, "")), _resolved({}))
+
+
 class TestEveryStatePathSurvivesARestart(DeploymentCase):
     def test_nothing_the_bot_writes_lands_on_the_ephemeral_layer(self):
         for label, deployment in self.deployments():
@@ -185,6 +196,20 @@ class TestEveryStatePathSurvivesARestart(DeploymentCase):
         ./chroma_store, ./input and ./output off their mounts."""
         self.assertEqual(self.compose.env.get("FRITZ_HOME"), "")
         self.assertEqual(self.compose.env.get("FRITZ_STOP_WITH_STDIN"), "false")
+
+    def test_compose_has_him_find_the_pcs_own_ollama(self):
+        """The .env that README and setup.py have people make names it as
+        127.0.0.1, which in his container is the container."""
+        service = yaml.safe_load((REPO / "docker-compose.yml").read_text(encoding="utf-8"))["services"]["misterfritz"]
+        self.assertIn("OLLAMA_HOST=${OLLAMA_HOST:-http://host.docker.internal:11434}", service["environment"])
+        # Blank in .env, for a container on the PC's own network, stays blank.
+        pc = next(e for e in service["environment"] if e.startswith("FRITZ_DOCKER_HOST="))
+        pc = re.fullmatch(r"FRITZ_DOCKER_HOST=\$\{FRITZ_DOCKER_HOST-(\S+)\}", pc)[1]
+        example = re.search(r"^OLLAMA_HOST=(.+)$", (REPO / ".env.example").read_text(encoding="utf-8"), re.M)[1].strip()
+        for host in (example, setup_steps.OLLAMA_HOST):
+            self.assertEqual(setup_steps.to_call(host, pc), "http://host.docker.internal:11434")
+        # Docker on Linux knows the name only if it is told.
+        self.assertEqual(service["extra_hosts"], [f"{pc}:host-gateway"])
 
     def test_the_database_is_one_file_in_both_deployments(self):
         """CHAT_DB_NAME and SCHEDULE_DB default to DB_NAME. Overriding one of

@@ -133,6 +133,47 @@ class TestPrewarmModels(unittest.TestCase):
             raise RuntimeError("ollama down")
         self.assertEqual(self._reading(lambda did: did.append("his prompt"), chat=missing), ["mxbai-embed-large"])
 
+    def _loaded_for(self, **contexts):
+        self.fake.ps.return_value = types.SimpleNamespace(models=[
+            types.SimpleNamespace(model=name.replace("_", "-") + ":latest", context_length=holds)
+            for name, holds in contexts.items()])
+
+    def test_a_model_loaded_for_too_little_is_said(self):
+        """One pulled by hand has no num_ctx: Ollama gave it 4,096 tokens, and
+        nothing anywhere said why he forgot every question."""
+        import fritz_utils
+        # What is quick has small jobs, which fit: "he forgets" isn't so of it.
+        self._loaded_for(mine=4096, quick=4096, mxbai_embed_large=512)
+        with patch.object(fritz_utils, "MODEL_CONTEXT", 32768), self.assertLogs("prewarm", "WARNING") as log:
+            _wait_for(self.prewarm.prewarm_models(chat_models=("quick", "mine"), embedding_models=("mxbai-embed-large",)))
+        self.assertEqual(len(log.output), 1)
+        for part in ("mine was loaded for 4,096 tokens", "counts on 32,768", "num_ctx"):
+            self.assertIn(part, log.output[0])
+        self.assertEqual(self.prewarm.small, {"mine": 4096})
+
+    def test_what_he_was_told_it_holds_is_enough(self):
+        import fritz_utils
+        for counts_on, holds in ((8192, 8192), (0, 4096), (32768, None), (32768, 0), (32768, 131072)):
+            with self.subTest(counts_on=counts_on, holds=holds), patch.object(fritz_utils, "MODEL_CONTEXT", counts_on), \
+                    patch.dict(self.prewarm.small, {"mine": 4096}), self.assertNoLogs("prewarm", "WARNING"):
+                self._loaded_for(mine=holds)
+                _wait_for(self.prewarm.prewarm_models(chat_models=("mine",)))
+                self.prewarm._ending.clear()
+                self.assertEqual(self.prewarm.small, {}, "and once it is right, no longer")
+
+    def test_an_ollama_that_wont_say_is_no_failure(self):
+        looks = []
+
+        def ps():
+            looks.append(1)
+            if len(looks) > 1:
+                raise ConnectionError("refused")
+            return types.SimpleNamespace(models=[])
+        self.fake.ps.side_effect = ps
+        with self.assertNoLogs("prewarm", "WARNING"):
+            _wait_for(self.prewarm.prewarm_models(chat_models=("mine",)))
+        self.fake.chat.assert_called_once()
+
     def test_embedding_models_use_the_endpoint_memory_searches_use(self):
         """/api/embed, over a few sentences: the first memory search, of 21
         tokens, took 6.8 s after a warm-up of one."""

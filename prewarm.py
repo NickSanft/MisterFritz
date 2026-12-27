@@ -60,6 +60,9 @@ LET_GO_ALL_S = 5.0
 # Pinned, to Ollama, is "gone in 292 years"; nobody keeps a model a whole year
 # by asking for it.
 _PINNED = timedelta(days=365)
+# What he thinks with, where Ollama loaded it for less at once than he counts
+# on (_mind_its_context), and for how many tokens. The admin panel says it too.
+small: dict[str, int] = {}
 # Set as his process ends: what is loaded after that, nobody lets go of.
 _ending = threading.Event()
 
@@ -91,6 +94,29 @@ def _prewarm_one(client, model: str, keep_alive: Union[str, int], prompt: str = 
         if not _said_missing(model, e):
             _say_not_loaded(model, e)
         return e
+
+
+def _mind_its_context(client, model: str) -> None:
+    """Have his log say it if `model`, what he thinks with, was loaded just
+    now for less at once than he counts on (MODEL_CONTEXT). One without num_ctx
+    set on it gets what Ollama likes, 4,096 tokens on most graphics cards: his
+    character and tools are more than that, and Ollama drops what doesn't fit
+    without a word. What is quick is only given small jobs."""
+    import fritz_utils
+    from ollama_recovery import _base_name
+    small.pop(model, None)
+    try:
+        holds = next((getattr(m, "context_length", None) for m in client.ps().models
+                      if _base_name(m.model) == _base_name(model)), None)
+    except Exception as e:
+        logger.debug("Could not ask what %s was loaded for (non-fatal): %s", model, e)
+        return
+    if not isinstance(holds, int) or not 0 < holds < fritz_utils.MODEL_CONTEXT:
+        return
+    small[model] = holds
+    logger.warning("%s was loaded for %s tokens at once, and he counts on %s: what doesn't fit is dropped, somebody's "
+                   "question with it. README > Troubleshooting says how to set num_ctx on the model.",
+                   model, f"{holds:,}", f"{fritz_utils.MODEL_CONTEXT:,}")
 
 
 def _say_not_loaded(model: str, e: Exception) -> None:
@@ -265,6 +291,8 @@ class Warming(threading.Thread):
         for m in self._chat_models:
             if not goes_on(_prewarm_one, m, WARM_CHAT if m == self._left and self._read_prompt is None else "."):
                 return False
+            if wrong[m] is None and m == self._left:
+                _mind_its_context(client, m)
         for m in self._embedding_models:
             if not goes_on(_prewarm_embedding, m):
                 return False

@@ -312,7 +312,7 @@ def start_metrics_server(port: int | None = None,
 
     Returns the port the server is listening on.
     """
-    port = port or int(os.getenv("METRICS_PORT", "8000"))
+    port = port or int(os.getenv("METRICS_PORT", "8000").strip() or "8000")
     host = host or os.getenv("METRICS_HOST", "127.0.0.1")
     server = HTTPServer((host, port), _MetricsHandler)
 
@@ -356,7 +356,7 @@ def _format_duration(seconds: float) -> str:
 # Append-only NDJSON log for actions admins might want to investigate later
 # (data deletion, user-data export, permission changes). Path is env-overridable.
 
-AUDIT_LOG_PATH = os.environ.get("AUDIT_LOG_PATH", "audit.log")
+AUDIT_LOG_PATH = os.environ.get("AUDIT_LOG_PATH", "").strip() or "audit.log"
 _AUDIT_LOCK = threading.Lock()
 
 

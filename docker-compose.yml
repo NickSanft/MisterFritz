@@ -17,10 +17,11 @@ services:
     build: .
     env_file: .env
     environment:
-      # host.docker.internal resolves to the host on Docker Desktop (Win/Mac).
-      # On Linux add --add-host=host.docker.internal:host-gateway to docker run,
-      # or set OLLAMA_HOST=http://172.17.0.1:11434 in your .env file.
+      # Your PC's own Ollama, unless .env names one elsewhere. .env has it as
+      # http://127.0.0.1:11434, for running him outside Docker: in here that
+      # is the container itself, so he calls your PC by this name instead.
       - OLLAMA_HOST=${OLLAMA_HOST:-http://host.docker.internal:11434}
+      - FRITZ_DOCKER_HOST=${FRITZ_DOCKER_HOST-host.docker.internal}
       # Guild Wars 2's secret, from the shell that runs compose (export it
       # there), never from .env: beside fritz.db, a copy of one is a copy of
       # both. Unset, it reaches the container unset.
@@ -58,6 +59,9 @@ services:
       - ./input:/app/input
       - ./output:/app/output
       - ./chroma_store:/app/chroma_store
+    # Docker Desktop knows the name by itself; Docker on Linux is told it.
+    extra_hosts:
+      - host.docker.internal:host-gateway
     restart: unless-stopped
     depends_on:
       - prometheus

@@ -8,6 +8,7 @@ folder must never have from a test. What each test asks is a script, never
 """
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -66,6 +67,63 @@ class HomeCase(unittest.TestCase):
         proc = self.run_code(ASK, **how)
         self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
         return json.loads(proc.stdout.strip().splitlines()[-1])
+
+
+PATHS = """
+import json, os, fritz_utils as f, ollama
+print(json.dumps({name: getattr(f, name) for name in (
+    "DB_NAME", "CHAT_DB_NAME", "SCHEDULE_DB", "CHROMA_DB_PATH", "DOC_FOLDER", "WORKSPACES_ROOT", "CHROMA_COLLECTION_NAME",
+    "THINKING_OLLAMA_MODEL", "FAST_OLLAMA_MODEL", "EMBEDDING_MODEL", "OLLAMA_HOST")}
+    | {"ollama": str(ollama.Client()._client.base_url)}))
+"""
+
+
+class TestWhatIsLeftBlank(HomeCase):
+    """`DB_NAME=` is one uncommented example away, and SQLite takes "" for a
+    database it throws away at each close: every conversation went."""
+
+    def paths(self, **env) -> dict:
+        proc = self.run_code(PATHS, **env)
+        self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+        return json.loads(proc.stdout.strip().splitlines()[-1])
+
+    def test_it_is_what_it_is_when_it_is_left_out(self):
+        unsaid = {"DB_NAME": "fritz.db", "CHAT_DB_NAME": "fritz.db", "SCHEDULE_DB": "fritz.db", "CHROMA_DB_PATH": "./chroma_store",
+                  "DOC_FOLDER": "./input", "WORKSPACES_ROOT": "./workspaces", "CHROMA_COLLECTION_NAME": "word_docs_rag",
+                  "THINKING_OLLAMA_MODEL": "gemma4-fritz", "FAST_OLLAMA_MODEL": "gemma4-fritz",
+                  "EMBEDDING_MODEL": "mxbai-embed-large", "OLLAMA_HOST": "http://127.0.0.1:11434"}
+        for blank in ("", "  "):
+            with self.subTest(blank=blank):
+                said = self.paths(**dict.fromkeys(unsaid, blank))
+                self.assertEqual({name: said[name] for name in unsaid}, unsaid)
+    def test_a_number_too(self):
+        """It stopped him as he started, with "invalid literal for int()"."""
+        numbers = re.findall(r'^([A-Z_]+): (?:int|float) = .*os\.environ\.get\("\1"', (REPO / "fritz_utils.py").read_text(encoding="utf-8"), re.M)
+        self.assertGreater(len(numbers), 15)
+        code = f"import json, fritz_utils as f\nprint(json.dumps({{n: getattr(f, n) for n in {numbers}}}))"
+        said = []
+        for blank in (None, "", " "):
+            proc = self.run_code(code, **({} if blank is None else dict.fromkeys(numbers, blank)))
+            self.assertEqual(proc.returncode, 0, proc.stderr[-2000:])
+            said.append(json.loads(proc.stdout.strip().splitlines()[-1]))
+        self.assertEqual(said[1:], said[:1] * 2)
+
+    def test_the_others_go_by_the_one_that_is_named(self):
+        unsaid = ("CHAT_DB_NAME", "SCHEDULE_DB")
+        said = self.paths(**{**dict.fromkeys(unsaid, ""), "DB_NAME": "his.db"})
+        self.assertEqual((said["CHAT_DB_NAME"], said["SCHEDULE_DB"]), ("his.db", "his.db"))
+
+    def test_ollama_is_called_where_it_can_be(self):
+        """By the ollama package's own clients too, which read the name for
+        themselves. The first is Windows' own for Ollama; the rest are what
+        docker-compose.yml hands him, with .env's or without."""
+        for host, pc, called in (("0.0.0.0", "", "http://127.0.0.1:11434"),
+                                 ("http://127.0.0.1:11434", "host.docker.internal", "http://host.docker.internal:11434"),
+                                 ("http://a-pc:8080", "host.docker.internal", "http://a-pc:8080")):
+            with self.subTest(host=host, pc=pc):
+                said = self.paths(OLLAMA_HOST=host, FRITZ_DOCKER_HOST=pc)
+                self.assertEqual(said["ollama"], called)
+                self.assertIn(called.removeprefix("http://").split(":")[0], said["OLLAMA_HOST"])
 
 
 class TestAHome(HomeCase):

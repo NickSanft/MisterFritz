@@ -86,8 +86,7 @@ AS_HE_DOES = {"COMPANION_BIND": "127.0.0.1", "VOICE_ENGINE": "kokoro", "WHISPER_
 LEFT_BEHIND = frozenset({
     *MISSED, "ADMIN_PANEL_PASSWORD", "ADMIN_PANEL_PORT", "AUTO_DOWNLOAD_NLTK", "CHAT_COOKIE_SECRET", "CHROMA_PATH",
     "COMPANION_ENABLED", "COMPANION_TOKEN", "DISCORD_BOT_TOKEN", "FRITZ_GOOGLE", "FRITZ_GOOGLE_TOKENS", "FRITZ_HEARING",
-    "FRITZ_HOME",
-    "FRITZ_STOP_WITH_STDIN",
+    "FRITZ_DOCKER_HOST", "FRITZ_HOME", "FRITZ_STOP_WITH_STDIN",
     "FRITZ_WRITE_DIAGRAMS", "METRICS_HOST", "METRICS_PORT",
 })
 # What he thought with when his settings didn't say, before Gemma 4 was his
@@ -141,8 +140,9 @@ def _brain(folder: str | None, home: str | None) -> Brain:
     settings = _settings(at)
 
     def place(name: str, default: str) -> Path:
-        # A relative one is from his folder, as he moves there first.
-        return Path(os.path.normpath(at / settings.get(name, default)))
+        # A relative one is from his folder, as he moves there first; a blank
+        # one is one left out, as he has it.
+        return Path(os.path.normpath(at / (settings.get(name, "").strip() or default)))
 
     database = place("DB_NAME", "fritz.db")
     found = Brain(at, settings, database, place("CHAT_DB_NAME", str(database)), place("SCHEDULE_DB", str(database)),

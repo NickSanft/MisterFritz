@@ -7,16 +7,20 @@ comes back. The last class runs it as the desktop app will, a process.
 import contextlib
 import http.server
 import json
+import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 import time
 import unittest
 import urllib.parse
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import setup_steps
@@ -72,7 +76,9 @@ class _Ollama(_Handler):
             elif models.get(name) == BROKEN:
                 self._send(500, {"error": "open C:\\models\\blobs: The system cannot find the file specified."})
             elif name in models:
-                self._send(200, {"parameters": models[name], "details": {}})
+                self._send(200, {"parameters": models[name], "details": {}, "modelfile":
+                                 "# To build a new Modelfile based on this, replace FROM with:\n"
+                                 f"# FROM {name}\n\nFROM {self.server.folder}{os.sep}sha256-{'a' * 64}\nTEMPLATE x\n"})
             else:
                 self._send(404, {"error": f"model '{name}' not found"})
         elif self.path == "/api/pull":
@@ -80,7 +86,7 @@ class _Ollama(_Handler):
             if isinstance(script, tuple):
                 return self._send(*script)
             # Listed before it is said: the next request may come at once.
-            if script[-1].get("status") == "success" and (name not in models or models[name] == BROKEN):
+            if script[-1] == {"status": "success"} and (name not in models or models[name] == BROKEN):
                 models[name] = 'stop                           "<|eot_id|>"'
             self._stream(script)
         elif self.path == "/api/create":
@@ -110,7 +116,9 @@ def _serving(handler, **state):
     for name, value in state.items():
         setattr(server, name, value)
     server.url = f"http://127.0.0.1:{server.server_address[1]}"
-    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    # It looks this often whether it is to stop: twice a second, unless it is
+    # told, which was most of what this file took.
+    thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
     thread.start()
     try:
         yield server
@@ -120,8 +128,9 @@ def _serving(handler, **state):
         thread.join()
 
 
-def _ollama(models=None, pulls=None, instead=None):
-    return _serving(_Ollama, models=dict(models or {}), pulls=dict(pulls or {}), instead=instead)
+def _ollama(models=None, pulls=None, instead=None, folder="/no/such/models/blobs"):
+    """`folder`: where it says it keeps its models."""
+    return _serving(_Ollama, models=dict(models or {}), pulls=dict(pulls or {}), instead=instead, folder=folder)
 
 
 def _nobody() -> str:
@@ -155,16 +164,17 @@ class TestHisModels(unittest.TestCase):
             model = setup_steps.MODELS[name]
             self.assertEqual(said, {"FROM": model.base, "PARAMETER": f"num_ctx {model.context}"})
 
+    # What each of them is where the settings name none.
+    UNSAID = re.compile(r'^\w+_MODEL = os\.environ\.get\("\w+_MODEL", "([^"]+)"\)\.strip\(\) or "\1"', re.M)
+
     def test_they_are_the_ones_he_uses_unless_told_otherwise(self):
         source = (REPO / "fritz_utils.py").read_text(encoding="utf-8")
-        used = re.findall(r'^\w+_MODEL = os\.environ\.get\("\w+_MODEL", "([^"]+)"\)', source, re.M)
-        self.assertEqual(used, ["gemma4-fritz", "gemma4-fritz", "mxbai-embed-large"])
+        self.assertEqual(self.UNSAID.findall(source), ["gemma4-fritz", "gemma4-fritz", "mxbai-embed-large"])
 
     def test_each_is_one_he_can_be_given(self):
         """By default, or by a choice in the desktop app's setup (setup.rs's
         Mind, as the fixture holds it), or as his eyes."""
-        source = (REPO / "fritz_utils.py").read_text(encoding="utf-8")
-        used = re.findall(r'^\w+_MODEL = os\.environ\.get\("\w+_MODEL", "([^"]+)"\)', source, re.M)
+        used = self.UNSAID.findall((REPO / "fritz_utils.py").read_text(encoding="utf-8"))
         fixture = json.loads((REPO / "desktop/src/avatar/wire.fixture.json").read_text(encoding="utf-8"))
         chosen = {name for names in fixture["setupNeeds"].values() for name in names}
         self.assertEqual({*used, *chosen, setup_steps.EYES}, set(setup_steps.MODELS))
@@ -240,6 +250,32 @@ class TestLookingForOllama(StepCase):
             with self.subTest(host=host):
                 ours = setup_steps._base_url(host)
                 self.assertEqual(_parse_host(ours), _parse_host(host))
+
+    def test_everywhere_is_where_it_listens_and_here_is_where_it_is_called(self):
+        """Set in Windows for Ollama to serve the network by, the same name
+        reaches him too, and Windows lets nobody call 0.0.0.0. As the desktop
+        app's `callable` has it (brain_host.rs)."""
+        for host, called in (("0.0.0.0", "127.0.0.1"), ("0.0.0.0:11434", "127.0.0.1:11434"), ("[::]:8080", "127.0.0.1:8080"),
+                             ("http://0.0.0.0:11434", "http://127.0.0.1:11434"), (" HTTPS://0.0.0.0/x ", "HTTPS://127.0.0.1/x"),
+                             ("0.0.0.0.example", "0.0.0.0.example"), ("http://a-pc:11434", "http://a-pc:11434"),
+                             ("localhost:1", "localhost:1"), ("10.0.0.0", "10.0.0.0"), ("", "")):
+            with self.subTest(host=host):
+                self.assertEqual(setup_steps.to_call(host), called)
+        with _ollama() as server:
+            self.assertEqual(setup_steps.ollama(f"0.0.0.0:{server.server_address[1]}")["here"], True)
+
+    def test_from_inside_a_container_here_is_the_pc_it_is_on(self):
+        for host, called in (("http://127.0.0.1:11434", "http://a.pc:11434"), ("LOCALHOST", "a.pc"), ("[::1]:8080", "a.pc:8080"),
+                             ("0.0.0.0:11434", "a.pc:11434"), ("http://172.17.0.1:11434", "http://172.17.0.1:11434"),
+                             ("http://localhost.example", "http://localhost.example")):
+            with self.subTest(host=host):
+                self.assertEqual(setup_steps.to_call(host, "a.pc"), called)
+
+    def test_one_place_by_any_of_its_names(self):
+        here = setup_steps.address("http://127.0.0.1:11434")
+        for host in ("localhost", "0.0.0.0:11434", "HTTP://LocalHost:11434/", "", None):
+            self.assertEqual(setup_steps.address(host), here, host)
+        self.assertNotEqual(setup_steps.address("a-pc"), here)
 
     def test_this_pcs_ollama_is_asked_past_any_proxy(self):
         with _ollama() as server, _ollama(instead=(502, b"<html>a proxy")) as proxy, \
@@ -352,6 +388,181 @@ class TestGettingModelsReady(StepCase):
             {"doing": "making"},
             {"doing": "ready"},
         ])
+
+    # What Ollama says of a file as it comes to it, `done` of which it has from
+    # a download that was stopped.
+    @staticmethod
+    def pull(total, done=0) -> list:
+        return TestGettingModelsReady.files((total, done))
+
+    @staticmethod
+    def files(*each) -> list:
+        """The same of a model's files, each (its size, what it has of it)."""
+        return [{"status": "pulling manifest"}, *(
+            {"status": f"pulling {i}", "digest": f"sha256:{i}", "total": total, "completed": has}
+            for i, (total, done) in enumerate(each) for has in (done, total)), {"status": "success"}]
+
+    def room(self, free):
+        return patch.object(setup_steps.shutil, "disk_usage", return_value=SimpleNamespace(free=free))
+
+    def test_a_drive_that_is_too_full_is_said_before_it_is_filled(self):
+        """An hour of downloading ended with a full system drive, which stops
+        the rest of a PC as well."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, folder)
+        pulls = {"gpt-oss:20b": self.pull(setup_steps.MODELS["gpt-oss"].bytes)}
+        with _ollama({"mxbai-embed-large:latest": ""}, pulls, folder=folder) as server:
+            with self.room(14_700_000_000) as looked:
+                said = []
+                with self.assertRaises(setup_steps.Failed) as failed:
+                    setup_steps.models(["mxbai-embed-large", "gpt-oss"], server.url, said.append)
+            looked.assert_called_once_with(Path(folder))
+            self.assertEqual(failed.exception.why, "no_room")
+            self.assertIn("need 14.8 GB free on ", failed.exception.say)
+            self.assertIn("there is 14.7 GB", failed.exception.say)
+            self.assertNotIn("downloading", [p["doing"] for p in said])
+            self.assertEqual([path for path, _ in self.changes(server)], ["/api/pull"], "nothing is made of it")
+        with _ollama({"mxbai-embed-large:latest": ""}, pulls, folder=folder) as server, self.room(14_800_000_000) as looked:
+            self.get(server, "gpt-oss")
+        looked.assert_called_once()
+
+    # Gemma 4 as Ollama has it: what it sees with, what it thinks with, what
+    # guesses ahead for it, and small ones.
+    GEMMA = ((175_115_584, 0), (7_381_382_048, 0), (465_318_432, 0), (12_000, 0), (483, 0))
+
+    def test_room_is_looked_for_once_and_for_all_of_a_model(self):
+        """At each of its files, with some to spare, the last small ones were
+        refused with 7.6 GB of 8 fetched; and at the first, for that alone,
+        175 MB came before anybody was told."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, folder)
+        pulls = {"gemma4:12b": self.files(*self.GEMMA)}
+        with _ollama({"mxbai-embed-large:latest": ""}, pulls, folder=folder) as server, self.room(9_100_000_000) as looked:
+            looked.side_effect = [looked.return_value, SimpleNamespace(free=100_000_000)]
+            self.get(server, "gemma4-fritz")
+            looked.assert_called_once()
+        with _ollama({"mxbai-embed-large:latest": ""}, pulls, folder=folder) as server, self.room(5_000_000_000):
+            said = []
+            with self.assertRaises(setup_steps.Failed) as failed:
+                setup_steps.models(["gemma4-fritz"], server.url, said.append)
+            self.assertIn("need 9.0 GB", failed.exception.say)
+            self.assertNotIn("downloading", [p["doing"] for p in said])
+
+    def test_of_a_model_half_here_only_the_rest_needs_room(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, folder)
+        (eyes, _), (mind, _), *others = self.GEMMA
+        pulls = {"gemma4:12b": self.files((eyes, eyes), (mind, mind - 1_000_000_000), *others)}
+        for free, enough in ((2_470_000_000, True), (2_460_000_000, False)):
+            with self.subTest(enough=enough), self.room(free), \
+                    _ollama({"mxbai-embed-large:latest": ""}, pulls, folder=folder) as server:
+                if enough:
+                    self.get(server, "gemma4-fritz")
+                else:
+                    self.fails("no_room", setup_steps.models, ["gemma4-fritz"], server.url)
+
+    def test_a_drive_that_holds_no_holes_has_the_room_gone_already(self):
+        """Ollama makes a file as long as it will be. On exFAT that takes its
+        room at once: looked for again, 14 GB more were wanted."""
+        folder = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, folder)
+        half, size = folder / "sha256-0-partial", setup_steps.MODELS["gpt-oss"].bytes
+        half.touch()
+        made = half.stat()
+
+        def stat_of(holes, long=size):
+            if hasattr(made, "st_file_attributes"):
+                return SimpleNamespace(st_size=long, st_file_attributes=0x220 if holes else 0x20)
+            return SimpleNamespace(st_size=long, st_blocks=8 if holes else long // 512 + 1)
+        real = Path.stat
+        for says, stat, enough in (("no holes", stat_of(False), True), ("holes", stat_of(True), False),
+                                   ("it couldn't be made that long", stat_of(False, 4096), False)):
+            def its(path, *args, stat=stat, **more):
+                return stat if path.name == half.name else real(path, *args, **more)
+            with self.subTest(says), patch.object(Path, "stat", its), self.room(6_200_000_000), \
+                    _ollama({"mxbai-embed-large:latest": ""}, dict.fromkeys(("gpt-oss:20b", "llava"), self.pull(size, 1_000_000)),
+                            folder=folder) as server:
+                if enough:
+                    self.get(server, "gpt-oss")
+                    self.fails("no_room", setup_steps.models, ["llava"], server.url, later=6_000_000_000)
+                else:
+                    self.fails("no_room", setup_steps.models, ["gpt-oss"], server.url)
+
+    def test_ollama_is_told_to_stop_where_there_is_no_room(self):
+        """By the connection's end, though the failure is still being looked
+        at: the wizard asks a question over it."""
+        folder = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, folder)
+        hung_up, first = threading.Event(), self.pull(13_000_000_000)[:2]
+
+        def until_it_hangs_up():
+            for _ in range(500):
+                try:
+                    handler.wfile.write(b"\n")
+                except OSError:
+                    return hung_up.set()
+                time.sleep(0.01)
+        with _ollama({"mxbai-embed-large:latest": ""}, {"gpt-oss:20b": [*first, until_it_hangs_up]}, folder=folder) as server, \
+                self.room(0):
+            make = server.RequestHandlerClass
+
+            class Kept(make):
+                def _stream(self, script):
+                    nonlocal handler
+                    handler = self
+                    super()._stream(script)
+            handler, server.RequestHandlerClass = None, Kept
+            # By hand: assertRaises lets go of what failed, as the wizard doesn't.
+            try:
+                setup_steps.models(["gpt-oss"], server.url)
+                self.fail("it went on")
+            except setup_steps.Failed as e:
+                self.assertEqual(e.why, "no_room")
+                self.assertTrue(hung_up.wait(5))
+
+    def test_what_it_has_of_a_file_needs_no_room_and_what_comes_after_does(self):
+        folder = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, folder)
+        llava, large = (setup_steps.MODELS[name].bytes for name in ("llava", "gpt-oss"))
+        pulls = {"gpt-oss:20b": self.pull(large, done=large - 1_000_000_000), "llava": self.pull(llava)}
+        for free, enough in ((2_000_000_000 + llava, True), (1_999_999_999 + llava, False)):
+            with self.subTest(enough=enough), _ollama({"mxbai-embed-large:latest": ""}, pulls, folder=folder) as server, \
+                    self.room(free):
+                if enough:
+                    self.get(server, "gpt-oss", "llava")
+                else:
+                    self.fails("no_room", setup_steps.models, ["gpt-oss", "llava"], server.url)
+        with _ollama({"mxbai-embed-large:latest": ""}, pulls, folder=folder) as server, self.room(1_999_999_999 + llava):
+            self.fails("no_room", setup_steps.models, ["gpt-oss"], server.url, later=llava)
+        with _ollama({"llava:latest": OURS}, pulls, folder=folder) as server, self.room(2_000_000_000):
+            self.get(server, "gpt-oss", "llava")
+
+    def test_where_its_folder_cant_be_told_nothing_is_refused(self):
+        pulls = {"llava": self.pull(4_700_000_000)}
+        here = tempfile.mkdtemp()
+        self.addCleanup(os.rmdir, here)
+        for says, models, folder in (("none there yet", {}, here), ("not on this PC", {"mine:latest": ""}, "/no/such/models/blobs"),
+                                     ("it can't be read", {"mine:latest": BROKEN}, here)):
+            with self.subTest(says), _ollama(models, pulls, folder=folder) as server, self.room(0) as looked:
+                self.get(server, "llava")
+                looked.assert_not_called()
+        with _ollama({"mine:latest": ""}, pulls, folder=here) as server, \
+                patch.object(setup_steps, "on_this_pc", return_value=False), self.room(0) as looked:
+            self.get(server, "llava")
+            looked.assert_not_called()
+        with _ollama({"mine:latest": ""}, pulls, folder=here) as server, \
+                patch.object(setup_steps.shutil, "disk_usage", side_effect=PermissionError):
+            self.get(server, "llava")
+
+    def test_a_model_of_their_own_is_given_his_context(self):
+        with _ollama({"qwen3:8b": 'stop    "x"', "mine:latest": "num_ctx    8192"}) as server:
+            self.assertIsNone(setup_steps.context("qwen3:8b", server.url))
+            self.assertEqual(setup_steps.context("mine", server.url), 8192)
+            setup_steps.set_context("qwen3:8b", server.url)
+            self.assertEqual(self.changes(server), [("/api/create", {"model": "qwen3:8b", "from": "qwen3:8b", "stream": True,
+                                                                     "parameters": {"num_ctx": 32768}})])
+            self.assertEqual(setup_steps.context("qwen3:8b", server.url), 32768)
+            self.assertIn("`ollama pull qwen3`", self.fails("no_model", setup_steps.context, "qwen3", server.url))
 
     def test_ollamas_own_words_for_what_it_refuses(self):
         begun = [{"status": "pulling manifest"}, {"error": "write: there is not enough space on the disk"}]

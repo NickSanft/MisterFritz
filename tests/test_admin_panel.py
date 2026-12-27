@@ -138,6 +138,15 @@ def _contrast(fg: str, bg: str) -> float:
     return (hi + 0.05) / (lo + 0.05)
 
 
+class TestAModelThatHoldsTooLittle(unittest.TestCase):
+    def test_the_first_page_says_it(self):
+        client = _build_client()
+        self.assertNotIn("tokens at once", client.get("/", headers=_auth_header()).text)
+        with patch.dict(admin_panel.prewarm.small, {"<mine>": 4096}):
+            said = " ".join(client.get("/", headers=_auth_header()).text.split())
+        self.assertIn("<code>&lt;mine&gt;</code> takes only 4,096 tokens at once, and he counts on 32,768.", said)
+
+
 class TestDestructiveConfirmsSurviveTheCSP(unittest.TestCase):
     """Regression: the global CSP silently disabled every admin confirmation.
 

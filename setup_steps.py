@@ -2,10 +2,10 @@
 check a Discord bot's token, find the town his weather is for.
 
 Standard library only, and nothing of Fritz's own, ever: fritz_utils, beneath
-every other module, takes from it what he sees with (eyes_for). For setting
-him up, two things use it: the terminal wizard (scripts/setup.py), run before
-anything is installed, which calls the functions; and the desktop app's setup
-(plan 19), which runs
+every other module, takes from it what he sees with (eyes_for) and where
+Ollama is called (to_call). For setting him up, two things use it: the
+terminal wizard (scripts/setup.py), run before anything is installed, which
+calls the functions; and the desktop app's setup (plan 19), which runs
 
     python setup_steps.py <step>
 
@@ -37,15 +37,19 @@ half done.
 """
 from __future__ import annotations
 
+import contextlib
 import http.client
 import ipaddress
 import json
 import os
 import re
+import shutil
+import stat
 import sys
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import Callable, Iterator, NamedTuple
 
 OLLAMA_HOST = "http://127.0.0.1:11434"
@@ -99,11 +103,28 @@ def eyes_for(thinking: str) -> str:
     return thinking if is_gemma4(thinking) else EYES
 
 
+def to_call(host: str, this_pc: str = "") -> str:
+    """`host`, an OLLAMA_HOST as people write it, as an address to call.
+
+    Ollama reads the same name for where it listens. Every address of this PC
+    (0.0.0.0) is one to listen at, so that others can reach it, and Windows
+    lets nobody call it: this PC's own is meant. `this_pc` is what the PC is
+    called from where he runs, if that is a container on it: there, this PC's
+    own address is the container's, which has no Ollama."""
+    host = host.strip()
+    named = re.match(r"(\w+://)?(0\.0\.0\.0|\[::\]|127\.0\.0\.1|localhost|\[::1\])(?=[:/]|$)", host, re.I)
+    if not named or not (this_pc or named[2] in ("0.0.0.0", "[::]")):
+        return host
+    return f"{named[1] or ''}{this_pc or '127.0.0.1'}{host[named.end():]}"
+
+
 # Ollama says nothing while it checks a large file it has downloaded.
 _OLLAMA_QUIET_S = 600
 _TIMEOUT_S = 15
 
 _AGAIN = "Try again: it goes on from what it has, unless Ollama has restarted since."
+# Left free besides what a download takes: a full drive stops the rest of a PC.
+_SPARE_BYTES = 1_000_000_000
 
 Say = Callable[[dict], None]
 
@@ -121,7 +142,7 @@ class Failed(Exception):
 def _base_url(host: str | None) -> str:
     """OLLAMA_HOST as people write it, read as the brain's own client reads
     it: without http://, the port is Ollama's unless it is given."""
-    url = (host or "").strip() or OLLAMA_HOST
+    url = to_call(host or "") or OLLAMA_HOST
     bare = "://" not in url
     try:
         parts = urllib.parse.urlsplit("http://" + url if bare else url)
@@ -141,6 +162,12 @@ def on_this_pc(host: str | None) -> bool:
         return host == "localhost" or ipaddress.ip_address(host).is_loopback
     except ValueError:
         return False
+
+
+def address(host: str | None) -> str:
+    """Where that is, however it is written: http://localhost:11434 and
+    127.0.0.1 are one place."""
+    return to_call(_base_url(host).casefold(), "127.0.0.1")
 
 
 def _ollama(url: str, path: str, body: dict | None = None, timeout: float = _TIMEOUT_S) -> http.client.HTTPResponse:
@@ -187,6 +214,13 @@ def _listed(url: str) -> set[str]:
     return {_tagged(str(m.get("name", ""))) for m in models if isinstance(m, dict)}
 
 
+def _context(url: str, name: str) -> int | None:
+    """The context set on a model Ollama has, if one is."""
+    parameters = str(_ollama_json(url, "/api/show", {"model": name}).get("parameters") or "")
+    found = re.search(r"^num_ctx\s+(\d+)", parameters, re.M)
+    return int(found[1]) if found else None
+
+
 def _state(url: str, model: Model, listed: set[str]) -> str:
     """`ready`: there, and with a context set on it, his own number or one
     the owner chose. `bare`: there without one, as a model pulled by hand is,
@@ -197,12 +231,11 @@ def _state(url: str, model: Model, listed: set[str]) -> str:
     if model.context is None:
         return "ready"
     try:
-        parameters = str(_ollama_json(url, "/api/show", {"model": model.name}).get("parameters") or "")
+        return "bare" if _context(url, model.name) is None else "ready"
     except Failed as e:
         if isinstance(e.__cause__, urllib.error.HTTPError):
             return "broken"
         raise
-    return "ready" if any(line.split()[:1] == ["num_ctx"] for line in parameters.splitlines()) else "bare"
 
 
 def _to_download(model: Model, state: str, listed: set[str]) -> bool:
@@ -247,40 +280,98 @@ def _stream(url: str, path: str, body: dict) -> Iterator[dict]:
     raise Failed("cut_off", f"{doing}Ollama stopped before it was done. {_AGAIN}")
 
 
-def _download(url: str, model: Model, say: Say) -> None:
+def _kept_in(url: str, listed: set[str]) -> Path | None:
+    """The folder Ollama keeps its models in, as one it has says where it is.
+    Its own settings can name another than OLLAMA_MODELS or its usual one, so
+    it isn't guessed. None where it has none yet, or its folder isn't on this
+    PC's drives: it is another's, or in a container of its own."""
+    for name in sorted(listed) if on_this_pc(url) else ():
+        try:
+            modelfile = str(_ollama_json(url, "/api/show", {"model": name}).get("modelfile") or "")
+            found = re.search(r"^FROM (.+)[\\/]sha256-", modelfile, re.M)
+            if found and Path(found[1]).is_dir():
+                return Path(found[1])
+        except (Failed, OSError):
+            continue
+    return None
+
+
+def _see_to_room(folder: Path | None, needs: int) -> None:
+    """Fail unless `needs` bytes more fit in `folder`, with some to spare."""
+    try:
+        free = shutil.disk_usage(folder).free if folder else None
+    except OSError:
+        return
+    if free is not None and free < needs + _SPARE_BYTES:
+        where = folder.drive or folder
+        raise Failed("no_room", f"His models need {(needs + _SPARE_BYTES) / 1e9:.1f} GB free on {where}, where Ollama "
+                                f"keeps them, and there is {free / 1e9:.1f} GB. Make room there, then try again.")
+
+
+def _takes_its_room(folder: Path, digest: str, size: int) -> bool:
+    """Whether what Ollama has of a file takes the whole file's room. It makes
+    one as long as it will be, with holes for what is still to come; a drive
+    that can't hold those (exFAT) has the room gone from the start."""
+    try:
+        half = (folder / f"{digest.replace(':', '-')}-partial").stat()
+    except OSError:
+        return False
+    if hasattr(half, "st_file_attributes"):
+        holes = bool(half.st_file_attributes & stat.FILE_ATTRIBUTE_SPARSE_FILE)
+    else:
+        holes = half.st_blocks * 512 < half.st_size
+    return half.st_size >= size and not holes
+
+
+def _download(url: str, model: Model, say: Say, folder: Path | None = None, more: int = 0) -> None:
     """Pull the base. Ollama reports each of a model's files by itself: they
-    are added up here, and said once for each percent."""
+    are added up here, and said once for each percent. It says how much of
+    each it has as it comes to it. At the first it hasn't got whole, `folder`
+    is looked at for room for the rest of the model, and for the `more` bytes
+    to be got after it: once, for by the last of it there may be little left."""
     files: dict[str, tuple[int, int]] = {}
+    looked = folder is None
     last = None
-    for said in _stream(url, "/api/pull", {"model": model.base, "stream": True}):
-        if said.get("digest") and said.get("total"):
-            files[said["digest"]] = (int(said.get("completed") or 0), int(said["total"]))
-            done, total = (sum(n) for n in zip(*files.values()))
-            now = {"doing": "downloading", "done": done, "total": total}
-            mark = (total, done * 100 // total)
-        else:
-            # Nothing to count: finding the files, then checking them.
-            now = {"doing": "checking" if files else "starting"}
-            mark = now["doing"]
-        if mark != last:
-            say({"model": model.name, **now})
-            last = mark
+    # Closed as it is left: Ollama goes on for as long as somebody listens.
+    with contextlib.closing(_stream(url, "/api/pull", {"model": model.base, "stream": True})) as pull:
+        for said in pull:
+            if said.get("digest") and said.get("total"):
+                has, size = int(said.get("completed") or 0), int(said["total"])
+                files[said["digest"]] = has, size
+                done, total = (sum(n) for n in zip(*files.values()))
+                if not looked and has < size:
+                    looked = True
+                    rest = size - has
+                    after = max(model.bytes - done - rest, 0) + more
+                    _see_to_room(folder, after + (0 if _takes_its_room(folder, said["digest"], size) else rest))
+                now = {"doing": "downloading", "done": done, "total": total}
+                mark = (total, done * 100 // total)
+            else:
+                # Nothing to count: finding the files, then checking them.
+                now = {"doing": "checking" if files else "starting"}
+                mark = now["doing"]
+            if mark != last:
+                say({"model": model.name, **now})
+                last = mark
 
 
-def models(names: list[str], host: str | None = None, say: Say = lambda progress: None) -> dict:
+def models(names: list[str], host: str | None = None, say: Say = lambda progress: None, later: int = 0) -> dict:
     """Get these of his models ready, in the order given: download what isn't
     there, and set his context on what has none. One that is ready already is
     left as it is, and one that is there under his model's name is kept: what
-    its owner made of it, with only the context added."""
+    its owner made of it, with only the context added. `later` is the bytes
+    their caller will have it download after these, which need room too."""
     url = _base_url(host)
     wrong = [n for n in names if not isinstance(n, str) or n not in MODELS]
     if wrong or not names:
         raise Failed("bad_input", f"Name his models, from {', '.join(MODELS)}.")
-    for model in (MODELS[n] for n in dict.fromkeys(names)):
+    wanted = [MODELS[n] for n in dict.fromkeys(names)]
+    for i, model in enumerate(wanted):
         listed = _listed(url)
         state = _state(url, model, listed)
         if _to_download(model, state, listed):
-            _download(url, model, say)
+            more = sum(m.bytes for m in wanted[i + 1:] if _to_download(m, _state(url, m, listed), listed))
+            _download(url, model, say, _kept_in(url, listed), more + later)
         if state != "ready" and model.context is not None:
             say({"model": model.name, "doing": "making"})
             source = model.name if state == "bare" else model.base
@@ -288,7 +379,23 @@ def models(names: list[str], host: str | None = None, say: Say = lambda progress
                                                   "parameters": {"num_ctx": model.context}}):
                 pass
         say({"model": model.name, "doing": "ready"})
-    return {"models": list(dict.fromkeys(names))}
+    return {"models": [m.name for m in wanted]}
+
+
+def context(name: str, host: str | None = None) -> int | None:
+    """The context set on a model of the owner's own, if one is. Without one,
+    Ollama's own can be too small to hold him (_state's `bare`)."""
+    url = _base_url(host)
+    if _tagged(name) not in _listed(url):
+        raise Failed("no_model", f"Ollama hasn't got {name}: `ollama pull {name}` fetches it, if that is its name there.")
+    return _context(url, name)
+
+
+def set_context(name: str, host: str | None = None) -> None:
+    """Set his context on a model of the owner's own, as on a `bare` one."""
+    for _ in _stream(_base_url(host), "/api/create", {"model": name, "from": name, "stream": True,
+                                                      "parameters": {"num_ctx": CONTEXT}}):
+        pass
 
 
 # ── Discord ────────────────────────────────────────────────────────────────

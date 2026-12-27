@@ -14,7 +14,7 @@ from enum import Enum
 
 from dotenv import dotenv_values, load_dotenv
 
-from setup_steps import eyes_for, is_gemma4
+from setup_steps import eyes_for, is_gemma4, to_call
 
 _CODE_FOLDER = os.path.dirname(os.path.abspath(__file__))
 
@@ -83,7 +83,8 @@ def _reach_this_pc_directly() -> None:
         return
     # The lower-case name wins where both are set.
     name = "no_proxy" if "no_proxy" in os.environ else "NO_PROXY"
-    os.environ[name] = ",".join(dict.fromkeys([*direct, "localhost", "127.0.0.1", "::1"]))
+    os.environ[name] = ",".join(dict.fromkeys([*direct, "localhost", "127.0.0.1", "::1",
+                                                *filter(None, [os.environ.get("FRITZ_DOCKER_HOST", "").strip()])]))
 
 
 _reach_this_pc_directly()
@@ -139,40 +140,51 @@ def _find_binary(name: str, fallback: str) -> str:
 # Paths & storage
 # ---------------------------------------------------------------------------
 
-DOC_FOLDER = os.environ.get("DOC_FOLDER", "./input")
+# One left blank is one left out, here and among the models below: `DB_NAME=`
+# is easily left in a .env, and SQLite takes "" for a database that is thrown
+# away as it is closed, with every conversation in it.
+DOC_FOLDER = os.environ.get("DOC_FOLDER", "").strip() or "./input"
 # Whether everybody who can talk to him may have those documents searched, or
 # ROOT_USER alone (may_search_documents): put there by them, read out to
 # whoever asked in a server.
 DOCUMENTS_SHARED: bool = os.environ.get("DOCUMENTS_SHARED", "false").lower() in ("1", "true", "yes")
-CHROMA_DB_PATH = os.environ.get("CHROMA_DB_PATH", "./chroma_store")
+CHROMA_DB_PATH = os.environ.get("CHROMA_DB_PATH", "").strip() or "./chroma_store"
 # Parent directory for per-user sandboxed workspaces created via /workspace enable.
 # Each enabled user gets their own subdirectory WORKSPACES_ROOT/<user_id>/.
-WORKSPACES_ROOT = os.environ.get("WORKSPACES_ROOT", "./workspaces")
-CHROMA_COLLECTION_NAME = os.environ.get("CHROMA_COLLECTION_NAME", "word_docs_rag")
-DB_NAME      = os.environ.get("DB_NAME", "fritz.db")
-CHAT_DB_NAME = os.environ.get("CHAT_DB_NAME", DB_NAME)
-SCHEDULE_DB  = os.environ.get("SCHEDULE_DB",  DB_NAME)
+WORKSPACES_ROOT = os.environ.get("WORKSPACES_ROOT", "").strip() or "./workspaces"
+CHROMA_COLLECTION_NAME = os.environ.get("CHROMA_COLLECTION_NAME", "").strip() or "word_docs_rag"
+DB_NAME      = os.environ.get("DB_NAME", "").strip() or "fritz.db"
+CHAT_DB_NAME = os.environ.get("CHAT_DB_NAME", "").strip() or DB_NAME
+SCHEDULE_DB  = os.environ.get("SCHEDULE_DB", "").strip() or DB_NAME
 INDEXED_FILES_PATH = os.path.join(CHROMA_DB_PATH, "indexed_files.txt")
 
 # ---------------------------------------------------------------------------
 # Ollama / model config
 # ---------------------------------------------------------------------------
 
-OLLAMA_HOST = os.environ.get("OLLAMA_HOST", "http://127.0.0.1:11434")
+# Somebody who has Ollama serve their network has OLLAMA_HOST=0.0.0.0 in
+# Windows' own environment, which goes before .env. docker-compose.yml says
+# what the PC is called from inside his container.
+OLLAMA_HOST = to_call(os.environ.get("OLLAMA_HOST", "").strip() or "http://127.0.0.1:11434",
+                      os.environ.get("FRITZ_DOCKER_HOST", "").strip())
+# The ollama package reads it by itself, for every client that isn't told.
+os.environ["OLLAMA_HOST"] = OLLAMA_HOST
 # Gemma 4 12B at his context (modelfiles/gemma4-12b-modelfile.txt), for his
 # thinking and for what is quick, with its thinking off (think_for): it
 # chose the right tool more often than gpt-oss did, and answered in 1.4 s a
 # turn rather than 2.3 (plan 18, M9's deeper comparison). gpt-oss is the
 # other choice: both set to gpt-oss, as setup does when it is chosen.
-THINKING_OLLAMA_MODEL = os.environ.get("THINKING_OLLAMA_MODEL", "gemma4-fritz")
-FAST_OLLAMA_MODEL = os.environ.get("FAST_OLLAMA_MODEL", "gemma4-fritz")
-EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "mxbai-embed-large")
+# The default is in the call too: the app that brings him over from here reads
+# it out of this file (bring_over._DEFAULT), and an older app does.
+THINKING_OLLAMA_MODEL = os.environ.get("THINKING_OLLAMA_MODEL", "gemma4-fritz").strip() or "gemma4-fritz"
+FAST_OLLAMA_MODEL = os.environ.get("FAST_OLLAMA_MODEL", "gemma4-fritz").strip() or "gemma4-fritz"
+EMBEDDING_MODEL = os.environ.get("EMBEDDING_MODEL", "mxbai-embed-large").strip() or "mxbai-embed-large"
 # Unset or blank, what he thinks with if that is a Gemma 4, else llava.
 VISION_MODEL = os.environ.get("VISION_MODEL", "").strip() or eyes_for(THINKING_OLLAMA_MODEL)
 # The longest Ollama may be silent, in seconds, while he waits on a request.
 # Prevents a hung model from wedging the bot. An answer that comes as it is
 # written starts it anew at each piece; ANSWER_MAX_TOKENS ends one of those.
-OLLAMA_TIMEOUT: float = float(os.environ.get("OLLAMA_TIMEOUT", "120"))
+OLLAMA_TIMEOUT: float = float(os.environ.get("OLLAMA_TIMEOUT", "120").strip() or "120")
 
 def parse_keep_alive(raw: str | None) -> str | int:
     """OLLAMA_KEEP_ALIVE as Ollama takes it.
@@ -201,7 +213,7 @@ def parse_keep_alive(raw: str | None) -> str | int:
 # 13,150 to 15,961 tokens on a card at its usual speed, until OLLAMA_TIMEOUT.
 # The longest true one was of some 1,300, a page of code; with its thinking on,
 # which it no longer is, Gemma 4 wrote up to 8,235. 0 is no limit.
-ANSWER_MAX_TOKENS: int = int(os.environ.get("ANSWER_MAX_TOKENS", "4096"))
+ANSWER_MAX_TOKENS: int = int(os.environ.get("ANSWER_MAX_TOKENS", "4096").strip() or "4096")
 
 # How long Ollama keeps a model resident in memory after the last request.
 # Conservative default matches Ollama's own ("5m"). Set to -1 to pin models
@@ -261,7 +273,7 @@ def think_for(model: str) -> bool | None:
 # a higher threshold buys longer in-thread memory. The newest dozen messages
 # stay (mister_fritz.KEPT_AT_A_TRIM; half of this, where that is fewer), and
 # the summary is of the others.
-SUMMARIZE_THRESHOLD: int = int(os.environ.get("SUMMARIZE_THRESHOLD", "30"))
+SUMMARIZE_THRESHOLD: int = int(os.environ.get("SUMMARIZE_THRESHOLD", "30").strip() or "30")
 
 # Token budget for the slice of conversation history handed to the executor's
 # ReAct sub-agent each turn. The sub-agent is compiled WITHOUT a checkpointer,
@@ -274,37 +286,37 @@ SUMMARIZE_THRESHOLD: int = int(os.environ.get("SUMMARIZE_THRESHOLD", "30"))
 # the oldest first (mister_fritz._TheQuestionStays).
 # Counted at four characters to a token, which figures and Chinese are not.
 # Set to 0 to disable the window entirely and restore pre-window behaviour.
-HISTORY_TOKEN_BUDGET: int = int(os.environ.get("HISTORY_TOKEN_BUDGET", "4096"))
+HISTORY_TOKEN_BUDGET: int = int(os.environ.get("HISTORY_TOKEN_BUDGET", "4096").strip() or "4096")
 
 # The context of his thinking model, in tokens: the num_ctx that modelfiles/
 # and scripts/setup.py give it (setup_steps.CONTEXT). Ollama drops what
 # doesn't fit from the front and says nothing, the person's question before
 # what his tools said after it, so a turn's requests are kept within this.
 # 0 leaves that to Ollama.
-MODEL_CONTEXT: int = int(os.environ.get("MODEL_CONTEXT", "32768"))
+MODEL_CONTEXT: int = int(os.environ.get("MODEL_CONTEXT", "32768").strip() or "32768")
 
 # Hard cap (characters) on the memories that go with a person's message
 # unasked (mister_fritz._memories). All that goes with it is read anew each
 # turn, and so is everything before it once it is more than about 1,000
 # tokens: a local model can only go back so far (plans/26-efficiency.md, E2).
 # So 1500, a third of that room. He can always look for more himself.
-MEMORY_INJECT_MAX_CHARS: int = int(os.environ.get("MEMORY_INJECT_MAX_CHARS", "1500"))
+MEMORY_INJECT_MAX_CHARS: int = int(os.environ.get("MEMORY_INJECT_MAX_CHARS", "1500").strip() or "1500")
 
 # Hard cap (characters) on what scrape_web returns to the agent. Same reasoning
 # as the memory blob above: one long article, returned whole, lands in the
 # executor's input and can push the conversation window out of num_ctx. The
 # deleted browser_tools.py had this cap; the live scraper never did.
-SCRAPE_MAX_CHARS: int = int(os.environ.get("SCRAPE_MAX_CHARS", "8000"))
+SCRAPE_MAX_CHARS: int = int(os.environ.get("SCRAPE_MAX_CHARS", "8000").strip() or "8000")
 
 # Characters buffered before the streaming pipeline fires streaming_callback.
 # 1 emits every token; raising it coalesces deltas (fewer SSE frames / Discord
 # hops) at the cost of choppier streaming.
-STREAM_MIN_CHARS: int = max(1, int(os.environ.get("STREAM_MIN_CHARS", "1")))
+STREAM_MIN_CHARS: int = max(1, int(os.environ.get("STREAM_MIN_CHARS", "1").strip() or "1"))
 
 # Minimum seconds between Discord message edits and between worker-thread →
 # event-loop streaming hops. Keeps a ~40 token/s model from queueing 40
 # coroutines/s onto the gateway loop.
-DISCORD_STREAM_MIN_INTERVAL: float = float(os.environ.get("DISCORD_STREAM_MIN_INTERVAL", "1.5"))
+DISCORD_STREAM_MIN_INTERVAL: float = float(os.environ.get("DISCORD_STREAM_MIN_INTERVAL", "1.5").strip() or "1.5")
 
 # When true, conversation summarisation runs on a background thread instead of
 # blocking the reply that crossed SUMMARIZE_THRESHOLD. Set false to restore
@@ -312,26 +324,26 @@ DISCORD_STREAM_MIN_INTERVAL: float = float(os.environ.get("DISCORD_STREAM_MIN_IN
 SUMMARIZE_ASYNC: bool = os.environ.get("SUMMARIZE_ASYNC", "true").lower() in ("1", "true", "yes")
 
 # Max number of lines returned by the file_tools.read_file tool.
-MAX_READ_LINES: int = int(os.environ.get("MAX_READ_LINES", "500"))
+MAX_READ_LINES: int = int(os.environ.get("MAX_READ_LINES", "500").strip() or "500")
 
 # Max file size (bytes) the file_tools will read or search through. 1 MiB default.
-MAX_FILE_SIZE_BYTES: int = int(os.environ.get("MAX_FILE_SIZE_BYTES", str(1_048_576)))
+MAX_FILE_SIZE_BYTES: int = int(os.environ.get("MAX_FILE_SIZE_BYTES", str(1_048_576)).strip() or str(1_048_576))
 
 # Truncation length for execute_command stdout/stderr returned to the LLM.
-EXEC_OUTPUT_TRUNCATE: int = int(os.environ.get("EXEC_OUTPUT_TRUNCATE", "10000"))
+EXEC_OUTPUT_TRUNCATE: int = int(os.environ.get("EXEC_OUTPUT_TRUNCATE", "10000").strip() or "10000")
 
 # Minimum delay (minutes) for one-shot scheduled tasks. Prevents accidental
 # "schedule in 0 minutes" foot-guns.
-SCHEDULE_MIN_DELAY_MIN: int = int(os.environ.get("SCHEDULE_MIN_DELAY_MIN", "1"))
+SCHEDULE_MIN_DELAY_MIN: int = int(os.environ.get("SCHEDULE_MIN_DELAY_MIN", "1").strip() or "1")
 
 # Max recurring schedules any single user may have at once. Abuse cap.
-MAX_SCHEDULES_PER_USER: int = int(os.environ.get("MAX_SCHEDULES_PER_USER", "10"))
+MAX_SCHEDULES_PER_USER: int = int(os.environ.get("MAX_SCHEDULES_PER_USER", "10").strip() or "10")
 
 # Memory-extraction skip thresholds. Conversation turns shorter than these
 # (e.g. "hi", "lol") trigger a wasted LLM call + N embedding writes for
 # zero useful signal. Lower these if you're losing valid short facts.
-MEMORY_EXTRACT_MIN_USER_CHARS: int = int(os.environ.get("MEMORY_EXTRACT_MIN_USER_CHARS", "20"))
-MEMORY_EXTRACT_MIN_REPLY_CHARS: int = int(os.environ.get("MEMORY_EXTRACT_MIN_REPLY_CHARS", "40"))
+MEMORY_EXTRACT_MIN_USER_CHARS: int = int(os.environ.get("MEMORY_EXTRACT_MIN_USER_CHARS", "20").strip() or "20")
+MEMORY_EXTRACT_MIN_REPLY_CHARS: int = int(os.environ.get("MEMORY_EXTRACT_MIN_REPLY_CHARS", "40").strip() or "40")
 
 # Concurrency knobs that must never be < 1. asyncio.Semaphore(0) is perfectly
 # legal and simply never releases, so IMAGE_GEN_MAX_CONCURRENCY=0 did not fail
@@ -442,7 +454,7 @@ RELAY_RETENTION_DAYS: int = _at_least_one("RELAY_RETENTION_DAYS", "30")
 # Admin panel: shared password gate + local-only port. If ADMIN_PANEL_PASSWORD
 # is unset the panel won't start at all.
 ADMIN_PANEL_PASSWORD: str | None = os.environ.get("ADMIN_PANEL_PASSWORD") or None
-ADMIN_PANEL_PORT: int = int(os.environ.get("ADMIN_PANEL_PORT", "8001"))
+ADMIN_PANEL_PORT: int = int(os.environ.get("ADMIN_PANEL_PORT", "8001").strip() or "8001")
 
 # Shared secret required to obtain a /chat identity cookie.
 #
@@ -833,7 +845,7 @@ EXEC_ENV_PASSTHROUGH: frozenset[str] = frozenset(
 
 # Hard ceiling on the execute_command timeout (seconds). Was a bare constant in
 # file_tools; env-configurable now to match every other tunable.
-EXEC_TIMEOUT_MAX: int = int(os.environ.get("EXEC_TIMEOUT_MAX", "30"))
+EXEC_TIMEOUT_MAX: int = int(os.environ.get("EXEC_TIMEOUT_MAX", "30").strip() or "30")
 
 # ---------------------------------------------------------------------------
 # Discord
@@ -1540,7 +1552,7 @@ WHISPER_COMPUTE_TYPE: str = os.environ.get("WHISPER_COMPUTE_TYPE", "int8")
 # Use "float16" on CUDA, "float32" for maximum accuracy on CPU.
 WHISPER_LANGUAGE: str | None = os.environ.get("WHISPER_LANGUAGE") or None
 # None = auto-detect language. Set e.g. "en" to force English and speed up inference.
-WHISPER_BEAM_SIZE: int = int(os.environ.get("WHISPER_BEAM_SIZE", "5"))
+WHISPER_BEAM_SIZE: int = int(os.environ.get("WHISPER_BEAM_SIZE", "5").strip() or "5")
 # Higher = more accurate but slower. 5 is the Whisper default.
 WHISPER_INITIAL_PROMPT: str = os.environ.get(
     "WHISPER_INITIAL_PROMPT",

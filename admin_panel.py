@@ -85,6 +85,7 @@ from fritz_utils import (
 )
 import identity_store
 from observability import audit_log, get_health_snapshot
+import prewarm
 from scheduler import as_kept as _schedule_as_kept, zone_of as _schedule_zone
 
 logger = logging.getLogger(__name__)
@@ -415,6 +416,8 @@ async def overview(request: Request) -> HTMLResponse:
         "errors": snap["errors"],
         "latencies": snap["latencies"],
         "last_error": snap["last_error"],
+        "small": sorted(prewarm.small.items()),
+        "counts_on": fritz_utils.MODEL_CONTEXT,
     })
 
 

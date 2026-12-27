@@ -278,7 +278,8 @@ class TestBringing(BrainCase):
         self.assertFalse({"DB_NAME", "CHROMA_DB_PATH", "WORKSPACES_ROOT", "AUDIT_LOG_PATH"} & set(env))
 
     def test_one_database_by_another_name_holds_it_all(self):
-        self.furnish(env=("DB_NAME=his.db", "DOC_FOLDER"))
+        # Blank is left out, as he has it himself (fritz_utils).
+        self.furnish(env=("DB_NAME=his.db", "CHAT_DB_NAME=", "SCHEDULE_DB=' '", "CHROMA_DB_PATH=", "DOC_FOLDER"))
         (self.folder / "fritz.db").rename(self.folder / "his.db")
         self.assertEqual(self.look()["conversations"], 1)
         self.bring()

@@ -1180,7 +1180,7 @@ mod tests {
         for step in ["ollama", "models", "discord", "place"] {
             assert!(steps.contains(&format!("    \"{step}\": lambda asked, say: ")), "{step}");
         }
-        let utils = include_str!("../../../fritz_utils.py");
+        let utils = include_str!("../../../fritz_utils.py").replace("\r\n", "\n");
         for name in [THINKING, FAST, VISION, LINKS, ROOT_USER, ZONE, GW2, DOCUMENTS, "DOC_FOLDER"] {
             assert!(utils.contains(&format!("\"{name}\"")), "{name}");
         }
@@ -1190,7 +1190,7 @@ mod tests {
         // What he thinks with when his settings don't say is the first choice.
         let (thinking, fast) = Mind::Gemma.models();
         for (name, default) in [(THINKING, thinking), (FAST, fast), ("EMBEDDING_MODEL", MEMORY)] {
-            assert!(utils.contains(&format!("{name} = os.environ.get(\"{name}\", \"{default}\")")), "{name}");
+            assert!(utils.contains(&format!("{name} = os.environ.get(\"{name}\", \"{default}\").strip() or \"{default}\"\n")), "{name}");
         }
         assert!(steps.lines().any(|l| l == format!("EYES = \"{EYES}\"")));
         assert!(include_str!("../../../admin_panel.py").contains(&format!("Basic realm=\"{REALM}\"")));

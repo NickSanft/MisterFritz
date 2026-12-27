@@ -213,6 +213,12 @@ ollama create -f modelfiles/llava-modelfile.txt llava
 ollama run gpt-oss /bye
 ollama run llava /bye
 ```
+For a PC without a large graphics card, make `llama3.2` instead, and set both
+settings to it (`llava` is for it too, if he is to look at images). Made so, and
+not only pulled, it has the context he needs:
+```bash
+ollama create -f modelfiles/llama3.2-modelfile.txt llama3.2
+```
 
 ### 3. FFmpeg (optional, for hearing voice notes)
 He hears a voice note without it too, with faster-whisper's own decoder, and needs none to speak.
@@ -372,7 +378,9 @@ docker compose up -d
 | Grafana dashboards | http://localhost:3000 (default login: `admin` / `admin`) |
 | Prometheus | http://localhost:9090 |
 
-> On Linux, set `OLLAMA_HOST=http://172.17.0.1:11434` in `.env` (Docker bridge IP) or add `--add-host=host.docker.internal:host-gateway` to your compose config.
+Leave `OLLAMA_HOST` in `.env` as it is: inside his container he calls your PC's own Ollama by the name Docker has for the PC (`host.docker.internal`). Set it only for an Ollama on another PC.
+
+> On Linux, Ollama also has to listen where a container can reach it, for as installed it answers its own PC alone: `sudo systemctl edit ollama`, with `Environment="OLLAMA_HOST=0.0.0.0"` under `[Service]`, then `sudo systemctl restart ollama`. That answers your whole network too, unless a firewall says otherwise. (From Ollama's documents: it hasn't been tried here.)
 
 #### What is on disk, and what to back up
 
@@ -467,7 +475,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 
 | Variable | Default | Description |
 |---|---|---|
-| `OLLAMA_HOST` | `http://127.0.0.1:11434` | Ollama API endpoint |
+| `OLLAMA_HOST` | `http://127.0.0.1:11434` | Where Ollama is. Set in the PC's own environment, it goes before `.env`'s. `0.0.0.0`, which has Ollama serve your network, is this PC to him. |
 | `THINKING_OLLAMA_MODEL` | `gemma4-fritz` | Primary reasoning model: Gemma 4, or `gpt-oss` |
 | `FAST_OLLAMA_MODEL` | `gemma4-fritz` | Fast model for quick tasks |
 | `EMBEDDING_MODEL` | `mxbai-embed-large` | Embedding model for ChromaDB |
@@ -609,6 +617,7 @@ A voice note sent to him is answered in writing, and then with the same words as
 | `DISCORD_ERROR_DETAIL` | `0` | Append the exception type and text to user-facing Discord errors. Development only — normally users get butler copy plus a log reference, and the traceback stays in the log. |
 | `FRITZ_HOME` | — | One folder for all he keeps: give its whole path, and make it first (one that isn't there is refused). He moves into it as he starts, so every relative path above is in it, from `fritz.db` and `./chroma_store` to `./input` and `audit.log`, wherever he is started from; its `.env` is the only one read. `gw2_store.py`, `merge_identity.py` and `scripts/setup.py` find his things there when it is set for them too. Set it in the environment: in a `.env` it does nothing, and Fritz warns. Unset, his things are in the folder he is started in, and `.env` is looked for beside his code and then in each folder above. |
 | `FRITZ_STOP_WITH_STDIN` | `false` | For a program that runs him as its hidden child, as the desktop app does ([plan 19](plans/19-one-installer.md)): `main_discord.py` and `main_local.py` stop, as for Ctrl+C, when their standard input closes. Anywhere else leave it off: a service's standard input is often closed from the start, and he would stop at once. |
+| `FRITZ_DOCKER_HOST` | — | What the PC is called from inside his container: `docker-compose.yml` sets it to `host.docker.internal`, and he then calls an Ollama at this PC's own address (`127.0.0.1`, `localhost`, `0.0.0.0`) by that name. Blank in `.env`, he doesn't: for a container that shares the PC's network (`network_mode: host`). |
 | `FRITZ_HEARING` | — | Set by the desktop app for the brain it runs, once Settings › Voice has fetched what he hears with: the folder it is in. faster-whisper is looked for there after his own packages, and the `small` model is the one there. Leave it alone elsewhere: `pip install -c requirements.txt -e ".[voice]"` does the same. |
 | `FRITZ_WRITE_DIAGRAMS` | `1` | Set `0` to skip writing the graph-diagram PNGs at import. `tests/conftest.py` sets it so a test run does not dirty the tracked images. |
 
@@ -1228,10 +1237,24 @@ filled in.
 ## Troubleshooting
 
 **He says "I can't reach Ollama" or "Ollama hasn't the model I think with", or the log has `OllamaAway` or `ModelMissing`**
-His models run in Ollama, and it isn't running, or it hasn't got the one he is set to. On Discord, in the web chat and for a scheduled task he says only that he cannot think just now, since anybody may be asking; at the desk he says which it is. Make sure Ollama is running: `ollama serve`. Check models with `ollama list`. Confirm `OLLAMA_HOST` matches the URL Ollama is listening on (`http://127.0.0.1:11434` for a local native install, `http://host.docker.internal:11434` when the bot runs in Docker on Mac/Windows, `http://172.17.0.1:11434` on Linux Docker). Quick connectivity check: `curl $OLLAMA_HOST/api/tags`.
+His models run in Ollama, and it isn't running, or it hasn't got the one he is set to. On Discord, in the web chat and for a scheduled task he says only that he cannot think just now, since anybody may be asking; at the desk he says which it is. Make sure Ollama is running: `ollama serve`. Check models with `ollama list`. Confirm `OLLAMA_HOST` matches the URL Ollama is listening on (`http://127.0.0.1:11434` for one on the same PC, with him in Docker too). `python scripts/setup.py` says whether the environment names another than `.env` does. Quick connectivity check: `curl http://127.0.0.1:11434/api/tags`. In Docker on Linux, see [Option B](#option-b--docker-compose-app--monitoring).
 
 **Ollama out-of-memory / model fails to load**
-Symptoms: Ollama logs show `model requires more memory than available` or your machine swaps to disk. Use a smaller model — switch `THINKING_OLLAMA_MODEL` to `llama3.2` (or a 7B variant), or close other GPU consumers. With multiple models in play, Ollama keeps the most-recently-used one resident; set `OLLAMA_KEEP_ALIVE=0` to evict immediately after each request and trade latency for memory headroom.
+Symptoms: Ollama logs show `model requires more memory than available` or your machine swaps to disk. Use a smaller model, `llama3.2` in both roles, made as Prerequisites says (`python scripts/setup.py` does it too), or close other GPU consumers. A model you pull yourself needs his context set on it: see the next entry. With multiple models in play, Ollama keeps the most-recently-used one resident; set `OLLAMA_KEEP_ALIVE=0` to evict immediately after each request and trade latency for memory headroom.
+
+**He forgets what he was just asked, or every reply fails, and the log says a model `was loaded for 4,096 tokens`**
+What goes with each message, his instructions and his tools, is up to 11,000 tokens before a word of the conversation, and he counts on a model that takes 32,768 at once. A model has that only if it is set on it: one pulled by hand has nothing set, and Ollama then gives it 4,096 on most graphics cards. What doesn't fit it drops or refuses, your question first. The admin panel's overview says it as well. `python scripts/setup.py` offers to set it on a model you keep. By hand, a file with these two lines, and a name of its own:
+
+```
+FROM qwen3:8b
+PARAMETER num_ctx 32768
+```
+
+```bash
+ollama create qwen3-fritz -f that-file.txt
+```
+
+Then `THINKING_OLLAMA_MODEL=qwen3-fritz` in `.env`. It takes more of the graphics card so. (What `FAST_OLLAMA_MODEL` names is only given small jobs, and needs none of this.) If a model can't hold that much, or you want it to have less, set `MODEL_CONTEXT` to what it has: he then leaves out the oldest of what he looked up rather than have Ollama drop your question. Under some 16,000 he has little room to work.
 
 **A reply fails with "I'm afraid that did not go to plan", and Ollama's log says `llama-server process has terminated` or `llama-server terminated`**
 Ollama runs each model in a process of its own, its runner, and that died. As it loads a model, it is an Ollama bug on some GPUs, not Fritz's: seen with Ollama 0.40.16 on an RTX 5080 Laptop GPU, where loading `gpt-oss` while any other model is loaded crashed its runner about half the time (`exit status 0xc0000409`, and `CUDA error: shared object initialization failed` in `%LOCALAPPDATA%\Ollama\server.log`). Loaded alone, it never failed. With a model loaded already, its runner can die as it is asked, if the card's memory runs out (`CUDA error: out of memory`): other programs use it too. Fritz recovers from both by himself: when a model's runner dies before the first word, he asks once more, with the other models unloaded first if it died loading or for want of memory, logging `Ollama's runner for gpt-oss crashed as it loaded`, or `as it was asked` (and counting it as `ollama_runner_crash` in the counters of `:8000/health` and the admin panel's overview). If a reply still fails, it failed twice, or broke off after he had begun it: send it again. Fewer reloads mean fewer crashes, so on a 16 GB GPU also follow the advice under System Requirements.

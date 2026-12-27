@@ -66,6 +66,11 @@ class TestAProxyAndThisPc(unittest.TestCase):
                 self.check_both()
                 self.assertEqual(urllib.request.getproxies()["no"], "nas.invalid,127.0.0.1,localhost,::1")
 
+    def test_this_pc_as_his_container_has_it(self):
+        with patch.dict(os.environ, {"HTTP_PROXY": self.proxy, "FRITZ_DOCKER_HOST": "host.docker.internal"}):
+            fritz_utils._reach_this_pc_directly()
+            self.assertEqual(urllib.request.getproxies()["no"], "localhost,127.0.0.1,::1,host.docker.internal")
+
     def test_everything_direct_stays_so(self):
         os.environ.update(HTTP_PROXY=self.proxy, NO_PROXY="*")
         fritz_utils._reach_this_pc_directly()
