@@ -128,6 +128,8 @@ export function createSetup(): SetupStore {
     const mine = (heard += 1);
     if (m.running) {
       setModels(m);
+      // With all he thinks with here he is set to it, whatever comes after.
+      if (m.doing === "ready") void read();
       return;
     }
     // He may think with others now, and Ollama has more of them. Said once

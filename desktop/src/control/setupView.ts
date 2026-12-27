@@ -143,14 +143,22 @@ export const SPARING = "Keep Ollama's memory use down";
 const SPARING_SAYS =
   "Ollama keeps old prompts in this PC's memory. With Gemma 4 that came to 9 GB, or 6 with this on, and he was as quick. It is for every program that uses Ollama, not only him.";
 const SPARING_WHEN = "Ollama reads it as it starts: after a change, quit it by its icon near the clock and start it again.";
+/** Quit half way through a download, it begins that anew. */
+const SPARING_LATER =
+  "Ollama reads it as it starts: once his models are all here, quit it by its icon near the clock and start it again. Before that, what it has of them half downloaded would be lost.";
+
+/** Whether some of his models are half here: on their way, or stopped or
+ * failed on it. */
+export const halfHere = (m: SetupModels | null): boolean => m !== null && (m.running || (m.names.length > 0 && !m.finished));
 
 /** The row on it: `can` where there is something for Fritz to change, and
- * `on` while he has one set, as turning it off is what takes that away. */
-export function sparingRow(m: OllamaMemory): { title: string; detail: string; can: boolean; on: boolean } {
+ * `on` while he has one set, as turning it off is what takes that away.
+ * `half`: some of his models are half here. */
+export function sparingRow(m: OllamaMemory, half = false): { title: string; detail: string; can: boolean; on: boolean } {
   const set = m.theirs.map((v) => `${v.name} is ${v.value}`).join(", and ");
   if (m.on && !m.his) return { title: "Ollama's memory use is set already", detail: `${set}. Fritz didn't set that, so he leaves it alone.`, can: false, on: true };
   const gone = m.his && !m.on && "One of its two settings has been taken away since: turn this off and on to have both.";
-  const detail = [SPARING_SAYS, set && `${set} already, and stays so.`, gone, SPARING_WHEN].filter(Boolean).join(" ");
+  const detail = [SPARING_SAYS, set && `${set} already, and stays so.`, gone, half ? SPARING_LATER : SPARING_WHEN].filter(Boolean).join(" ");
   return { title: SPARING, detail, can: true, on: m.on || m.his };
 }
 

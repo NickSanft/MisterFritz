@@ -767,7 +767,9 @@ impl Setup {
     /// Get ready what `mind` takes, with his eyes or not, and then set him to
     /// think with it: how that stands as it begins. `told` hears how it goes
     /// on, on a thread of its own; he is started anew at the end, once he is
-    /// done with what he is saying.
+    /// done with what he is saying. Where he looks at pictures with another
+    /// model, that is before it: he can talk while it comes, and if it never
+    /// does.
     pub fn get_models(
         &self,
         mind: Mind,
@@ -787,6 +789,12 @@ impl Setup {
         let (getting, steps, restart_after) = (self.getting.clone(), self.steps.clone(), self.restart_after.clone());
         let (home, client_id) = (self.home.clone(), self.client_id);
         let asked = json!({ "host": self.ollama_host(), "models": names });
+        // The last he thinks with, where his eyes come after it and he isn't
+        // set to think with it already.
+        let enough = match names.as_slice() {
+            [.., last, eyes] if eyes == EYES && Mind::of(&self.env()) != Some(mind) => Some(last.clone()),
+            _ => None,
+        };
         thread::Builder::new()
             .name("setup-models".into())
             .spawn(move || {
@@ -805,14 +813,7 @@ impl Setup {
                     }
                     g.job = Some(job);
                 };
-                let got = steps.take("models", &asked, None, &began, &mut |p| {
-                    change(&|g| {
-                        let word = |name: &str| p[name].as_str().map(str::to_owned);
-                        (g.models.model, g.models.doing) = (word("model"), word("doing"));
-                        (g.models.done, g.models.total) = (p["done"].as_u64(), p["total"].as_u64());
-                    });
-                });
-                let came_to = got.and_then(|_| {
+                let think = || {
                     let (thinking, fast) = mind.models();
                     write(&home, &client_id(), |env| {
                         let mut his = vec![(THINKING, thinking.to_owned()), (FAST, fast.to_owned())];
@@ -821,9 +822,27 @@ impl Setup {
                             his.push((VISION, String::new()));
                         }
                         Ok(his)
-                    })?;
-                    Ok(())
+                    })
+                };
+                let mut thinks = false;
+                let got = steps.take("models", &asked, None, &began, &mut |p| {
+                    let word = |name: &str| p[name].as_str().map(str::to_owned);
+                    if !thinks && enough.is_some() && word("model") == enough && word("doing").as_deref() == Some("ready") {
+                        // Refused, it is tried again at the end, which says why.
+                        thinks = think().is_ok();
+                        if thinks {
+                            // It waits for him, and what is still coming is
+                            // heard on this thread.
+                            let restart_after = restart_after.clone();
+                            thread::spawn(move || restart_after());
+                        }
+                    }
+                    change(&|g| {
+                        (g.models.model, g.models.doing) = (word("model"), word("doing"));
+                        (g.models.done, g.models.total) = (p["done"].as_u64(), p["total"].as_u64());
+                    });
                 });
+                let came_to = got.and_then(|_| if thinks { Ok(()) } else { think().map_err(Failed::from) });
                 change(&|g| {
                     g.models = Models {
                         names: g.models.names.clone(),
@@ -835,7 +854,7 @@ impl Setup {
                     g.job = None;
                 });
                 // Said first: they are here, however long he goes on.
-                if came_to.is_ok() {
+                if came_to.is_ok() && !thinks {
                     restart_after();
                 }
             })
@@ -1236,6 +1255,47 @@ mod tests {
         let (step, asked, limited) = lock(&s.steps.asked)[0].clone();
         assert_eq!((step.as_str(), &asked["models"], limited), ("models", &json!(names), false), "as long as it takes");
         assert!(told.recv().is_err(), "that was all");
+    }
+
+    /// With llama3.2 or gpt-oss he looks at pictures with llava: 4.7 GB he
+    /// was kept from talking for, with all he thinks with here.
+    #[test]
+    fn he_can_think_before_he_can_see() {
+        let ready = |name: &str| json!({ "event": "progress", "model": name, "doing": "ready" });
+        for (name, mind, his, came) in [
+            ("sees", Mind::Both, vec![MEMORY, SMALL, LARGE], true),
+            ("sees not", Mind::Small, vec![MEMORY, SMALL], false),
+        ] {
+            let (go_on, going) = mpsc::channel();
+            let mut says: Vec<Value> = his.iter().map(|m| ready(m)).collect();
+            says.push(json!({ "event": "progress", "model": EYES, "doing": "downloading", "done": 5, "total": 10 }));
+            let s = Set::new(name, Told { going: Mutex::new(Some(going)), says, ..Told::default() });
+            s.answer(if came { Ok(json!({ "event": "done" })) } else { Err(Failed::new("cut_off", "llava: gone.")) });
+            let (tell, told) = mpsc::channel();
+            let env = s.setup.home.join(env_file::FILE);
+            let hear = move |m: &Models| tell.send((m.clone(), std::fs::read_to_string(&env).unwrap_or_default())).unwrap();
+            s.setup.get_models(mind, true, hear).unwrap();
+            for (i, model) in his.iter().enumerate() {
+                let (m, env) = told.recv().unwrap();
+                assert_eq!((m.running, m.model.as_deref(), m.doing.as_deref()), (true, Some(*model), Some("ready")));
+                assert_eq!(Mind::of(&env), (i + 1 == his.len()).then_some(mind), "once he has all he thinks with, and told by then");
+            }
+            assert_eq!(told.recv().unwrap().0.model.as_deref(), Some(EYES));
+            s.restarts_after(1);
+            assert_eq!((s.setup.status().mind, s.setup.models().running), (Some(mind), true));
+            go_on.send(()).unwrap();
+            let (end, _) = told.recv().unwrap();
+            assert_eq!((end.running, end.finished, end.failed.is_some()), (false, came, !came));
+            assert!(told.recv().is_err(), "that was all");
+            s.restarts_after(1);
+            assert_eq!(s.setup.status().mind, Some(mind), "what never came takes nothing from him");
+            // Thinking with it already, he is started anew for his eyes alone.
+            s.answer(Ok(json!({ "event": "done" })));
+            let (tell, told) = mpsc::channel();
+            s.setup.get_models(mind, true, move |m| tell.send(m.clone()).unwrap()).unwrap();
+            assert!(told.iter().last().unwrap().finished);
+            s.restarts_after(2);
+        }
     }
 
     #[test]

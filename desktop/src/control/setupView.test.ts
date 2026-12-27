@@ -3,7 +3,7 @@ import fixture from "../avatar/wire.fixture.json";
 import { MINDS, needs, type Mind, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
 import { BRING, DONE, OLLAMA, PARIS, STATUS } from "./setupFake";
 import {
-  MIND_LABEL, bringLine, bringingLine, bytesSaid, cardLine, discordLine, fetchRow, foundLine, isDiscordId, learnedLine, mindLine, mindOf, modelsLine, ownerLine, placeName, sightRow, sparingRow, SPARING, toGet, zonesByRegion,
+  MIND_LABEL, bringLine, bringingLine, bytesSaid, cardLine, discordLine, fetchRow, foundLine, halfHere, isDiscordId, learnedLine, mindLine, mindOf, modelsLine, ownerLine, placeName, sightRow, sparingRow, SPARING, toGet, zonesByRegion,
 } from "./setupView";
 
 const IDLE: SetupModels = { running: false, names: [], model: null, doing: null, done: null, total: null, failed: null, finished: false };
@@ -189,6 +189,19 @@ describe("the row on what Ollama may hold", () => {
     expect(off.detail).toMatch(/for every program that uses Ollama, not only him.*quit it by its icon near the clock and start it again\.$/);
     expect(off.on).toBe(false);
     expect(sparingRow({ ...none, on: true, his: true })).toEqual({ ...off, on: true });
+  });
+
+  it("has nobody quit Ollama over a model that is half here", () => {
+    const stopped: SetupModels = { ...IDLE, names: ["gpt-oss"] };
+    const each: [SetupModels | null, boolean][] = [
+      [{ ...stopped, running: true }, true], [stopped, true], [{ ...stopped, failed: { why: "cut_off", say: "Gone." } }, true],
+      [{ ...stopped, finished: true }, false], [IDLE, false], [null, false],
+    ];
+    for (const [m, half] of each) expect(halfHere(m), JSON.stringify(m)).toBe(half);
+    const [waits, now] = [sparingRow(none, true).detail, sparingRow(none).detail];
+    expect(waits).toMatch(/once his models are all here, quit it by its icon.*half downloaded would be lost\.$/);
+    expect(now).not.toContain("half downloaded");
+    expect(sparingRow(theirs, true)).toEqual(sparingRow(theirs));
   });
 
   it("shows what somebody else set, and leaves it", () => {

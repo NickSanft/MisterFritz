@@ -16,7 +16,7 @@ import { Toggle } from "../../divora/components/Toggle";
 import { Act, createRefusals, Row } from "../layout";
 import { EYES, MINDS, type Mind } from "../setup";
 import type { SetupStore } from "../setupStore";
-import { MIND_LABEL, SPARING, bytesSaid, fetchRow, mindLine, mindOf, sightRow, sparingRow } from "../setupView";
+import { MIND_LABEL, SPARING, bytesSaid, fetchRow, halfHere, mindLine, mindOf, sightRow, sparingRow } from "../setupView";
 
 const OPTIONS: SegmentedOption<Mind>[] = MINDS.map((m) => ({ value: m, label: MIND_LABEL[m] }));
 /** Why the choice waits, once a download has begun. */
@@ -198,7 +198,7 @@ export function Models(props: { setup: SetupStore }): JSX.Element {
         </Show>
         <Show when={setup.ollama()?.memory}>
           {(memory) => {
-            const its = () => sparingRow(memory());
+            const its = () => sparingRow(memory(), halfHere(setup.models()));
             return (
               <Row title={its().title} desc={its().detail} failed={refused.said("memory")}>
                 <Show when={its().can} fallback={<span class="dot tone-ok" />}>

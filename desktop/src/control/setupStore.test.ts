@@ -169,6 +169,22 @@ describe("the setup store", () => {
     expect(s.status()?.mind).toBe(done.mind);
   });
 
+  /** The shell sets him to think with what is here while his eyes still
+   * come (setup.rs). */
+  it("asks how he stands as each of them is ready, and goes on following", async () => {
+    const s = createSetup();
+    await s.hear();
+    shell.answers.setup_status = () => ({ ...done, models: { ...downloading, done: 1 } });
+    shell.heard!({ payload: downloading });
+    await settle();
+    expect(asked("setup_status")).toHaveLength(0);
+    shell.heard!({ payload: { ...downloading, doing: "ready", done: null, total: null } });
+    shell.heard!({ payload: { ...downloading, done: 9 } });
+    await settle();
+    expect(asked("setup_status")).toHaveLength(1);
+    expect([s.status()?.mind, s.models()?.running, s.models()?.done]).toEqual([done.mind, true, 9]);
+  });
+
   it("says it has ended, though the shell can't say the rest", async () => {
     const s = createSetup();
     await s.hear();
