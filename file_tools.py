@@ -730,8 +730,10 @@ def _as_run(argv: list[str]) -> list[str]:
         return argv
     if argv[0].lower() in ("python3", "python3.exe") and "python" in EXEC_ALLOWED_COMMANDS:
         return ["python", *argv[1:]]
-    if _is_batch(argv[0]) or not (os.path.splitext(argv[0])[1] or _has_exe(argv[0])):
-        return [_batch_file(argv[0]) or argv[0], *argv[1:]]
+    whole = _is_batch(argv[0])
+    if (whole or not os.path.splitext(argv[0])[1]) and (found := _batch_file(argv[0])):
+        if whole or not _has_exe(argv[0]):
+            return [found, *argv[1:]]
     return argv
 
 
