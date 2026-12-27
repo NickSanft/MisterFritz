@@ -1,6 +1,7 @@
 """Tests for discord_games.py (plan 28, F31 to F33), on discord.py itself."""
 import asyncio
 import io
+import itertools
 import os
 import sqlite3
 import tempfile
@@ -11,10 +12,12 @@ from PIL import Image
 
 import bot_commands
 import cards
+import daily_lock
 import dice
 import discord_cards
 import discord_games
 import discord_pictures
+import discord_seals
 import fritz_utils
 from test_discord_cards import CardCase, _no
 from test_front_desk import KEY
@@ -249,6 +252,130 @@ class TestHand(GameCase):
             await self.press(self.pressable("Draw one more"))
         self.assertTrue(self.screen[-1]["alone"])
         self.assertIn("53 cards", cards.get_remaining_card_number("discord-7"))
+
+
+class TestLock(GameCase):
+    ANSWER = ("bell", "eye", "quill", "watch")
+
+    def setUp(self):
+        super().setUp()
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for patcher in (patch.object(fritz_utils, "SCHEDULE_DB", os.path.join(folder.name, "fritz.db")),
+                        patch.object(daily_lock._CHANCE, "sample", return_value=list(self.ANSWER)),
+                        patch.object(discord_games._OF_ONE_OPENED, "NOW_AND_THEN", 0),
+                        patch.object(discord_games._OF_ONE_SHUT, "NOW_AND_THEN", 0)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    async def lock(self, server=True):
+        await self.cog.lock_slash.callback(self.cog, self.interaction(server=server))
+
+    async def attempt(self, *sigils):
+        for one in sigils:
+            await self.press(self.pressable(discord_games._NAMED[one]))
+        await self.press(self.pressable("Try it"))
+
+    def off(self):
+        return [one["label"] for one in self.to_press() if one.get("disabled")]
+
+    async def test_at_first(self):
+        await self.lock()
+        self.assertTrue(self.screen[0]["alone"])
+        heading, rules, row, foot = self.says()
+        self.assertEqual((heading, rules, row), ("## 🗝️ The day's lock", discord_games._RULES, "▫️ ▫️ ▫️ ▫️"))
+        self.assertRegex(foot, r"^-# Try 1 of 7 · another <t:\d+:R>$")
+        self.assertEqual([one["label"] for one in self.to_press()],
+                         ["Watch", "Bell", "Eye", "Quill", "Key", "Compass", "Blade", "Try it", "Take one back"])
+        self.assertEqual(self.off(), ["Try it", "Take one back"])
+
+    async def test_four_are_picked_and_one_taken_back(self):
+        await self.lock()
+        for one in ("Bell", "Blade"):
+            await self.press(self.pressable(one))
+        self.assertEqual((self.says()[2], self.off()), ("🔔 🗡️ ▫️ ▫️", ["Bell", "Blade", "Try it"]))
+        await self.press(self.pressable("Take one back"))
+        self.assertEqual(self.says()[2], "🔔 ▫️ ▫️ ▫️")
+        for one in ("Eye", "Watch", "Quill"):
+            await self.press(self.pressable(one))
+        self.assertEqual(self.off(), ["Watch", "Bell", "Eye", "Quill", "Key", "Compass", "Blade"])
+        self.assertEqual(daily_lock.look("discord-7").tries, (), "nothing is tried before they say so")
+
+    async def test_a_try_and_the_one_that_opens_it(self):
+        await self.lock()
+        await self.attempt("bell", "quill", "memory", "blade")
+        _, tried, row, foot = self.says()
+        self.assertEqual((tried, row), ("🔔 🖋️ 🗝️ 🗡️ 1 in place, 1 elsewhere", "▫️ ▫️ ▫️ ▫️"))
+        self.assertIn("Try 2 of 7", foot)
+        await self.attempt(*self.ANSWER)
+        _, tried, opens, foot = self.says()
+        self.assertEqual(tried.split("\n")[1], "🔔 🔍 🖋️ ⏳ 4 in place, 0 elsewhere")
+        self.assertEqual(opens, "**It opens**, on the second try of seven.")
+        self.assertNotIn("Try", foot)
+        self.assertEqual([one["label"] for one in self.to_press()], ["Show the room"])
+
+    async def test_the_room_is_told_nothing_of_how(self):
+        await self.lock()
+        await self.attempt(*self.ANSWER)
+        button = self.pressable("Show the room")
+        await self.press(button)
+        self.assertEqual(self.requests[-3:], ["POST callback", "PATCH @original", "POST t"])
+        shown = self.screen[-1]
+        self.assertFalse(shown["alone"])
+        # Their name in the server, made safe.
+        self.assertRegex(shown["says"], r"^🗝️ \*\*Sam \\\*\\\[the\].*\*\* opened the day's lock on the first try of seven\. ")
+        self.assertFalse(any(mark in shown["says"] for mark in ("🔔", "🔍", "🖋️", "⏳")))
+        self.assertEqual(self.to_press(self.under[-2]), [])
+        seen = len(self.screen)
+        await self.press(button)
+        self.assertEqual(len(self.screen), seen, "shown once")
+
+    async def test_seven_that_don_t(self):
+        others = [one for one in itertools.permutations(self.ANSWER) if one != self.ANSWER][:7]
+        for one in others[:6]:
+            daily_lock.attempt("discord-7", daily_lock.look("discord-7").day, one)
+        await self.lock()
+        self.assertIn("Try 7 of 7", self.says()[-1])
+        await self.attempt(*others[6])
+        self.assertEqual(self.says()[2], "**It stays shut.** It was 🔔 🔍 🖋️ ⏳")
+        await self.press(self.pressable("Show the room"))
+        self.assertIn("** left the day's lock as shut as it was", self.screen[-1]["says"])
+
+    async def test_asked_for_again_it_is_where_it_was(self):
+        await self.lock()
+        await self.attempt("bell", "quill", "memory", "blade")
+        said = self.says()
+        await self.lock()
+        self.assertEqual(self.says(), said)
+        await self.attempt(*self.ANSWER)
+        await self.lock(server=False)
+        self.assertIn("**It opens**", self.says()[2])
+        self.assertEqual(self.to_press(), [], "there is no room to show")
+
+    async def test_the_same_try_again_costs_nothing(self):
+        await self.lock()
+        for _ in range(2):
+            await self.attempt("bell", "quill", "memory", "blade")
+        self.assertIn("You tried that before", self.says()[2])
+        self.assertIn("Try 2 of 7", self.says()[-1])
+        await self.press(self.pressable("Bell"))
+        await self.attempt("eye", "watch", "blade")
+        self.assertNotIn("before", self.says()[2])
+
+    async def test_pressed_twice_at_once_it_is_tried_once(self):
+        await self.lock()
+        for one in ("Bell", "Quill", "Key", "Blade"):
+            await self.press(self.pressable(one))
+        button = self.pressable("Try it")
+        await asyncio.gather(self.press(button), self.press(button))
+        self.assertEqual(len(daily_lock.look("discord-7").tries), 1)
+        self.assertNotIn("before", self.says()[2])
+
+    async def test_every_state_goes_up_as_a_card(self):
+        game = daily_lock.Game("2026-12-27", self.ANSWER, tuple(itertools.permutations(self.ANSWER))[1:7])
+        with patch.dict(discord_seals._there, {one: f"<:{one}_12:{10 ** 18}>" for one in discord_seals.STOCK}):
+            lock = discord_games.Lock(game, "discord-7", 7, "S" * 32, in_a_room=True)
+            self.assertIsNotNone(discord_cards._as_card(lock, lock.rows()))
 
 
 if __name__ == "__main__":

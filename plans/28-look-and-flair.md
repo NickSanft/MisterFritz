@@ -644,6 +644,11 @@ York Times claims for Wordle. In 1,500 simulated games a careful player needed
 4.5 tries on average and never failed; one who forgets a third of the clues
 still opened it 92% of the time. *Show the room* adds one line with no spoilers.
 
+> **Built 2026-12-27** (`daily_lock.py`, `discord_games.Lock`). No sigil comes
+> twice, so there are 840 locks. The day's is drawn by chance when it is first
+> asked for and kept, as anybody could work out one made from the date in code
+> that is public. A try somebody made before costs nothing.
+
 **F34 ◐ One post, where a server manager asks for it** (M). `/almanac here`
 switches on one silent post in one channel, daily or weekly. There is only ever
 one: he replaces the last. After eight weeks it asks to go on, and lapses if

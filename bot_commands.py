@@ -20,6 +20,7 @@ from discord.ext import commands
 
 from bot_adapters import fritz_error, run_blocking, split_into_chunks, why_not
 import cards
+import daily_lock
 import dice
 import document_engine
 import discord_answers
@@ -374,11 +375,11 @@ def _forget_all_report(result: dict) -> str:
         lines.append("\u2022 pictures sent in the web chat: could NOT be removed\n")
     elif result.get("pictures"):
         lines.append(f"\u2022 pictures sent in the web chat: {result['pictures']}\n")
-    # Named only to somebody who had one.
-    if "forget_deck" in refused:
-        lines.append("\u2022 your deck of cards, if you have one: could NOT be removed\n")
-    elif result.get("deck_dropped"):
-        lines.append("\u2022 your deck of cards: thrown away\n")
+    # Named only to somebody who had any.
+    if "forget_games" in refused:
+        lines.append("\u2022 your deck of cards and your tries at the lock, if there are any: could NOT be removed\n")
+    elif result.get("games_dropped"):
+        lines.append("\u2022 your deck of cards and your tries at the lock: thrown away\n")
     # Named only to somebody who registered a key, or when its store refused
     # and Fritz cannot say whether they had one. Nobody else hears of it.
     if "forget_gw2" in refused:
@@ -1511,7 +1512,7 @@ class FritzCommands(commands.Cog):
             "\u2022 your conversation history checkpoint\n"
             "\u2022 every scheduled task you have\n"
             "\u2022 your workspace registration (files on disk are kept)\n"
-            "\u2022 the name I know you by, and your deck of cards if you have one\n"
+            "\u2022 the name I know you by, and your deck of cards and tries at the lock if there are any\n"
             "\u2022 every message relayed to or from you, as I hold it. What was "
             "delivered stays in the Discord DMs it went to: I cannot unsend it\n"
             + gw2 +
@@ -1594,6 +1595,15 @@ class FritzCommands(commands.Cog):
     async def reload_deck_slash(self, interaction: discord.Interaction):
         await interaction.response.defer(thinking=True)
         await say(interaction, await run_blocking(cards.reload_deck, _identity(interaction), _display(interaction)), ephemeral=False)
+
+    @app_commands.command(name="lock", description="The day's puzzle, the same for everybody: open it in seven tries")
+    async def lock_slash(self, interaction: discord.Interaction):
+        METRICS.increment("discord_commands.lock")
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        who = _identity(interaction)
+        lock = discord_games.Lock(await run_blocking(daily_lock.look, who), who, interaction.user.id, _display(interaction),
+                                  in_a_room=interaction.guild_id is not None)
+        await lock.put_up(interaction)
 
     # ── General ───────────────────────────────────────────────────────────────
 

@@ -69,6 +69,7 @@ This repository holds both sides of him: the brain, in Python with LangChain and
 | `/draw <num_cards>` | Draw cards from a deck of your own (1–40), laid out in one picture and counted by the rules of the house. *Draw one more* adds to the same hand, and *Reshuffle* begins a new deck. The deck keeps its order until you have drawn all of it, for 40 days after the last draw, whether or not he was restarted meanwhile |
 | `/cards_remaining` | Check how many cards remain |
 | `/reload_deck` | Reset your deck |
+| `/lock` | The day's puzzle, the same for everybody: four of his seven sigils, each once, in the right order, in seven tries. Only you see your tries; *Show the room* says on which you opened it, and nothing of how |
 | `/health` | How he is, in plain words: whether his mind is there, his voice, whether he paints, and your reminders. *The figures* has the metrics, and whether he would be heard in a voice channel *(ephemeral — only you see it)* |
 | `/help` | What people ask of him, and a menu of topics with every command that is yours to use (Guild Wars 2's once you have registered a key). Press one to have it put in your message box |
 | `/about` | His version, his models, where your data is, and ArenaNet's notice |
@@ -548,9 +549,9 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `CHROMA_DB_PATH` | `./chroma_store` | ChromaDB persistence path. Treat it as code rather than data: Chroma builds an embedding function named in a collection's own schema and calls it on every write, so a store from somewhere else can decide where your text is sent. Fritz refuses one that names an embedder. |
 | `CHROMA_COLLECTION_NAME` | `word_docs_rag` | Collection holding the document index. |
 | `ANONYMIZED_TELEMETRY` | `FALSE` (set in `.env.example`) | Chroma's own product telemetry, read by Chroma directly. The pinned chromadb cannot send anything — its telemetry client is a no-op and the `posthog` dependency is gone — so this matters only if you pin an older one yourself. |
-| `DB_NAME` | `fritz.db` | The unified database: conversation checkpoints, schedules, relay rows and blocks, identity aliases, workspaces, polls, the banner his own took the place of on Discord, and Guild Wars 2 keys, sealed. |
+| `DB_NAME` | `fritz.db` | The unified database: conversation checkpoints, schedules, relay rows and blocks, identity aliases, workspaces, polls, the banner his own took the place of on Discord, decks of cards, the day's lock, and Guild Wars 2 keys, sealed. |
 | `CHAT_DB_NAME` | `DB_NAME` | Override to split conversation history into its own file. |
-| `SCHEDULE_DB` | `DB_NAME` | Override to split off all of that but the conversations: the schedules, and with them the relay and its blocks, the aliases, the workspaces, the polls, the banner that was there before his and the Guild Wars 2 keys. |
+| `SCHEDULE_DB` | `DB_NAME` | Override to split off all of that but the conversations: the schedules, and with them the relay and its blocks, the aliases, the workspaces, the polls, the banner that was there before his, the decks, the day's lock and the Guild Wars 2 keys. |
 | `WORKSPACES_ROOT` | `./workspaces` | Parent directory for per-user sandboxed workspaces created via `/workspace enable`. |
 | `CHROMA_PATH` | `chroma_store` | Read only by `migrate_identity.py`, as the default for its `--chroma` argument. |
 
@@ -726,7 +727,7 @@ Off by default, because **turning it on branches every existing conversation**: 
 
 ## What forgetting does
 
-`/forget all`, and *Forget everything* in the admin panel, delete a person's memories and profile, conversations, schedules, workspace registration, name, relayed messages, web chat pictures, deck of cards and Guild Wars 2 key; `/forget memories`, `conversation` and `schedules` one of them. What is worth knowing:
+`/forget all`, and *Forget everything* in the admin panel, delete a person's memories and profile, conversations, schedules, workspace registration, name, relayed messages, web chat pictures, deck of cards, tries at the day's lock and Guild Wars 2 key; `/forget memories`, `conversation` and `schedules` one of them. What is worth knowing:
 
 - **What couldn't be deleted is named.** A store that is locked or can't be written is a refusal, never "0 deleted".
 - **It stays forgotten.** He notes what is worth remembering of a message after he has answered it. What he was still noting when you asked is dropped, a summary he was writing included. `/forget memories` leaves the conversation, though, and he may sum that up later: `/forget all` is for both.

@@ -65,6 +65,7 @@ from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
 import cards
+import daily_lock
 import fritz_utils
 from bot_adapters import fritz_error, split_into_chunks, why_not
 from fritz_utils import MAX_SCHEDULES_PER_USER, SCHEDULE_DB, MessageSource, resolve_identity
@@ -1059,6 +1060,7 @@ class ScheduleManager:
         """What is done while nobody is about. Called daily by an internal
         APScheduler job."""
         cards.tidy()
+        daily_lock.tidy()
         self._wal_checkpoint()
         traces.tidy()
         uploads.sweep()

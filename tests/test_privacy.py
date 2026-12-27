@@ -421,7 +421,7 @@ class TestForgetAll(unittest.TestCase):
              patch.object(self.privacy, "forget_workspace", return_value=True), \
              patch.object(self.privacy, "forget_alias", return_value=True), \
              patch.object(self.privacy, "forget_relay", return_value=4), \
-             patch.object(self.privacy, "forget_deck", return_value=True), \
+             patch.object(self.privacy, "forget_games", return_value=True), \
              patch.object(self.privacy, "forget_gw2", return_value=True):
             result = self.privacy.forget_all("alice", manager)
 
@@ -442,7 +442,7 @@ class TestForgetAll(unittest.TestCase):
             "relays": 4,
             # The web chat's, which wait for a message: none here.
             "pictures": 0,
-            "deck_dropped": True,
+            "games_dropped": True,
             # A Guild Wars 2 key: True only when one was deleted, so the
             # report names GW2 to nobody who never registered one.
             "gw2_key_dropped": True,
@@ -577,8 +577,10 @@ class TestNothingStoredIsNotTheSameAsTheStoreFailing(PrivacyCase):
         ("forget_alias", "identity_store.forget"),
         ("forget_gw2", "gw2_store.forget"),
         ("export_gw2", "gw2_store.export"),
-        ("forget_deck", "cards.forget"),
-        ("export_decks", "cards.export"),
+        ("forget_games", "cards.forget"),
+        ("forget_games", "daily_lock.forget"),
+        ("export_games", "cards.export"),
+        ("export_games", "daily_lock.export"),
     )
 
     def test_each_operation_raises_rather_than_returning_a_neutral_value(self):
@@ -1015,16 +1017,25 @@ class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
                 self.assertEqual((payload.last is None, payload.note is None),
                                  (who in gone, who in gone), (asked, who))
 
-    def test_a_deck_from_the_alt_is_told_of_and_goes(self):
-        """/draw keeps it under the account that draws."""
+    def test_the_alts_games_are_told_of_and_go(self):
+        """/draw and /lock keep them under the account that plays."""
         import cards
-        for who, drawn in ((self.MAIN, 1), (self.ALT, 4)):
+        import daily_lock
+        one, other = ("bell", "eye", "quill", "watch"), ("eye", "bell", "quill", "watch")
+        day = daily_lock.look(self.MAIN).day
+        for who, drawn, tried in ((self.MAIN, 1, one), (self.ALT, 4, other)):
             cards.draw(drawn, who)
-        self.assertEqual([deck["cards_left"] for deck in self.privacy.export_decks(self.MAIN)], [53])
-        self.assertEqual([deck["cards_left"] for deck in self.privacy.export_user_data(self.ALT, self.manager)["decks"]], [53, 50])
-        self.assertIs(self.privacy.forget_deck(self.ALT), True)
-        self.assertEqual(self.privacy.export_decks(self.ALT), [])
-        self.assertIs(self.privacy.forget_deck(self.ALT), False)
+            daily_lock.attempt(who, day, tried)
+
+        def told(games):
+            return [deck["cards_left"] for deck in games["decks"]], [lock["tries"] for lock in games["locks"]]
+        self.assertEqual(told(self.privacy.export_games(self.MAIN)), ([53], [[list(one)]]))
+        self.assertEqual(told(self.privacy.export_user_data(self.ALT, self.manager)["games"]), ([53, 50], [[list(one)], [list(other)]]))
+        self.assertIs(self.privacy.forget_games(self.ALT), True)
+        self.assertEqual(self.privacy.export_games(self.ALT), {"decks": [], "locks": []})
+        self.assertIs(self.privacy.forget_games(self.ALT), False)
+        daily_lock.attempt(self.MAIN, day, one)
+        self.assertIs(self.privacy.forget_games(self.MAIN), True, "with no deck of cards")
 
     def test_forget_all_from_the_alt_leaves_nothing_under_the_alts_own_id(self):
         import cards
@@ -1035,7 +1046,7 @@ class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
         with patch("storage.get_default_chroma_store", return_value=MagicMock()), \
              patch.object(self.privacy, "forget_relay", return_value=0):
             result = self.privacy.forget_all(self.ALT, self.manager)
-        self.assertEqual((result["failed"], result["schedules"], result["deck_dropped"]), ([], 1, True))
+        self.assertEqual((result["failed"], result["schedules"], result["games_dropped"]), ([], 1, True))
         self.assertIsNone(cards.export(self.ALT))
         self.assertEqual(self.manager.list_schedules(self.ALT), [])
         self.assertIsNone(self.workspace_store.get(self.ALT))

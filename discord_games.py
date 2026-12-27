@@ -1,5 +1,5 @@
-"""His games on Discord (plan 28, F31 to F33): /roll and /draw. bot_commands runs
-them; here are their cards.
+"""His games on Discord (plan 28, F31 to F33): /roll, /draw and /lock.
+bot_commands runs them; here are their cards.
 
 What a die shows is the system's own chance, in code, and no model says a word
 of it: what he remarks is written below. Nothing is staked, and nothing kept
@@ -10,11 +10,13 @@ It reaches nothing that reaches the agent.
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 
 import discord
 
 import cards
+import daily_lock
 import dice
 import discord_cards
 import discord_pictures
@@ -22,6 +24,7 @@ import relay_format
 from bot_adapters import run_blocking
 from discord_answers import linked, say
 from discord_cards import Card, Picture
+from discord_seals import mark
 
 logger = logging.getLogger(__name__)
 
@@ -200,3 +203,96 @@ class Hand(_Theirs):
             await run_blocking(cards.reload_deck, self.deck_of)
             self._anew()
             await self.change(interaction, await asyncio.to_thread(self._card))
+
+
+# --- /lock ---------------------------------------------------------------------
+
+_NAMED = {"watch": "Watch", "bell": "Bell", "eye": "Eye", "quill": "Quill", "memory": "Key", "compass": "Compass",
+          "blade": "Blade"}
+_RULES = ("Four of my seven sigils open it, each of them once, in the right order. You have seven tries, and after each I say "
+          "how many are in their place and how many belong elsewhere.")
+_NTH = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh")
+_OF_ONE_OPENED = _Lines("I shall have to change it by tomorrow.", "The hinges want oil. I had not noticed.",
+                        "I trust you will tell nobody how.", "And I had thought that one rather good.")
+_OF_ONE_SHUT = _Lines("It has kept out better burglars.", "There is always tomorrow's.", "I should not take it to heart. The lock doesn't.")
+
+
+class Lock(_Theirs):
+    """The day's lock, for one person to see. What they tried is kept, and what
+    they are about to try only here."""
+    CALLED = "discord_commands.lock"
+
+    def __init__(self, game: daily_lock.Game, user: str, who: int, name: str, *, in_a_room: bool) -> None:
+        self.game, self.user, self.name = game, user, name
+        self.picked: list[str] = []
+        self.to_show, self.remark = in_a_room, ""
+        super().__init__(self._card(), who, ephemeral=True)
+
+    def _card(self) -> Card:
+        game, parts = self.game, []
+        if not game.tries:
+            parts.append(_RULES)
+        for one in game.tries:
+            in_place, elsewhere = game.met(one)
+            parts.append(f"{_row(one)} {in_place} in place, {elsewhere} elsewhere")
+        parts = ["\n".join(parts)]
+        if game.opened:
+            parts.append(f"**It opens**, on the {_NTH[len(game.tries) - 1]} try of seven.")
+        elif game.over:
+            parts.append(f"**It stays shut.** It was {_row(game.answer)}")
+        else:
+            parts.append(_row([*self.picked, *["open"] * (daily_lock.LONG - len(self.picked))]))
+        if self.remark:
+            parts[-1] += f"\n-# {self.remark}"
+        at = "" if game.over else f"Try {len(game.tries) + 1} of {daily_lock.TRIES} · "
+        return Card("memory", "The day's lock", tuple(parts), f"{at}another <t:{daily_lock.next_at(game.day)}:R>")
+
+    def rows(self) -> list[list[discord.ui.Item]]:
+        if self.game.over:
+            return [[discord_cards.Press("Show the room", self.show)]] if self.to_show else []
+        full = len(self.picked) == daily_lock.LONG
+        sigils = [discord_cards.Press(_NAMED[one], functools.partial(self.pick, one), one, disabled=full or one in self.picked)
+                  for one in daily_lock.SIGILS]
+        return [sigils[:4], sigils[4:], [
+            discord_cards.Press("Try it", self.attempt, style=discord.ButtonStyle.primary, disabled=not full),
+            discord_cards.Press("Take one back", self.back, disabled=not self.picked)]]
+
+    async def pick(self, sigil: str, interaction: discord.Interaction) -> None:
+        async with self.one_at_a_time:
+            if len(self.picked) < daily_lock.LONG and sigil not in self.picked:
+                self.picked.append(sigil)
+            await self.change(interaction, self._card())
+
+    async def back(self, interaction: discord.Interaction) -> None:
+        async with self.one_at_a_time:
+            del self.picked[-1:]
+            await self.change(interaction, self._card())
+
+    async def attempt(self, interaction: discord.Interaction) -> None:
+        async with self.one_at_a_time:
+            if len(self.picked) == daily_lock.LONG:         # pressed twice at once: tried once
+                one, self.remark = tuple(self.picked), ""
+                if one in self.game.tries:
+                    self.remark = "You tried that before, so it costs you nothing."
+                else:
+                    self.game = await run_blocking(daily_lock.attempt, self.user, self.game.day, one)
+                    if self.game.over:
+                        self.remark = (_OF_ONE_OPENED if self.game.opened else _OF_ONE_SHUT).one()
+                self.picked = []
+            await self.change(interaction, self._card())
+
+    async def show(self, interaction: discord.Interaction) -> None:
+        """A line for the room, which spoils it for nobody."""
+        async with self.one_at_a_time:
+            if not self.to_show:
+                return
+            self.to_show = False
+            await self.change(interaction)
+        did = (f"opened the day's lock on the {_NTH[len(self.game.tries) - 1]} try of seven" if self.game.opened
+               else "left the day's lock as shut as it was")
+        await say(interaction, f"{mark('memory')} **{_safe(self.name)}** {did}. {linked('`/lock`')} is the same for everybody.",
+                  ephemeral=False)
+
+
+def _row(sigils) -> str:
+    return " ".join(mark(one) for one in sigils)

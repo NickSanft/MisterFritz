@@ -870,8 +870,8 @@ class TestForgetAllSaysWhatItDoes(unittest.IsolatedAsyncioTestCase):
               "gw2_key_dropped": False,
               # So are the web chat's pictures, to somebody who has some.
               "pictures": 505,
-              # And a deck of cards, to somebody who has one.
-              "deck_dropped": False,
+              # And their games, to somebody who has any.
+              "games_dropped": False,
               # Named refusals rather than zeros. Empty here: every assertion
               # in this class is about a complete run.
               "failed": []}
@@ -902,7 +902,7 @@ class TestForgetAllSaysWhatItDoes(unittest.IsolatedAsyncioTestCase):
                             forget_workspace=MagicMock(return_value=False),
                             forget_alias=MagicMock(return_value=False),
                             forget_relay=MagicMock(return_value=0),
-                            forget_deck=MagicMock(return_value=False),
+                            forget_games=MagicMock(return_value=False),
                             forget_gw2=MagicMock(return_value=False)):
             result = privacy.forget_all("discord-1", MagicMock(remove_all_for_user=MagicMock(return_value=0)))
         bot_commands._forget_all_report(result)        # KeyError if a key is unrendered

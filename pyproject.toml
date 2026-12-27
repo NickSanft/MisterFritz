@@ -227,6 +227,7 @@ py-modules = [
     "companion_bind",
     "companion_protocol",
     "companion_tts",
+    "daily_lock",
     "dice",
     "discord_banner",
     "discord_cards",

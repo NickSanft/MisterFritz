@@ -1718,17 +1718,18 @@ class TestForgetAllAndGuildWars2(unittest.IsolatedAsyncioTestCase):
             said = await self.prompt(lambda user_id: 1 / 0)
             told = bot_commands._forget_all_report(dict(self.RESULT, gw2_key_dropped=True, gw2_key_trace=True, pictures=12345,
                                                         failed=[f"forget_{x}" for x in ("memories", "conversation", "schedules",
-                                                                                        "workspace", "alias", "relay", "pictures", "deck")]))
+                                                                                        "workspace", "alias", "relay", "pictures", "games")]))
         for text in (said, told):
             self.assertIn("for up to a day more", text)
             self.assertIn("Kept as well: the copies of my database", text)
             self.assertLess(len(text), 2000 - room)
 
-    def test_a_deck_of_cards_is_named_to_whoever_had_one(self):
-        self.assertNotIn("cards", bot_commands._forget_all_report(dict(self.RESULT, deck_dropped=False)))
-        self.assertIn("• your deck of cards: thrown away\n", bot_commands._forget_all_report(dict(self.RESULT, deck_dropped=True)))
-        self.assertIn("• your deck of cards, if you have one: could NOT be removed\n",
-                      bot_commands._forget_all_report(dict(self.RESULT, failed=["forget_deck"])))
+    def test_games_are_named_to_whoever_had_any(self):
+        self.assertNotIn("cards", bot_commands._forget_all_report(dict(self.RESULT, games_dropped=False)))
+        self.assertIn("• your deck of cards and your tries at the lock: thrown away\n",
+                      bot_commands._forget_all_report(dict(self.RESULT, games_dropped=True)))
+        self.assertIn("• your deck of cards and your tries at the lock, if there are any: could NOT be removed\n",
+                      bot_commands._forget_all_report(dict(self.RESULT, failed=["forget_games"])))
 
     async def test_a_warning_that_cannot_look_names_it_as_a_maybe(self):
         def broken(user_id):

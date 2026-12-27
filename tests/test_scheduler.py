@@ -1949,10 +1949,11 @@ class TestTheInternalUpkeepJob(unittest.TestCase):
         self.assertEqual((job.args[0], job.kwargs["misfire_grace_time"]), (self.manager._nightly, None))
         with patch.object(self.manager, "_wal_checkpoint") as checkpoint, \
                 patch.object(self.sched_mod.cards, "tidy") as decks, \
+                patch.object(self.sched_mod.daily_lock, "tidy") as locks, \
                 patch.object(self.sched_mod.traces, "tidy") as tidy, \
                 patch.object(self.sched_mod.uploads, "sweep") as sweep:
             self.manager._nightly()
-        for done in (decks, checkpoint, tidy, sweep):
+        for done in (decks, locks, checkpoint, tidy, sweep):
             done.assert_called_once_with()
 
     def test_a_checkpoint_failure_is_logged_not_raised(self):
