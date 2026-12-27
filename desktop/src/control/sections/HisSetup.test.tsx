@@ -165,6 +165,42 @@ describe("Settings › Documents & data", () => {
     expect(view.getByRole("alert").closest(".row")!.querySelector(".row-title")).toHaveTextContent("Others may ask about them");
   });
 
+  it("turns the web chat on, and opens it once he runs with it", async () => {
+    const his = (chat: boolean) => ({ ...STATUS, choices: { ...STATUS.choices, chat } });
+    const { view, store, setStatus, setHost, button } = mount(HIS, { status: his(false) });
+    const box = () => view.getByRole("switch", { name: "The web chat" });
+    const row = () => box().closest(".row")!;
+    expect(box()).not.toBeChecked();
+    expect(view.getByText(/^Off\. On, you can talk to him in your browser/)).toBeInTheDocument();
+    expect(view.queryByRole("button", { name: "Open the web chat" })).toBeNull();
+    fireEvent.click(box());
+    expect(store.choose.mock.calls).toEqual([[{ chat: true }]]);
+    // Starting again, he has none to open yet.
+    setStatus(his(true));
+    setHost(DOWN);
+    await settle();
+    expect(box()).toBeChecked();
+    expect(button("Open the web chat")).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(button("Open the web chat"));
+    expect(store.openChat).not.toHaveBeenCalled();
+    setHost(HIS);
+    expect(view.getByText(/Fritz copies it, so paste it there\. Give the same name each time/)).toBeInTheDocument();
+    store.openChat.mockResolvedValueOnce("The clipboard is in use.");
+    fireEvent.click(button("Open the web chat"));
+    await settle();
+    expect(row()).toContainElement(view.getByRole("alert"));
+    expect(view.getByRole("alert")).toHaveTextContent("The clipboard is in use.");
+    // Turned off, what didn't open is no matter any more.
+    fireEvent.click(box());
+    await settle();
+    expect(store.choose).toHaveBeenLastCalledWith({ chat: false });
+    expect(view.queryByRole("alert")).toBeNull();
+    store.choose.mockResolvedValueOnce("His settings can't be written.");
+    fireEvent.click(box());
+    await settle();
+    expect(row()).toContainElement(view.getByRole("alert"));
+  });
+
   it("has a way to the Restart that has him read his settings file", () => {
     const { button, go } = mount();
     const way = button("Settings › Brain");

@@ -1,5 +1,5 @@
 {% extends "chat_base.html" %}
-{% block title %}Sign in · Mister Fritz{% endblock %}
+{% block title %}{{ "The web chat is off" if off else "Sign in" }} · Mister Fritz{% endblock %}
 
 {% block body %}
 <style>
@@ -69,6 +69,16 @@
 <div class="login-wrap">
     <div class="login-card">
         <div class="login-seal" aria-hidden="true">F</div>
+        {% if off %}
+        <h2>The web chat is off</h2>
+        <p class="login-lede">There is no password for it yet, so nobody can sign in.</p>
+        <p class="login-note">
+            If the desktop app runs him, turn it on there, in Settings ›
+            Documents &amp; data: <em>The web chat</em>. If you run him
+            yourself, set <code>CHAT_PASSWORD</code> in his
+            <code>.env</code>, and start him again.
+        </p>
+        {% else %}
         {# "Sign in to chat" is asserted by three tests — keep it verbatim. #}
         <h2>Sign in to chat</h2>
         <p class="login-lede">
@@ -109,6 +119,7 @@
             password can still type someone else's name — set
             <code>CHAT_ALLOWED_USERS</code> to narrow that.
         </p>
+        {% endif %}
     </div>
 </div>
 

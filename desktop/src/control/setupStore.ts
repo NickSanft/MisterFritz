@@ -10,7 +10,7 @@ import { createSignal, type Accessor } from "solid-js";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import {
   BRING_STATUS_EVENT, SETUP_MODELS_EVENT, brainAlreadyHere, bringOver, bringStatus, checkDiscord, chooseSetting, failure, findPlace, forgetDiscord, getModels, keepDiscord,
-  lookToBring, openHisPanel, openHisSettings, openPage, parseBringStatus, parseSetupModels, setOllamaMemory, setupOllama, setupStatus, stopModels, type Bot,
+  lookToBring, openHisChat, openHisPanel, openHisSettings, openPage, parseBringStatus, parseSetupModels, setOllamaMemory, setupOllama, setupStatus, stopModels, type Bot,
   type BringStatus, type Choice, type Failed, type Mind, type Page, type Place, type SetupModels, type SetupOllama, type SetupStatus,
 } from "./setup";
 
@@ -53,6 +53,7 @@ export interface SetupStore {
   /** Open his settings file, or his panel; null once it is, else why not. */
   openSettings(): Promise<string | null>;
   openPanel(): Promise<string | null>;
+  openChat(): Promise<string | null>;
   /** Whether a brain the owner runs answers on this PC; null till asked. */
   another: Accessor<boolean | null>;
   lookForAnother(): Promise<void>;
@@ -214,6 +215,7 @@ export function createSetup(): SetupStore {
     },
     openSettings: () => done(openHisSettings),
     openPanel: () => done(openHisPanel),
+    openChat: () => done(openHisChat),
     another,
     lookForAnother: () =>
       (asking ??= brainAlreadyHere()

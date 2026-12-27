@@ -960,7 +960,9 @@ def _set_chat_cookie(request: Request, response: Response, username: str) -> Non
 async def chat_page(request: Request) -> HTMLResponse:
     identity, display = _chat_identity(request)
     if not identity:
-        return templates.TemplateResponse(request, "chat_login.html", {})
+        # Without a password there is nothing to sign in to, and it says so.
+        off = not getattr(request.app.state, "chat_password", None)
+        return templates.TemplateResponse(request, "chat_login.html", {"off": off})
     # Refresh the cookie on every page view so active users don't get logged
     # out on day 31.
     # Phase 3: hydrate the page with the last 40 messages from the LangGraph
@@ -999,9 +1001,7 @@ async def chat_login(request: Request) -> Response:
     # closes — so refuse rather than fall back to something weaker.
     if not chat_password:
         audit_log("chat_login", result="disabled")
-        return templates.TemplateResponse(request, "chat_login.html", {
-            "error": "Chat is disabled on this instance: CHAT_PASSWORD is not set.",
-        }, status_code=503)
+        return templates.TemplateResponse(request, "chat_login.html", {"off": True}, status_code=503)
 
     if not secrets.compare_digest(password, chat_password):
         audit_log("chat_login", result="bad_password",

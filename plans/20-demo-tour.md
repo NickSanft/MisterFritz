@@ -50,7 +50,7 @@ Thirteen steps. His lines are a first draft, written for the owner to rewrite in
 | 1 | Hello | He comes into view where he stands (the vanish run backwards if he was hidden), then bows. | "Good evening. I'm Fritz, your butler. Allow me to show you around." (Morning, afternoon or evening, by the clock.) | Mister Fritz lives on your desktop, and in a few other places. |
 | 2 | His face | `pleased`: his glyphs make a slight smile, and his bow tie pulses as he speaks. | "No face to speak of, I'm afraid. I manage with punctuation." | His face is made of symbols. They smile, start and tire with his mood. |
 | 3 | Talking to him | `listen`: his listening pose. | "Press {summon} to write to me, or hold {talk} and simply speak." | The keys are yours to change in Settings › Hotkeys. Nothing is listening now. |
-| 4 | Reading | `read`: the tome. | "Hand me a document and I'll read it for you." | When he reads a file or a page for you, he takes out his tome. |
+| 4 | Reading | `read`: the tome. | "Put a document in my folder and I'll read it for you." | His folder is in Settings › Documents & data, if Fritz runs his brain. He reads with his tome out. |
 | 5 | Writing | `write`: the quill. | "I keep notes, and I remember what matters to you." | He writes when he makes a note or remembers something. |
 | 6 | Conjuring | `conjure`: his spectral hands. | "Some tasks call for more hands than I was given." | When he searches or works something out, more hands appear. |
 | 7 | The time | `watch`, with an example reminder in his bubble. | "Shall I remind you of something? I'm never late." | For example: *Stretch your legs, 3:00 PM.* Reminders show in his bubble like this. |

@@ -112,11 +112,12 @@ export function HisData(props: {
   const { choose, refused: unkept, Restarting } = createChoosing(props);
   /** He is running: his panel is only there then. */
   const up = () => props.host?.state === "running";
-  /** Why his file or his panel didn't open. */
-  const refused = createRefusals<"file" | "panel">();
-  const open = async (what: "file" | "panel"): Promise<void> => {
+  /** Why his file, his panel or the web chat didn't open. */
+  const refused = createRefusals<"file" | "panel" | "chat">();
+  const OPENS = { file: "openSettings", panel: "openPanel", chat: "openChat" } as const;
+  const open = async (what: "file" | "panel" | "chat"): Promise<void> => {
     refused.say(what, null);
-    refused.say(what, await (what === "file" ? props.setup.openSettings() : props.setup.openPanel()));
+    refused.say(what, await props.setup[OPENS[what]]());
   };
   return (
     <Section
@@ -137,17 +138,44 @@ export function HisData(props: {
       </Row>
       <Show when={props.setup.status()?.choices}>
         {(his) => (
-          <Row
-            title="Others may ask about them"
-            desc="Off, he looks in his documents for you alone. On, whoever can talk to him may be told what is in them, on Discord too."
-            failed={unkept.said("documents")}
-          >
-            <Toggle
-              ariaLabel="Others may ask about them"
-              on={his().documents}
-              onChange={(documents) => void choose("documents", { documents })}
-            />
-          </Row>
+          <>
+            <Row
+              title="Others may ask about them"
+              desc="Off, he looks in his documents for you alone. On, whoever can talk to him may be told what is in them, on Discord too."
+              failed={unkept.said("documents")}
+            >
+              <Toggle
+                ariaLabel="Others may ask about them"
+                on={his().documents}
+                onChange={(documents) => void choose("documents", { documents })}
+              />
+            </Row>
+            <Row
+              title="The web chat"
+              desc={
+                his().chat
+                  ? "Talk to him in your browser, on this PC. It asks for a password: Fritz copies it, so paste it there. Give the same name each time: he knows you there by it."
+                  : "Off. On, you can talk to him in your browser, on this PC, behind a password Fritz makes."
+              }
+              failed={unkept.said("chat") ?? refused.said("chat")}
+            >
+              <div class="row-line">
+                <Show when={his().chat}>
+                  <Act class="btn btn-secondary" aria-label="Open the web chat" can={up()} onClick={() => void open("chat")}>
+                    Open
+                  </Act>
+                </Show>
+                <Toggle
+                  ariaLabel="The web chat"
+                  on={his().chat}
+                  onChange={(chat) => {
+                    refused.say("chat", null);
+                    void choose("chat", { chat });
+                  }}
+                />
+              </div>
+            </Row>
+          </>
         )}
       </Show>
       <Restarting />

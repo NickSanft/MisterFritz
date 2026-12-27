@@ -70,6 +70,11 @@ KEY_THERE = "There is a Guild Wars 2 API key in the message you replied to, so I
 NOTHING = "I find nothing in that I can read."
 # Then, where he was sent a kind of thing he doesn't read.
 WHAT_HE_READS = "Pictures, recordings and text files I can manage, sir, and whatever you put in writing."
+# And to his owner, of documents he reads in a folder of theirs and not here:
+# taking them from a message as well is a thing of its own (their parsers are
+# only ever given what the owner put there).
+IN_THE_FOLDER = ("Put in my documents folder, I can read it: the desktop app opens that from Settings › Documents & data.")
+_FOR_THE_FOLDER = (".pdf", ".docx", ".xlsx")
 # A recording that is the whole message.
 ONLY_NOT_HEARD = "I could not make out a word of that, sir. Do send it again, or put it in writing."
 ONLY_SILENT = "There is no speech in that recording, sir. Silence has its place, but I cannot answer it."
@@ -135,6 +140,7 @@ class Reading:
         self.heard = False          # a recording was heard, of theirs or forwarded
         self.said = False           # their own words are recordings alone
         self.spoken = False         # and there is nothing else
+        self.folder = False         # one of those is a document he would read in his owner's folder
         self.held = ""              # a text with a Guild Wars 2 key in it, whole: he may be given less of it
         self.refusal = ""           # said instead of an answer: there is nothing here for him
 
@@ -146,6 +152,11 @@ class Reading:
     def passes(self, why: str, name: str = "", size=None, most=None) -> None:
         said = why.format(name=name, size=size, most=most)
         self.passed.append((why, said[:1].upper() + said[1:]))
+
+    def cant_open(self, attachment, user_id: str) -> None:
+        self.passes(CANT_OPEN, _shown(attachment))
+        if attachment.filename.lower().endswith(_FOR_THE_FOLDER) and fritz_utils.resolve_identity(user_id) == fritz_utils.ROOT_USER:
+            self.folder = True
 
     def beneath(self) -> str:
         """The line beneath his answer, or nothing."""
@@ -161,7 +172,7 @@ class Reading:
                 else said)
 
     def _unread(self) -> str:
-        return " ".join(said for _, said in self.passed)
+        return " ".join([*(said for _, said in self.passed), *([IN_THE_FOLDER] if self.folder else [])])
 
 
 class _Part:
@@ -250,7 +261,7 @@ async def _read_attachments(attachments, part: _Part, got: Reading, room: _Room,
         if fritz_utils.secret_shaped(attachment.filename):
             got.held = attachment.filename          # he names what he can't read, too
         if kind and not kind.startswith(("image/", "audio/", *_TEXT_TYPES)):
-            got.passes(CANT_OPEN, shown)
+            got.cant_open(attachment, user_id)
         elif attachment.size > most_mb * 1024 * 1024:
             got.passes(TOO_BIG, shown, math.ceil(attachment.size / (1024 * 1024)), most_mb)
         elif kind.startswith("image/"):
@@ -289,9 +300,10 @@ async def _read_attachments(attachments, part: _Part, got: Reading, room: _Room,
             else:
                 got.passes(NOT_HEARD if heard is None else SILENT, shown)
         elif attachment.size > TEXT_FILE_MAX_BYTES:
-            # Of a type Discord doesn't know, it is as likely no text at all.
-            got.passes(TOO_MUCH_TEXT if kind else CANT_OPEN, shown, math.ceil(attachment.size / 1024),
-                       TEXT_FILE_MAX_BYTES // 1024)
+            if kind:
+                got.passes(TOO_MUCH_TEXT, shown, math.ceil(attachment.size / 1024), TEXT_FILE_MAX_BYTES // 1024)
+            else:       # as likely no text at all
+                got.cant_open(attachment, user_id)
         else:
             try:
                 text = _decoded(await attachment.read(), declared=bool(kind))
@@ -301,7 +313,7 @@ async def _read_attachments(attachments, part: _Part, got: Reading, room: _Room,
                 got.passes(NOT_FETCHED, shown)
                 continue
             if text is None:
-                got.passes(CANT_OPEN, shown)
+                got.cant_open(attachment, user_id)
             elif not text.strip():
                 got.passes(NOTHING_WRITTEN, shown)
             else:

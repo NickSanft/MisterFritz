@@ -21,6 +21,7 @@ import bot_commands
 import discord_reading
 import discord_status
 import discord_turns
+import document_engine
 import google_mcp
 import main_discord
 import mister_fritz
@@ -258,6 +259,24 @@ class TestNothingIsNoTurn(Reading):
             self.assertEqual(await self.say("hello", type=kind.value), [])
             self.asked.assert_not_called()
         self.assertEqual(await self.say("hello", **self.replies_to("Yes?")), ["Quite so."])
+
+    async def test_his_owner_is_told_where_he_does_read_it(self):
+        """The tour has him read documents, and he does: in their folder."""
+        hint = discord_reading.IN_THE_FOLDER
+        word = _file("Tides.DOCX", None, 100 * 1024 + 1)        # no type of Discord's, and large
+        with patch.object(discord_reading.fritz_utils, "ROOT_USER", f"discord-{ASKER}"):
+            for what, files, says in (
+                ("a PDF", [PDF], f"I can't open “report.pdf”. {hint} {WHAT_HE_READS}"),
+                ("one Discord knows no type of", [word], f"I can't open “Tides.DOCX”. {hint} {WHAT_HE_READS}"),
+                ("two: told once", [PDF, word], f"I can't open “report.pdf”. I can't open “Tides.DOCX”. {hint} {WHAT_HE_READS}"),
+                ("a film", [_file("sea.mp4", "video/mp4")], f"I can't open “sea.mp4”. {WHAT_HE_READS}"),
+            ):
+                with self.subTest(what):
+                    self.assertEqual(await self.say("", *files), [says])
+            self.assertEqual(await self.say("What does it say?", PDF), [f"Quite so.\n\n-# I can't open “report.pdf”. {hint}"])
+        # Another's folder is no place for anybody else's.
+        self.assertEqual(await self.say("", PDF), [f"I can't open “report.pdf”. {WHAT_HE_READS}"])
+        self.assertLessEqual(set(discord_reading._FOR_THE_FOLDER), set(document_engine.SUPPORTED_EXTENSIONS))
 
     async def test_with_something_to_answer_he_answers_and_says_so_beneath(self):
         [said] = await self.say("What do you make of these?", PDF, _note(700))

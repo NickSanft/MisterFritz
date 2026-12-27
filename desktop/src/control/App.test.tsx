@@ -2046,7 +2046,7 @@ describe("the first run in the control window", () => {
     await waitFor(() => expect(rows("you")).toEqual(["Time zone", "His weather", "Units", "You play Guild Wars 2"]));
     expect(rows("brain").at(-1)).toBe("His models");
     expect(rows("discord")).toEqual(["His bot"]);
-    expect(rows("data").slice(0, 3)).toEqual(["His documents", "Others may ask about them", "His panel"]);
+    expect(rows("data").slice(0, 4)).toEqual(["His documents", "Others may ask about them", "The web chat", "His panel"]);
     expect(rows("data")).toContain("Bring over what he knows");
     expect(view.getAllByRole("button", { name: /^(Discord|Documents & data)$/ })).toHaveLength(2);
     expect(asked("setup_status")).toHaveLength(1);

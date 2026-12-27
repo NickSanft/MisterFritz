@@ -291,7 +291,7 @@ describe("the setup store", () => {
     expect(await s.findPlace("Paris")).toEqual({ failed: { why: "no_places", say: "Open-Meteo can't be reached." } });
   });
 
-  it("opens his settings file and his panel, or says why not", async () => {
+  it("opens his settings file, his panel and the web chat, or says why not", async () => {
     const s = createSetup();
     expect(await s.openSettings()).toBeNull();
     expect(asked("open_his_settings")).toHaveLength(1);
@@ -301,6 +301,9 @@ describe("the setup store", () => {
     };
     expect(await s.openPanel()).toBe("He isn't running.");
     expect(asked("open_his_panel")).toHaveLength(1);
+    expect(asked("open_his_chat")).toHaveLength(0);
+    expect(await s.openChat()).toBeNull();
+    expect(asked("open_his_chat")).toHaveLength(1);
   });
 
   it("follows his being brought over by what the shell says, whatever answers late", async () => {

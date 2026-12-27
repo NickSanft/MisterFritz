@@ -673,6 +673,10 @@
       "name": "open_his_panel",
       "args": []
     },
+    "openHisChat": {
+      "name": "open_his_chat",
+      "args": []
+    },
     "brainAlreadyHere": {
       "name": "brain_already_here",
       "args": []
@@ -1238,7 +1242,8 @@
     { "place": null },
     { "unit": "celsius" },
     { "gw2": true },
-    { "documents": true }
+    { "documents": true },
+    { "chat": true }
   ],
   "gw2Permissions": ["account", "characters", "inventories", "builds", "progression", "unlocks", "wallet", "tradingpost"],
   "bringSamples": {
@@ -1280,7 +1285,7 @@
       "token": "no",
       "bot": null,
       "owner": null,
-      "choices": { "timeZone": null, "place": null, "unit": "fahrenheit", "gw2": false, "documents": false }
+      "choices": { "timeZone": null, "place": null, "unit": "fahrenheit", "gw2": false, "documents": false, "chat": false }
     },
     "done": {
       "card": {
@@ -1320,7 +1325,8 @@
         "place": { "name": "Paris, Île-de-France, France", "latitude": 48.85, "longitude": 2.35 },
         "unit": "celsius",
         "gw2": true,
-        "documents": true
+        "documents": true,
+        "chat": true
       }
     },
     "downloading": {

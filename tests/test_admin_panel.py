@@ -1123,6 +1123,20 @@ class TestChatPasswordGate(unittest.TestCase):
         self.assertEqual(r.status_code, 503)
         self.assertNotIn("fritz_chat_id", r.cookies)
         self.assertIn("CHAT_PASSWORD", r.text)
+        self.assertIn("The web chat is off", r.text)
+        self.assertNotIn("<form", r.text)
+
+    def test_off_it_says_so_and_asks_for_nothing(self):
+        """It asked for a name and a password though none could be right."""
+        for password in (None, ""):
+            with self.subTest(password=password):
+                r = _build_client(chat_password=password).get("/chat")
+                self.assertEqual(r.status_code, 200)
+                self.assertIn("The web chat is off", r.text)
+                self.assertIn("Documents &amp; data", r.text)
+                self.assertNotIn("<form", r.text)
+                self.assertNotIn("Sign in", r.text)
+        self.assertNotIn("The web chat is off", _build_client().get("/chat").text)
 
     def test_admin_password_is_not_accepted_for_chat(self):
         # DECISIONS #2b: no fallback between the two secrets. Giving someone

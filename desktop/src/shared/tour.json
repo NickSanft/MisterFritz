@@ -35,8 +35,8 @@
       "id": "read",
       "title": "Reading",
       "acts": ["read"],
-      "line": "Hand me a document and I'll read it for you.",
-      "caption": "When he reads a file or a page for you, he takes out his tome."
+      "line": "Put a document in my folder and I'll read it for you.",
+      "caption": "His folder is in Settings › Documents & data, if Fritz runs his brain. He reads with his tome out."
     },
     {
       "id": "write",

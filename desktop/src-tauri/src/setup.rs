@@ -322,6 +322,13 @@ pub struct Choices {
     pub gw2: bool,
     /// He looks in the owner's documents for anyone who asks.
     pub documents: bool,
+    /// The web chat is on: it has a password, which no page is told.
+    pub chat: bool,
+}
+
+/// The web chat's password in his settings `env`; it is off without one.
+fn chat_password(env: &str) -> Option<String> {
+    env_file::get(env, CHAT).filter(|p| !p.is_empty())
 }
 
 impl Choices {
@@ -333,6 +340,7 @@ impl Choices {
             unit: Unit::of(env),
             gw2: on(GW2),
             documents: on(DOCUMENTS),
+            chat: chat_password(env).is_some(),
         }
     }
 }
@@ -346,10 +354,12 @@ pub enum Choice {
     Unit(Unit),
     Gw2(bool),
     Documents(bool),
+    Chat(bool),
 }
 
 impl Choice {
-    fn change(self) -> env_file::Change {
+    /// What to write for it in his settings, `env` as they are.
+    fn change(self, env: &str) -> env_file::Change {
         Ok(match self {
             Self::TimeZone(zone) => {
                 let zone = zone.unwrap_or_default();
@@ -372,6 +382,11 @@ impl Choice {
             Self::Unit(unit) => vec![(UNIT, unit.name().to_owned())],
             Self::Gw2(on) => vec![(GW2, on.to_string())],
             Self::Documents(on) => vec![(DOCUMENTS, on.to_string())],
+            // One the owner gave it is kept. Off, it is forgotten: that is
+            // all that has it off, and signs out whoever was in.
+            Self::Chat(true) if chat_password(env).is_some() => Vec::new(),
+            Self::Chat(true) => vec![(CHAT, brain_host::secret()?)],
+            Self::Chat(false) => vec![(CHAT, String::new())],
         })
     }
 }
@@ -382,6 +397,7 @@ const LONGITUDE: &str = "WEATHER_LONGITUDE";
 const UNIT: &str = "WEATHER_UNIT";
 const GW2: &str = "GW2_ENABLED";
 const DOCUMENTS: &str = "DOCUMENTS_SHARED";
+const CHAT: &str = "CHAT_PASSWORD";
 /// What the place is called, after where it is: `48.85,2.35 Paris, …`. For
 /// the pages, and for the brain to send with the weather, its card to name
 /// the town (fritz_utils.weather_place_name, which reads it as Place::of).
@@ -698,10 +714,16 @@ impl Setup {
 
     /// Set one of his settings, and have him read them again.
     pub fn choose(&self, choice: Choice) -> Result<(), String> {
-        let change = choice.change()?;
+        let change = choice.change(&self.env())?;
         write(&self.home, &(self.client_id)(), |_| Ok(change))?;
         (self.restart)();
         Ok(())
+    }
+
+    /// The password the web chat asks for; null while it is off. For the
+    /// owner's clipboard alone.
+    pub fn chat_password(&self) -> Option<String> {
+        chat_password(&self.env())
     }
 
     /// The places called `name`. Waits.
@@ -1367,7 +1389,7 @@ mod tests {
     fn what_is_chosen_is_his_at_his_next_start() {
         let s = Set::new("choices", Told::default());
         s.setup.choose(Choice::TimeZone(None)).unwrap();
-        let first = Choices { time_zone: None, place: None, unit: Some(Unit::here()), gw2: false, documents: false };
+        let first = Choices { time_zone: None, place: None, unit: Some(Unit::here()), gw2: false, documents: false, chat: false };
         assert_eq!(s.setup.status().choices, first, "nowhere, until it is chosen");
         s.setup.choose(Choice::TimeZone(Some("America/Argentina/Buenos_Aires".into()))).unwrap();
         s.setup.choose(Choice::Place(Some(paris()))).unwrap();
@@ -1390,6 +1412,7 @@ mod tests {
             unit: Some(Unit::Celsius),
             gw2: true,
             documents: true,
+            chat: false,
         };
         assert_eq!(s.setup.status().choices, want);
         assert_eq!(s.restarted(), 6);
@@ -1400,6 +1423,34 @@ mod tests {
         s.setup.choose(Choice::TimeZone(None)).unwrap();
         assert_eq!(s.setup.status().choices, Choices { unit: Some(Unit::Fahrenheit), ..first });
         assert_eq!((s.env(LATITUDE), s.env(LONGITUDE)), (Some(String::new()), Some(String::new())), "both, or he won't start");
+    }
+
+    /// The web chat is on with a password for it: one Fritz makes, or the
+    /// owner's own, kept. What the pages hear is only that it has one.
+    #[test]
+    fn the_web_chat_is_on_with_a_password_of_its_own() {
+        let s = Set::new("chat", Told::default());
+        assert_eq!((s.setup.status().choices.chat, s.setup.chat_password()), (false, None));
+        s.setup.choose(Choice::Chat(true)).unwrap();
+        let made = s.setup.chat_password().expect("made");
+        assert!(made.len() == 64 && made.bytes().all(|b| b.is_ascii_hexdigit()), "{} long", made.len());
+        assert_eq!(s.env(CHAT).as_ref(), Some(&made), "where he reads it");
+        assert!(s.setup.status().choices.chat);
+        assert!(!serde_json::to_string(&s.setup.status()).unwrap().contains(&made), "no page is told it");
+        // On already, whoever is signed in stays so.
+        s.setup.choose(Choice::Chat(true)).unwrap();
+        assert_eq!(s.setup.chat_password().as_ref(), Some(&made));
+        s.setup.choose(Choice::Chat(false)).unwrap();
+        assert_eq!((s.env(CHAT).as_deref(), s.setup.chat_password()), (Some(""), None));
+        assert!(!s.setup.status().choices.chat);
+        s.setup.choose(Choice::Chat(true)).unwrap();
+        assert_ne!(s.setup.chat_password().unwrap(), made, "a new one each time it is turned on");
+        assert_eq!(s.restarted(), 4);
+        // The owner's own.
+        let own = "CHAT_PASSWORD=\"open # sesame\"\n";
+        std::fs::write(s.setup.home.join(env_file::FILE), own).unwrap();
+        s.setup.choose(Choice::Chat(true)).unwrap();
+        assert_eq!((s.setup.env().as_str(), s.setup.chat_password().as_deref()), (own, Some("open # sesame")));
     }
 
     #[test]
@@ -1859,7 +1910,7 @@ mod tests {
             token: Kept::No,
             bot: None,
             owner: None,
-            choices: Choices { time_zone: None, place: None, unit: Some(Unit::Fahrenheit), gw2: false, documents: false },
+            choices: Choices { time_zone: None, place: None, unit: Some(Unit::Fahrenheit), gw2: false, documents: false, chat: false },
         };
         assert_eq!(of(&fresh), samples["fresh"]);
         let done = Status {
@@ -1878,6 +1929,7 @@ mod tests {
                 unit: Some(Unit::Celsius),
                 gw2: true,
                 documents: true,
+                chat: true,
             },
         };
         assert_eq!(of(&done), samples["done"]);
@@ -1915,6 +1967,7 @@ mod tests {
             Choice::Unit(Unit::Celsius),
             Choice::Gw2(true),
             Choice::Documents(true),
+            Choice::Chat(true),
         ];
         assert_eq!(chosen, want);
         assert_eq!(of(&[Unit::Fahrenheit, Unit::Celsius]), fixture["setupUnits"]);

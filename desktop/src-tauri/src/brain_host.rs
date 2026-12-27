@@ -550,7 +550,7 @@ impl Pairing {
 }
 
 /// 32 bytes from Windows' own generator, in hex.
-fn secret() -> Result<String, String> {
+pub(crate) fn secret() -> Result<String, String> {
     use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
     let mut bytes = [0u8; 32];
     // SAFETY: `bytes` is a live buffer whose length the slice carries.

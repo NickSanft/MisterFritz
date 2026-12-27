@@ -1453,6 +1453,21 @@ async fn open_his_panel(webview: tauri::Webview) -> Result<(), String> {
     .await
 }
 
+/// Open the web chat in the owner's browser, with its password on their
+/// clipboard, as his panel's is.
+#[tauri::command]
+async fn open_his_chat(webview: tauri::Webview) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    let window = webview.window().hwnd().map_or(0, |h| h.0 as isize);
+    waiting(move || {
+        let (panel, _) = brain_host::panel().ok_or("His brain isn't running, so there is no web chat to open yet.")?;
+        let password = setup::get()?.chat_password().ok_or("The web chat is off: turn it on first.")?;
+        clipboard::copy_secret(window, &password)?;
+        setup::open(&format!("{panel}chat"))
+    })
+    .await
+}
+
 /// Open one of his pages (the setup's, and About's) in the owner's browser,
 /// by its name.
 #[tauri::command]
@@ -3232,6 +3247,7 @@ pub fn run() {
             find_place,
             open_his_settings,
             open_his_panel,
+            open_his_chat,
             open_page,
             brain_already_here,
             prompt_say,

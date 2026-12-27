@@ -91,7 +91,7 @@ describe("a step performed", () => {
 
   it("isn't said aloud unless the step says so", () => {
     const b = tour().perform(msg("read", 1, { spoken: false }));
-    expect(b.bubble).toBe("Hand me a document and I'll read it for you.");
+    expect(b.bubble).toBe("Put a document in my folder and I'll read it for you.");
     expect(b.say).toBeNull();
   });
 

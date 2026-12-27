@@ -19,6 +19,7 @@ export const SETUP_CMD = {
   findPlace: "find_place",
   openHisSettings: "open_his_settings",
   openHisPanel: "open_his_panel",
+  openHisChat: "open_his_chat",
   brainAlreadyHere: "brain_already_here",
   bringStatus: "bring_status",
   lookToBring: "look_to_bring",
@@ -87,6 +88,8 @@ export interface Choices {
   gw2: boolean;
   /** He looks in the owner's documents for anyone who asks. */
   documents: boolean;
+  /** The web chat is on. */
+  chat: boolean;
 }
 
 /** One of them, as it is to be. */
@@ -242,7 +245,7 @@ const bot = only<Bot>({
   owner: orNull(only<{ id: string; name: string }>({ id: text, name: text })), public: flag,
 });
 const place = only<Place>({ name: text, latitude: within(90), longitude: within(180) });
-const choices = only<Choices>({ timeZone: orNull(text), place: orNull(place), unit: orNull(oneOf(UNITS)), gw2: flag, documents: flag });
+const choices = only<Choices>({ timeZone: orNull(text), place: orNull(place), unit: orNull(oneOf(UNITS)), gw2: flag, documents: flag, chat: flag });
 const status = only<SetupStatus>({
   card: orNull(only<{ name: string; memory: number }>({ name: text, memory: count })),
   advised: oneOf(MINDS), mind: orNull(oneOf(MINDS)), own: orNull(text), eyes: orNull(text), models, token: oneOf(TOKENS), bot: orNull(bot), owner: orNull(text),
@@ -349,6 +352,11 @@ export async function openHisSettings(): Promise<void> {
 /** Open his panel in the owner's browser, its password on the clipboard. */
 export async function openHisPanel(): Promise<void> {
   await invoke(SETUP_CMD.openHisPanel);
+}
+
+/** Open the web chat in the owner's browser, its password on the clipboard. */
+export async function openHisChat(): Promise<void> {
+  await invoke(SETUP_CMD.openHisChat);
 }
 
 /** Whether a brain the owner runs is answering on this PC already. */

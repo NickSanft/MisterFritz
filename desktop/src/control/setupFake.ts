@@ -46,6 +46,7 @@ export function fakeSetup(more: { status?: SetupStatus | null; ollama?: SetupOll
     findPlace: vi.fn(async (): Promise<{ places: Place[] } | { failed: Failed }> => ({ places: [PARIS] })),
     openSettings: vi.fn(async (): Promise<string | null> => null),
     openPanel: vi.fn(async (): Promise<string | null> => null),
+    openChat: vi.fn(async (): Promise<string | null> => null),
     lookForAnother: vi.fn(async () => {}),
     hear: vi.fn(async () => () => {}),
   };

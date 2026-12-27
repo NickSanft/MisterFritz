@@ -711,7 +711,7 @@ runs his brain, as one you run has those in its `.env` and its own folder;
   for API keys in your browser, says which permissions he uses (all of them
   only read), and takes the key as Settings › About you does.
 
-Settings › Documents & data has three buttons more. *His documents* opens
+Settings › Documents & data has four buttons more. *His documents* opens
 the folder he indexes (`DOC_FOLDER`, `input\` beside his `.env`). He looks in
 them for you alone, by whichever account you are linked to him with, until
 *Others may ask about them* is on (`DOCUMENTS_SHARED`): then whoever can talk
@@ -721,7 +721,11 @@ what the repository README's table names; *Restart* in Settings › Brain has
 him read it. *His panel*, while he runs, opens his admin panel in your browser
 and copies its password, which is new at each start. It is copied as a
 password manager does, so it stays out of Windows' clipboard history and off
-your other devices.
+your other devices. *The web chat* turns on
+[his chat in the browser](../README.md#chat-ui), off until then: Fritz makes a
+password for it (`CHAT_PASSWORD`, or keeps one you gave it), he starts again,
+and *Open* copies it and opens the page. Off again, the password is forgotten,
+and whoever was signed in is out.
 
 ### Bringing over what he knows
 
