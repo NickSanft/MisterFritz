@@ -111,6 +111,45 @@ describe("his inks", () => {
     }
   });
 
+  it("glow in the accent, about as much in each as in the house's", () => {
+    const strength = (name: string, look: string[], s: string): number =>
+      contrast(over(token(name, look), token(s, look)), token(s, look));
+    for (const combo of Object.keys(COMBOS)) {
+      const house = LOOKS[`${combo}, brand`];
+      for (const accent of ["abyssal", "ember"]) {
+        const look = LOOKS[`${combo}, ${accent}`];
+        for (const s of ["--bg", "--surface-0", "--surface-1", "--surface-2"]) {
+          for (const [glow, least, most] of [["--line-glow", 0.98, 1.3], ["--accent-bg", 0.98, 1.1], ["--card-edge", 0.98, 1.2]] as const) {
+            const k = strength(glow, look, s) / strength(glow, house, s);
+            expect(k, `${glow} on ${s}, ${combo}, ${accent}`).toBeGreaterThanOrEqual(least);
+            expect(k, `${glow} on ${s}, ${combo}, ${accent}`).toBeLessThanOrEqual(most);
+          }
+        }
+        // In the accent's own hue, and nothing of the house's.
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(token("--accent-ink", look).slice(i, i + 2), 16));
+        for (const glow of ["--line-glow", "--accent-bg", "--card-edge"]) {
+          expect(token(glow, look), `${glow}, ${combo}, ${accent}`).toMatch(new RegExp(`^rgba\\(${r}, ${g}, ${b}, `));
+        }
+        for (const glow of ["--btn-glow", "--btn-glow-over"]) expect(token(glow, look)).not.toContain("124, 92, 246");
+      }
+      // The house's own are as they were lifted.
+      expect(token("--line-glow", house)).toBe(`rgba(124, 92, 246, 0.4${combo.endsWith("light") ? 5 : 0})`);
+      expect(token("--card-edge", house)).toBe(token("--line", house));
+    }
+    expect(his(".btn-primary")).toContain("box-shadow: 0 2px 14px var(--btn-glow);");
+    expect(his(".btn-primary:hover")).toContain("box-shadow: 0 4px 22px var(--btn-glow-over);");
+    expect(sheet("wallpaper/widgets/widgets.css")).toContain("border: 1px solid var(--card-edge);");
+  });
+
+  it("are the only place that writes the house violet out, but for the lifted files", () => {
+    const violet = /124,\s*92,\s*246|#7c5cf6|#6d5bf0/i;
+    expect(sheets.filter((s) => violet.test(s.css)).map((s) => s.name).sort()).toEqual(["divora/components.css", "divora/tokens.css", "shared/inks.css"]);
+    // The components' own: each gone over in fritz.css.
+    const lifted = rules(sheet("divora/components.css")).filter((r) => violet.test(r.body)).flatMap((r) => r.sels);
+    expect(lifted).toEqual([".btn-primary", ".btn-primary:hover", ".btn-primary:focus-visible", ".btn-secondary:focus-visible"]);
+    for (const sel of lifted) expect(his(sel), sel).toContain("box-shadow: ");
+  });
+
   it("are legible in his mark, on the disc that is dark on either theme", () => {
     for (const [name, look] of Object.entries(LOOKS)) {
       const ink = token("--core-ink", look);

@@ -40,8 +40,19 @@
   background: var(--accent-fill);
 }
 
+.btn-primary {
+  box-shadow: 0 2px 14px var(--btn-glow);
+}
+
 .btn-primary:hover {
   filter: none;
+  box-shadow: 0 4px 22px var(--btn-glow-over);
+}
+
+/* The lifted ones have a violet ring under the outline above. */
+.btn-primary:focus-visible,
+.btn-secondary:focus-visible {
+  box-shadow: none;
 }
 
 /* An edge too: on the light panel the paler accents' fill is 1.5:1. */

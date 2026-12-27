@@ -20,7 +20,7 @@
   min-width: 140px;
   max-width: 300px;
   padding: 12px 14px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--card-edge);
   border-radius: var(--r-lg);
   background: color-mix(in srgb, var(--surface-1) 70%, transparent);
   color: var(--text-hi);

@@ -71,6 +71,11 @@ is a still picture and only small pieces change. The still version costs nothing
 for the scene and him together), so compare the rows with each other and check
 watts once it is built.
 
+**Measured again once H3 was built** (2026-12-27, the same way, twenty seconds a
+run, two runs): today's scene with him was 3.6 and 3.8% before it and 1.2% both
+times after, and 0.0% held still. It is the page in Edge alone; the app's own
+figure, in watts, is still to be taken.
+
 The last reviewer measured the trap underneath all this. One small patch, ten
 times a second, costs 0.6%. Two patches in opposite corners taking turns cost
 the same 0.6%. Both in the same tick cost 3.5%. Waking up ten times a second
@@ -326,6 +331,13 @@ pictures of F17, or they will show the fault. Write the values as plain `rgba()`
 and not `color-mix()`: the contrast tests can't read the latter
 (`src/shared/testContrast.ts:54`). *Touches:* `src/shared/inks.css:6` says on
 purpose that the circle keeps the lifted violet, so its comment changes too.
+
+> **Built 2026-12-27** (`src/shared/inks.css`). The glows, tints and button
+> halos are set for each of the two accents, in plain `rgba()`, at less strength
+> than the violet, since they are paler; on the light theme in their deeper ink.
+> A card's edge on the scene has a token of its own (`--card-edge`), the mood's
+> line with the house accent. `inks.test.ts` holds each to about the violet's
+> strength in all eighteen looks, and finds a violet written out anywhere else.
 
 ### B. The cards
 

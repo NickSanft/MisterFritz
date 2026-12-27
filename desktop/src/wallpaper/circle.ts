@@ -36,7 +36,7 @@ export function inkOf(style: Pick<CSSStyleDeclaration, "getPropertyValue">): Ink
     line: read("--line"),
     lineStrong: read("--line-strong"),
     glow: read("--line-glow"),
-    accent: read("--indigo"),
+    accent: read("--accent-ink"),
     dim: read("--text-dim"),
   };
   return Object.values(ink).every((v) => v !== "") ? ink : null;

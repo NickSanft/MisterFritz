@@ -351,8 +351,11 @@ the gradient. What the accent marks (a section's sigil, the box's caret, the
 tour's step, the orb by a tool's name) is 3:1 or more on what it is on: on
 the light theme Abyssal and Ember are deeper there, and so are the green,
 amber and red of the status dots, the listening meter, a row's warning and
-*Forget*. Where the accent only decorates (his rim light, the study's circle,
-the line under the box) it is as DivoraVoice has it. `inks.test.ts` measures
+*Forget*. Where the accent only decorates (his rim light, the line under the
+box) it is as DivoraVoice has it. DivoraVoice's halos, tints and edges under
+the pointer are violet whatever the accent; here they are the accent's, and so
+are the study's lit threads and nodes and, on Abyssal and Ember, its cards'
+edges, each about as strong as the violet was. `inks.test.ts` measures
 all eighteen looks, and refuses the raw accent in any other style. The
 hotkey box no longer fades as it waits for a key: only the ring round it
 moves.

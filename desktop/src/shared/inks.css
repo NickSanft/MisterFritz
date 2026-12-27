@@ -3,8 +3,10 @@
  * reads in every accent and on the light theme. Plan 22, R20. Imported right
  * after the tokens on every page: where the two weigh the same, the later
  * wins. The lifted file stays as it was lifted, and its accents as they are
- * for what only decorates: his rim light, the study's circle, the prompt's
- * rule. inks.test.ts holds each floor given here. */
+ * for what only decorates: his rim light, the prompt's rule. Its glows and
+ * tints it wrote in the house violet whatever the accent, so the other two
+ * have theirs here, the study's circle with them (plan 28, F7). inks.test.ts
+ * holds each floor given here. */
 
 :root {
   /* What a filled button or a switch that is on is filled with, and the
@@ -22,6 +24,15 @@
   /* His mark on its own disc (FMark.tsx), which is dark on either theme, so
      this isn't --accent-ink, deepened for light paper: 3:1 or more. */
   --mark-ink: var(--indigo);
+
+  /* A filled button's halo, and under the pointer (fritz.css): the house
+     accent's as it was lifted. */
+  --btn-glow: rgba(124, 92, 246, 0.35);
+  --btn-glow-over: rgba(124, 92, 246, 0.5);
+
+  /* The edge of a card on the study scene (widgets.css): the mood's own line
+     with the house accent. */
+  --card-edge: var(--line);
 }
 
 /* Paler accents, under dark words: white is 1.75:1 at Abyssal's far end and
@@ -30,6 +41,27 @@
 :root[data-accent="ember"] {
   --accent-fill: var(--grad);
   --on-accent: #0d0a16;
+}
+
+/* The other two accents in what glows with them: the study's lit threads and
+   nodes, an edge under the pointer, the tint of what is chosen, a button's
+   halo, a card's edge. In plain rgba(), as testContrast.ts reads them. They
+   are paler than the house violet, so at less strength, to stand out about
+   as much as it does and no more. */
+:root[data-accent="abyssal"] {
+  --line-glow: rgba(74, 189, 224, 0.33);
+  --accent-bg: rgba(74, 189, 224, 0.10);
+  --btn-glow: rgba(74, 189, 224, 0.28);
+  --btn-glow-over: rgba(74, 189, 224, 0.4);
+  --card-edge: rgba(74, 189, 224, 0.13);
+}
+
+:root[data-accent="ember"] {
+  --line-glow: rgba(242, 168, 87, 0.31);
+  --accent-bg: rgba(242, 168, 87, 0.10);
+  --btn-glow: rgba(242, 168, 87, 0.26);
+  --btn-glow-over: rgba(242, 168, 87, 0.38);
+  --card-edge: rgba(242, 168, 87, 0.12);
 }
 
 /* The light theme keeps the lifted semantic colours, made for the dark one:
@@ -41,11 +73,18 @@
   --danger: #AE2046;
 }
 
-/* As the accents: 1.4-2:1 there. */
+/* As the accents: 1.4-2:1 there. What glows with them is in the deeper ink
+   too, or it would hardly show on paper. */
 :root[data-theme="light"][data-accent="abyssal"] {
   --accent-ink: #1B6A8B;
+  --line-glow: rgba(27, 106, 139, 0.40);
+  --accent-bg: rgba(27, 106, 139, 0.13);
+  --card-edge: rgba(27, 106, 139, 0.18);
 }
 
 :root[data-theme="light"][data-accent="ember"] {
   --accent-ink: #9E5410;
+  --line-glow: rgba(158, 84, 16, 0.40);
+  --accent-bg: rgba(158, 84, 16, 0.13);
+  --card-edge: rgba(158, 84, 16, 0.18);
 }

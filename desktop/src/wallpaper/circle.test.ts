@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { WIDGET_NAMES } from "../shared/protocol";
+import { LOOKS, token } from "../shared/testContrast";
 import { WIDGETS } from "./widgets/layout";
 import {
   CARD_CLEARANCE, GLYPH_PATHS, NODES, NODES_APART, NODE_R, ONCE_HEARD, SPIN_S, TICKS, drawCircle, inkOf, makeGlyphs, nodeAngles,
@@ -16,7 +17,7 @@ const TAU = Math.PI * 2;
 
 describe("the circle's ink", () => {
   const style = (t: Record<string, string>) => ({ getPropertyValue: (n: string) => t[n] ?? "" });
-  const TOKENS = { "--line": " a", "--line-strong": "b", "--line-glow": "c", "--indigo": "d ", "--text-dim": "e" };
+  const TOKENS = { "--line": " a", "--line-strong": "b", "--line-glow": "c", "--accent-ink": "d ", "--text-dim": "e" };
 
   it("is the page's own tokens", () => {
     expect(inkOf(style(TOKENS))).toEqual({ line: "a", lineStrong: "b", glow: "c", accent: "d", dim: "e" });
@@ -28,9 +29,12 @@ describe("the circle's ink", () => {
     }
   });
 
-  it("names tokens tokens.css has, in every mood", () => {
-    const css = readFileSync(path.join(here, "..", "divora", "tokens.css"), "utf8");
-    for (const t of ["--line:", "--line-strong:", "--line-glow:", "--indigo:", "--text-dim:"]) expect(css).toContain(t);
+  it("names tokens the page has, in every look, and is in its accent", () => {
+    const [house, sea] = [LOOKS["dusk dark, brand"], LOOKS["dusk dark, abyssal"]].map((look) =>
+      inkOf({ getPropertyValue: (n: string) => token(n, look!) })!);
+    expect(house!.accent).toBe("#6D5BF0");
+    expect([sea!.accent, sea!.glow]).toEqual(["#4ABDE0", "rgba(74, 189, 224, 0.33)"]);
+    for (const look of Object.values(LOOKS)) expect(inkOf({ getPropertyValue: (n: string) => token(n, look) })).not.toBeNull();
   });
 });
 
