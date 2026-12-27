@@ -231,6 +231,7 @@ pub fn start(app: AppHandle) {
                     crate::hook::poke();
                 }
                 crate::quiet::heard(&app, settled.look(crate::quiet::there(locked, state), asks_quiet(state, front)));
+                crate::tray::resized(&app);
                 // Away or back: his page holds a reminder up meanwhile.
                 let untouched = idle.untouched(windows_ext::last_input(), Instant::now());
                 if remember_away(untouched >= AWAY_AFTER) {

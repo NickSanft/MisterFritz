@@ -28,8 +28,11 @@
 //! the check and the swap both run on the main thread, where a menu opens,
 //! so one can't open between them.
 //!
-//! His icon carries a mark, an amber dot, once his brain has been out of
-//! reach for ten seconds (plan 22, R4); the tooltip says why, at once.
+//! His icon is his bow tie (plan 28, F15), drawn for each size Windows may
+//! ask for (art/build.py), so none is stretched. It says how things stand:
+//! no tie while he is hidden, a stroke through it while the microphone is
+//! off, and an amber dot once his brain has been out of reach for ten seconds
+//! (plan 22, R4); the tooltip says why, at once.
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::Mutex;
@@ -94,8 +97,10 @@ static DOWN: AtomicBool = AtomicBool::new(false);
 static RESTART_SAID: AtomicBool = AtomicBool::new(false);
 /// Since when his brain has been out of reach. Main thread.
 static OUT_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
-/// Whether the icon the tray holds carries the mark. Main thread.
-static MARKED: AtomicBool = AtomicBool::new(false);
+/// The icon the tray holds. Main thread.
+static WORN: Mutex<Option<Worn>> = Mutex::new(None);
+/// How wide it was to be when that was last looked at.
+static SIZE: AtomicU32 = AtomicU32::new(0);
 /// Whether a look is due because Windows wouldn't change the icon or its
 /// tooltip: one at a time, however often it refuses.
 static REFUSED: AtomicBool = AtomicBool::new(false);
@@ -212,6 +217,44 @@ pub(crate) fn adrift(since: Option<Instant>, now: Instant) -> bool {
     since.is_some_and(|t| now.duration_since(t) >= ADRIFT_AFTER)
 }
 
+/// Every icon of his in one picture (art/build.py's `tray`): a row to a
+/// state, a column to one of `SIZES`.
+static ICONS: Image<'static> = tauri::include_image!("icons/tray.png");
+/// 16 px times the screen's scale, 100% to 300%; build.py's `TRAY_SIZES`.
+const SIZES: [u32; 7] = [16, 20, 24, 28, 32, 40, 48];
+
+/// An icon of his, and what it says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Worn {
+    /// One of `SIZES`.
+    size: u32,
+    /// He is hidden, or his window is closed: Show Fritz is in the menu.
+    hidden: bool,
+    /// The microphone is off.
+    muted: bool,
+    /// His brain has been out of reach for a while.
+    adrift: bool,
+}
+
+/// The size drawn for a screen where Windows draws an icon `asked` px wide:
+/// that one, or the next larger, which it shrinks.
+fn drawn_for(asked: u32) -> u32 {
+    SIZES.into_iter().find(|&s| s >= asked).unwrap_or(48)
+}
+
+/// `w`'s picture, `w.size` square: cut out of `ICONS`, with the mark if his
+/// brain is away.
+pub(crate) fn drawn(w: Worn) -> Vec<u8> {
+    let (size, wide, tall) = (w.size as usize, ICONS.width() as usize, ICONS.height() as usize / 4);
+    let left: u32 = SIZES.into_iter().take_while(|&s| s != w.size).sum();
+    let top = tall * (usize::from(w.hidden) + 2 * usize::from(w.muted));
+    let cut: Vec<u8> = (top..top + size)
+        .flat_map(|row| &ICONS.rgba()[(row * wide + left as usize) * 4..][..size * 4])
+        .copied()
+        .collect();
+    if w.adrift { marked(&cut, w.size, w.size) } else { cut }
+}
+
 /// The mark: the theme's --warning, which stands out on a dark taskbar, in
 /// a ring dark enough to set it off from a light one and from his tie.
 const DOT: [u8; 3] = [0xe9, 0xb1, 0x4c];
@@ -295,9 +338,10 @@ fn taken() {
     }
 }
 
-/// Put the mark on his icon, or take it off, as his brain stands now. Main
-/// thread. The first time it is found out of reach, looks again once the
-/// wait is over; and again if Windows wouldn't change the icon (`refused`).
+/// Have his icon say how things stand now, at the size the screen's scale
+/// asks for. Main thread. The first time his brain is found out of reach,
+/// looks again once the wait is over; and again if Windows wouldn't change
+/// the icon (`refused`).
 fn mark_here(app: &AppHandle, s: &CompanionStatus, open: bool) {
     let now = Instant::now();
     let since = {
@@ -309,26 +353,27 @@ fn mark_here(app: &AppHandle, s: &CompanionStatus, open: bool) {
         }
         *out
     };
-    let on = adrift(since, now);
-    if on == MARKED.load(Ordering::SeqCst) {
+    let w = Worn {
+        size: drawn_for(crate::windows_ext::small_icon()),
+        hidden: !open || overlay_windows::status(app).parked,
+        muted: settings::peek(|s| s.audio.muted),
+        adrift: adrift(since, now),
+    };
+    let mut worn = WORN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if *worn == Some(w) {
         return;
     }
-    let (Some(tray), Some(icon)) = (app.tray_by_id(TRAY_ID), app.default_window_icon()) else {
+    let Some(tray) = app.tray_by_id(TRAY_ID) else {
         return;
     };
-    let icon = if on {
-        Image::new_owned(marked(icon.rgba(), icon.width(), icon.height()), icon.width(), icon.height())
-    } else {
-        icon.clone()
-    };
-    match tray.set_icon(Some(icon)) {
+    match tray.set_icon(Some(Image::new_owned(drawn(w), w.size, w.size))) {
         Ok(()) => {
-            MARKED.store(on, Ordering::SeqCst);
+            *worn = Some(w);
             taken();
-            tracing::info!(on, "the tray icon's mark follows his brain");
+            tracing::info!(size = w.size, hidden = w.hidden, muted = w.muted, adrift = w.adrift, "the tray icon says how things stand");
         }
         Err(e) => {
-            tracing::warn!(error = %e, on, "couldn't mark the tray's icon");
+            tracing::warn!(error = %e, "couldn't change the tray's icon");
             refused(app);
         }
     }
@@ -389,6 +434,21 @@ fn build_link(app: &AppHandle) -> tauri::Result<LinkItems> {
 pub fn retip(app: &AppHandle) {
     let h = app.clone();
     let _ = app.run_on_main_thread(move || retip_here(&h, true));
+}
+
+/// From the watch that looks round once a second: another scale, or another
+/// screen for the clock, wants the icon at another size. Only one of his
+/// windows would hear of the first, and none of the second.
+pub fn resized(app: &AppHandle) {
+    if another_size(&SIZE, drawn_for(crate::windows_ext::small_icon())) {
+        retip(app);
+    }
+}
+
+/// Once for each change, even where Windows doesn't take the icon: that is
+/// tried again by itself (`refused`).
+fn another_size(last: &AtomicU32, now: u32) -> bool {
+    last.swap(now, Ordering::SeqCst) != now
 }
 
 /// Main thread, so one tooltip can't overtake another. `may_rebuild` is
@@ -810,15 +870,16 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     app.manage(build_link(app)?);
     let held = menu(app)?;
     HMENU.store(held.hpopupmenu().unwrap_or(0), Ordering::SeqCst);
-    let mut tray = TrayIconBuilder::with_id(TRAY_ID)
+    // As he stands with nothing known yet; retip sets it right at once.
+    let size = drawn_for(crate::windows_ext::small_icon());
+    let plain = Worn { size, hidden: false, muted: false, adrift: false };
+    TrayIconBuilder::with_id(TRAY_ID)
         .tooltip("Mister Fritz")
+        .icon(Image::new_owned(drawn(plain), size, size))
         .menu(&held)
         .show_menu_on_left_click(true)
-        .on_menu_event(on_menu);
-    if let Some(icon) = app.default_window_icon() {
-        tray = tray.icon(icon.clone());
-    }
-    tray.build(app)?;
+        .on_menu_event(on_menu)
+        .build(app)?;
     retip(app);
     Ok(())
 }
@@ -1008,7 +1069,7 @@ fn on_menu_item(app: &AppHandle, id: &str) {
 mod tests {
     use super::{
         adrift, again, appearance, appearance_change, down, follows, host_title, items, link_title, marked, out_since,
-        reach, restarts, tip, Reach, ACCENTS, ADRIFT_AFTER, ARRANGE, DOT, RING, ASK, ASK_LABEL, BRAIN, BRAIN_LABEL, CARDS, CARDS_LABEL, HIDE, THEMES, LINK, LOGS, MOODS, MOTIONS, MUTE, MUTE_LABEL, QUIET_HOUR, QUIET_HOUR_LABEL, QUIET_SAID, QUIET_SAID_LABEL,
+        drawn, drawn_for, reach, restarts, tip, Reach, ACCENTS, ADRIFT_AFTER, ARRANGE, DOT, ICONS, RING, SIZES, Worn, ASK, ASK_LABEL, BRAIN, BRAIN_LABEL, CARDS, CARDS_LABEL, HIDE, THEMES, LINK, LOGS, MOODS, MOTIONS, MUTE, MUTE_LABEL, QUIET_HOUR, QUIET_HOUR_LABEL, QUIET_SAID, QUIET_SAID_LABEL,
         NEVER_MIND, NEVER_MIND_LABEL, PICTURE, PICTURE_LABEL, QUIT, QUIT_UPDATING, RECONNECT, RECONNECT_LABEL, quit_item, RESTART_LABEL, SAID,
         SAID_LABEL, SETTINGS, SHOW, TRAY_ID, UPDATE,
     };
@@ -1483,14 +1544,63 @@ mod tests {
         assert!(mark.contains("*out = out_since(was, reach(s, open), now);"), "{mark}");
         assert!(mark.contains("if was.is_none() && out.is_some() {\n            look_again(app);"), "{mark}");
         assert!(body("fn look_again(").contains("std::thread::sleep(ADRIFT_AFTER);\n        retip(&h);"));
-        assert!(mark.contains("let on = adrift(since, now);\n"), "{mark}");
-        assert!(mark.contains("let icon = if on {\n        Image::new_owned(marked("), "{mark}");
-        assert!(mark.contains("    } else {\n        icon.clone()\n    };\n    match tray.set_icon(Some(icon)) {"), "{mark}");
+        assert!(mark.contains("        adrift: adrift(since, now),\n"), "{mark}");
+        assert!(mark.contains("match tray.set_icon(Some(Image::new_owned(drawn(w), w.size, w.size))) {"), "{mark}");
         // Windows may refuse it, and nothing else may ask: tried again.
-        assert!(mark.contains("couldn't mark the tray's icon\");\n            refused(app);"), "{mark}");
-        assert!(mark.contains("if on == MARKED.load(Ordering::SeqCst) {\n        return;\n    }"), "only when it changes: {mark}");
-        assert!(mark.contains("Ok(()) => {\n            MARKED.store(on, Ordering::SeqCst);"), "once it is so: {mark}");
-        assert!(mark.contains("marked(icon.rgba(), icon.width(), icon.height())"), "{mark}");
+        assert!(mark.contains("couldn't change the tray's icon\");\n            refused(app);"), "{mark}");
+        assert!(mark.contains("if *worn == Some(w) {\n        return;\n    }"), "only when it changes: {mark}");
+        assert!(mark.contains("Ok(()) => {\n            *worn = Some(w);"), "once it is so: {mark}");
+    }
+
+    /// His icon says he is hidden when the menu offers to show him, and that
+    /// the microphone is off, at the size the screen asks for; and a change
+    /// of any of them is told to it.
+    #[test]
+    fn his_icon_says_how_things_stand() {
+        // The art kit's sizes, and its picture whole.
+        let kit = include_str!("../../../art/build.py").replace("\r\n", "\n");
+        assert!(kit.contains(&format!("TRAY_SIZES = {SIZES:?}").replace('[', "(").replace(']', ")")));
+        assert_eq!((ICONS.width(), ICONS.height()), (SIZES.iter().sum(), 4 * 48));
+        assert!(kit.contains(r#"TRAY_STATES = (("", False, False), ("hidden", True, False), ("muted", False, True), ("both", True, True))"#));
+        for (asked, one) in [(16, 16), (17, 20), (20, 20), (28, 28), (36, 40), (48, 48), (64, 48), (0, 16)] {
+            assert_eq!(drawn_for(asked), one, "{asked}");
+        }
+        for size in SIZES {
+            let at = |hidden, muted, adrift| drawn(Worn { size, hidden, muted, adrift });
+            let all = [at(false, false, false), at(true, false, false), at(false, true, false), at(true, true, false), at(false, false, true)];
+            for (i, one) in all.iter().enumerate() {
+                assert_eq!(one.len(), (size * size * 4) as usize);
+                assert!(all.iter().skip(i + 1).all(|other| other != one), "{size}");
+            }
+            // White or the tile's own colour, by its green: on his tie, just
+            // right of the middle, and in the middle, where the stroke goes.
+            let white = |p: &[u8], right: u32| p[((size / 2 * size + size / 2 + right) * 4 + 1) as usize] > 180;
+            let tie = size * 3 / 20;
+            assert!(white(&all[0], tie) && !white(&all[1], tie), "{size}: no tie while he is hidden");
+            assert!(white(&all[3], 0) && !white(&all[1], 0) && !white(&all[3], tie), "{size}: the stroke");
+            // Its left and right are the tile's, not the next icon's.
+            assert_eq!(all[0][((size / 2 * size) * 4 + 3) as usize], 255);
+            assert_eq!(all[0][((size / 2 * size + size - 1) * 4 + 3) as usize], 255);
+            assert_eq!(all[4], marked(&all[0], size, size));
+        }
+        let src = include_str!("tray.rs").replace("\r\n", "\n");
+        let body = |src: &str, sig: &str| {
+            let at = src.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            src[at..at + src[at..].find("\n}\n").unwrap()].to_owned()
+        };
+        let mark = body(&src, "fn mark_here(");
+        assert!(mark.contains("size: drawn_for(crate::windows_ext::small_icon()),"), "{mark}");
+        assert!(mark.contains("hidden: !open || overlay_windows::status(app).parked,"), "{mark}");
+        assert!(mark.contains("muted: settings::peek(|s| s.audio.muted),"), "{mark}");
+        assert!(body(&src, "pub fn retick(").contains("retip(app);"), "the microphone");
+        assert!(body(&src, "pub fn refresh(").contains("retip_here(&h, false);"), "hidden and shown");
+        // And of the scale of the screen the clock is on, whichever that is.
+        let last = super::AtomicU32::new(0);
+        assert_eq!([24, 24, 16, 16, 24].map(|now| super::another_size(&last, now)), [true, false, true, false, true]);
+        assert!(body(&src, "pub fn resized(").contains("if another_size(&SIZE, drawn_for(crate::windows_ext::small_icon())) {\n        retip(app);"));
+        let watch = include_str!("cover.rs").replace("\r\n", "\n");
+        let every = &watch[watch.find("thread::sleep(EVERY);").unwrap()..];
+        assert!(every.find("crate::tray::resized(&app);").unwrap() < every.find("if !status.open {").unwrap(), "hidden or not");
     }
 
     /// An icon Windows didn't take (Explorer too busy at sign-in, say) is
@@ -1510,7 +1620,7 @@ mod tests {
         };
         let tip = body("fn retip_here(");
         assert!(tip.contains("Ok(()) => {\n                *last = t;\n                taken();"), "{tip}");
-        assert!(body("fn mark_here(").contains("MARKED.store(on, Ordering::SeqCst);\n            taken();"));
+        assert!(body("fn mark_here(").contains("*worn = Some(w);\n            taken();"));
         assert!(body("fn taken(").contains("LOOKS.swap(0, Ordering::SeqCst)"));
         assert!(tip.contains("couldn't set the tray's tooltip\");\n                refused(app);"), "{tip}");
         assert_eq!(code.matches("refused(app);").count(), 2, "the icon's and the tooltip's");
@@ -1613,7 +1723,7 @@ mod tests {
         }
         let build = body("pub fn build(");
         assert!(build.find("app.manage(build_link(app)?);").unwrap() < build.find("let held = menu(app)?;").unwrap());
-        assert!(build.find("tray.build(app)?;\n    retip(app);").is_some(), "{build}");
+        assert!(build.contains("        .build(app)?;\n    retip(app);"), "{build}");
         // First, only while down, and the menu remembers it.
         let menu = body("fn menu(");
         let first = menu.find("let down = down(&crate::link_here());").unwrap();

@@ -111,6 +111,16 @@ describe("his inks", () => {
     }
   });
 
+  it("are legible in his mark, on the disc that is dark on either theme", () => {
+    for (const [name, look] of Object.entries(LOOKS)) {
+      const ink = token("--core-ink", look);
+      for (const s of ["--surface-0", "--surface-1"]) {
+        const disc = ink.startsWith("#") ? ink : over(ink, token(s, look));
+        expect(contrast(token("--mark-ink", look), disc), `${name}, ${s}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
   it("are what every sheet draws the accent in, but where it only decorates", () => {
     const raw = /var\(--(?:indigo|indigo-deep|pink|pink-deep|grad)\)/;
     const found = sheets.filter((s) => !s.name.startsWith("divora/") && s.name !== "shared/inks.css")

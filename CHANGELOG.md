@@ -11,7 +11,11 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - **You can answer a reminder on Discord.** Beneath one you asked for are *Done*, *In 10 minutes*, *In an hour* and *Tomorrow at 9*. A press leaves one small line in its place, and one that is put off comes again word for word, on your desk too, with no model asked. Only whom it is for can press them. What `/schedule add` makes has none, as it comes again by itself.
 - **His status on Discord knows the moon.** On a full moon, a solstice and an equinox *At your service* has a few words more. He works the days out himself and asks nobody, and they are the same for everybody, wherever they or he may be.
 
+- **His icon says how things stand.** The one by the clock was the same whatever he was doing, but for the amber dot while his brain is away. Now his tie is off while he is hidden, and a stroke goes through it while the microphone is off (plan 28, F15).
+- **The taskbar shows a download.** While a newer version, his models, his voice, his hearing or his Google parts download, Settings' button on the taskbar fills, so you can leave it to it.
+
 ### Changed
+- **One mark for him everywhere.** The app's icon was a white moustache over a red bow tie on a dark square, and nothing in the app looked like it. Now it is his bow tie, white on the brand's violet and rose: in its ring, with the six marks of his face round it where there is room, and alone where there isn't. It is in Settings' title bar, in the tour's panel, in *About* and at the head of the first run too. Every size is drawn for itself, so the one by the clock is no longer stretched on a screen set to 125% or 150% (plan 28, F15).
 - **His cards on Discord have an edge you can see.** It was a dark brown that vanished on Discord's dark looks, at 1.2 to 1.8 to one. It is violet now, at 3 to one or better on every one of Discord's grounds, dark and light. The event he proposes had no colour, and has it too. The web pages keep their brown.
 
 ### Fixed

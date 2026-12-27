@@ -33,6 +33,7 @@ import type { LinkStatus } from "../shared/companion";
 import { afterAsking } from "../shared/asking";
 import { Toggle } from "../divora/components/Toggle";
 import { Sigil } from "../divora/sigils/Sigil";
+import { FMark } from "../shared/FMark";
 import { localMark } from "../shared/link";
 import { reducedMotion, windowsLight } from "../divora/theme";
 import { createFailures, type Failures } from "./failures";
@@ -925,7 +926,10 @@ function Page(props: { failures: Failures }): JSX.Element {
   return (
     <div class="shell" ref={shell}>
       <header class="titlebar" data-tauri-drag-region>
-        <span class="brand" data-tauri-drag-region>Mister Fritz</span>
+        <span class="brand" data-tauri-drag-region>
+          <FMark size={20} as="tile" />
+          Mister Fritz
+        </span>
         <h1 class="eyebrow" data-tauri-drag-region>Settings</h1>
         <span class="titlebar-local" data-tauri-drag-region>
           <Sigil name="lock" size={13} /> {localMark(link()?.local === true)}
@@ -1176,6 +1180,9 @@ function Page(props: { failures: Failures }): JSX.Element {
             </Section>
 
             <Section id="about" line={`Mister Fritz ${version()}`} desc="Fritz's body on the Windows desktop.">
+              <div class="about-mark">
+                <FMark size={64} as="disc" />
+              </div>
               <Updates {...updatesProps()} />
               <Row title="Replay the first run" desc="Its steps again, from his brain to summoning him.">
                 <Act class="btn btn-secondary" onClick={() => setWizard(true)}>

@@ -18,6 +18,10 @@
      but --surface-4, a button's under the pointer, where the house accent is
      2.8:1 and nothing is told by it alone. */
   --accent-ink: var(--indigo);
+
+  /* His mark on its own disc (FMark.tsx), which is dark on either theme, so
+     this isn't --accent-ink, deepened for light paper: 3:1 or more. */
+  --mark-ink: var(--indigo);
 }
 
 /* Paler accents, under dark words: white is 1.75:1 at Abyssal's far end and

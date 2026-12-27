@@ -49,6 +49,16 @@ body {
   color: var(--text-mid);
 }
 
+.tour-brand {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fmark {
+  flex: none;
+}
+
 .tour-where {
   display: flex;
   gap: 8px;

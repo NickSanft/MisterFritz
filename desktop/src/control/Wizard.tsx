@@ -25,6 +25,7 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch, untrack, type JSX } from "solid-js";
 import { Segmented } from "../divora/components/Segmented";
 import { Sigil } from "../divora/sigils/Sigil";
+import { FMark } from "../shared/FMark";
 import type { HotkeysBound, ModelInfo } from "./api";
 import type { LinkStatus } from "../shared/companion";
 import { StartWithWindows, type StartWithWindowsProps } from "./sections/Autostart";
@@ -337,7 +338,7 @@ export function Wizard(props: WizardProps): JSX.Element {
     <div class="wizard" data-view="wizard">
       <nav class="wizard-rail" aria-label="First run">
         <div class="wizard-brand">
-          <Sigil name="butler" size={22} />
+          <FMark size={26} as="disc" />
           <span>Mister Fritz</span>
         </div>
         <ol class="wizard-steps">

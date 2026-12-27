@@ -593,13 +593,20 @@ Ten seconds without his brain show without a hover. Over his head (in the
 bubble's corner while one shows) is a small struck-through chain, still,
 until he is connected again: whatever the reason, his brain only starting
 or no token yet among them, but not while the tour plays, which needs no
-brain. And the tray icon carries an amber dot in its corner while his brain
-is out of reach: nothing answers, it refused him, or the brain Fritz runs
+brain. And the tray icon, his bow tie, carries an amber dot in its corner
+while his brain is out of reach: nothing answers, it refused him, or the brain Fritz runs
 stopped or failed. A brain on its way doesn't start that count, and trying
 again neither stops it nor takes the dot off. A link that drops and mends
 sooner shows neither. If Windows doesn't take the icon, or a change to it
 (Explorer is busy as you sign in, or starting again), it is added again after
 10 seconds, then twice as long each time, up to about five minutes.
+
+The icon says two more things: the tie is off, and only its ring is left,
+while he is hidden, and a stroke goes through it while the microphone is off.
+It is drawn once for each size Windows may ask for, 16 to 48 pixels, so it is
+never stretched, whatever your screen's scale (plan 28, F15). While a newer
+version, his models, his voice, his hearing or his Google parts download,
+Settings' button on the taskbar fills.
 
 The protocol's TypeScript (`src/shared/protocol.ts` and its fixtures) is
 generated from the brain's `companion_protocol.py` by

@@ -205,6 +205,15 @@ pub struct Models {
     pub finished: bool,
 }
 
+impl Models {
+    /// How much of the one at hand is here, of how many bytes, while it
+    /// downloads: what the taskbar's button shows.
+    pub fn fetching(&self) -> Option<(u64, u64)> {
+        let downloads = self.running && self.doing.as_deref() == Some("downloading");
+        downloads.then(|| (self.done.unwrap_or(0), self.total.unwrap_or(0)))
+    }
+}
+
 // ── His bot on Discord ────────────────────────────────────────────────────
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -2003,6 +2012,9 @@ mod tests {
             ..Models::default()
         };
         assert_eq!(of(&running), samples["downloading"]);
+        assert_eq!(running.fetching(), Some((1_000_000_000, 13_793_000_000)));
+        assert_eq!(Models { running: false, ..running.clone() }.fetching(), None, "ended");
+        assert_eq!(Models { doing: Some("checking".into()), ..running.clone() }.fetching(), None);
         let failed = Models {
             names: running.names.clone(),
             failed: Some(Failed::new("no_ollama", "Ollama isn't answering at http://127.0.0.1:11434.")),

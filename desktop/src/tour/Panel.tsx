@@ -10,6 +10,7 @@
  * no motion.
  */
 import { Index, Show, createEffect, onCleanup, onMount, type Accessor } from "solid-js";
+import { FMark } from "../shared/FMark";
 import { TOUR, mends } from "../shared/tour";
 import type { PanelStatus } from "./api";
 import { StepLine } from "./StepLine";
@@ -140,7 +141,10 @@ export function Panel(props: PanelProps) {
   return (
     <main class="tour" classList={{ "is-up-close": upClose() }} aria-label={PANEL_TITLE} tabindex="-1" ref={main}>
       <header class="tour-head">
-        <span class="tour-brand">{PANEL_TITLE}</span>
+        <span class="tour-brand">
+          <FMark size={16} as="tile" />
+          {PANEL_TITLE}
+        </span>
         <span class="tour-where">
           <span role="status">
             <Show when={paused()}>

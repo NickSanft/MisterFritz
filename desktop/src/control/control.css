@@ -60,9 +60,26 @@ input {
 }
 
 .brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-family: var(--font-display);
   font-weight: 700;
   font-size: var(--t-h3);
+}
+
+/* His mark (FMark.tsx): a click on it moves the window, as beside it. */
+.fmark {
+  flex: none;
+  display: block;
+}
+
+.brand .fmark {
+  pointer-events: none;
+}
+
+.about-mark {
+  padding: var(--s4) var(--s4) var(--s2);
 }
 
 /* The window's name for what it shows: its look is the eyebrow's. */
@@ -766,10 +783,6 @@ input {
   font-weight: 700;
   font-size: var(--t-h3);
   color: var(--text-hi);
-}
-
-.wizard-brand svg {
-  color: var(--accent-ink);
 }
 
 .wizard-steps {

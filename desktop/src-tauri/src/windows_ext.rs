@@ -60,7 +60,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindow, IsWindowVisible, IsZoomed, SetForegroundWindow, SetLayeredWindowAttributes,
     SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, WindowFromPoint, GA_ROOT, GA_ROOTOWNER, GUITHREADINFO,
     GUI_INMENUMODE, GUI_INMOVESIZE, GUI_POPUPMENUMODE, GWL_EXSTYLE, GW_HWNDNEXT, GW_HWNDPREV, HWND_TOPMOST,
-    GW_OWNER, LWA_ALPHA, LWA_COLORKEY, SM_CXDOUBLECLK, SM_CYDOUBLECLK, STYLESTRUCT, SWP_FRAMECHANGED,
+    GW_OWNER, LWA_ALPHA, LWA_COLORKEY, SM_CXDOUBLECLK, SM_CXSMICON, SM_CYDOUBLECLK, STYLESTRUCT, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOOWNERZORDER, SWP_NOSIZE, SWP_NOZORDER, WA_INACTIVE,
     WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WM_ACTIVATE, WM_NCDESTROY, WM_STYLECHANGING, GWL_STYLE, WS_DLGFRAME, WS_EX_APPWINDOW,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_THICKFRAME, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
@@ -481,6 +481,14 @@ fn light_value() -> Option<bool> {
 pub fn primary_work_area() -> Option<(Bounds, u32)> {
     // SAFETY: a point and a flag; the primary monitor always exists.
     work_and_dpi(unsafe { MonitorFromPoint(POINT { x: 0, y: 0 }, MONITOR_DEFAULTTOPRIMARY) })
+}
+
+/// How many pixels wide Windows draws an icon by the clock: 16 times the
+/// scale of the primary monitor, where the clock is.
+pub fn small_icon() -> u32 {
+    let dpi = primary_work_area().map_or(96, |(_, dpi)| dpi);
+    // SAFETY: two numbers in, one out.
+    u32::try_from(unsafe { GetSystemMetricsForDpi(SM_CXSMICON, dpi) }).unwrap_or(16)
 }
 
 /// The work area and DPI of the monitor at (`x`, `y`), or of the nearest

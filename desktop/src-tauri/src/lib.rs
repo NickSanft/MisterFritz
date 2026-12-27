@@ -64,6 +64,7 @@ mod setup;
 mod sharing;
 mod single;
 mod study;
+mod taskbar;
 mod text_size;
 mod tips;
 mod tour;
@@ -937,6 +938,7 @@ async fn fetch_voice(app: AppHandle, webview: tauri::Webview) -> Result<voice_fe
         voice_fetch::winhttp(voice_fetch::USER_AGENT),
         move |s| {
             let _ = tell.emit_to(CONTROL_LABEL, voice_fetch::STATUS_EVENT, s);
+            taskbar::fill(&tell, taskbar::What::Voice, s.fetching.as_ref().map(voice_fetch::Progress::at));
         },
         move |speaks| {
             if speaks {
@@ -1029,6 +1031,7 @@ async fn fetch_hearing(app: AppHandle, webview: tauri::Webview) -> Result<hearin
         voice_fetch::winhttp(hearing::USER_AGENT),
         move |s| {
             let _ = app.emit_to(CONTROL_LABEL, hearing::STATUS_EVENT, s);
+            taskbar::fill(&app, taskbar::What::Hearing, s.fetching.as_ref().map(voice_fetch::Progress::at));
         },
         |hears| {
             if hears {
@@ -1064,6 +1067,7 @@ async fn fetch_google_parts(app: AppHandle, webview: tauri::Webview) -> Result<g
     }
     let status = google_parts::start(&brain_host::home(), voice_fetch::winhttp(google_parts::USER_AGENT), move |s| {
         let _ = app.emit_to(CONTROL_LABEL, google_parts::STATUS_EVENT, s);
+        taskbar::fill(&app, taskbar::What::Google, s.fetching.as_ref().map(voice_fetch::Progress::at));
     })?;
     tracing::info!("his Google parts: fetching");
     Ok(status)
@@ -1394,6 +1398,7 @@ async fn setup_models(app: AppHandle, webview: tauri::Webview, mind: setup::Mind
     waiting(move || {
         setup::get()?.get_models(mind, pictures, move |m| {
             let _ = app.emit_to(CONTROL_LABEL, setup::MODELS_EVENT, m);
+            taskbar::fill(&app, taskbar::What::Models, m.fetching());
         })
     })
     .await
@@ -3367,6 +3372,7 @@ pub fn run() {
             let shown = Mutex::new(None);
             updates::init(&app.package_info().version.to_string(), move |s| {
                 let _ = h.emit_to(CONTROL_LABEL, updates::STATUS_EVENT, s);
+                taskbar::fill(&h, taskbar::What::Update, (s.stage == updates::Stage::Fetching && !s.stopping).then_some((s.got, s.size)));
                 let offered = updates::offered();
                 let mut shown = shown.lock().unwrap_or_else(|e| e.into_inner());
                 if *shown != offered {

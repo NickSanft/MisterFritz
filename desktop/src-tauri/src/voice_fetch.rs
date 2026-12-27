@@ -589,6 +589,13 @@ pub struct Progress {
     pub of: u64,
 }
 
+impl Progress {
+    /// The bytes here, of how many: what the taskbar's button shows.
+    pub fn at(&self) -> (u64, u64) {
+        (self.got, self.of)
+    }
+}
+
 /// One fetch's files, as they come: `tell` hears how far it is.
 pub(crate) struct Files<'a> {
     pub net: &'a mut dyn Transport,
