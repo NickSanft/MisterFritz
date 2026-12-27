@@ -7,8 +7,10 @@ where the two can't be mistaken for one another:
     2d6 + 1d4 - 1    (1d8+3)*2    7/2 (rounded down)    d%    4dF (Fate's)
     4d6kh3 4d6dl1    keep the three highest, drop the lowest: kh kl dh dl ph pl
     2d6rr1 2d6ro<3   thrown again until it is no 1; once where it is below 3
+                     (Avrae's: `<3` is 1 and 2)
     3d6e6  3d6!      one more for every 6; for every highest
-    6d10>=8          how many of them are 8 or more
+    6d10>=8          how many of them are 8 or more. `>8` is refused, as the
+                     books differ on whether an 8 counts
     adv, dis         two d20s for one, and the better or the worse
 """
 from __future__ import annotations
@@ -97,9 +99,13 @@ _DICE = re.compile(r"(?P<count>\d*)d(?P<sides>\d+|%|f(?![a-z]))")
 _NEXT = re.compile(
     r"(?P<keep>[kdp])(?P<end>[hl])(?P<many>\d*)"
     r"|(?P<again>rr|ro|r)" + _WHICH.format("those")
-    + r"|(?P<burst>e)(?:" + _WHICH.format("at") + r"|(?![a-z<>=]))|(?P<top>!)"
+    + r"|(?P<burst>e)(?:" + _WHICH.format("at") + r"|(?![a-z<>=]))|(?P<top>!)(?![!<>=])"
     r"|(?P<than>[<>]=?|=)(?P<aim>\d+)")
-_LUCK = re.compile(r"(?<![a-z])(?:(?:with|at)\s+)?(?:(?P<good>adv|advantage)|(?P<bad>dis|disadv|disadvantage))\b", re.I)
+_LUCK = re.compile(r"(?<![a-z])(?P<none>(?:no|not|without)\s+)?(?:(?:with|at)\s+)?"
+                   r"(?:(?P<good>adv|advantage)|(?P<bad>dis|disadv|disadvantage))\b", re.I)
+# In the name of a roll: more of the sum, which would be left out of it unsaid.
+_MORE = re.compile(r"[+\-*/×÷]\s*\d|\b(?:plus|minus|times|by|and|x)\s*\d"
+                   r"|^(?:plus|minus|times|keep|drop|reroll|re-roll|explode|exploding|highest|lowest|dropping|keeping)\b", re.I)
 
 
 class _Reader:
@@ -195,14 +201,22 @@ class _Reader:
         if better:
             _keep(group, better, 1)
         counts = False
-        while not counts and (then := _NEXT.match(self.low, self.at)):
+        while not counts and (then := self._then()):
             self.at = then.end()
             says += then[0]
             if then["keep"]:
                 _keep(group, then["end"], _number(then["many"] or "1"), drop=then["keep"] != "k")
             elif then["again"]:
+                if then["again"] == "r" and then["those_how"] in ("<", ">"):
+                    those = f"{then['those_how']}{then['those']}"
+                    raise Unreadable(f"Is the {then['those']} thrown again too? Say `rr{those[0]}={those[1:]}` if it is, and "
+                                     f"`rr{those}` if it isn't.")
                 group = self._again(group, sides, _those(then["those_how"], then["those"]), once=then["again"] == "ro")
             elif then["than"]:
+                if then["than"] in ("<", ">"):
+                    least = _number(then["aim"])
+                    raise Unreadable(f"Does the {least} count? Say `{then['than']}={least}` if it does, and "
+                                     f"`{then['than']}={least + (1 if then['than'] == '>' else -1)}` if it doesn't.")
                 meets, counts = _those(then["than"], then["aim"]), True
                 for die in group:
                     die.counts = die.counts and meets(die.shows)
@@ -213,11 +227,21 @@ class _Reader:
             raise Unreadable("Say `kh` to keep the highest of them, or `kl` for the lowest: `4d6kh3`.")
         if re.match(r"[a-z!<>=\d%]", self.low[self.at:]) and not _LUCK.match(self.low, self.at):
             raise self._lost()
-        self.out.counts |= counts
+        if self.out.groups and self.out.counts != counts:
+            raise Unreadable("What is counted can't be added to what is summed: put a `;` between the two.")
+        self.out.counts = counts
         self.out.groups.append(group)
         self._say(says + " ")
         self._say(group)
         return sum(1 if counts else die.shows for die in group if die.counts)
+
+    def _then(self) -> re.Match | None:
+        """What is to be done with the dice just thrown, a space before it or
+        none: "4d6 kh3". After one, a word that only begins so is the roll's name."""
+        if found := _NEXT.match(self.low, self.at):
+            return found
+        found = _NEXT.match(self.low, self._next())
+        return found if found and not re.match(r"-?[a-z]", self.low[found.end():]) else None
 
     def _again(self, group: list[Die], sides: int, those, *, once: bool) -> list[Die]:
         _ends(sides, those, once)
@@ -291,7 +315,7 @@ def roll(text: str) -> list[Rolled]:
 
 
 def _roll(text: str, thrown: list[int]) -> Rolled:
-    luck = sum(1 if found["good"] else -1 for found in _LUCK.finditer(text))
+    luck = sum(0 if found["none"] else 1 if found["good"] else -1 for found in _LUCK.finditer(text))
     luck = max(-1, min(1, luck))                # both, and neither is
     reader = _Reader(text, thrown, luck)
     reader.out.total = reader.sum()
@@ -303,6 +327,9 @@ def _roll(text: str, thrown: list[int]) -> Rolled:
         raise Unreadable("Two rolls want a `;` between them: `1d20+7; 1d8+4`.")
     if out.label and not out.label[0].isalpha():
         raise reader._lost()
+    if _MORE.search(out.label):
+        raise Unreadable(f"I follow that as far as `{text[:reader.at].strip()}`. The whole sum comes first and in signs, "
+                         "and then its name: `(1d8+3)*2 fire`, `4d6dl1 strength`.")
     if not out.groups:
         raise Unreadable(f"There are no dice in that. For example: {FOR_EXAMPLE}.")
     if reader.luck:

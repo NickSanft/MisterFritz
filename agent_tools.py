@@ -447,7 +447,8 @@ def roll_dice(roll: str):
 
     Args:
     roll: What to roll, in dice notation: "2d6", "1d20+7", "1d20+7 adv" (advantage) or "1d20 dis", "4d6kh3" (the
-        three highest), "6d10>=8" (how many are 8 or more), "4dF". Several, with ";" between them: "1d20+7; 1d8+4 fire".
+        three highest), "6d10>=8" (how many are 8 or more), "3d6e>=5" (exploding: a 5 or 6 is thrown on), "5d4*10", "4dF".
+        Several, with ";" between them: "1d20+7; 1d8+4 fire".
 
     Returns:
     string: Every die that was thrown, and what each roll comes to. The sums are done: tell them as they are.

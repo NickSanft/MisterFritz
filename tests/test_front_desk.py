@@ -166,6 +166,21 @@ class TestHealth(CardCase):
                 [line] = [line for line in says.split("\n") if words in line]
                 self.assertTrue(line.startswith(seal), line)
 
+    async def test_those_he_set_as_they_talked_are_counted(self):
+        """They are under whom the account is linked to, as /schedule list has it."""
+        manager = self.keeper()
+        manager.list_schedules.side_effect = {"discord-7": [{}], "desktop-pc": [{}, {}]}.get
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"discord-7": "desktop-pc"}):
+            _, says, _ = await self.health(manager=manager)
+        self.assertIn("and 3 of yours wait.", says)
+
+    async def test_it_waits_for_nobodys_turn(self):
+        """The pool full of model turns is when somebody asks how he is."""
+        manager = self.keeper()
+        with patch.object(bot_commands, "run_blocking", side_effect=AssertionError("the pool")):
+            _, says, _ = await self.health(manager=manager)
+        self.assertIn("and 2 of yours wait.", says)
+
     async def test_reminders_that_can_t_be_counted(self):
         manager = self.keeper()
         manager.list_schedules.side_effect = OSError("locked")
@@ -248,6 +263,12 @@ class TestLore(CardCase):
         self.assertTrue(self.screen[0]["alone"])
         await self.press(self.to_press()[0], who="8")
         self.assertEqual(self.screen[-1], self.shown(discord_cards.Up.NOT_YOURS, alone=True))
+
+    async def test_nothing_typed_is_live_in_the_heading(self):
+        await self.lore(query="<@123456789012345678> <@&99> </relay send:42> <t:0:F> @everyone")
+        said = self.says()[0]
+        for live in ("<@", "</", "<t", "@everyone"):
+            self.assertNotIn(live, said)
 
     async def test_no_link_and_no_novel_for_a_heading(self):
         await self.lore(query="[free](https://evil.example) " + "word " * 180)

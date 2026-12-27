@@ -1152,15 +1152,22 @@ def _source(doc: Document) -> Source:
     return Source(os.path.basename(doc.metadata.get("source", "Unknown")), where, doc.page_content.strip())
 
 
-_KNOWS_NOT = re.compile(r"\W*I (?:do not|don.?t) know\b", re.IGNORECASE)
+_KNOWS_NOT = re.compile(r"\W*I (?:do not|don.?t) know\b(?!.*\b(?:but|however|though|although)\b)", re.IGNORECASE | re.DOTALL)
+# What stands in a citation beside the file's name: "Source: | Location: Page 14".
+_CITES = re.compile(r"(?:source|location|file|document|page|pages|pp?|row|rows|line|see|from|in|and|\d|[\W_])*", re.IGNORECASE)
 
 
 def _uncited(said: str, sources: tuple[Source, ...]) -> str:
     """Without the sources a model puts in the text as [Boiler manual.pdf,
-    page 14], told not to or not: they are said beneath it."""
-    for file in {source.file for source in sources}:
-        said = re.sub(rf"[ \t]*[\[(][^\[\]()\n]*{re.escape(file)}[^\[\]()\n]*[\])]", "", said)
-    return said.strip()
+    page 14], told not to or not: they are said beneath it. A bracket that says
+    anything more is his answer's."""
+    # The longest first: one can be the end of another.
+    files = "|".join(re.escape(file) for file in sorted({source.file for source in sources}, key=len, reverse=True))
+
+    def without(bracket: re.Match) -> str:
+        beside = re.sub(files, "", bracket[1])
+        return "" if beside != bracket[1] and _CITES.fullmatch(beside) else bracket[0]
+    return re.sub(rf"(?<![ \t])[ \t]*[\[(]((?:{files}|[^\[\]()\n])*+)[\])]", without, said).strip()
 
 
 def look_up(user_input: str) -> Found:

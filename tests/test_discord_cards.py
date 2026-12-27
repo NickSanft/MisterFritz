@@ -2,7 +2,7 @@
 discord.py itself, down to its requests."""
 import json
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 from discord.components import _component_factory
@@ -98,8 +98,39 @@ class TestACard(CardCase):
         [_, which] = self.to_press()
         await self.press(which, "Two")
         self.assertEqual(self.says(), ["## ⚖️ Chose Two"])
-        self.assertEqual(len(self.bot._connection._view_store._synced_message_views), 1)
+        [there] = self.bot._connection._view_store._views.values()
+        self.assertEqual({custom_id for _, custom_id in there}, {one["custom_id"] for one in self.to_press()}, "and no others")
         self.assertEqual(up.n, 2)
+
+    async def test_a_change_that_fails(self):
+        """What was up is still there to press, and shows it then."""
+        await self.up()
+        was = self.to_press()[0]
+        self.refuses += [None, _no(500)]
+        with self.assertLogs(level="ERROR"):
+            await self.press(was)
+        await self.press(was)
+        self.assertEqual((self.requests[-2:], self.says()), (["POST callback", "PATCH @original"], ["## ⚖️ Pressed 2"]))
+
+    async def test_a_change_discord_refuses(self):
+        """As where a seal in it was deleted meanwhile."""
+        await self.up()
+        self.refuses += [None, _no()]
+        with self.assertLogs(discord_cards.logger, "WARNING"):
+            await self.press(self.to_press()[0])
+        self.assertEqual(self.requests[2:], ["POST callback", "PATCH @original", "PATCH @original", "POST t"])
+        self.assertEqual((self.says(self.under[-2])[0], self.to_press(self.under[-2])), ("## ⚖️ Your wallet", []))
+        self.assertEqual((self.says(), len(self.to_press())), (["## ⚖️ Pressed 1"], 2))
+
+    async def test_a_press_that_changes_nothing(self):
+        """The view's ten minutes begin anew, and Discord's fifteen with them."""
+        up = await self.up()
+        first, up.again = up._edit, AsyncMock()
+        up._view.children[0].children[-2].children[0].act = up.again
+        await self.press(self.to_press()[0])
+        up.again.assert_awaited_once()
+        self.assertNotEqual(up._edit, first)
+        self.assertIs(up._edit.__self__, up.again.await_args.args[0], "through the press")
 
     async def test_only_by_whose_it_is(self):
         await self.up()

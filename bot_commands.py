@@ -626,9 +626,9 @@ def _gw2_ledger(ask):
 
 
 def _card_safe(text: str) -> str:
-    """As _gw2_made_safe, and an address in it is none: a card that goes up in
-    words would have its preview shown."""
-    return _gw2_made_safe(text).replace("://", ":\u200b//")
+    """As _gw2_made_safe, and no mention, command or time in it is one, and no
+    address: a card that goes up in words would have its preview shown."""
+    return discord.utils.escape_mentions(_gw2_made_safe(text)).replace("<", "<\u200b").replace("://", ":\u200b//")
 
 
 class _GW2Pick(_GW2Under):
@@ -1625,7 +1625,9 @@ class FritzCommands(commands.Cog):
         waiting = 0
         if kept:
             try:
-                waiting = len(await run_blocking(manager.list_schedules, _identity(interaction)))
+                # Not on the pool, which is full of model turns when somebody
+                # wants to know what ails him.
+                waiting = len(await asyncio.wait_for(asyncio.to_thread(_schedules_of, manager, _identity(interaction)), 2))
             except Exception as e:
                 logger.warning("/health could not count reminders: %s", type(e).__name__)
         plain = front_desk.health(await discord_status.LINE.mind(), (kept, waiting), up_for)

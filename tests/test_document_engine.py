@@ -1059,13 +1059,20 @@ class TestWhereItIsFrom(unittest.TestCase):
         for says in ("It is green [Source: Boiler (old).pdf | Location: Page 14].", "It is green (Boiler (old).pdf, Page 14).",
                      "It is green [Boiler (old).pdf, Page 14]."):
             self.assertEqual(self.ask(says, source).said, "It is green.")
+        self.assertEqual(self.ask("Green [a.txt, page 1; b.csv, row 3].", {"source": "a.txt"}, {"source": "b.csv", "row": 1}).said, "Green.")
         for kept in ("Boiler (old).pdf says that it is green.", "Green [see a.txt] (or so)."):
             self.assertEqual(self.ask(kept, source).said, kept)
+
+    def test_a_bracket_that_says_more_is_his_answers(self):
+        for says in ("Stop him (delete the lock line from config.txt first).", "It is told of twice (page 14) and well.", "Port 8080 (it is `port=` in config.txt, and needs a restart).",
+                     "Open it (config.txt", "Open it (" + "config.txt, " * 60 + "then" + "." * 60):
+            self.assertEqual(self.ask(says, {"source": "config.txt"}).said, says)
 
     def test_none_for_what_they_dont_say(self):
         for says in ("I don't know.", "I don’t know what colour it is.", "**I do not know.**"):
             self.assertEqual(self.ask(says, {"source": "a.txt"}), (says, ()))
-        self.assertTrue(self.ask("Nobody knows: I don't know that he wrote it.", {"source": "a.txt"}).sources)
+        for says in ("Nobody knows: I don't know that he wrote it.", "I don't know the exact figure, but the manual gives 2 bar."):
+            self.assertTrue(self.ask(says, {"source": "a.txt"}).sources, says)
 
 
 class TestWhyItFailedIsForTheLog(unittest.TestCase):

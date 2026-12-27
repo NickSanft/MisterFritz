@@ -38,7 +38,14 @@ class TestWhatIsRolled(unittest.TestCase):
             ("2d6e>4kh1", [5, 2, 3], "2d6e>4kh1 (5!, ~~3~~, ~~2~~)", 5),
             ("2dF!", [1, 0, -1], "2dF! (+!, −, 0)", 0),
             ("6d10>=8", [8, 3, 10, 7, 9, 1], "6d10>=8 (8, ~~3~~, 10, ~~7~~, 9, ~~1~~)", 3),
-            ("3d6<3", [2, 3, 1], "3d6<3 (2, ~~3~~, 1)", 2),
+            ("3d6<=2", [2, 3, 1], "3d6<=2 (2, ~~3~~, 1)", 2),
+            ("6d10 >=8 + 2d10>=8", [8, 3, 10, 7, 9, 1, 8, 2], "6d10>=8 (8, ~~3~~, 10, ~~7~~, 9, ~~1~~) + 2d10>=8 (8, ~~2~~)", 4),
+            # As people type it, and as Avrae has no word for: with a space.
+            ("4d6 kh3 + 1", [3, 6, 1, 6], "4d6kh3 (3, 6, ~~1~~, 6) + 1", 16),
+            ("4d6 dl1", [3, 6, 1, 6], "4d6dl1 (3, 6, ~~1~~, 6)", 15),
+            ("2d6 rr1", [1, 5, 2], "2d6rr1 (~~1~~, 2, 5)", 7),
+            ("1d20 without advantage", [4], "1d20 (4)", 4),
+            ("1d20 with no disadvantage", [4], "1d20 (4)", 4),
             ("3d6=3", [2, 3, 1], "3d6=3 (~~2~~, 3, ~~1~~)", 1),
             ("4dF+1", [-1, 0, 1, 1], "4dF (−, 0, +, +) + 1", 2),
             ("1d20+7 adv", [4, 18], "2d20kh1 (~~4~~, 18) + 7", 25),
@@ -66,6 +73,12 @@ class TestWhatIsRolled(unittest.TestCase):
         self.assertEqual([(one.label, one.total) for one in (hit, fire, cold)],
                          [("to hit", 27), ("fire damage", 9), ("cold", 2)])
 
+    def test_a_name_is_whatever_is_no_sum(self):
+        for name in ("fire", "phoenix fire", "placebo", "each of them", "rogue", "level 3 fireball", "vs AC 15", "to-hit", "e-bow"):
+            with self.subTest(name), _thrown(4):
+                [one] = dice.roll(f"1d20 {name}")
+                self.assertEqual((one.label, one.total), (name, 4))
+
     def test_a_natural(self):
         for text, shows, natural in (("1d20+7", [20], 20), ("1d20", [1], 1), ("1d20 adv", [20, 3], 20), ("1d20 dis", [20, 3], 0),
                                      ("2d20", [20, 1], 0), ("1d6+1d20", [1, 1], 1), ("1d20>=15", [20], 0), ("1d12", [1], 0)):
@@ -89,6 +102,14 @@ class TestWhatIsNot(unittest.TestCase):
             ("1d6rr>0", "never be done"), ("2d20 adv", "for one d20"), ("1d6 adv", "for one d20"), ("1d6kq2", "nothing of `kq2`"),
             ("(" * 11 + "1d6" + ")" * 11, "more than I can roll"), (";".join(["1d6"] * 11), "more than I can roll"),
             ("1d6" + " a" * 100, "more than I can roll"), ("1d6rr", "nothing of `rr`"),
+            # What would be left out of the sum unsaid.
+            ("6d6 x 100 gp", "whole sum comes first"), ("2d4 times 10", "whole sum"), ("1d20 plus 5", "whole sum"),
+            ("4d6 drop lowest", "whole sum"), ("1d8 slashing + 3", "whole sum"), ("1d20 to hit plus 5", "whole sum"),
+            ("1d20 adv plus five", "whole sum"),
+            # What the books read differently.
+            ("3d6!>4", "nothing of `!>4`"), ("3d6!!", "nothing of `!!`"), ("6d10>8", "Say `>=8` if it does, and `>=9` if it doesn't"),
+            ("3d6 <3", "Say `<=3` if it does, and `<=2`"), ("2d6r<3", "Say `rr<=3` if it is, and `rr<3` if it isn't"),
+            ("1d20+5d10>=8", "can't be added"), ("5d10>=8+1d20", "can't be added"),
             ("1d6e>", "nothing of `e>`"), ("1d6each", "nothing of `each`"), ("1d6e>4x", "nothing of `x`"),
         ):
             with self.subTest(text), self.assertRaisesRegex(Unreadable, words.replace("(", r"\(").replace(")", r"\)")):

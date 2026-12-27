@@ -101,6 +101,7 @@ class Press(discord.ui.Button):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
+        self.view.up.pressed(interaction)
         await self.act(interaction)
 
 
@@ -113,6 +114,7 @@ class Choose(discord.ui.Select):
 
     async def callback(self, interaction: discord.Interaction) -> None:
         await interaction.response.defer()
+        self.view.up.pressed(interaction)
         await self.act(interaction, self.values[0])
 
 
@@ -229,19 +231,33 @@ class Up:
     def _has(self, interaction, view, sent) -> None:
         self._view, self._edit = view, sent.edit if sent is not None else interaction.edit_original_response
 
+    def pressed(self, interaction: discord.Interaction) -> None:
+        """Its time begins anew with each press, and so does Discord's to change
+        it: the one from before is over sooner than the view's."""
+        self._edit = interaction.edit_original_response
+
     async def change(self, interaction: discord.Interaction, card: Card | None = None) -> None:
         """The card as it is after a press that was answered (Press): in its
-        place, or in a new message where it went up in words, or doesn't fit
-        any more. What was up stays then, without its buttons."""
-        self.card, self._edit = card or self.card, interaction.edit_original_response
+        place, or in a new message where it went up in words, doesn't fit any
+        more or is refused. What was up stays then, without its buttons."""
+        self.card = card or self.card
         view = _as_card(self, self.rows()) if isinstance(self._view, _AsCard) else None
+        if view is not None:
+            try:
+                await self._show(view)
+            except discord.HTTPException as e:
+                # What is there can still be pressed, and then shows this too.
+                if e.status != 400:
+                    raise
+                logger.warning("Discord refused a card as it changed (%s): it goes up anew.", e.code)
+                view = None
         if view is None:
             await self.lapse()
             await self.put_up(interaction)
             return
+        # Only now: had it been refused, what was there would be dead by it.
         self._let_go()
         self._view = view
-        await self._show(view)
 
     async def _show(self, view: _AsCard) -> None:
         file = self.card.file()
