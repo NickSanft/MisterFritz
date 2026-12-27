@@ -31,7 +31,7 @@
 //! His icon carries a mark, an amber dot, once his brain has been out of
 //! reach for ten seconds (plan 22, R4); the tooltip says why, at once.
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -96,9 +96,11 @@ static RESTART_SAID: AtomicBool = AtomicBool::new(false);
 static OUT_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
 /// Whether the icon the tray holds carries the mark. Main thread.
 static MARKED: AtomicBool = AtomicBool::new(false);
-/// Whether a look is due because Windows wouldn't change the icon: one at a
-/// time, however often it refuses.
+/// Whether a look is due because Windows wouldn't change the icon or its
+/// tooltip: one at a time, however often it refuses.
 static REFUSED: AtomicBool = AtomicBool::new(false);
+/// How many such looks there have been since it last took a change.
+static LOOKS: AtomicU32 = AtomicU32::new(0);
 
 /// How long his brain is out of reach before the icon says so: a link that
 /// drops and mends in a moment doesn't blink it. His page's sign over his
@@ -241,23 +243,61 @@ pub(crate) fn marked(rgba: &[u8], w: u32, h: u32) -> Vec<u8> {
     out
 }
 
-/// Look at the mark (and the tooltip) again in `ADRIFT_AFTER`; `refused`
-/// when it is Windows that wouldn't change the icon.
-fn look_again(app: &AppHandle, refused: bool) {
+/// Look at the mark (and the tooltip) again in `ADRIFT_AFTER`.
+fn look_again(app: &AppHandle) {
     let h = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(ADRIFT_AFTER);
-        if refused {
-            REFUSED.store(false, Ordering::SeqCst);
-        }
         retip(&h);
     });
 }
 
+/// How long until the look after `looks` of them: 10 s, then twice as long
+/// each time, up to about five minutes.
+fn next_look(looks: u32) -> Duration {
+    ADRIFT_AFTER * (1 << looks.min(5))
+}
+
+/// Windows wouldn't change the icon or its tooltip: Explorer is restarting,
+/// or was too busy at sign-in to take the icon at all, when it isn't there
+/// to change and nothing else would ever add it (tray-icon waits for a
+/// taskbar made anew). So it is added again in a while, which does nothing
+/// to one that is there, and then set. Later, never at once: each call to an
+/// Explorer that doesn't answer holds the main thread for seconds.
+fn refused(app: &AppHandle) {
+    if crate::quitting() || REFUSED.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let wait = next_look(LOOKS.fetch_add(1, Ordering::SeqCst));
+    let h = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(wait);
+        let app = h.clone();
+        let _ = h.run_on_main_thread(move || {
+            REFUSED.store(false, Ordering::SeqCst);
+            // Quit took it away for good.
+            if crate::quitting() {
+                return;
+            }
+            if let Some(tray) = app.tray_by_id(TRAY_ID) {
+                let _ = tray.set_visible(true);
+            }
+            retip_here(&app, true);
+        });
+    });
+}
+
+/// Windows took a change to the icon, so it has it: the next refusal's looks
+/// begin anew.
+fn taken() {
+    if LOOKS.swap(0, Ordering::SeqCst) > 0 {
+        tracing::info!("Windows has the tray icon again");
+    }
+}
+
 /// Put the mark on his icon, or take it off, as his brain stands now. Main
 /// thread. The first time it is found out of reach, looks again once the
-/// wait is over; and again if Windows wouldn't change the icon (Explorer
-/// was restarting, say), as nothing else may ask.
+/// wait is over; and again if Windows wouldn't change the icon (`refused`).
 fn mark_here(app: &AppHandle, s: &CompanionStatus, open: bool) {
     let now = Instant::now();
     let since = {
@@ -265,7 +305,7 @@ fn mark_here(app: &AppHandle, s: &CompanionStatus, open: bool) {
         let was = *out;
         *out = out_since(was, reach(s, open), now);
         if was.is_none() && out.is_some() {
-            look_again(app, false);
+            look_again(app);
         }
         *out
     };
@@ -284,13 +324,12 @@ fn mark_here(app: &AppHandle, s: &CompanionStatus, open: bool) {
     match tray.set_icon(Some(icon)) {
         Ok(()) => {
             MARKED.store(on, Ordering::SeqCst);
+            taken();
             tracing::info!(on, "the tray icon's mark follows his brain");
         }
         Err(e) => {
             tracing::warn!(error = %e, on, "couldn't mark the tray's icon");
-            if !crate::quitting() && !REFUSED.swap(true, Ordering::SeqCst) {
-                look_again(app, true);
-            }
+            refused(app);
         }
     }
 }
@@ -379,8 +418,14 @@ fn retip_here(app: &AppHandle, may_rebuild: bool) {
     }
     if let Some(tray) = app.tray_by_id(TRAY_ID) {
         match tray.set_tooltip(Some(&t)) {
-            Ok(()) => *last = t,
-            Err(e) => tracing::warn!(error = %e, "couldn't set the tray's tooltip"),
+            Ok(()) => {
+                *last = t;
+                taken();
+            }
+            Err(e) => {
+                tracing::warn!(error = %e, "couldn't set the tray's tooltip");
+                refused(app);
+            }
         }
     }
 }
@@ -1436,24 +1481,54 @@ mod tests {
         assert!(here.find("mark_here(app, &s, open);").unwrap() < here.find("if *last == t {").unwrap(), "{here}");
         let mark = body("fn mark_here(");
         assert!(mark.contains("*out = out_since(was, reach(s, open), now);"), "{mark}");
-        assert!(mark.contains("if was.is_none() && out.is_some() {\n            look_again(app, false);"), "{mark}");
-        let again = body("fn look_again(");
-        assert!(
-            again.contains("std::thread::sleep(ADRIFT_AFTER);\n        if refused {\n            REFUSED.store(false, Ordering::SeqCst);\n        }\n        retip(&h);"),
-            "{again}"
-        );
+        assert!(mark.contains("if was.is_none() && out.is_some() {\n            look_again(app);"), "{mark}");
+        assert!(body("fn look_again(").contains("std::thread::sleep(ADRIFT_AFTER);\n        retip(&h);"));
         assert!(mark.contains("let on = adrift(since, now);\n"), "{mark}");
         assert!(mark.contains("let icon = if on {\n        Image::new_owned(marked("), "{mark}");
         assert!(mark.contains("    } else {\n        icon.clone()\n    };\n    match tray.set_icon(Some(icon)) {"), "{mark}");
-        // Windows may refuse it, and nothing else may ask: tried again, one
-        // look at a time, but not once he has quit and his icon has gone.
-        assert!(
-            mark.contains("if !crate::quitting() && !REFUSED.swap(true, Ordering::SeqCst) {\n                look_again(app, true);"),
-            "{mark}"
-        );
+        // Windows may refuse it, and nothing else may ask: tried again.
+        assert!(mark.contains("couldn't mark the tray's icon\");\n            refused(app);"), "{mark}");
         assert!(mark.contains("if on == MARKED.load(Ordering::SeqCst) {\n        return;\n    }"), "only when it changes: {mark}");
         assert!(mark.contains("Ok(()) => {\n            MARKED.store(on, Ordering::SeqCst);"), "once it is so: {mark}");
         assert!(mark.contains("marked(icon.rgba(), icon.width(), icon.height())"), "{mark}");
+    }
+
+    /// An icon Windows didn't take (Explorer too busy at sign-in, say) is
+    /// added again until its tooltip is taken: one look at a time, further
+    /// and further apart, never in the call that failed, and never once he
+    /// has quit and taken it away.
+    #[test]
+    fn an_icon_windows_did_not_take_is_added_again() {
+        let secs: Vec<u64> = (0..8).map(|n| super::next_look(n).as_secs()).collect();
+        assert_eq!(secs, [10, 20, 40, 80, 160, 320, 320, 320]);
+        assert_eq!(super::next_look(u32::MAX).as_secs(), 320);
+        let src = include_str!("tray.rs").replace("\r\n", "\n");
+        let code = &src[..src.find("#[cfg(test)]").unwrap()];
+        let body = |sig: &str| {
+            let at = code.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            &code[at..at + code[at..].find("\n}\n").unwrap()]
+        };
+        let tip = body("fn retip_here(");
+        assert!(tip.contains("Ok(()) => {\n                *last = t;\n                taken();"), "{tip}");
+        assert!(body("fn mark_here(").contains("MARKED.store(on, Ordering::SeqCst);\n            taken();"));
+        assert!(body("fn taken(").contains("LOOKS.swap(0, Ordering::SeqCst)"));
+        assert!(tip.contains("couldn't set the tray's tooltip\");\n                refused(app);"), "{tip}");
+        assert_eq!(code.matches("refused(app);").count(), 2, "the icon's and the tooltip's");
+        let again = body("fn refused(");
+        let steps = [
+            "if crate::quitting() || REFUSED.swap(true, Ordering::SeqCst) {\n        return;",
+            "next_look(LOOKS.fetch_add(1, Ordering::SeqCst))",
+            "std::thread::spawn(move || {",
+            "std::thread::sleep(wait);",
+            "h.run_on_main_thread(move || {",
+            "REFUSED.store(false, Ordering::SeqCst);",
+            "if crate::quitting() {\n                return;",
+            "tray.set_visible(true);",
+            "retip_here(&app, true);",
+        ];
+        let at: Vec<usize> = steps.iter().map(|s| again.find(s).unwrap_or_else(|| panic!("{s}: {again}"))).collect();
+        assert!(at.windows(2).all(|w| w[0] < w[1]), "{again}");
+        assert_eq!(code.matches("set_visible(true)").count(), 1);
     }
 
     /// The mark is a dot in a ring in the lower right corner, and leaves

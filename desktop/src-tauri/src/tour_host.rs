@@ -764,6 +764,9 @@ mod tests {
         let tray = include_str!("tray.rs").replace("\r\n", "\n");
         assert!(tray.contains("        HIDE => {\n            crate::tour_host::stop(app, crate::tour::Stop::Hide);\n            crate::tips::hide(app);"));
         assert!(tray.contains("        ARRANGE => {\n            crate::tour_host::stop(app, crate::tour::Stop::Arrange);\n"));
+        // A double-click on him, and his menu's Ask Fritz….
+        let prompt = include_str!("prompt.rs").replace("\r\n", "\n");
+        assert!(body(&prompt, "pub fn toggle(").contains("crate::tour_host::stop(app, crate::tour::Stop::Summon);"));
         let windows = include_str!("overlay_windows.rs").replace("\r\n", "\n");
         assert!(windows.contains("let _ = step(app, Input::Destroyed);\n            // A tour on has no page to play it now (plan 20).\n            crate::tour_host::stop(app, crate::tour::Stop::Window);"));
         let own = include_str!("tour_host.rs").replace("\r\n", "\n");

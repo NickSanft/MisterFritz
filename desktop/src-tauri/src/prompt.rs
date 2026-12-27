@@ -984,6 +984,9 @@ pub fn toggle(app: &AppHandle, how: Opener) {
         _ => None,
     };
     if greets(how, &opened) {
+        // However it was opened, a tour gives way to it: his key's press has
+        // stopped one already (lib.rs), a double-click or his menu hasn't.
+        crate::tour_host::stop(app, crate::tour::Stop::Summon);
         let _ = app.emit_to(OVERLAY_LABEL, GREET_EVENT, ());
     }
     match opened {
@@ -2712,7 +2715,11 @@ mod tests {
         let src = include_str!("prompt.rs").replace("\r\n", "\n");
         let at = src.find("pub fn toggle(").unwrap();
         let toggle = &src[at..at + src[at..].find("\n}\n").unwrap()];
-        assert!(toggle.contains("if greets(how, &opened) {\n        let _ = app.emit_to(OVERLAY_LABEL, GREET_EVENT, ());\n    }"));
+        // The tour is stopped first, or it would cut short his greeting.
+        let greets = &toggle[toggle.find("if greets(how, &opened) {").unwrap()..];
+        let greets = &greets[..greets.find("\n    }\n").unwrap()];
+        assert!(greets.find("crate::tour_host::stop(app, crate::tour::Stop::Summon);").unwrap() < greets.find("app.emit_to(OVERLAY_LABEL, GREET_EVENT, ());").unwrap());
+        assert_eq!(src[..src.find("#[cfg(test)]").unwrap()].matches("tour_host::stop(").count(), 1, "only for one that came up");
     }
 
     /// The double-click again closes the prompt, saying so.

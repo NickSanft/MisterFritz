@@ -945,7 +945,7 @@ describe("what Give a tour's row says (plan 22, R30)", () => {
       turn: "The tour stopped so he could answer you.",
       reminder: "The tour stopped for a reminder.",
       pushToTalk: "The tour stopped as you pressed push-to-talk.",
-      summon: "The tour stopped as you pressed Ask Fritz's key.",
+      summon: "The tour stopped as you called on him.",
       park: "The tour stopped as you hid him.",
       hide: "The tour stopped as you hid him.",
       arrange: "The tour stopped so you could arrange him.",

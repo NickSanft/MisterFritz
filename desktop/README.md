@@ -593,7 +593,9 @@ brain. And the tray icon carries an amber dot in its corner while his brain
 is out of reach: nothing answers, it refused him, or the brain Fritz runs
 stopped or failed. A brain on its way doesn't start that count, and trying
 again neither stops it nor takes the dot off. A link that drops and mends
-sooner shows neither.
+sooner shows neither. If Windows doesn't take the icon, or a change to it
+(Explorer is busy as you sign in, or starting again), it is added again after
+10 seconds, then twice as long each time, up to about five minutes.
 
 The protocol's TypeScript (`src/shared/protocol.ts` and its fixtures) is
 generated from the brain's `companion_protocol.py` by
@@ -1678,8 +1680,8 @@ vanish. Where that is a window (Win+D clears them all; the panel stays) or
 something soon over, *Try again* plays the step again, and the step waits a
 little longer for it.
 
-Your own business ends the tour at once (his keys, a question, a reminder,
-Hide, Arrange, a fullscreen app), and he goes back as he was, hidden again if
+Your own business ends the tour at once (his keys, a double-click on him, *Ask
+Fritz…*, a question, a reminder, Hide, Arrange, a fullscreen app), and he goes back as he was, hidden again if
 he was hidden. The row then says why it stopped and offers to carry on from
 that step (*Carry on*), or to *Start again*; it does until a tour is next
 given, or Fritz quits. One stopped on its last step has nothing left to carry
