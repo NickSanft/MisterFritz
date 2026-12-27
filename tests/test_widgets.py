@@ -22,8 +22,9 @@ from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskPayload, Inbox
 OPEN_METEO_ANSWER = {
     "latitude": 35.85, "longitude": -86.39, "utc_offset_seconds": -21600, "timezone": "America/Chicago",
     "current": {"time": "2026-11-26T15:15", "interval": 900, "temperature_2m": 51.3,
-                "apparent_temperature": 47.9, "weather_code": 2, "wind_speed_10m": 7.4, "is_day": 1},
-    "daily": {"time": ["2026-11-26"], "temperature_2m_max": [58.1], "temperature_2m_min": [39.2]},
+                "apparent_temperature": 47.9, "weather_code": 2, "wind_speed_10m": 7.4, "is_day": 1, "cloud_cover": 41},
+    "daily": {"time": ["2026-11-26"], "temperature_2m_max": [58.1], "temperature_2m_min": [39.2],
+              "sunrise": ["2026-11-26T06:33"], "sunset": ["2026-11-26T16:35"]},
 }
 
 
@@ -60,8 +61,8 @@ class TestTheWeather(unittest.TestCase):
     def test_what_is_asked_of_open_meteo(self):
         self.assertEqual(widgets.weather_params((35.8456, -86.3903)), {
             "latitude": "35.85", "longitude": "-86.39",
-            "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day",
-            "daily": "temperature_2m_max,temperature_2m_min",
+            "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day,cloud_cover",
+            "daily": "temperature_2m_max,temperature_2m_min,sunrise,sunset",
             "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "timezone": "auto", "forecast_days": "1",
         })
         with patch.object(fritz_utils, "WEATHER_UNIT", "celsius"):
@@ -72,7 +73,8 @@ class TestTheWeather(unittest.TestCase):
         self.assertEqual(widgets.parse_weather(OPEN_METEO_ANSWER), WeatherPayload(
             temperature=51.3, feels_like=47.9, high=58.1, low=39.2, unit="F", code=2, summary="Partly cloudy",
             wind=7.4, wind_unit="mph", is_day=True, observed_at="2026-11-26T15:15-06:00",
-            place="Murfreesboro, Tennessee"))
+            place="Murfreesboro, Tennessee", latitude=36, longitude=-86, cloud=41,
+            sunrise="2026-11-26T06:33-06:00", sunset="2026-11-26T16:35-06:00"))
         with patch.object(fritz_utils, "WEATHER_UNIT", "celsius"):
             p = widgets.parse_weather(OPEN_METEO_ANSWER)
         self.assertEqual((p.unit, p.wind_unit), ("C", "km/h"))
@@ -86,6 +88,36 @@ class TestTheWeather(unittest.TestCase):
         with patch.object(fritz_utils, "WEATHER_LATITUDE", "48.86"), patch.object(fritz_utils, "WEATHER_LONGITUDE", "2.35"), \
                 patch.object(fritz_utils, "WEATHER_PLACE", "48.85,2.35 Paris, Île-de-France, France"):
             self.assertIsNone(widgets.parse_weather(OPEN_METEO_ANSWER).place, "moved by hand")
+
+    def test_the_place_goes_to_the_degree_and_no_nearer(self):
+        """For the study's own sky (plan 28, F2): enough for the sun and the
+        moon, and no more of where the owner is than a town's name says."""
+        for lat, lon, told in (("48.8566", "2.3522", (49, 2)), ("-33.87", "151.21", (-34, 151)), ("0.4", "-0.4", (0, 0))):
+            with patch.object(fritz_utils, "WEATHER_LATITUDE", lat), patch.object(fritz_utils, "WEATHER_LONGITUDE", lon):
+                p = widgets.parse_weather(OPEN_METEO_ANSWER)
+            self.assertEqual((p.latitude, p.longitude), told)
+            self.assertNotIn(".", json.dumps([p.latitude, p.longitude]))
+
+    def test_a_sun_that_doesnt_rise_or_set_has_no_times(self):
+        # As Open-Meteo answers for Tromsø and for McMurdo in December.
+        for rise, fall in (("2026-11-26T00:00", "2026-11-26T00:00"), ("2026-11-26T00:00", "2026-11-27T00:00"),
+                           (None, None), ("soon", "later")):
+            answer = json.loads(json.dumps(OPEN_METEO_ANSWER))
+            answer["daily"].update(sunrise=[rise], sunset=[fall])
+            with self.subTest(rise=rise, fall=fall):
+                p = widgets.parse_weather(answer)
+                self.assertEqual((p.sunrise, p.sunset, p.temperature), (None, None, 51.3))
+        # One that sets after midnight does both.
+        answer["daily"].update(sunrise=["2026-11-26T02:55"], sunset=["2026-11-27T00:03"])
+        self.assertEqual(widgets.parse_weather(answer).sunset, "2026-11-27T00:03-06:00")
+
+    def test_the_weather_isnt_lost_for_want_of_its_sky(self):
+        answer = json.loads(json.dumps(OPEN_METEO_ANSWER))
+        for part, names in (("current", ("cloud_cover",)), ("daily", ("sunrise", "sunset"))):
+            for name in names:
+                del answer[part][name]
+        p = widgets.parse_weather(answer)
+        self.assertEqual((p.temperature, p.cloud, p.sunrise, p.sunset), (51.3, None, None, None))
 
     def test_every_code_has_words(self):
         for code in (0, 1, 2, 3, 45, 48, 51, 53, 55, 56, 57, 61, 63, 65, 66, 67, 71, 73, 75, 77, 80, 81, 82,

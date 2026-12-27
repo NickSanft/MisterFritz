@@ -2462,7 +2462,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2480,7 +2485,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2498,7 +2508,12 @@
           "wind_unit": "km/h",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2516,7 +2531,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": null
+          "place": null,
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2533,7 +2553,237 @@
           "wind": 12.5,
           "wind_unit": "mph",
           "is_day": true,
-          "observed_at": "2026-11-26T21:15-06:00"
+          "observed_at": "2026-11-26T21:15-06:00",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather with latitude null",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": null,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather from a brain older than latitude",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather with longitude null",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": null,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather from a brain older than longitude",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather with cloud null",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": null,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather from a brain older than cloud",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather with sunrise null",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": null,
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather from a brain older than sunrise",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather with sunset null",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": null
+        }
+      },
+      {
+        "why": "weather from a brain older than sunset",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00"
         }
       },
       {
@@ -2797,7 +3047,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2815,7 +3070,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2833,7 +3093,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2850,7 +3115,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2868,7 +3138,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2886,7 +3161,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2903,7 +3183,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2921,7 +3206,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2939,7 +3229,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2956,7 +3251,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2974,7 +3274,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -2992,7 +3297,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3009,7 +3319,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3027,7 +3342,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3045,7 +3365,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3063,7 +3388,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3080,7 +3410,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3098,7 +3433,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3116,7 +3456,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3134,7 +3479,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3151,7 +3501,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3169,7 +3524,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3187,7 +3547,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3204,7 +3569,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3222,7 +3592,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3240,7 +3615,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3257,7 +3637,12 @@
           "wind": 12.5,
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3275,7 +3660,12 @@
           "wind_unit": null,
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3293,7 +3683,12 @@
           "wind_unit": "nonsense",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3311,7 +3706,12 @@
           "wind_unit": 1,
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3328,7 +3728,12 @@
           "wind": 12.5,
           "wind_unit": "mph",
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3346,7 +3751,12 @@
           "wind_unit": "mph",
           "is_day": null,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3364,7 +3774,12 @@
           "wind_unit": "mph",
           "is_day": "true",
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3382,7 +3797,12 @@
           "wind_unit": "mph",
           "is_day": 1,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3399,7 +3819,12 @@
           "wind": 12.5,
           "wind_unit": "mph",
           "is_day": true,
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3417,7 +3842,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": null,
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3435,7 +3865,12 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": 1,
-          "place": "place"
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
         }
       },
       {
@@ -3453,7 +3888,196 @@
           "wind_unit": "mph",
           "is_day": true,
           "observed_at": "2026-11-26T21:15-06:00",
-          "place": 1
+          "place": 1,
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather: latitude: a string for an int",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": "1",
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather: latitude: a fraction for an int",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1.5,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather: longitude: a string for an int",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": "1",
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather: longitude: a fraction for an int",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1.5,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather: cloud: a string for an int",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": "1",
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather: cloud: a fraction for an int",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1.5,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather: sunrise: a number for a string",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": 1,
+          "sunset": "2026-11-26T16:35-06:00"
+        }
+      },
+      {
+        "why": "weather: sunset: a number for a string",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "sunrise": "2026-11-26T06:33-06:00",
+          "sunset": 1
         }
       },
       {
@@ -3472,7 +4096,12 @@
             "wind_unit": "mph",
             "is_day": true,
             "observed_at": "2026-11-26T21:15-06:00",
-            "place": "place"
+            "place": "place",
+            "latitude": 1,
+            "longitude": 1,
+            "cloud": 1,
+            "sunrise": "2026-11-26T06:33-06:00",
+            "sunset": "2026-11-26T16:35-06:00"
           }
         ]
       },

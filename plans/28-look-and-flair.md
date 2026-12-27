@@ -208,6 +208,14 @@ stays interesting when it is true and a little different tomorrow.
 - Weather code and day or night reach the page now and are drawn nowhere
   (`src/shared/protocol.ts:312`).
 
+> **Built 2026-12-27.** `src/shared/sky.ts` gives the sun's and the moon's
+> height and bearing over a place, the moon's lit part and which way it points
+> there, and the planets. `sky.test.ts` holds it to a small table of Horizons'
+> values. The weather carries `latitude` and `longitude` in whole degrees,
+> `cloud`, `sunrise` and `sunset`; an older brain leaves them out, and where the
+> sun doesn't rise or set that day the last two are null. Nothing draws it yet:
+> F3 does.
+
 **F3 ◐ The scene itself: the study, with today's kept as "Quiet"** (L; the
 others would be M each). All three mockups run live in the gallery, with an hour
 slider and weather buttons. Each is drawn by code, with no picture files.

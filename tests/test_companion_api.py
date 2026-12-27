@@ -1499,12 +1499,14 @@ class TestHisMood(CompanionTest):
 WEATHER_ANSWER = {
     "utc_offset_seconds": -21600,
     "current": {"time": "2026-11-26T15:15", "temperature_2m": 51.3, "apparent_temperature": 47.9,
-                "weather_code": 2, "wind_speed_10m": 7.4, "is_day": 1},
-    "daily": {"temperature_2m_max": [58.1], "temperature_2m_min": [39.2]},
+                "weather_code": 2, "wind_speed_10m": 7.4, "is_day": 1, "cloud_cover": 41},
+    "daily": {"temperature_2m_max": [58.1], "temperature_2m_min": [39.2],
+              "sunrise": ["2026-11-26T06:33"], "sunset": ["2026-11-26T16:35"]},
 }
 WEATHER = {"temperature": 51.3, "feels_like": 47.9, "high": 58.1, "low": 39.2, "unit": "F", "code": 2,
            "summary": "Partly cloudy", "wind": 7.4, "wind_unit": "mph", "is_day": True,
-           "observed_at": "2026-11-26T15:15-06:00", "place": "Murfreesboro, Tennessee"}
+           "observed_at": "2026-11-26T15:15-06:00", "place": "Murfreesboro, Tennessee", "latitude": 36, "longitude": -86,
+           "cloud": 41, "sunrise": "2026-11-26T06:33-06:00", "sunset": "2026-11-26T16:35-06:00"}
 
 
 class TestWidgets(CompanionTest):

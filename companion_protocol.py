@@ -382,7 +382,13 @@ class WeatherPayload(BaseModel):
     `observed_at` is Open-Meteo's time for `now`, ISO 8601 with the place's
     offset. `place` is what the place is called, as WEATHER_PLACE names it
     ("Paris, Île-de-France, France") or "Murfreesboro, Tennessee" for the
-    default place, null when it has no name; an older brain leaves it out."""
+    default place, null when it has no name; an older brain leaves it out.
+
+    And for the study's own sky (plan 28, F2), which an older brain leaves
+    out too: `latitude` and `longitude` to the nearest degree, enough for
+    where the sun and moon stand; `cloud`, how much of the sky it covers, in
+    percent; and today's `sunrise` and `sunset`, as `observed_at`, null where
+    the sun does neither that day."""
     temperature: float
     feels_like: float
     high: float
@@ -395,6 +401,11 @@ class WeatherPayload(BaseModel):
     is_day: bool
     observed_at: str
     place: str | None = None
+    latitude: int | None = None
+    longitude: int | None = None
+    cloud: int | None = None
+    sunrise: str | None = None
+    sunset: str | None = None
 
 
 class DeskExchange(BaseModel):
