@@ -1,7 +1,8 @@
 # 22. The desktop app's UI and UX: research and recommendations
 
-_2026-12-20, at 1a83079 (desktop 0.8.0). Research only: nothing here is built
-yet, and nothing in it overrides [DECISIONS.md](DECISIONS.md) or the plans.
+_2026-12-20, at 1a83079 (desktop 0.8.0). Slices U1 to U7 were built from
+21 to 23 December 2026, all but R12's switch for each card and its privacy
+choices. Nothing in it overrides [DECISIONS.md](DECISIONS.md) or the plans.
 Where a recommendation would revisit an owner decision, it says which one._
 
 ## How this was made

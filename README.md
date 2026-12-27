@@ -1,19 +1,24 @@
-# Mister Fritz — Discord AI Chatbot
+# Mister Fritz
 
-Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic personality modeled after an English butler. It uses LangChain, LangGraph, and a locally-installed Ollama instance to provide conversational responses with persistent per-user memory, web search, document retrieval, image generation, voice synthesis, and more.
+Mister Fritz is an AI assistant for your own PC, with the manner of a sardonic English butler. The models he thinks with run there too, in [Ollama](https://ollama.com). He stands on your Windows desktop as a figure you can type or talk to, answers on Discord as a bot of your own, and has a chat page for your browser; he can be on Telegram as well. He remembers what you tell him, searches the web, reads your documents, sets reminders, looks at pictures and can make them, and speaks.
+
+This repository holds both sides of him: the brain, in Python with LangChain and LangGraph, and the desktop app, in [`desktop/`](desktop/README.md).
 
 ---
 
 ## Install
 
-**On a Windows PC, with the installer.** Download the newest `Mister-Fritz_…_x64-setup.exe` from [Releases](https://github.com/NickSanft/MisterFritz/releases) and run it. It installs both sides of him, for you alone and with no administrator: the figure on your desktop, and the brain behind him, with a Python of its own. His first run then asks for the rest, a step at a time: [Ollama](https://ollama.com/download/windows) and the models he thinks with, a Discord bot's token if you want him on your server, your settings, and a Guild Wars 2 key if you play. Any of it can wait: it is all in his settings afterwards.
+**On a Windows PC, with the installer.** Download the newest `Mister-Fritz_…_x64-setup.exe` from [Releases](https://github.com/NickSanft/MisterFritz/releases) and run it. It installs both sides of him, for you alone and with no administrator: the figure on your desktop, and the brain behind him, with a Python of its own. His first run then asks for the rest, a step at a time: [Ollama](https://ollama.com/download/windows) and the models he thinks with, a Discord bot's token if you want him on your server, your settings, a Guild Wars 2 key if you play, how he looks, and the keys that call him. Any of it can wait: it is all in his settings afterwards.
+
+**To ask him something,** press Ctrl+Alt+F, or double-click him. A right-click brings his menu.
 
 - **What it takes:** 64-bit Windows 11 (he hasn't been tried on 10), about 1.5 GB free while he installs and half that once he has, and about 3 to 20 GB for his models, which setup fetches when you say so. [System Requirements](#system-requirements) has what each asks of the graphics card.
 - **Windows will warn you.** The installer isn't signed, so SmartScreen says *Windows protected your PC*: choose *More info*, then *Run anyway*. Where Smart App Control is on, Windows blocks it: [desktop/README.md](desktop/README.md#installing) has the choices.
 - **To check the file,** hold what `Get-FileHash` says of it to `SHA256SUMS.txt`, beside it in the release. With the [GitHub CLI](https://cli.github.com), `gh attestation verify <the file> --repo NickSanft/MisterFritz` says whether this repository built it.
-- **What he does without, installed:** making pictures (`/gen`) and reading scanned PDFs. What those need is too big for an installer, or under a licence that asks more. Run him from this repository for them.
+- **What he does without, installed:** making pictures (`/gen`) and reading scanned PDFs. What those need is too big for an installer, or under a licence that asks more. Run him from this repository for them, and to have him on Telegram.
 - **He hears you once you say so.** Settings › Voice offers *Let him hear you*: about 535 MB, fetched once and checked. Then he hears push-to-talk, and voice messages on Discord. Until then, type to him.
 - **He speaks once you have fetched his voice.** The same page has it, about 122 MB: he then speaks at your desk, and on Discord with `/voice`.
+- **He can read your Gmail, your calendar and your Drive,** and change nothing there, once you have set that up in Settings › Google. It takes about a quarter of an hour, and [this](#google-read-only-yours-alone) says what he may see and where it goes.
 - **If you ran him from this repository before,** Settings › Documents & data's *Bring over what he knows* copies it all from that folder: his memories, his conversations, his documents, his settings and his place on Discord. Nothing there is changed. Don't run both after that.
 - **He updates himself, when you say so.** Once a day he asks GitHub whether there is a newer version, which Settings › About can turn off. *Update* there fetches it and checks it while he carries on, and lists what is new in it; it goes in when you press *Restart now*, or as you quit him. The tray's menu says when there is one. Version 0.6.0 can't yet: run the next installer over it.
 - **What he remembers stays on your PC,** in `%LOCALAPPDATA%\com.divora.fritz\brain`. Upgrading and uninstalling leave it there, unless you tick *Delete the application data*, which takes all of it.
@@ -27,19 +32,24 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | Feature | Details |
 |---|---|
 | Conversational AI | Witty butler-like responses via local Ollama LLMs |
-| Per-user Memory | Conversation summaries stored and retrieved from ChromaDB |
-| Document RAG | Query local Word/PDF documents with `/lore`, or by asking: yours alone, unless you share them |
+| Per-user Memory | What you tell him of yourself, and summaries of your conversations, kept apart for each person in ChromaDB and found again when they bear on what you say |
+| Document RAG | Questions of your own documents (Word, PDF, Excel, CSV, text and Markdown) with `/lore`, or by asking: yours alone, unless you share them |
 | Web Integration | Live web search ([who gets the words](#web-search)), and he reads the page at an address: pages of the public web alone, never one on his own PC or a home network, whoever asks |
 | Image Generation | Text-to-image via Stable Diffusion XL (GPU-accelerated, long-prompt capable) |
 | Voice Synthesis | Speaks on Discord as he can at your desk (Kokoro, on the processor), or with Coqui XTTS v2: in a voice channel, or as a voice message, with which he answers a voice note too |
 | Vision Analysis | Looks at the images you attach, with Gemma 4 itself (LLaVA where he thinks with another model) |
 | File Operations | Sandboxed file read/write/edit/search in a workspace of your own (`/workspace enable`); running programs is for admins only |
 | Scheduled tasks | Recurring prompts and one-shot reminders via `/schedule`, delivered in the channel they were set in (one set on a private `/ask`, in your direct messages), and to your desktop app when it is connected; and reminders asked for at the desktop app, which show there and need no Discord |
-| Direct-message relay | `/tell @user` carries your exact words to another member by DM, attributed to you; they can reply through Fritz, or refuse with `/relay block`. On by default — see [Direct-message relay](#direct-message-relay) |
+| Discord's own polls and events | Ask him in a server for a poll, and he puts one up; ask for an event, and he shows you one for the server's calendar, made once you press *Make it* |
+| Direct-message relay | `/tell message` carries your exact words to another member by DM, attributed to you; they can reply through Fritz, or refuse with `/relay block`. On by default — see [Direct-message relay](#direct-message-relay) |
 | Guild Wars 2 | Opt in with your own API key, in a private form (`/gw2 register`, or the desk's Settings › About you) or on the host. Off by default — see [Guild Wars 2 accounts](#guild-wars-2-accounts) |
 | Desktop companion | Fritz as a figure on your Windows desktop, asked from a prompt and answering in a bubble, talking to this brain over `/companion` — see [Desktop companion](#desktop-companion) |
-| Card Game | Built-in deck system with success/failure mechanics for tabletop-style play |
-| Observability | Prometheus metrics on `:8000/metrics`, health on `:8000/health`, pre-built Grafana dashboard |
+| Web chat | A chat page in your browser at `http://127.0.0.1:8001/chat`, behind a password of its own, with no Discord needed ([Chat UI](#chat-ui)) |
+| Admin panel | Pages for you alone at `http://127.0.0.1:8001/`: what he keeps of each person, the schedules, the documents and how he is doing ([Admin panel](#admin-panel)) |
+| Google, read-only | He reads your Gmail, Drive and Google Calendar when you ask, on your own conversations and nobody else's. Off by default ([Google](#google-read-only-yours-alone)) |
+| Telegram | `main_telegram.py` answers typed and voice messages there, with the same brain. Opt-in, from this repository |
+| Cards and dice | Built-in deck system with success/failure mechanics for tabletop-style play, and he rolls dice when asked |
+| Observability | Prometheus metrics on `:8000/metrics`, health on `:8000/health`, and Prometheus and Grafana beside him in Docker Compose |
 | Canary deployment | Argo Rollouts canary steps with Prometheus-based promotion gates |
 | Local DevOps sim | Canary rollout simulation via Docker Compose — weighted routing, Prometheus gates, auto-rollback, against a mock service rather than the real image |
 
@@ -55,7 +65,7 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/gen <prompt>` | Generate an image from a text description. A plainly adult one he declines |
 | `/voice <message>` | He answers aloud: in the voice channel you are in, which he joins for it, or else in a voice message |
 | `/join` / `/leave` | Join the voice channel you are in, or leave it. When he can't, he says why. While he is there, what you ask him in that channel's own chat, by a mention or a reply, he answers aloud in the channel as well. He leaves by himself once only bots are left there, or after five minutes with nothing to say (ten seconds, where he came for `/voice` alone) |
-| `/draw [n]` | Draw cards from a deck (1–40) |
+| `/draw <num_cards>` | Draw cards from a deck (1–40) |
 | `/cards_remaining` | Check how many cards remain |
 | `/reload_deck` | Reset your deck |
 | `/health` | Show system health and metrics, and whether he would be heard in a voice channel *(ephemeral — only you see it)* |
@@ -66,12 +76,12 @@ Mister Fritz is an AI-powered Discord bot with a sophisticated, sardonic persona
 | `/workspace set <path>` | (Admin only) Register an arbitrary host path as your workspace |
 | `/forget memories` / `conversation` / `schedules` / `all` | Delete stored data Fritz has about you |
 | `/export` | Download a JSON snapshot of everything Fritz has stored about you |
-| `/schedule add <when> <prompt>` | Schedule a recurring prompt in this channel: choose when from a few offered (every morning at 9, weekdays at 8…), or type an interval or a cron. `ping` has it mention you each time ([Scheduling](#scheduling)) |
+| `/schedule add <every> <prompt>` | Schedule a recurring prompt in this channel: choose `every` from a few offered (every morning at 9, weekdays at 8…), or type an interval or a cron. `description` gives it a name in your list, and `ping` has it mention you each time ([Scheduling](#scheduling)) |
 | `/schedule list` / `remove` | See your schedules, and when each next runs where you are, with a button beside each that cancels it; or choose one to cancel |
 | `/schedule list_all` | (Admin only) Schedules across all users |
-| `/tell <member> <message>` | Carry your exact words to that member by DM, attributed to you. On unless `RELAY_ENABLED=false`. Or right-click the person, and choose **Apps → Tell through Fritz** |
-| `/relay block <member>` / `block-everyone` | Refuse messages relayed to you, from one person or from everyone |
-| `/relay unblock <member>` / `status` / `forget-blocks` | Manage whom you are refusing: `status` lists them, with an *Unblock* button beside each |
+| `/tell message <recipient> <message>` | Carry your exact words to that member of the server by DM, attributed to you. On unless `RELAY_ENABLED=false`. Or right-click the person, and choose **Apps → Tell through Fritz** |
+| `/relay block <who>` / `block-everyone` | Refuse messages relayed to you, from one person or from everyone. `who` offers those who have sent you one; for anybody else, paste their user ID |
+| `/relay unblock <who>` / `status` / `forget-blocks` | Manage whom you are refusing: `status` lists them, with an *Unblock* button beside each |
 | `/gw2 register` / `status` / `forget` | Give Fritz your Guild Wars 2 API key in a form only you see, see what he holds, or delete it. Only while `GW2_ENABLED` is on |
 | `/gw2 account` / `characters` / `equip` / `masteries` / `vault` / `today` / `unlocks` / `wallet` / `find` / `price` / `exchange` | Look up your own Guild Wars 2 account, or the Trading Post, once you have registered a key. Only you see the answer unless you choose `share`, or press *Show everyone* beneath it within ten minutes. `equip` with no name offers your characters beneath the list, to look at one |
 | `/gw2 tradingpost` | Your own Trading Post: open buy orders or sell listings, what you bought or sold in the last 90 days (or fewer `days`), or the delivery box. Only ever shown to you, `share` or not |
@@ -110,10 +120,10 @@ Mister Fritz runs the LLMs locally via Ollama, so hardware is the dominant cost.
 | Model | Approx VRAM | Approx RAM (CPU mode) | Notes |
 |---|---|---|---|
 | `gemma4-fritz` (Gemma 4 12B: thinking and fast model) | ~9.5 GB | ~12 GB | His model by default, for reasoning and for planning, summarisation and memory extraction both, with its thinking off. |
-| `gpt-oss` (thinking model, the other choice) | ~12 GB | ~20 GB | Slower than Gemma 4, and chose the right tool less often when the two were compared. CPU inference is usable but slow (~10 s/token range). |
+| `gpt-oss` (thinking model, the other choice) | ~12 GB | ~20 GB | Slower than Gemma 4, and chose the right tool less often when the two were compared. CPU inference is slow. |
 | `llama3.2` (small model) | ~5.5 GB | ~6 GB | For a PC without a large graphics card, in both roles. CPU mode is comfortable. |
 | `llava` (vision, for a thinking model that can't see) | ~8 GB | ~8 GB | Only with `gpt-oss` or `llama3.2`: Gemma 4 looks at images itself, and read far more of them right when the two were compared. Loaded at the first picture, not as he starts. |
-| `mxbai-embed-large` (embeddings) | ~1 GB | ~2 GB | Always loaded for RAG and memory. |
+| `mxbai-embed-large` (embeddings) | ~1 GB | ~2 GB | Finds his memories and what is in your documents, whatever he thinks with. Ollama keeps it as long as the others (`OLLAMA_KEEP_ALIVE`). |
 | Stable Diffusion XL (image gen) | ~8 GB | ~8 GB | First run downloads ~7 GB of weights. On the graphics card only while a picture is made: without room for it there, Ollama lets go of its models first, and loads them again for the next answer. Kept in RAM for ten quiet minutes. Not viable on CPU. |
 | Kokoro (his voice) | none | ~0.2 GB | Runs on four of the processor's cores, and takes about half as long as the speech lasts. Let go after ten quiet minutes, as Whisper (his hearing) is. |
 | Coqui XTTS v2 (his voice, the other choice) | ~2 GB | ~4 GB | First run downloads ~2 GB of weights, once you have agreed to its licence ([`COQUI_TOS_AGREED`](#voice-and-transcription)). |
@@ -171,13 +181,13 @@ it holds, and the most it may.
 **Minimum for text-only operation (no image gen, no GPU):**
 - 16 GB RAM
 - Use `FAST_OLLAMA_MODEL` for both thinking and fast roles (set both env vars to `llama3.2`)
-- Disable image generation by not pulling Stable Diffusion
+- Leave out the `image` extra ([Installation](#installation)): without it he makes no pictures and fetches nothing for them
 
 ---
 
 ## Prerequisites
 
-These are for running him from this repository. The [installer](#install) needs none of them but Ollama, and its setup helps with that.
+These are for running him from this repository. The [installer](#install) needs none of them but Ollama, and a Discord bot if you want him there, and its setup helps with both.
 
 ### 1. Python 3.12 or 3.13
 Not 3.14 or later yet: some of the packages, at the versions he is pinned to,
@@ -224,6 +234,15 @@ ollama create -f modelfiles/llama3.2-modelfile.txt llama3.2
 He hears a voice note without it too, with faster-whisper's own decoder, and needs none to speak.
 - **Windows**: `winget install Gyan.FFmpeg`, or put `ffmpeg.exe` and `ffprobe.exe` in the folder Fritz is started in. Docker builds install FFmpeg via `apt-get`.
 - **macOS/Linux**: `brew install ffmpeg` or `apt-get install -y ffmpeg`
+
+### 4. A Discord bot (to have him on Discord)
+On [Discord's developer page](https://discord.com/developers/applications) press *New Application* and give it the name he should have. Under *Bot*, press *Reset Token* and copy what it shows: that is `DISCORD_BOT_TOKEN`. He needs none of the *Privileged Gateway Intents*, and with *Public Bot* off only you can add him to a server.
+
+Then ask him into your server, with your application's ID in this address:
+```
+https://discord.com/oauth2/authorize?client_id=<application id>&scope=bot+applications.commands&integration_type=0&permissions=651185764813824
+```
+It asks for what he uses there: to see channels, to write in them and in their threads with files and links' previews, to read what was written before, to join voice channels and speak, to send voice messages, to put up polls and to make events.
 
 ---
 
@@ -296,7 +315,7 @@ skipped. `/voice` needs none: it speaks with
 > `pip freeze > requirements.txt` — that is how a 2016-era neuroimaging stack
 > got in, and `tests/test_packaging.py` will fail if it comes back.
 
-**Configure the bot.** The fastest path is the interactive setup wizard, which
+**Configure him.** The fastest path is the interactive setup wizard, which
 finds Ollama, asks whether he thinks with Gemma 4 or `gpt-oss` and gets that
 ready with the other models he needs, has Discord check your bot's
 token, takes you as the owner if the bot is yours, and writes a complete
@@ -309,8 +328,10 @@ python scripts/setup.py
 It's idempotent — safe to re-run if you only need to update one value. It uses
 only the Python standard library so you can run it before `pip install`.
 
-If you'd rather configure by hand, copy the template and fill in the required
-fields:
+It asks for a Discord bot's token and doesn't go on without one. To run him
+without Discord, or if you'd rather configure by hand, copy the template and
+fill in the required fields (for a first install: over a `.env` you have, the
+copy would take your settings away):
 
 ```bash
 cp .env.example .env
@@ -327,7 +348,7 @@ OLLAMA_HOST=http://127.0.0.1:11434
 > All config previously in `config.json` is now read from environment variables.
 > `config.json` still works as a fallback, but `.env` is the preferred approach.
 
-**Start the bot:**
+**Start him:**
 ```bash
 python main_discord.py
 ```
@@ -349,8 +370,8 @@ starts, as `main_telegram.py` does, so whichever you start second refuses and
 says which one is already running; stop that one first. Two cases the lock
 does not cover: the Docker Compose bot (Option B) shares `./chroma_store` with
 the host through its bind mount, and Docker Desktop's file sharing may not
-carry the lock across, so stop it (`docker compose stop misterfritz`; its
-`restart: unless-stopped` brings it back after a reboot) before running one
+carry the lock across, so stop it (`docker compose stop misterfritz`,
+after which it stays stopped until you start it again) before running one
 here; and on a filesystem that cannot lock at all, a brain starts with a
 warning instead of refusing. Reminders you ask for at the desktop app show there
 ([Reminders at the desk](#reminders-at-the-desk)). Schedules made on Discord
@@ -365,17 +386,19 @@ python main_local.py
 
 ### Option B — Docker Compose (app + monitoring)
 
-Ollama must still be running natively on your host. The compose stack runs the bot itself plus Prometheus and Grafana.
+Ollama must still be running natively on your host. The compose stack runs `main_discord.py`, with Prometheus and Grafana beside it.
+
+Two things it can't do as it comes. It publishes no port for the admin panel, the web chat or the desktop app, which answer inside the container alone: for those, use Option A or the installer. And it gives him no graphics card, so `/gen` and XTTS run on the processor there, which is too slow for pictures.
 
 ```bash
-cp .env.example .env   # fill in DISCORD_BOT_TOKEN and ROOT_USER
+cp .env.example .env   # at the first install only: then fill in DISCORD_BOT_TOKEN and ROOT_USER
 
 docker compose up -d
 ```
 
 | Service | URL |
 |---|---|
-| Grafana dashboards | http://localhost:3000 (default login: `admin` / `admin`) |
+| Grafana | http://localhost:3000. Log in as `admin`, with the password `admin` or what `GRAFANA_PASSWORD` in `.env` says. It has Prometheus as its source already, and no dashboard yet |
 | Prometheus | http://localhost:9090 |
 
 Leave `OLLAMA_HOST` in `.env` as it is: inside his container he calls your PC's own Ollama by the name Docker has for the PC (`host.docker.internal`). Set it only for an Ollama on another PC.
@@ -384,19 +407,19 @@ Leave `OLLAMA_HOST` in `.env` as it is: inside his container he calls your PC's 
 
 #### What is on disk, and what to back up
 
-Everything the bot writes is bind-mounted, so `docker compose down` and image updates do not take it with them:
+What he keeps is bind-mounted, so `docker compose down` and image updates do not take it with them (what he downloads for `/gen` and XTTS isn't, and a new container fetches it again):
 
 | Host path | Holds |
 |---|---|
-| `./data/fritz.db` | Conversation history (LangGraph checkpoints), schedules, relay messages **and the block list**, identity aliases |
+| `./data/fritz.db` | Conversation history (LangGraph checkpoints), schedules, relay messages **and the block list**, identity aliases, who has a workspace, and Guild Wars 2 keys, sealed |
 | `./data/workspaces/` | Per-user sandboxes from `/workspace enable` |
-| `./data/audit.log` | `/forget` and `/export` events, kept so a deletion is reconstructable after the data is gone |
+| `./data/audit.log` | `/forget` and `/export` events, kept so a deletion is reconstructable after the data is gone, and the rest of what `AUDIT_LOG_PATH` records |
 | `./chroma_store/` | Semantic memories and the document index |
 | `./input/`, `./output/` | The watched folder, and generated images |
 
 `./data` is the one to back up: it is the only place a lost file cannot be rebuilt from something else. The block list is the sharpest example — [DECISIONS.md](plans/DECISIONS.md) #22 deliberately keeps a block out of `/forget all` so that a privacy command can never be a safety regression, and before these mounts existed a container restart undid someone's block with no command run and no audit line.
 
-Also set `CHAT_COOKIE_SECRET` in `.env` for any containerised run. Left unset, the web chat generates a signing key into `.chat_cookie_secret` in the working directory, which in a container is thrown away on restart — so every chat session is silently signed out. `openssl rand -hex 32` is a fine value.
+If you make the web chat reachable in a container of your own, set `CHAT_COOKIE_SECRET` in `.env` too. Left unset, the web chat generates a signing key into `.chat_cookie_secret` in the working directory, which goes with the container when it is made anew — so every chat session is silently signed out. `openssl rand -hex 32` is a fine value.
 
 > **Upgrading an existing compose deployment?** Nothing to move. `./chroma_store`, `./input` and `./output` keep the paths they always had. Earlier versions mounted `./chat_history.db`, which nothing in the codebase ever opened — Docker will have created an empty **directory** of that name on your host, and you can delete it. The database itself was never on the host at all, so the first `docker compose up` after this change starts a fresh `./data/fritz.db`; a conversation history from before it is not recoverable, because it was being destroyed on every `down`.
 
@@ -411,7 +434,7 @@ All settings can be set as environment variables or in a `.env` file. `.env.exam
 | Variable | Default | Description |
 |---|---|---|
 | `DISCORD_BOT_TOKEN` | — | **Required** for `main_discord.py`. Your Discord bot token. `main_local.py` runs without it. |
-| `ROOT_USER` | — | **Required.** Canonical identity with admin privileges (`/workspace set`, `/schedule list_all`, and `execute_command` while `EXEC_REQUIRE_ADMIN` is on). Use `discord-<your numeric id>`, not your username — see [Identity](#identity). |
+| `ROOT_USER` | — | **Required.** Canonical identity with admin privileges (`/workspace set`, `/schedule list_all`, and `execute_command` while `EXEC_REQUIRE_ADMIN` is on). Use `discord-<your numeric id>`, not your username — see [Identity](#identity). Without Discord it is your desk's identity, such as `desktop-nick-pc`, as the desktop app writes it for the brain it runs. |
 | `DISCORD_ALLOWED_GUILDS` | — | The Discord servers he stays in: their numeric ids, with commas between them. He leaves any other, once he has told `ROOT_USER`: those he is in already as he starts, and any he is added to. Unset, he stays wherever he is added. An entry that is no id stops him at the start, and a list with none of his servers in it is taken for a mistake: he stays, and says so. |
 | `ADMIN_USERS` | — | Comma-separated additional admin identities, same canonical form. Anyone listed gets the same powers as `ROOT_USER`. |
 | `THREADS_PER_CHANNEL` | `false` | One conversation thread per channel instead of one per person. Turning it on branches every existing conversation — see [Identity](#identity). |
@@ -444,7 +467,7 @@ Fritz reading your Gmail, Drive and Google Calendar ([Google, read-only, yours a
 | `GOOGLE_WEB_ENABLED` | `false` | Lets a web chat linked to you use those tools too. A web chat's name is typed, not proven, so anyone with `CHAT_PASSWORD` could read your mail there; Fritz warns at startup while it is on. |
 | `GOOGLE_OAUTH_CLIENT_ID` | — | The OAuth client (a *Desktop app* client) you make for it in Google Cloud. Handed to workspace-mcp alone. |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | — | That client's secret. Handed to workspace-mcp alone. |
-| `GOOGLE_MCP_CREDENTIALS_DIR` | `%APPDATA%\com.divora.fritz\google` | Where workspace-mcp keeps the tokens Google gives it at sign-in, and its log. Never inside the repository. Unset, the brain the desktop app runs keeps them in `FRITZ_GOOGLE_TOKENS`. |
+| `GOOGLE_MCP_CREDENTIALS_DIR` | `%APPDATA%\com.divora.fritz\google`, or `~/.config/com.divora.fritz/google` where there is no `%APPDATA%` | Where workspace-mcp keeps the tokens Google gives it at sign-in, and its log. Never inside the repository. Unset, the brain the desktop app runs keeps them in `FRITZ_GOOGLE_TOKENS`. |
 | `FRITZ_GOOGLE` | — | Set by the desktop app for the brain it runs, once it has fetched workspace-mcp for him (plan 25): the folder whose `lib` holds it. The brain's own Python then runs workspace-mcp from there, shut off from his own packages, unless `GOOGLE_MCP_COMMAND` names a program of yours. Leave it alone elsewhere. |
 | `FRITZ_GOOGLE_TOKENS` | — | Set by the desktop app for the brain it runs: `google-tokens` in its folder, where it keeps Google's tokens unless `GOOGLE_MCP_CREDENTIALS_DIR` says. So it shares no sign-in with a brain you run yourself, each its own client's. Leave it alone elsewhere. |
 
@@ -511,16 +534,16 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | Variable | Default | Description |
 |---|---|---|
 | `DOC_STORAGE_DESCRIPTION` | `anything you don't know about.` | Hint for when the agent queries documents |
-| `DOC_FOLDER` | `./input` | Directory watched for RAG documents |
+| `DOC_FOLDER` | `./input` | Directory watched for RAG documents: `.docx`, `.pdf`, `.xlsx`, `.csv`, `.txt` and `.md` |
 | `DOCUMENTS_SHARED` | `false` | Whether everybody who can talk to him may have those documents searched, or you alone (`ROOT_USER`, by any account linked to it). Shared, whoever asks may be told what is in them, on Discord too. Not shared, `/lore` in a server is answered for your eyes only, and refuses everybody else; what you ask him yourself in a channel he still answers there, but not in the same turn as reading a page, or with somebody else's message (a reply to it, or *Ask Fritz about this*): that could have been written to have him read them out. |
 | `DOC_MAX_FILE_MB` | `100` | Largest file the watched folder will hand to a document parser. The parsers are the only place Fritz reads a format he did not write, and pypdf's advisory history is almost entirely malformed-input denial of service — so this bounds what an unknown document can make one allocate. An over-sized file is skipped and logged, and is **not** recorded as indexed, so shrinking it is enough to have it picked up. It does not stop a small crafted file from sending a parser into a loop. |
 | `AUTO_DOWNLOAD_NLTK` | unset (`unstructured` treats that as true) | Read by `unstructured`, not by Fritz. Importing its tokenizer downloads two nltk corpora, so ingesting one `.docx` reaches the network. The Docker image bakes the corpora and sets this to `false`. Set it `false` natively only if you already have `punkt_tab` and `averaged_perceptron_tagger_eng` — without them, ingesting a `.docx` or `.xlsx` raises `LookupError`. So it does, since nltk 3.10.4, on Linux or a Mac where other accounts can write to the folder they are in: the log says *Refused, writable by other accounts*, and `chmod -R go-w ~/nltk_data` mends it. |
 | `CHROMA_DB_PATH` | `./chroma_store` | ChromaDB persistence path. Treat it as code rather than data: Chroma builds an embedding function named in a collection's own schema and calls it on every write, so a store from somewhere else can decide where your text is sent. Fritz refuses one that names an embedder. |
 | `CHROMA_COLLECTION_NAME` | `word_docs_rag` | Collection holding the document index. |
 | `ANONYMIZED_TELEMETRY` | `FALSE` (set in `.env.example`) | Chroma's own product telemetry, read by Chroma directly. The pinned chromadb cannot send anything — its telemetry client is a no-op and the `posthog` dependency is gone — so this matters only if you pin an older one yourself. |
-| `DB_NAME` | `fritz.db` | The unified database: conversation checkpoints, schedules, relay rows and blocks, identity aliases. |
+| `DB_NAME` | `fritz.db` | The unified database: conversation checkpoints, schedules, relay rows and blocks, identity aliases, workspaces, polls, and Guild Wars 2 keys, sealed. |
 | `CHAT_DB_NAME` | `DB_NAME` | Override to split conversation history into its own file. |
-| `SCHEDULE_DB` | `DB_NAME` | Override to split schedules into their own file. |
+| `SCHEDULE_DB` | `DB_NAME` | Override to split off all of that but the conversations: the schedules, and with them the relay and its blocks, the aliases, the workspaces, the polls and the Guild Wars 2 keys. |
 | `WORKSPACES_ROOT` | `./workspaces` | Parent directory for per-user sandboxed workspaces created via `/workspace enable`. |
 | `CHROMA_PATH` | `chroma_store` | Read only by `migrate_identity.py`, as the default for its `--chroma` argument. |
 
@@ -584,7 +607,7 @@ A voice note sent to him is answered in writing, and then with the same words as
 |---|---|---|
 | `VOICE_ENGINE` | `kokoro` | What speaks on Discord: `kokoro`, or `xtts`, the `voice` extra's Coqui XTTS, on the graphics card. Anything else refuses to start. |
 | `COQUI_TOS_AGREED` | *(unset)* | `1` says that you agree to XTTS's licence, [Coqui's CPML](https://coqui.ai/cpml), for non-commercial use, or have bought another from them. Coqui's own library reads it, before it fetches XTTS (~2 GB, and again in each new container). Unset, he does without XTTS and his log says so: he never agrees for you. Kokoro asks for nothing of the kind. |
-| `KOKORO_DIR` | the desktop app's | The folder Kokoro and espeak-ng are in: `%APPDATA%\com.divora.fritz\tts` unless set. |
+| `KOKORO_DIR` | the desktop app's | The folder Kokoro and espeak-ng are in: `%APPDATA%\com.divora.fritz\tts` unless set, or `~/.config/com.divora.fritz/tts` where there is no `%APPDATA%`. |
 | `KOKORO_VOICE` | `bm_george` | Which of Kokoro's seven voices: `bm_george`, `bf_emma`, `am_michael`, `am_puck`, `af_heart`, `af_bella` or `af_aoede`. The desk's is chosen in the desktop app. |
 | `DISCORD_VOICE_REPLIES` | `true` | Whether a voice note on Discord is answered with a voice message, after the written answer. `false`: in writing alone, at its usual length. What he is asked in the chat of the voice channel he stays in, he says there all the same. |
 | `WHISPER_MODEL` | `small` | `tiny` / `base` / `small` / `medium` / `large-v2` / `large-v3`. |
@@ -603,9 +626,9 @@ A voice note sent to him is answered in writing, and then with the same words as
 |---|---|---|
 | `METRICS_HOST` | `127.0.0.1` | Interface the metrics/health server binds. Both endpoints are unauthenticated, so the default keeps them off the network. The Docker image sets `0.0.0.0` — Prometheus and the Kubernetes probes cannot reach a loopback listener inside a container. |
 | `METRICS_PORT` | `8000` | Port for `/metrics` and `/health`. |
-| `LOG_LEVEL` | `INFO` | Root log level. An unrecognised value falls back to `INFO`. Whatever it says, the `discord` and `httpcore` loggers never go below `INFO` (at `DEBUG` they write raw gateway payloads, interaction tokens and response headers), and `httpx`, `primp` and `ddgs` never below `WARNING` (at `INFO` they write every URL fetched, a Telegram bot token or the words of a web search among them). |
+| `LOG_LEVEL` | `INFO` | Root log level. An unrecognised value falls back to `INFO`. Whatever it says, the `discord`, `httpcore` and `telegram` loggers never go below `INFO` (at `DEBUG` they write raw gateway payloads, interaction tokens and response headers), and `httpx`, `primp` and `ddgs` never below `WARNING` (at `INFO` they write every URL fetched, a Telegram bot token or the words of a web search among them). |
 | `LOG_FORMAT` | — | Set `json` for single-line JSON records, which is what the container runs on. |
-| `AUDIT_LOG_PATH` | `audit.log` | Append-only NDJSON audit log. Captures `/forget`, `/export`, admin-panel mutations, and every file-tool write, edit and shell exec. |
+| `AUDIT_LOG_PATH` | `audit.log` | Append-only NDJSON audit log. Captures `/forget`, `/export`, admin-panel mutations, every file-tool write, edit and shell exec, what was relayed and refused (its length, never its words), web chat sign-ins and messages (likewise), desks connecting, and Guild Wars 2 keys registered or forgotten (never the key). |
 | `AUDIT_LOG_MAX_BYTES` | `5242880` | Size-based rotation threshold. There is no "off": `0` or a non-number falls back to the default, because unbounded growth is what this prevents. |
 | `AUDIT_LOG_BACKUPS` | `5` | Rotated files kept. Worst case on disk is `(BACKUPS + 1) x MAX_BYTES`. |
 
@@ -619,7 +642,7 @@ A voice note sent to him is answered in writing, and then with the same words as
 | `FRITZ_STOP_WITH_STDIN` | `false` | For a program that runs him as its hidden child, as the desktop app does ([plan 19](plans/19-one-installer.md)): `main_discord.py` and `main_local.py` stop, as for Ctrl+C, when their standard input closes. Anywhere else leave it off: a service's standard input is often closed from the start, and he would stop at once. |
 | `FRITZ_DOCKER_HOST` | — | What the PC is called from inside his container: `docker-compose.yml` sets it to `host.docker.internal`, and he then calls an Ollama at this PC's own address (`127.0.0.1`, `localhost`, `0.0.0.0`) by that name. Blank in `.env`, he doesn't: for a container that shares the PC's network (`network_mode: host`). |
 | `FRITZ_HEARING` | — | Set by the desktop app for the brain it runs, once Settings › Voice has fetched what he hears with: the folder it is in. faster-whisper is looked for there after his own packages, and the `small` model is the one there. Leave it alone elsewhere: `pip install -c requirements.txt -e ".[voice]"` does the same. |
-| `FRITZ_WRITE_DIAGRAMS` | `1` | Set `0` to skip writing the graph-diagram PNGs at import. `tests/conftest.py` sets it so a test run does not dirty the tracked images. |
+| `FRITZ_WRITE_DIAGRAMS` | `1` | Set `0` to skip writing his graph as Mermaid text (`mister_fritz_diagram.mmd`, which git ignores) when he starts. The tests set it. |
 
 The web chat has its own settings, documented under [Chat UI](#chat-ui).
 
@@ -717,7 +740,7 @@ He doesn't keep to one of them, because each has times when it gives a program n
 
 ## Direct-message relay
 
-`/tell @user <message>` has Fritz carry your exact words to another member of the server by DM, attributed to you. It is the one feature that makes Fritz message somebody who has not spoken to him, which is why it has a master switch. It is **on by default**; set `RELAY_ENABLED=false` if you do not want it on your server.
+`/tell message` takes a member of the server and your words, and Fritz carries them to that member by DM, exactly as you wrote them and under your name. It is the one feature that makes Fritz message somebody who has not spoken to him, which is why it has a master switch. It is **on by default**; set `RELAY_ENABLED=false` if you do not want it on your server.
 
 **Apps → Tell through Fritz**, on a person's name or picture in a server (right-click it, or tap it on a phone), does the same without their name to type: a form takes your words, and he carries them as `/tell` does, by the same rules. What anyone can see is in the way, as that they are a bot, he says before you write; that they refuse you, neither says.
 
@@ -727,7 +750,7 @@ The parts worth knowing before leaving it on:
 
 - **Consent belongs to the recipient, not the sender.** `/relay block @someone` refuses that person, `/relay block-everyone` refuses the whole feature, and a block is resolved at the gate — before anything is sent, and without telling the sender. `/tell` answers the same way whether or not you are blocked, so it cannot be used to detect one.
 - **Blocks survive `/forget all`.** Deleting your own data does not re-arm somebody you refused, because a privacy command must not become a safety regression. `/relay forget-blocks` is the explicit way to clear them, and the only way.
-- **Bodies are kept, then deleted.** A relayed message is stored so a reply can route back to it, for `RELAY_RETENTION_DAYS` (30 by default). `RELAY_REPLY_WINDOW_MIN` (24h) is how long it stays answerable. Keep retention longer than the window, or a message can still be answerable after its body has gone — `validate_config` warns if you invert them.
+- **Bodies are kept, then deleted.** A relayed message is stored so a reply can route back to it, for `RELAY_RETENTION_DAYS` (30 by default). `RELAY_REPLY_WINDOW_MIN` (24h) is how long it stays answerable. Keep retention longer than the window: a message that can still be answered is kept until its window closes, so with the two inverted its words are held for longer than `RELAY_RETENTION_DAYS` says. `validate_config` warns if you invert them.
 - **A reply written while he is away is carried when he is back.** It is Discord's own *Reply* that waits so; his button says at once that he isn't there. He carries one that was written in time and no more than a day ago, with the time it was written, and tells whoever wrote a later one that it wasn't carried. He looks each time he logs in, in the 25 DMs that last had a message carried to them, but for no answer to a message whose sender has had him forget it since.
 - **What `/forget` and `/export` cover.** Both reach relayed messages you sent or received. Fritz cannot unsend a DM already delivered, and the recipient keeps a text-free anchor so they can still block you; `/forget all` says so rather than implying otherwise.
 - **Rate limits are per sender and per recipient.** `RELAY_MAX_PER_SENDER_PER_HOUR` stops one person nagging; `RELAY_MAX_INBOUND_PER_RECIPIENT_PER_HOUR` is the only one that constrains many senders targeting one person.
@@ -777,15 +800,22 @@ User (Discord)
     │
     ▼
 main_discord.py   ──  slash commands, on_message, streaming handler
-                      (main_local.py: the web surfaces alone, no Discord)
+                      (main_local.py: the web surfaces alone, no Discord;
+                       main_telegram.py: Telegram alone)
     │
     ▼
 mister_fritz.py   ──  LangGraph state machine: START → executor → (summarize | END)
     ├─ EXECUTOR   ──  ReAct agent, tool dispatch, token streaming
     │   ├─ get_current_time, roll_dice
     │   ├─ scrape_web, search_web
-    │   ├─ search_documents  →  document_engine  →  Chroma RAG
-    │   ├─ search_memories   →  chroma_store     →  Chroma KV
+    │   ├─ search_documents  →  document_engine.py  →  Chroma RAG (the owner's alone, unless they are shared)
+    │   ├─ search_memories, save_memory  →  storage.py  →  Chroma KV
+    │   ├─ schedule_message, list_my_schedules, cancel_reminder  →  scheduler.py
+    │   ├─ create_poll, channel_poll, propose_event (in a Discord server)  →  discord_polls.py, discord_events.py
+    │   ├─ relay_message (off by default)  →  relay_agent.py
+    │   ├─ Gmail, Drive and Calendar, read-only (the owner's alone)  →  google_mcp.py
+    │   ├─ Guild Wars 2 (whoever has given a key)  →  gw2_tools.py
+    │   ├─ whatever is in skills/ (a calculator, to begin with)
     │   ├─ generate_image    →  image_generator  →  SDXL
     │   ├─ analyze_image     →  Ollama, VISION_MODEL (a closer look: the first four pictures are looked at before the agent runs)
     │   ├─ desk_note (the owner's alone)  →  widgets.py  →  his desk
@@ -797,7 +827,8 @@ mister_fritz.py   ──  LangGraph state machine: START → executor → (summa
                       off the critical path
 ```
 
-Conversation state is checkpointed per-user in `chat_history.db` (SQLite). Each
+Conversations are checkpointed in `fritz.db` (SQLite), one thread for each person,
+or for each channel of theirs ([Per-channel threads](#per-channel-threads)). Each
 turn the executor replays the newest slice of that transcript that fits
 `HISTORY_TOKEN_BUDGET` (default 4096 tokens; once past it, it is cut to three
 quarters and then grows again) into the ReAct agent — that is the
@@ -827,6 +858,18 @@ and not all of it: some 11,000 tokens with Google and Guild Wars 2. The first
 of it is read as he starts, as it is where he is asked in most
 (`mister_fritz.read_his_prompt`).
 
+Which file does what:
+
+| Part of him | Modules |
+|---|---|
+| Discord | `main_discord.py`; `bot_commands.py`, the slash commands; `discord_*.py`, what he reads of a message, how he answers one and how he is stopped, polls, events, voice channels, his status and the servers he is in |
+| The browser and the desk | `admin_panel.py`, the admin panel and the web chat, with `chat_auth.py` for its cookie; `companion_api.py`, the desk's WebSocket, with `companion_protocol.py` (every frame it carries), `companion_bind.py` (a second address) and `companion_tts.py` (sentences for the desk to say); `widgets.py` |
+| A turn | `mister_fritz.py`, the graph; `agent_tools.py`, his tools; `file_tools.py`, `programs.py` and `workspace_search.py`, a workspace's; `web_page.py`, a page of the web; `google_mcp.py`; `gw2_*.py`; `mood_tags.py`; `skills/` |
+| His models | `ollama_recovery.py`, how each is asked, and asked again when Ollama's runner crashes; `prewarm.py`, loading them as he starts and letting them go as he stops; `tokens.py`; `image_generator.py` and `image_guard.py`, pictures and what he won't draw |
+| His voice and ears | `speech.py`, which voice speaks on Discord; `kokoro_voice.py` and `tts.py`, the two there are; `voice_message.py`; `stt.py`, what he hears; `quiet_spell.py`, which lets go of either after ten quiet minutes |
+| What he keeps | `storage.py`, memories; `document_engine.py`, documents; `scheduler.py`, schedules and reminders; `relay_*.py`, the relay; `gw2_store.py` and `secret_box.py`, Guild Wars 2 keys; `identity_store.py`, names; `workspace_store.py`; `uploads.py`, the web chat's pictures. `privacy.py` forgets and exports all of it, and `traces.py` clears what a deleted row leaves in a file |
+| Running him | `fritz_utils.py`, every setting; `observability.py`, metrics, logs and the audit log; `brain_lock.py`, one brain to a memory store; `lifeline.py`, stopping with the desktop app; `preflight.py`; `setup_steps.py` and `bring_over.py`, setting him up, which the desktop app runs too |
+
 ---
 
 ## Testing
@@ -836,17 +879,16 @@ pip install -c requirements.txt -e ".[dev]"
 pytest tests/ -v --cov=. --cov-report=term-missing
 ```
 
-The test suite covers:
-- `fritz_utils` — config loading, env var overrides, `validate_config`
-- `sqlite_store` — CRUD, namespace isolation, prefix search
-- `deck_of_cards` — Card logic, Deck, draw/reload/remaining
-- `file_tools` — all 6 tools, authorization, path traversal prevention, `execute_command` allowlist + sandbox rejections
-- `observability` — counters, latency rolling window, error tracking, health text
-- `agent_tools` — `get_current_time`, `format_prompt`, `scrape_web` (its pages mocked; `web_page` has its own, against a small server), `search_web` (mocked), `roll_dice`
-- `discord_commands` — `split_into_chunks`, `StreamingMessageHandler` rate limiting
-- `bot_commands` — ROOT_USER gating on `schedule_add` / `schedule_remove`, open access on `schedule_list`
-- `mister_fritz` — history window trimming, executor inputs, token-delta streaming, off-path summarisation, memory-key slugs
-- `document_engine` — `VECTORSTORE_LOCK` held during ingest, `_SHUTDOWN_SENTINEL` exits worker, `shutdown()` idempotency
+No test needs Ollama or a Discord login: the model is scripted, and Discord is
+stood in for. Nearly every module has a file of its own, `tests/test_<module>.py`,
+and what several of them do together has others: forgetting while a turn is under
+way, what stays in his prompt, the sandbox commands run in, pictures, `/tell` and
+its buttons. Some hold what isn't Python: the workflows, the packaging, the
+desktop app's 3D model and this README, whose settings, commands and jobs are
+checked against the code (`tests/test_docs_match_the_code.py`).
+
+CI asks for two things more of a push: that the tests cover 60% of the code
+(`--cov-fail-under=60`), and that `ruff check .` finds nothing.
 
 ### Does the model use its tools?
 
@@ -891,6 +933,8 @@ hold of the PC's memory now, process by process:
 powershell -ExecutionPolicy Bypass -File desktop\scripts\memory.ps1
 ```
 
+### What GitHub runs
+
 `.github/workflows/ci.yml` runs on pushes to `master` (or `main`, which it also
 lists), on every pull request,
 on a nightly `schedule`, and on `workflow_dispatch` — not on every push to
@@ -913,6 +957,11 @@ happened with `unstructured>=0.18`, and it made the push path red for four days
 before anyone looked. So the drift signal lives in the nightly job, where it
 blocks nobody, and the gating job installs what ships.
 
+The Windows installer has a workflow of its own, `.github/workflows/installer.yml`,
+by hand or on a `desktop-v*` tag: it builds one, installs, runs, upgrades and
+uninstalls it, and for a tag drafts the release, which nobody sees until you
+publish it ([desktop/README.md](desktop/README.md) says how).
+
 `--preflight` is the image's boot check: the real `ENTRYPOINT`, doing
 everything a boot does except connecting to Discord — validate_config, the
 few modules a boot never reaches, every slash command built onto a tree, the
@@ -933,7 +982,7 @@ The bot exposes a metrics server on port `8000` (configurable via `METRICS_PORT`
 
 | Endpoint | Description |
 |---|---|
-| `GET :8000/health` | JSON health snapshot (uptime, error rate, p99 latency) |
+| `GET :8000/health` | JSON: `status`, how long he has been up (`uptime_sec`), `discord_messages` and `total_errors` |
 | `GET :8000/metrics` | Prometheus text format |
 
 > Both endpoints are unauthenticated, which is why the listener binds localhost by default — it used to bind every interface with no way to change it. Nothing anybody wrote is in there, but it is a readable map of what the bot is doing and how often it fails. Set `METRICS_HOST` only where something off-host has to reach them; the Docker image already sets `0.0.0.0`, because Prometheus scrapes across the compose network and the Kubernetes probes reach `/health` on the pod IP, neither of which can see a listener inside the container's loopback.
@@ -954,24 +1003,24 @@ Every log record, whichever library made it, has such keys and every JSON Web To
 | `misterfritz_request_duration_seconds` | Histogram | `operation` |
 | `misterfritz_uptime_seconds` | Gauge | — |
 
-The compose stack in `docker-compose.yml` includes Prometheus and Grafana with a pre-provisioned dashboard.
+The compose stack in `docker-compose.yml` includes Prometheus, and Grafana with Prometheus set up as its data source. It brings no dashboard: the one in this repository, `local-sim/grafana/dashboards/misterfritz.json`, is [the simulation's](#local-devops-simulation), which compares two versions.
 
 ---
 
 ## Admin panel
 
-Set `ADMIN_PANEL_PASSWORD` in `.env` and the bot will start a read-only HTML admin panel at `http://127.0.0.1:8001/` (port configurable via `ADMIN_PANEL_PORT`). It's bound to localhost — for remote access, SSH-forward the port instead of exposing it.
+Set `ADMIN_PANEL_PASSWORD` in `.env` and the bot will start an HTML admin panel at `http://127.0.0.1:8001/` (port configurable via `ADMIN_PANEL_PORT`). It's bound to localhost — for remote access, SSH-forward the port instead of exposing it.
 
 Auth is HTTP Basic; any username works, only the password matters. Pages:
 
 | Path | Purpose |
 |---|---|
 | `/` | Bot version, uptime, counters, error breakdown, latency summary |
-| `/users` | Every user with stored data and counts of memories / schedules / workspace |
+| `/users` | Everybody with a name on record, a schedule or a workspace, and counts of memories / schedules / workspace. Who has memories and none of those isn't listed |
 | `/users/<id>` | Per-user detail page — memories, schedules, conversation checkpoint count |
 | `/schedules` | All scheduled tasks across all users |
 | `/documents` | Files in `DOC_FOLDER` with sizes and modified times, and whether he has read each: one of a kind he doesn't read, one that is too large and a scan with no text in it say so. A new one can be put there from your browser |
-| `/health` | Same JSON snapshot as `:8000/health`, served alongside |
+| `/health` | JSON, and more than `:8000/health` gives: every counter, the errors by kind and the last one, and how long each thing takes on average |
 
 Mutating actions (POST-only, JS-confirmed in the UI):
 - **Start a new conversation** (user detail page) — runs the same op as `/forget conversation`: what was said is deleted, and what he remembers of them stays.
@@ -979,6 +1028,7 @@ Mutating actions (POST-only, JS-confirmed in the UI):
 - **Disable workspace** (user detail page) — drops the registration; files on disk are kept.
 - **Cancel** (next to each row on `/schedules`) — bypasses ownership check since an admin is acting.
 - **Re-index** (next to each row on `/documents`) — re-enqueues the file for ingestion.
+- **Upload** (on `/documents`) puts a file in `DOC_FOLDER`; one of that name is replaced only if you tick *In place of the one of that name*.
 
 What the panel can't read, a locked database say, it names as unread; it never shows it as though there were none.
 
@@ -1018,8 +1068,8 @@ The identity cookie is HMAC-signed (so it can't be tampered to impersonate anoth
 | **Markdown rendering** | Code blocks, tables, lists, bold/italic all render. Markdown is finalised when the response completes. |
 | **Tool progress** | Ephemeral italic lines in Fritz's voice ("🌐 Making enquiries further afield.", "🗝️ Consulting my notes on you.") show what he is doing, then vanish when the answer lands. |
 | **Conversation history** | The page hydrates with your last 40 messages on load, so a refresh doesn't lose context. They are the last you and he said, those he has since summed up for himself among them. |
-| **New conversation** | A header button resets just this thread's context (calls `forget_conversation`). Your memories and schedules are untouched. |
-| **Image analysis** | Drag an image anywhere onto the chat, or click 📎, then send a message — Fritz analyses it with the vision model. |
+| **New conversation** | A header button deletes what was said in this thread, for good, once you have confirmed it. Your memories and schedules are untouched. If this name is linked to your Discord identity and `THREADS_PER_CHANNEL` is off, the thread is your Discord conversation too. |
+| **Image analysis** | Drag an image anywhere onto the chat, or press ✧ beside the message box, then send a message — Fritz analyses it with the vision model. |
 | **Inline images** | Images Fritz generates render directly in his reply bubble. |
 | **Document upload** | **Not on this surface.** It lives on the admin panel's Documents page (`POST /documents/upload`) behind `ADMIN_PANEL_PASSWORD` — `DOC_FOLDER` holds the owner's documents, and everybody's RAG answers once they are shared, so a privilege decision cannot be made from a name the user chose for themselves at the chat login. |
 
@@ -1037,7 +1087,7 @@ The chat requires JavaScript. The old synchronous `POST /chat/send` fallback was
 | `CHAT_IMAGE_UPLOAD_MAX_BYTES` | `10485760` (10 MB) | Max size for an uploaded image. |
 | `CHAT_DOC_UPLOAD_MAX_BYTES` | `10485760` (10 MB) | Max size for an admin document upload (on the admin panel, not here). |
 
-Image uploads accept JPEG / PNG / WEBP / GIF only. Document uploads accept the same extensions as the RAG engine (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`). Every chat turn and every upload is written to `AUDIT_LOG_PATH` (`chat_message`, `chat_upload_image`, `chat_upload_document`, `chat_login`/`chat_logout` events).
+Image uploads accept JPEG / PNG / WEBP / GIF only. Document uploads accept the same extensions as the RAG engine (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`). Every chat turn and every upload is written to `AUDIT_LOG_PATH` (`chat_message`, `chat_upload_image`, `admin_upload_document`, `chat_forget_conversation`, `chat_login`/`chat_logout` events).
 
 ### Remote access
 
@@ -1069,7 +1119,7 @@ Two ways of running the brain cannot serve the desk today: `main_telegram.py` ne
 
 ### Talking to him
 
-Hold push-to-talk (Ctrl+Alt+V) and speak, and the brain hears you with the same Whisper speech to text a Discord voice note goes through (faster-whisper, set by the `WHISPER_*` settings). It needs faster-whisper installed in the brain's environment, `pip install -c requirements.txt -e ".[voice]"` or just `pip install -c requirements.txt faster-whisper` (about 48 MiB, no torch); until it is, the brain's welcome doesn't offer `audio-in`, so the desk keeps the microphone shut and says to type instead. For the brain the installed app runs, Settings › Voice › *Let him hear you* fetches it with its model. The first clip loads the Whisper model, downloading it first if it isn't cached (`small` is about 464 MiB from Hugging Face), so that one takes a while; later ones are heard in a second or two on the CPU.
+Hold push-to-talk (Ctrl+Alt+V) and speak, and the brain hears you with the same Whisper speech to text a Discord voice note goes through (faster-whisper, set by the `WHISPER_*` settings). It needs faster-whisper installed in the brain's environment, `pip install -c requirements.txt -e ".[voice]"` or just `pip install -c requirements.txt faster-whisper` (about 48 MiB, no torch); until it is, the brain's welcome doesn't offer `audio-in`, so the desk keeps the microphone shut and says to type instead. For the brain the installed app runs, Settings › Voice › *Let him hear you* fetches it with its model. The first clip loads the Whisper model, downloading it first if it isn't cached (`small` is about 464 MiB from Hugging Face), so that one takes a while; later ones are heard in a second or two on the CPU. After ten quiet minutes he lets go of its weights, and the next clip has them read again, in under a second.
 
 What you said is answered as a spoken question (he keeps a spoken answer short), in the bubble as a typed one is, with what the brain heard (`stt`) in quotes over it. With `COMPANION_TTS=local` (the default) the brain sends the answer for the desk to say aloud as well, a sentence at a time as it is written, so he starts speaking before he has finished thinking; a typed question's answer is spoken only with *Read typed answers aloud* on, in Settings › Voice (off at first). It sends them only to a desk that says it voices text itself: the desktop app does once his voice is fetched (Settings › Voice, about 122 MB, or `python desktop\scripts\fetch_voice.py` from the repo; [desktop/README.md](desktop/README.md#his-voice)), from the next answer after a fetch in Settings. Pressing push-to-talk, asking him something, or the link dropping stops him mid-sentence. A clip with no speech in it, or one Whisper couldn't make out, is said in the bubble instead. Esc, before you let go, throws away what you were saying, and nothing is sent. He takes in 30 seconds at once: the bubble counts the last five, and says when that is all he took in. It says when he can hardly hear you, too, while you speak; *Try it* in Settings › Voice shows how loudly he does, and *Your microphone* there chooses which one he hears you with. Only how long a clip was is logged, never what was said (the words reach the log only at `LOG_LEVEL=DEBUG`), and its WAV is deleted once heard.
 
@@ -1114,7 +1164,7 @@ What the link does, and what it does not:
 
 - **What he remembers of you follows you.** What Fritz remembers from Discord he knows at the desk, and what he learns at the desk he knows on Discord: the facts he keeps, summaries of past conversations, and what he knows of you as a person (your interests and dislikes, how you like to be spoken to). He calls you by the name last recorded for that identity, normally your Discord name; any other account linked to you that has a name of its own (a web login, a Telegram account, a second Discord account) can put its name there in its place, and the desk never does. With no name recorded (on a brain that has only ever run `main_local.py`, say, or after `/forget all`), he uses what follows the dash in your identity: for a Discord one, its number.
 - **The conversation does not.** The desk always has a thread of its own (`<identity>#desktop`), whatever `THREADS_PER_CHANNEL` says. What was said on one surface reaches the other only as what he remembered of it. Two desks linked to one identity share one desk conversation.
-- **No files or commands at the desk.** A desk turn has the tools every conversation has (the time, the web, the document store, his memories, pictures where he can make them, dice, and any skills installed) and no others, but for reminders that show at the desk ([Reminders at the desk](#reminders-at-the-desk)), `desk_note` at a desk linked to you, the owner (see [Widgets](#widgets)), your Google's read-only tools once they are on ([Google, read-only, yours alone](#google-read-only-yours-alone)), and the Guild Wars 2 tools at a desk whose identity has a key ([Guild Wars 2 accounts](#guild-wars-2-accounts)): no workspace, no `execute_command`, no schedules that repeat, whoever the desk is linked to. Those you make on Discord do come to a desk linked to you (see [Widgets](#widgets)).
+- **No files or commands at the desk.** A desk turn has the tools every conversation has (the time, the web, his memories, pictures where he can make them, dice, and any skills installed) and no others, but for the document store (at a desk linked to you, the owner, or at any once `DOCUMENTS_SHARED` is on), reminders that show at the desk ([Reminders at the desk](#reminders-at-the-desk)), `desk_note` at a desk linked to you, the owner (see [Widgets](#widgets)), your Google's read-only tools once they are on ([Google, read-only, yours alone](#google-read-only-yours-alone)), and the Guild Wars 2 tools at a desk whose identity has a key ([Guild Wars 2 accounts](#guild-wars-2-accounts)): no workspace, no `execute_command`, no schedules that repeat, whoever the desk is linked to. Those you make on Discord do come to a desk linked to you (see [Widgets](#widgets)).
 - **`/forget` covers it.** `/forget conversation` and `/forget all` from Discord, and *Forget everything about …* on your page in the admin panel, clear the desk's conversation with the rest. At the desk, *Start a new conversation*, in Settings › About you, clears its own alone. It has no way to have him forget more than that, or to export.
 - **What an unlinked desk learned stays behind.** A link changes where the desk reads and writes; it moves nothing. Memories and conversation from before the link stay under `desktop-<id>`, unread, and nothing reaches them while the link stands, until [`merge_identity.py`](#linking-an-identity-you-already-used) moves them. If you mean to link a desk, link it before you use it.
 
@@ -1162,7 +1212,7 @@ With `GOOGLE_MCP_ENABLED` (plan 14, PR 15), Fritz can read your Gmail, your Driv
 
 - **What he can do:** search and read your mail, its threads and its labels; search, list and read your Drive's files and their sharing; list your calendars, read their events and see when you are free, a day being one by his clock (`SCHEDULE_TIMEZONE`). Withheld: starting a Google sign-in (that is the setup's, not his), the two tools that would save a mail's attachment or a Drive file to disk, and a mail's full export (it saves the whole message), which is always off, and its raw source, which he's refused, as it can hold your address in ways past counting (so is a mail saved to Drive as a file, its parts still encoded): its text he can read. So of a mail's attachment he has the name, kind and size, and of a picture or a scan in Drive its name and link, and he is told that he can't open either. Anything workspace-mcp would save stays in its folder.
 - **Your address** (`GOOGLE_USER_EMAIL`) is given to each call by the brain and taken out of what comes back, in any form that reaches your mailbox (its case, a `+tag`, a Gmail address's dots), written plainly, URL-quoted (however many times), quoted-printable, as HTML or JSON write it, as a bounce address holds it (`you=example.com@bounces…`), or in a run of base64 (a Calendar event's link holds your address so, which is why his links to your events don't open), with what can sit unseen inside it (a zero-width space or a soft hyphen a mail's template puts in to keep it from becoming a link, an HTML tag, a line break where a PDF or a calendar file wrapped it), and whatever it runs into (a mail's table, read as text, runs its cells together), so the model never sees it. A stranger's address that holds yours whole (`deanna.lee@…` for `anna.lee@…`) has that part taken for yours: better that than yours missed.
-- **Not in the same breath as the web.** Mail and documents are written by other people, and can be written to steer him. Once a turn has read your mail, files or diary, the tools that would send anything out of this machine refuse for the rest of that turn: fetching a page, searching the web, a reminder, a poll, an event, a workspace command. Ask for those in a message of their own, as he'll tell you to; a tool he calls again all the same is taken away from him until your next message. The other way too: a page can be written to steer him to read your mail and repeat it, so once a turn has fetched a page or searched the web, he doesn't read your mail, files or diary in it, nor, with Google or without, run a command in your workspace: he writes it out for you to ask for (`EXEC_AFTER_THE_WEB`). And while Google is on, his replies to you on Discord (a scheduled one too) and Telegram are sent without link previews, as a preview is Discord or Telegram fetching a link he wrote.
+- **Not in the same breath as the web.** Mail and documents are written by other people, and can be written to steer him. Once a turn has read your mail, files or diary, the tools that would send anything out of this machine refuse for the rest of that turn: fetching a page, searching the web, a reminder, a poll, an event, a workspace command. Ask for those in a message of their own, as he'll tell you to; a tool he calls again all the same is taken away from him until your next message. The other way too: a page can be written to steer him to read your mail and repeat it, so once a turn has fetched a page or searched the web, he doesn't read your mail, files or diary in it, nor, with Google or without, run a command in your workspace: he writes it out for you to ask for (`EXEC_AFTER_THE_WEB`). Nor does he look in your documents then, unless they are shared. A message somebody else wrote, once you ask him about it or reply to it, counts as the web in all of this. And while Google is on, his replies to you on Discord (a scheduled one too) and Telegram are sent without link previews, as a preview is Discord or Telegram fetching a link he wrote.
 - **Where it goes.** What he reads goes to your own models through Ollama, on this machine, cut to its first 8,000 characters (he can't read on past them), and his answer is kept with the conversation like any other (and a fact in it may be remembered). Ask in a DM, or at your desk: an answer in a server's channel is read by everyone in it.
 - **What is logged:** that a Google tool ran and how long it took, in the brain's log (not its metrics, which `/health` shows anyone on Discord: there a failed one is counted as Google's, by no tool's name); never what it was asked or what it read (a failed call is logged by its name alone), though at `LOG_LEVEL=DEBUG` the brain's own debug lines may hold what a turn asked and was answered (a Discord voice note's words and a spoken `/voice` reply's among them: at INFO, only how long they were). Once a turn has read your Google, any tool that fails in it is logged by its name alone, as its arguments may hold what was read. workspace-mcp writes its own log, and what it says as it runs, to `workspace-mcp.log` and its own debug log (`mcp_server_debug.log`) in `GOOGLE_MCP_CREDENTIALS_DIR`, never into the brain's, each begun afresh once past 1 MB; those hold your address and what was asked, so keep the folder yours.
 - **What it is handed:** only what a program needs to run on this machine and its own settings (the OAuth client, your address, its folder), never the brain's tokens or passwords.
@@ -1242,6 +1292,13 @@ test, so push one deliberately and watch it. `infra/k8s/*` still carries
 `OWNER` placeholders, so the canary step cannot reach a cluster until those are
 filled in.
 
+Of the two ways to run him there, `deployment.yaml` is the one for a cluster you
+mean to keep: it holds him to one replica, with his database, memories and
+workspaces on a volume. `rollout.yaml` has no volume, so what he keeps goes with
+the pod; and the services and the ingress it names (`misterfritz-stable`,
+`misterfritz-canary`, `misterfritz-ingress`) aren't among the manifests.
+`local-sim/kind/setup.sh` applies that one.
+
 ---
 
 ## Troubleshooting
@@ -1267,13 +1324,13 @@ ollama create qwen3-fritz -f that-file.txt
 Then `THINKING_OLLAMA_MODEL=qwen3-fritz` in `.env`. It takes more of the graphics card so. (What `FAST_OLLAMA_MODEL` names is only given small jobs, and needs none of this.) If a model can't hold that much, or you want it to have less, set `MODEL_CONTEXT` to what it has: he then leaves out the oldest of what he looked up rather than have Ollama drop your question. Under some 16,000 he has little room to work.
 
 **A reply fails with "I'm afraid that did not go to plan", and Ollama's log says `llama-server process has terminated` or `llama-server terminated`**
-Ollama runs each model in a process of its own, its runner, and that died. As it loads a model, it is an Ollama bug on some GPUs, not Fritz's: seen with Ollama 0.40.16 on an RTX 5080 Laptop GPU, where loading `gpt-oss` while any other model is loaded crashed its runner about half the time (`exit status 0xc0000409`, and `CUDA error: shared object initialization failed` in `%LOCALAPPDATA%\Ollama\server.log`). Loaded alone, it never failed. With a model loaded already, its runner can die as it is asked, if the card's memory runs out (`CUDA error: out of memory`): other programs use it too. Fritz recovers from both by himself: when a model's runner dies before the first word, he asks once more, with the other models unloaded first if it died loading or for want of memory, logging `Ollama's runner for gpt-oss crashed as it loaded`, or `as it was asked` (and counting it as `ollama_runner_crash` in the counters of `:8000/health` and the admin panel's overview). If a reply still fails, it failed twice, or broke off after he had begun it: send it again. Fewer reloads mean fewer crashes, so on a 16 GB GPU also follow the advice under System Requirements.
+Ollama runs each model in a process of its own, its runner, and that died. As it loads a model, it is an Ollama bug on some GPUs, not Fritz's: seen with Ollama 0.40.16 on an RTX 5080 Laptop GPU, where loading `gpt-oss` while any other model is loaded crashed its runner about half the time (`exit status 0xc0000409`, and `CUDA error: shared object initialization failed` in `%LOCALAPPDATA%\Ollama\server.log`). Loaded alone, it never failed. With a model loaded already, its runner can die as it is asked, saying `CUDA error: out of memory`. That may be so, as other programs use the card too. It was also seen with Ollama 0.40.26 when it wasn't: after the PC had been in standby for half an hour or more, with an error of the graphics driver's in Windows' log a second or so before. Fritz recovers from both by himself: when a model's runner dies before the first word, he asks once more, with the other models unloaded first if it died loading or for want of memory, logging `Ollama's runner for gpt-oss crashed as it loaded`, or `as it was asked` (and counting it as `ollama_runner_crash`, among the counters on the admin panel's overview). If a reply still fails, it failed twice, or broke off after he had begun it: send it again. Fewer reloads mean fewer crashes, so on a 16 GB GPU also follow the advice under System Requirements.
 
 **Very slow first response, fast subsequent responses**
-The bot now pre-warms the models every message needs in a background thread at startup, so the first DM shouldn't pay the cold-load tax anymore. (Where `llava` looks at his pictures, the first picture loads it, which took some four seconds on an RTX 5080 Laptop GPU.) The thinking model reads his own prompt then, as it is where he is asked in most, so the first message there finds it read; the log says `His prompt is read` once it is. (Where that fails it is warmed over a long text of no meaning, and the embedder over a few sentences, because a runner's first large batch is slow once: Gemma 4 took 17 s over its first 1,024 tokens on an RTX 5080 Laptop GPU.) If Ollama isn't there when he starts, he waits for it and loads them once it is; with `OLLAMA_KEEP_ALIVE=-1` he loads them again after it has been away for half a minute or more, as it is while it updates itself. If you still see latency on the first response, Ollama is unloading models between requests — increase `OLLAMA_KEEP_ALIVE` in `.env` (default `5m`, set to `-1` to pin his models for as long as he runs, at the cost of their VRAM). For very large models on CPU, also raise `OLLAMA_TIMEOUT=300`.
+He loads the models every message needs as he starts, in the background, so the first message needn't wait for them. (Under `main_telegram.py` he doesn't: there the first message loads them.) (Where `llava` looks at his pictures, the first picture loads it, which took some four seconds on an RTX 5080 Laptop GPU.) The thinking model reads his own prompt then, as it is where he is asked in most, so the first message there finds it read; the log says `His prompt is read` once it is. (Where that fails it is warmed over a long text of no meaning, and the embedder over a few sentences, because a runner's first large batch is slow once: Gemma 4 took 17 s over its first 1,024 tokens on an RTX 5080 Laptop GPU.) If Ollama isn't there when he starts, he waits for it and loads them once it is; with `OLLAMA_KEEP_ALIVE=-1` he loads them again after it has been away for half a minute or more, as it is while it updates itself. If you still see latency on the first response, Ollama is unloading models between requests — increase `OLLAMA_KEEP_ALIVE` in `.env` (default `5m`, set to `-1` to pin his models for as long as he runs, at the cost of their VRAM). For very large models on CPU, also raise `OLLAMA_TIMEOUT=300`.
 
 **Hung requests / bot stops responding**
-Phase 1 added an Ollama request timeout (default 120s of silence). If it trips, you'll see the agent return an error instead of hanging. A model that goes on and on is ended by `ANSWER_MAX_TOKENS` instead; the log says `An answer of …'s ended at its limit`. Lower it (`OLLAMA_TIMEOUT=30`) to fail faster while you debug, or raise it for slow CPU inference. Check `:8000/health` for the bot's error rate and p99 latency snapshot.
+He waits for Ollama through 120 seconds of silence (`OLLAMA_TIMEOUT`), and then says that it went wrong instead of hanging. A model that goes on and on is ended by `ANSWER_MAX_TOKENS` instead; the log says `An answer of …'s ended at its limit`. Lower it (`OLLAMA_TIMEOUT=30`) to fail faster while you debug, or raise it for slow CPU inference. The admin panel's overview has his errors by kind, and how long each thing takes on average.
 
 **He won't read a page on my own network**
 He reads pages of the public web only, for anybody, you too: an address can come from whoever talks to him, or from a page he read, and at home it could be your router's page or another program's on his PC. So he also refuses an address with a password in it, and a name that leads to a home network. He goes straight to a page, not through a proxy set on the PC. A page has 20 seconds to come, and of a very long one he reads the first 2 MB; pictures, sounds and PDFs at an address he doesn't read.
@@ -1282,10 +1339,10 @@ He reads pages of the public web only, for anybody, you too: an address can come
 What he edits he writes back as it was written, its line ends and its encoding with it: UTF-8, UTF-16 that says so at its start (Notepad's *Unicode*), or an older code page, this PC's or Windows' Western one. If some of a file reads as none of them, he doesn't edit it and says so, as he does if you want a letter in it that its encoding hasn't got. The largest he reads or edits is `MAX_FILE_SIZE_BYTES`. The new file is written beside the old and takes its place once it is whole, so a full disk leaves you the old one. On Windows, a file that another program has open, or that is read-only, stays as it is too.
 
 **`execute_command` rejects a command**
-The file-tools shell sandbox uses an allowlist. Allowed programs are listed in `EXEC_ALLOWED_COMMANDS` (see `.env.example`). Four other rules can reject a command: the program name must be bare (`python`, not `./python` or `C:\...\python.exe`); arguments may not contain `..` or absolute paths outside the workspace; on Windows, where `npm` and `npx` are batch files, theirs may not contain what its command line takes for its own either (`& | < > ^ % "` or a new line); and while `EXEC_REQUIRE_ADMIN=true` (the default) only admins may run programs at all — the other five file tools stay open to every workspace holder. Shell features (pipes, `&&`, redirects) are not interpreted — the agent must run separate commands instead. Commands run with a scrubbed environment: only `PATH` plus a few platform basics (`EXEC_ENV_PASSTHROUGH`) are passed through, so a script cannot read the bot's tokens out of `os.environ`. If a command works from a terminal but fails through the bot with a "not found" or TLS error, the fix is to add the variable it needs to `EXEC_ENV_PASSTHROUGH`.
+The file-tools shell sandbox uses an allowlist. Allowed programs are listed in `EXEC_ALLOWED_COMMANDS` (see `.env.example`). Four other rules can reject a command: the program name must be bare (`python`, not `./python` or `C:\...\python.exe`); arguments may not contain `..` or absolute paths outside the workspace; on Windows, where `npm` and `npx` are batch files, theirs may not contain what its command line takes for its own either (`& | < > ^ % "` or a new line); and while `EXEC_REQUIRE_ADMIN=true` (the default) only admins may run programs at all — the other five file tools stay open to every workspace holder. Shell features (pipes, `&&`, redirects) are not interpreted — the agent must run separate commands instead. Commands run with a scrubbed environment: only `PATH` plus a few platform basics (`EXEC_ENV_PASSTHROUGH`) are passed through, so a script cannot read the bot's tokens out of `os.environ`. In a turn in which he has read the web, or a message somebody else wrote, he runs none, and writes it out for you to ask for in your next (`EXEC_AFTER_THE_WEB=true` lifts that); nor in one in which he has read your mail, files or diary. If a command works from a terminal but fails through the bot with a "not found" or TLS error, the fix is to add the variable it needs to `EXEC_ENV_PASSTHROUGH`.
 
 **Missing `DISCORD_BOT_TOKEN` error on startup**
-Copy `.env.example` → `.env` and fill in the required values.
+Copy `.env.example` → `.env` and fill in the required values, `DISCORD_BOT_TOKEN` and `ROOT_USER`. Without Discord, start `main_local.py` instead, which needs only the second.
 
 **Startup refuses: "the memory store ... names its own embedding function"**
 Chroma keeps an embedding function inside the collection itself, and calls it on every write — whatever embedding function the application passed in. This bot always embeds locally with Ollama and never stores one, so a store that names one did not come from this bot: it has been edited, restored from elsewhere, or synced from a machine you don't control. The names available to it include one that POSTs every document to a Chroma-hosted endpoint, together with the value of whichever environment variable the stored spec picks as its credential — `DISCORD_BOT_TOKEN` is a valid pick. None of this needs a Chroma server; the embedded client on your disk does it. So Fritz stops instead of finding out. Restore a known-good `chroma_store/`, or move it aside and let the memories rebuild from new conversations. The wider point: back that directory up from somewhere you trust and don't bind-mount it from anywhere else — it is closer to code than to data.
@@ -1305,8 +1362,8 @@ He says nothing for the first five seconds, as he may not be heard before that. 
 **No documents found by `/lore`**
 Add supported files (`.pdf`, `.docx`, `.xlsx`, `.csv`, `.txt`, `.md`) to the `input/` folder. The engine watches for changes and indexes automatically, from the first search after a start on; that search waits until what is new is read. A document he couldn't read or store, because it is open in Excel, say, or Ollama is away, is tried again after a minute, then less and less often for about a day, and the log says why. If he says they are his owner's own, or in the web chat finds nothing, he doesn't know you for the owner there: link that account to yours with `IDENTITY_LINKS`, or share them (`DOCUMENTS_SHARED`). Link a web chat name only if you alone have `CHAT_PASSWORD`: whoever has it can sign in under that name, and is you.
 
-**Chroma DB "database is locked" or "could not acquire lock"**
-Another process is holding the Chroma store — usually a previous bot instance that didn't exit cleanly. Stop all `python main_discord.py` processes, then restart. If it persists, delete `chroma_store/chroma.sqlite3-wal` and `chroma.sqlite3-shm` (the WAL files) — the main DB is safe.
+**Startup refuses: "Another copy of the brain is already running", or Chroma says "database is locked"**
+One brain at a time may have a memory store, whichever of `main_discord.py`, `main_local.py` and `main_telegram.py` runs it. The message names the one that has it, with its process number and since when: stop that one, then start this again. One that crashed or was killed leaves nothing to clear up. A brain in a container and one outside it, on the same `chroma_store/`, may not see each other: don't run both. Delete nothing beside `chroma.sqlite3`: a `chroma.sqlite3-journal` there is what puts back a write that was cut short.
 
 **ffmpeg / ffprobe not found**
 Set `FFMPEG_PATH` and `FFPROBE_PATH` in `.env` to the absolute paths of your installs, or put them on `PATH`. On Linux/macOS use `which ffmpeg` to find the path. On Windows, `ffmpeg.exe` and `ffprobe.exe` in the folder Fritz is started in are used when there are none on `PATH`; the repository doesn't ship them. Hearing a voice note does without: with none to be found, faster-whisper's own decoder reads it.
@@ -1335,7 +1392,7 @@ There's a per-user cap (default 10) set by `MAX_SCHEDULES_PER_USER`. Use `/sched
 
 ## Contributing
 
-Contributions are welcome. Please open an issue or pull request.
+Contributions are welcome. Please open an issue or pull request: [CONTRIBUTING.md](CONTRIBUTING.md) says how to set up, test and send one.
 
 ## License
 

@@ -1,5 +1,7 @@
 # Plan: Whisper STT + Multi-Platform Support
 
+> **A record.** This was built in March 2026: `stt.py` and `main_telegram.py`, with `faster-whisper` in place of OpenAI's own package.
+
 ## Background & Current State
 
 `main_discord.py` has a `speech_to_text()` function that uses `SpeechRecognition` + Google's cloud API. It is Discord-specific and tightly coupled into `on_message`. The core agent (`mister_fritz.py`) is already platform-agnostic — it accepts a `MessageSource` enum and a plain string. The gap is in the **ingestion layer**: audio→text conversion, and how platform adapters call the agent.

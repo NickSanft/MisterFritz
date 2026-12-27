@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 14 — why and what](14-desktop-companion.md) · [plan 14 — the build plan](14-desktop-companion-build.md) · [decisions](DECISIONS.md)
 
-_Written 13 December 2026, once PR 17 and its seven follow-ups had landed (through `4eb17e0`). Plan 14 names five things for Phase 5 (§ Phase 5 — hardening and the second device); this plan says what each needs now, from the tree as it stands, and in what order. It continues plan 14's PR numbers (PR 18 on), and the build plan's conventions (§ 0) hold: tests and mutants in scratch, one commit at a time, the owner's review before each push. Line numbers drift: find the symbol. Facts from outside the tree were checked the same day against the sources listed at the end._
+_Written 13 December 2026, once PR 17 and its seven follow-ups had landed (through `4eb17e0`). Plan 14 names five things for Phase 5 (§ Phase 5 — hardening and the second device); this plan says what each needs now, from the tree as it stands, and in what order. It continues plan 14's PR numbers (PR 18 on), and the build plan's conventions (§ 0) hold: tests and mutants in scratch, one commit at a time, the owner's review before each push. Line numbers drift: find the symbol. Facts from outside the tree were checked the same day against the sources listed at the end. PRs 18–22 were built on 13 and 14 December 2026; the Android spike and the proactive notices aren't built._
 
 ---
 

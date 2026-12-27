@@ -6,6 +6,8 @@ _Written 21 December 2026, from the tree at `5902422`. The owner asked whether G
 
 _The research turned up one thing that changes the setup: Google's **Personal mode** for OAuth apps ([below](#personal-mode)). It does away with the unverified-app warning and the seven-day sign-in, and makes the project and the client in one step. Whether it allows Gmail's and Drive's restricted scopes isn't written anywhere, so W0 is a quarter of an hour of the owner's, finding out._
 
+_Built 21 December 2026, W0 to W5. Personal mode allowed all three on a Workspace account; a personal Gmail one is still untried._
+
 ---
 
 ## Goal

@@ -2,7 +2,7 @@
 
 Simulate a production-grade canary deployment pipeline **without a Discord token, Ollama instance, or cloud cluster**.
 
-`mock_fritz.py` replaces the real bot with a lightweight HTTP server that generates synthetic Prometheus metrics. Every DevOps pattern — traffic splitting, automated promotion/rollback, chaos engineering, and Grafana dashboards — works identically to production.
+`mock_fritz.py` replaces the real bot with a lightweight HTTP server that generates synthetic Prometheus metrics. Traffic splitting, automated promotion and rollback, chaos experiments and the Grafana dashboard can be tried on it. It isn't production: each mock makes up its own traffic, so its figures don't follow nginx's split, and Fritz's own image isn't built.
 
 ---
 
@@ -11,8 +11,8 @@ Simulate a production-grade canary deployment pipeline **without a Discord token
 | Tool | Purpose | Install |
 |------|---------|---------|
 | Docker + Docker Compose v2 | Run all services | [docs.docker.com](https://docs.docker.com/get-docker/) |
-| Python 3.10+ | Canary controller, chaos scripts | [python.org](https://www.python.org/downloads/) |
-| `prometheus-client` (pip) | Controller queries Prometheus | `pip install prometheus-client requests` |
+| Python 3.10+ | Canary controller, with nothing to install | [python.org](https://www.python.org/downloads/) |
+| `make`, `bash`, `curl` | The commands below, the chaos script, `make metrics` and `make status` | Your system's packages |
 | `kind` + `kubectl` + `helm` | K8s simulation (optional) | See [Kind setup](#kubernetes-simulation-optional) |
 
 ---
@@ -127,7 +127,7 @@ Inject faults to validate that the canary controller correctly rolls back.
 make chaos-pod
 ```
 
-Pauses `fritz-canary` for 30 s, then resumes it. Watch Grafana for the gap in the canary series and recovery.
+Pauses `fritz-canary` for 20 s, then resumes it. Watch Grafana for the gap in the canary series and recovery.
 
 ### High error rate (automatic rollback)
 
@@ -137,13 +137,13 @@ make chaos-errors
 
 Restarts the canary with `FRITZ_ERROR_RATE=0.25` (25%). Run `make watch-canary-auto` in a second terminal to see the controller trigger a rollback automatically.
 
-### CPU stress (latency spike)
+### CPU stress
 
 ```bash
 make chaos-cpu
 ```
 
-Runs `stress-ng` inside the canary container for 60 s. Watch the P99 latency panel spike past the threshold.
+Keeps the canary container's processor busy for 30 s. The mock makes its latency up instead of measuring it, so the P99 panel doesn't follow. For a slower canary, deploy one with a higher `CANARY_LATENCY` (below).
 
 ### Full demo sequence
 
@@ -151,7 +151,7 @@ Runs `stress-ng` inside the canary container for 60 s. Watch the P99 latency pan
 make chaos-all
 ```
 
-Runs all experiments sequentially with cooldown periods between them. Good for demos and CI validation.
+Runs pod failure, high errors and CPU stress one after another, with cooldown periods between them. Good for demos. A fourth experiment is run by itself: `bash chaos/chaos.sh network-delay`.
 
 ---
 
@@ -169,8 +169,8 @@ CANARY_ERROR_RATE=0.10 CANARY_LATENCY=4.0 make deploy-canary
 | `STABLE_ERROR_RATE` | `0.02` | Stable error fraction (0–1) |
 | `CANARY_ERROR_RATE` | `0.02` | Canary error fraction (0–1) |
 | `CANARY_LATENCY` | `1.5` | Canary base latency in seconds |
-| `STABLE_WEIGHT` | `10` | Relative nginx weight for stable |
-| `CANARY_WEIGHT` | `0` | Relative nginx weight for canary |
+| `STABLE_WEIGHT` | `10` | Relative nginx weight for stable. Each `make` target sets its own, so yours changes nothing |
+| `CANARY_WEIGHT` | `0` | Relative nginx weight for canary, set the same way |
 
 ---
 
@@ -182,12 +182,17 @@ CANARY_ERROR_RATE=0.10 CANARY_LATENCY=4.0 make deploy-canary
 python canary_controller.py [OPTIONS]
 
   --version     Version label to evaluate  (default: canary)
-  --watch       Print metrics every 20 s, no action
+  (none)        Print metrics every 20 s, no action
   --once        Run a single analysis window and exit
   --auto        Automatically promote or rollback
-  --prometheus  Prometheus URL  (default: http://localhost:9090)
-  --windows     Consecutive healthy windows before promoting  (default: 3)
-  --interval    Seconds between windows  (default: 20)
+
+In the environment:
+
+  PROMETHEUS_URL            Prometheus URL  (default: http://localhost:9090)
+  CANARY_CLEAN_WINDOWS      Consecutive healthy windows before promoting  (default: 3)
+  CANARY_INTERVAL           Seconds between windows  (default: 20)
+  CANARY_ERROR_THRESHOLD    Highest healthy error rate  (default: 0.05)
+  CANARY_LATENCY_THRESHOLD  Highest healthy P99, in seconds  (default: 8.0)
 ```
 
 Example — evaluate a single window:
@@ -226,7 +231,7 @@ brew install kind kubectl helm
 ### Bootstrap the cluster
 
 ```bash
-bash local-sim/kind/setup.sh
+bash kind/setup.sh
 ```
 
 This installs (in order):
@@ -236,14 +241,14 @@ This installs (in order):
 3. kube-prometheus-stack (Prometheus + Grafana via Helm)
 4. Argo Rollouts + dashboard
 5. ArgoCD
-6. MisterFritz K8s manifests from `infra/k8s/`
+6. From `infra/k8s/`: the namespace, configmap, service, rollout and analysis template
 
 ### Create the bot secret
 
 ```bash
 kubectl create secret generic misterfritz-secrets \
   --from-literal=DISCORD_BOT_TOKEN=<your-token> \
-  --from-literal=ROOT_USER=<your-username> \
+  --from-literal=ROOT_USER=discord-<your-numeric-Discord-ID> \
   -n misterfritz
 ```
 
@@ -253,7 +258,7 @@ kubectl create secret generic misterfritz-secrets \
 |---------|-----|-------------|
 | Grafana | http://localhost:3000 | admin / admin |
 | Prometheus | http://localhost:9090 | — |
-| ArgoCD | http://localhost (NodePort) | admin / (printed by setup.sh) |
+| ArgoCD | none: `cluster.yaml` maps no port to it, so use `kubectl port-forward` in the `argocd` namespace | admin / (printed by setup.sh) |
 
 ### Trigger a canary rollout
 
@@ -266,6 +271,7 @@ kind load docker-image misterfritz:v2 --name misterfritz
 kubectl argo rollouts set image misterfritz \
   misterfritz=misterfritz:v2 -n misterfritz
 
+# (`kubectl argo rollouts` is Argo's kubectl plugin; setup.sh doesn't install it)
 # Watch the canary steps (10% → analysis → 50% → analysis → 100%)
 kubectl argo rollouts status misterfritz -n misterfritz --watch
 ```

@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 14 — the build plan](14-desktop-companion-build.md) · [plan 17 — Phase 5](17-desktop-phase-5.md) · [plan 18 — his body](18-fritz-model.md) · [decisions](DECISIONS.md)
 
-_Written 15 December 2026, from the tree at `9912be0` and the sources at the end. The owner asked for an installer on GitHub that runs both sides of Mister Fritz, and a setup process for the configuration and the Discord and Guild Wars 2 keys. Its slices are I1–I8 (I for installer). Plan 14's build conventions hold (build plan § 0): tests and mutants in scratch, one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
+_Written 15 December 2026, from the tree at `9912be0` and the sources at the end. The owner asked for an installer on GitHub that runs both sides of Mister Fritz, and a setup process for the configuration and the Discord and Guild Wars 2 keys. Its slices are I1–I8 (I for installer). Plan 14's build conventions hold (build plan § 0): tests and mutants in scratch, one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol. I1–I8 were built on 15 and 16 December 2026._
 
 ---
 
@@ -176,7 +176,7 @@ Each is one commit or two, with the owner's review.
     - **With no town, a desk is told that it is fed no weather**, so a card of the last one goes. That is the brain's side (`widgets.fed_to`), and true of any brain.
     - **No real town was looked up**: the lookup is tested against answers written from Open-Meteo's documentation.
 - **I6. Publishing (M).** `installer.yml`, the README's *Install* section put first, the licence files, About's link. Then a hand run, the owner installs that build, and the first tag. **Both the run and the tag need the owner's say.**
-  - *As built*, version 0.6.0, with neither the run nor the tag made yet:
+  - *As built*, version 0.6.0 (since tagged `desktop-v0.6.0`):
     - **The installer is 128 MB**, from the brain pack's 31,667 files and 674 MB. Compressing it takes about four minutes here, and installing one like it took over two.
     - **The pack's longest path is 150 characters, not the 100 measured above**, with Python's compiled files counted. Installed, that fits Windows' 259 for an account name of any length Windows allows, and the pack's build stops at one over 190. NSIS opens no longer path either, so the pack must be built in a short folder.
     - **An upgrade waits for his brain, and takes it out whole or not at all.** The installer closes Fritz, then asks Windows two things: whether `python.exe` opens for writing, which it doesn't while it runs, and whether his folder can take another name, which it can't while a file in it is open. After ten seconds of no it asks the person, and cancelled, or silent, it stops with nothing changed. Only the pack's own parts are deleted, never the folder whole, so a file of the person's beside them stays.

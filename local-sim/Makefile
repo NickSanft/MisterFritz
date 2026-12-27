@@ -114,7 +114,7 @@ down:
 # ── Canary analysis ──────────────────────────────────────────────────────────
 watch-canary:
 	@echo "Watching canary metrics (Ctrl-C to stop)..."
-	$(CONTROLLER) --watch --version canary
+	$(CONTROLLER) --version canary
 
 watch-canary-auto:
 	@echo "Auto canary controller — will promote or rollback automatically..."

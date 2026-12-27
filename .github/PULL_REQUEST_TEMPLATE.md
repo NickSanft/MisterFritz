@@ -12,6 +12,7 @@
 
 - [ ] `pytest tests/` passes locally
 - [ ] `ruff check .` passes locally
+- [ ] If `desktop/` changed: `pnpm test:run`, `pnpm build` and the Rust tests pass (`desktop/README.md`, *Test*)
 - [ ] Manually exercised the changed code path
 - [ ] Added or updated tests covering the change
 

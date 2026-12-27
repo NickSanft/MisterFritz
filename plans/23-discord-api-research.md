@@ -1,7 +1,7 @@
 # 23. The Discord wrapper against today's Discord API: research and recommendations
 
-_2026-12-21, at 26382f9 (discord.py 2.6.4). Research only: nothing here is
-built yet, and nothing in it overrides [DECISIONS.md](DECISIONS.md) or the
+_2026-12-21, at 26382f9 (discord.py 2.6.4). Slices D0 to D8 were built
+from 22 to 24 December 2026, all but R28, R35 and R37. Nothing in it overrides [DECISIONS.md](DECISIONS.md) or the
 plans. Where a recommendation would revisit an owner decision, it says which
 one._
 

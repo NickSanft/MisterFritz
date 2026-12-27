@@ -1,5 +1,7 @@
 # Handoff: Mister Fritz — Web Chat Restyle ("the butler restyle")
 
+> **A record.** This was built on 10 and 11 August 2026, as [plan 07](../plans/07-web-chat-redesign.md). `_theme.html` became `_theme_base.html`, `_theme_chat.html` and `_theme_admin.html`, and since November 2026 *Enough* stops the model as well.
+
 ## Overview
 A dark-academia redesign of the Mister Fritz web chat surface (`admin_panel.py` + `admin_templates/chat.html`). It implements the visual direction for plan item 07 (web-chat-redesign) and visually anticipates the streaming UX from item 03 (token-streaming): streamed replies with a status line and Stop control, syntax-highlighted code blocks with copy buttons, image attachments, inline notices replacing `alert()`, and a styled New-conversation confirm dialog.
 

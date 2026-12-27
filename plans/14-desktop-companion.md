@@ -4,6 +4,8 @@
 
 _Planned November 2026. Interview-driven: eight product decisions were taken with the owner first (recorded below and proposed as decisions 28–33, plus 34 for adopting the DivoraVoice design system, added at the owner's request), then readers went through this repo, `NickSanft/LorraineAtelier` and `NickSanft/DivoraVoiceMod` line by line, and the library landscape (three-vrm, Tauri 2, langchain-mcp-adapters, workspace-mcp, Ollama) was checked against current releases. Every file:line reference was verified against the working tree at `aecfe90` (2026-10-16), Lorraine at `d62b7ec` (2026-07-25) and DivoraVoice at `c9f066b` (2026-11-08)._
 
+> **Since built.** Spike 0 passed on 11 November 2026, Phases 1 to 4 were built by 8 December, and Phase 5 is [plan 17](17-desktop-phase-5.md). What follows is as it was planned.
+>
 > **Read this first.** Phase 1 is gated on a one-day spike (§ Spike 0) because Lorraine's own `CLAUDE.md` says *never keep a top-level WebView2 window always shown* — the author tried a persistent always-on-top overlay and WebView2 kept stealing the foreground. That is exactly the avatar window this plan proposes — and the owner has since shipped one that works: DivoraVoice v1.55's stream overlay (`overlay_machine.rs` + `overlay_windows.rs`) is a persistent, transparent, always-on-top, click-through WebView2 window with a tested rule that it never calls `set_focus()`. Spike 0 now lifts that code and proves it carries a WebGL avatar; if it fails, the fallback is already specified and nothing else in the plan changes.
 
 ---

@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [decisions](DECISIONS.md)
 
-_Planned 29 November 2026._
+_Planned 29 November 2026. G1–G7 were built from 8 to 11 December 2026, and G8's desk form on the 12th; it has run with the owner's own key since. What follows is as it was planned._
 
 **How it was made.**
 - **Feasibility.** A 9-agent workflow:

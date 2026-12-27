@@ -29,6 +29,6 @@ Fonts or the foundry, subset to latin, convert to woff2):
 | `eb-garamond-600.woff2` | EB Garamond | 600 (`.fritz-md strong` needs it) |
 | `jetbrains-mono-400.woff2` | JetBrains Mono | 400 |
 
-Six faces, latin subset, ~150–170 KB total, cached forever. Ship the families'
+Seven faces, latin subset, ~150–170 KB total, cached forever. Ship the families'
 `OFL.txt` alongside them here when you add them — the licence requires the text
 to travel with the fonts.

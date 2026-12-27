@@ -4,7 +4,7 @@
 
 _Written 18 December 2026, from the tree at `caf8b30`. The owner asked for a button in Settings that gives someone a tour of what Mister Fritz does, with animations, showing off how his 3D model moves. They then asked for the tour to be offered as part of the install. Its slices are T1–T5 (T for tour). Plan 14's build conventions hold (build plan § 0): tests and mutants in scratch, one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
-_Answered 19 December 2026: the owner's answers to the seven questions are below, and the plan now follows them. Two differ from the defaults: there is no tray entry, and the first run asks whether he speaks his lines._
+_Answered 19 December 2026: the owner's answers to the seven questions are below, and the plan now follows them. Two differ from the defaults: there is no tray entry, and the first run asks whether he speaks his lines. T1–T5 were built the same day._
 
 ---
 

@@ -6,6 +6,8 @@ _Written 13 December 2026, from an interview with the owner that day and four re
 
 _Second pass, 14 December 2026. The owner took every default in the open questions. Five more research passes then worked out how to handle each risk: experiments in node against the installed three 0.187 and three-vrm 3.5.5 (190 tests, kept in scratch, none in the repo), and reads of the VRM add-on's source and CI, Blender's source, three.js, Chromium and Microsoft's Win32 documentation. Their answers are folded into the design, the slices and § Risks, which now says for each risk how it is handled, what checks it, and what to fall back to. Claims that could not be checked are marked unverified._
 
+_Built: M1–M8 from 14 to 18 December 2026, and M9's spike on the 19th, which made Gemma 4 the default model._
+
 ---
 
 ## Goal

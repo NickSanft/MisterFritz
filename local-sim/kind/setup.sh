@@ -106,7 +106,7 @@ echo -e "${RED}⚠️  You must create the secret before the bot will start:${NC
 echo ""
 echo "  kubectl create secret generic misterfritz-secrets \\"
 echo "    --from-literal=DISCORD_BOT_TOKEN=<your-token> \\"
-echo "    --from-literal=ROOT_USER=<your-username> \\"
+echo "    --from-literal=ROOT_USER=discord-<your-numeric-Discord-ID> \\"
 echo "    -n misterfritz"
 echo ""
 

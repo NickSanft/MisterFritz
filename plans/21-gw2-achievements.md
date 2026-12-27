@@ -4,7 +4,7 @@
 
 _Written 18 December 2026, from the tree at `2489f29`. The owner asked how GW2 Efficiency can show achievements and other parts of an account that Fritz can't yet, and asked for a plan for a future phase. The answer comes first; the slices are A1–A6 (A for account). Plan 14's build conventions hold (build plan § 0): tests and mutants in scratch, one commit at a time, and the owner's review before each push. Line numbers drift: find the symbol._
 
-_Started 19 December 2026: the owner said to go on with the next work, leaving the seven questions unanswered, so every default was taken, as their standing preference asks (below). A6 still waits on their say._
+_Started 19 December 2026: the owner said to go on with the next work, leaving the seven questions unanswered, so every default was taken, as their standing preference asks (below). A1–A5 were built that day. A6 still waits on their say._
 
 ---
 

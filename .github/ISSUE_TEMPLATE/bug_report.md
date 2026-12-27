@@ -18,14 +18,15 @@ labels: bug
 3.
 
 ## Environment
-- Mister Fritz version: <!-- /about in Discord, or the latest commit hash -->
+- Mister Fritz version: <!-- /about in Discord, Settings › About in the desktop app, or the latest commit hash -->
+- Installed by: <!-- the installer, the repository, or Docker -->
 - OS:
 - Python:
 - Ollama version (`ollama --version`):
 - GPU / CPU only:
 
 ## Logs
-<!-- Paste any relevant log output. Strip your bot token first. -->
+<!-- Paste any relevant log output. Strip your bot token, and any other key or password, first. -->
 
 ```
 ```

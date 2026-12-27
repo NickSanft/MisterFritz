@@ -335,7 +335,7 @@ def gather_root_user(existing: str | None, owner: dict | None = None) -> str:
     print("  This is your numeric Discord user ID, not your username.")
     print("  Enable Developer Mode in Discord, then right-click your name")
     print("  and choose 'Copy User ID'.")
-    print("  Used for admin-only commands like /workspace and /schedule add.")
+    print("  What only you may do goes by it: /workspace set, your documents, Google.")
     print()
     print("  A username works too, but only while ADMIN_LEGACY_NAME_MATCH=true —")
     print("  and then anyone who takes your username takes your admin rights.")

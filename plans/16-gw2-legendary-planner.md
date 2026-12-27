@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [decisions](DECISIONS.md) · builds on [15. Guild Wars 2](15-guild-wars-2.md)
 
-_Planned 12 December 2026._
+_Planned 12 December 2026. L1–L5 were built on the 12th and 13th, and question 1 was settled: the script reads the wiki's article pages, which its robots.txt allows. What follows is as it was planned._
 
 **How it was made.** One session, kept lean at the owner's request: the GW2 code on master (`28e2fb0`) read by hand, ArenaNet's public API probed without a key, and the GW2 Wiki's own API asked one question. **A second pass the same day**, at the owner's request: four researchers looked at where Mystic Forge recipes can come from and on what terms, how each legendary is made today, the API's account shapes, and the trackers that exist; the findings that change the design were checked against the public API by hand (§ Second pass). Nothing here has run with a key, and the second pass found that none is needed before building (§ L0).
 

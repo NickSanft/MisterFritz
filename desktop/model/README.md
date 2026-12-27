@@ -228,8 +228,8 @@ it: `--check`, below, does.
   validator refuses, in its own words. A name that isn't one of his
   humanoid bones is refused before building.
 - `run.py`'s own: `--blender EXE`, `--addon-dir DIR`, and `--script NAME`
-  for another build script. Its `SCRIPTS` lists them; later slices add
-  theirs. The rest of this folder's Python is library code.
+  for another script. Its `SCRIPTS` lists them: `build_fritz.py` and
+  `review.py`. The rest of this folder's Python is library code.
 
 `run.py` exits with Blender's exit code: 0 for a good build, 1 when the build
 raised. It exits 2 when Blender or the add-on isn't where it looks.
