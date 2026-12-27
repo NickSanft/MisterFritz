@@ -250,6 +250,9 @@ icon); Windows icon sizes (16, 20, 24, 32 and up). *Decision:* the icon change
 is question 1. Decision 34's "vector-only chrome" holds: the mark is SVG in
 the pages, and only Windows' icons are raster, as today.
 
+> **Built 2026-12-27**, with plan 28's F15, which says how. Question 1 was
+> answered yes.
+
 ### B. Tokens and the Fritz layer
 
 **S2 ✔ The accent reaches everything it should** (S, medium). An accent block

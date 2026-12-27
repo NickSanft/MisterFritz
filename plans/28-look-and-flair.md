@@ -372,6 +372,16 @@ size, so the script writes the file by hand to put 32 px first, and the tray
 picks a size for the screen's scale. That also cures the stretched tray icon.
 *Touches:* plan 24's question 1, still open.
 
+> **Built 2026-12-27** (`art/build.py`, `tray.rs`, `taskbar.rs`, `FMark.tsx`),
+> which answers plan 24's question 1. Where it differs from the text: the six
+> marks go round the ring from 64 px, as at 48 they were mush. While he is
+> hidden, 16 and 20 px show a plain ring, having none of their own to take the
+> tie out of. The microphone's stroke is white and cut out of the tile, with no
+> dark border. In the pages the tile is in Settings' title bar and the tour's
+> panel, and the disc, which follows the accent, in About and at the head of the
+> first run. The taskbar's button fills for his voice, his hearing and his
+> Google parts too, and with two at once shows the one further behind.
+
 **F16 ◐ One place for all motion in Settings** (S). Before the pretty parts, the
 rule and its test: nothing moves at rest, except key capture and loading, by
 name; changes take at most 300 ms; three ceremonies (opening, changing colours,
@@ -444,6 +454,10 @@ swapped every 3.7 days. Everybody's bot is their own, so this is a button in
 Settings with a preview. It keeps the old banner to put back, never replaces one
 you put there yourself, and changes nothing at start.
 
+> **The avatar built 2026-12-27** (`discord_art/avatar.png`, 1,024 px, 210 KB),
+> with the crossbar at full strength and the moon on top, which a test holds it
+> to. The README says where it is put up. The banner is still to come.
+
 **F24 ◐ His own seals in place of stock emoji** (M). A dark disc with a violet
 rim and one of his sigils: a tome while he consults the library, a bell on
 reminders, a tick or cross on results. Discord lets a bot keep 2,000 of its own,
@@ -460,6 +474,17 @@ marks wash out on Discord's light theme.
   line (`discord_turns.py:153`), so that check must know both forms. And
   anything he reads back must turn `<:name:id>` into its name before the model
   sees it.
+
+> **Built 2026-12-27** (`discord_seals.py`, `discord_art/`), 24 of them. Where it
+> differs from the text: the reminder itself has no bell, as a phone's
+> notification would begin with ":bell:"; the line it leaves behind has one when
+> it is put off, and a tick when it is done. In a direct message a phone may say
+> ":fritz: Mister Fritz is thinking" of a question just asked there, which is
+> left at that. The old drawing of a redrawn one stays for good: 2,000 is far
+> off, and old messages point at it. A third trap turned up. A seal that was
+> deleted in Discord's portal while he runs stands by its name in a text, but on
+> a button it has Discord refuse the whole message: that would have been every
+> answer of his. So such a message is sent once more, with stock emoji.
 
 **F25 ◐ A status that knows the moon** (S). "At your service", and on their
 nights a line for the full moon, the solstices and the equinoxes. Nothing that
@@ -683,6 +708,12 @@ picture folder must be added there, new modules must be flat files, the fonts
 and their licences go with them, and the licence notice for his face goes beside
 anything drawn from it. All of this belongs in the first art commit, with a
 test, or it works here and not from the installer.
+
+> **Built 2026-12-27** (`art/`, `tests/test_art.py`). It draws all of it in about
+> four seconds, half a megabyte in the repository. 71 of the 72 sigils can be
+> read: `eq` has knobs in the page's own colour. The marks no sigil had, fifteen,
+> are in `art/design/marks.json`. The folder his code reads is `discord_art/`,
+> and it goes with the installer.
 
 **F39 ◐ Him, drawn from his own model** (M). A script poses `fritz.vrm` and
 draws him as gold line on black in about a second, with no Blender. It suits
