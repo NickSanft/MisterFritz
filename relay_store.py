@@ -219,6 +219,16 @@ def _init_db() -> None:
                     PRIMARY KEY (user_id, blocked_id)
                 )
             """)
+            # Each answer to a relayed DM that was dealt with, by its own
+            # message id: he looks for those written while he was away as he
+            # comes back (to_look_in), and none may be carried twice. Without
+            # a relay where that wasn't found.
+            conn.execute("""
+                CREATE TABLE IF NOT EXISTS relay_answers (
+                    message_id  INTEGER PRIMARY KEY,
+                    relay_id    TEXT
+                )
+            """)
             conn.execute(
                 "CREATE INDEX IF NOT EXISTS idx_relay_optouts_blocked "
                 "ON relay_optouts(blocked_id)")
@@ -238,11 +248,15 @@ def _init_db() -> None:
             #     account the alt they wrote to belongs to.
             #   relay_messages.forgotten — 0, or FORGOTTEN_SCRUBBED /
             #     FORGOTTEN_ANCHOR on rows forget_relay may not delete yet.
+            #   relay_messages.answers_kept — 1 on a row whose answers are all
+            #     in relay_answers. Of an older one, which were carried isn't
+            #     known, so none is looked for.
             for table, column, decl in (("relay_messages", "shown_as", "TEXT"),
                                         ("relay_optouts", "label", "TEXT"),
                                         ("relay_messages", "sender_account", "TEXT"),
                                         ("relay_messages", "recipient_account", "TEXT"),
-                                        ("relay_messages", "forgotten", "INTEGER NOT NULL DEFAULT 0")):
+                                        ("relay_messages", "forgotten", "INTEGER NOT NULL DEFAULT 0"),
+                                        ("relay_messages", "answers_kept", "INTEGER NOT NULL DEFAULT 0")):
                 existing = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
                 if column not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
@@ -545,8 +559,8 @@ def _gate(conn, sender_id: str, recipient_id: str, body: str,
 
 _INSERT_RESERVATION = """INSERT INTO relay_messages
     (id, sender_id, sender_account, recipient_id, recipient_account, origin_id, body, composed,
-     guild_id, status, created_at, expires_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"""
+     guild_id, status, created_at, expires_at, answers_kept)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)"""
 
 
 def denied_at_sight(sender_id: str, recipient_id: str, *, recipient_is_bot: bool,
@@ -832,6 +846,11 @@ def _mine(me: str, account: str) -> tuple[str, str, dict]:
             {"me": me, "account": account})
 
 
+# The answers to rows that are gone.
+_NOBODYS_ANSWERS = """DELETE FROM relay_answers
+                      WHERE relay_id IS NOT NULL AND relay_id NOT IN (SELECT id FROM relay_messages)"""
+
+
 def forget_relay(user_id: str) -> int:
     """Forget every relayed message this person sent OR received.
 
@@ -907,6 +926,7 @@ def forget_relay(user_id: str) -> int:
                    dm_channel_id = NULL, dm_message_id = NULL, error = NULL,
                    closed_at = COALESCE(closed_at, :now), forgotten = :scrubbed
                WHERE {theirs} AND created_at >= :window""", params)
+        conn.execute(_NOBODYS_ANSWERS)
     return visible
 
 
@@ -1027,6 +1047,10 @@ def purge_expired(retention_days: int | None = None) -> int:
             {"retention": retention_cutoff, "delivered": STATUS_DELIVERED,
              "now": _iso(now), "window": _iso(now - RATE_WINDOW),
              "scrubbed": FORGOTTEN_SCRUBBED, "anchor": FORGOTTEN_ANCHOR})
+        conn.execute(_NOBODYS_ANSWERS)
+        # Of a relay that wasn't found, by the time that is in Discord's ids.
+        conn.execute("DELETE FROM relay_answers WHERE relay_id IS NULL AND (message_id >> 22) + 1420070400000 < ?",
+                     (datetime.fromisoformat(retention_cutoff).timestamp() * 1000,))
     if cur.rowcount:
         logger.info("relay: purged %d message(s)", cur.rowcount)
     return cur.rowcount
@@ -1052,6 +1076,46 @@ def get_by_dm_message(dm_message_id: int) -> dict | None:
             "SELECT * FROM relay_messages WHERE dm_message_id = ? AND forgotten != ?",
             (int(dm_message_id), FORGOTTEN_SCRUBBED)).fetchone()
     return dict(row) if row else None
+
+
+def first_to_answer(message_id: int, relay_id: str | None) -> bool:
+    """Whether the answer in Discord's message `message_id`, to relay
+    `relay_id` (None: it isn't found), has yet to be dealt with. It counts as
+    dealt with from now on: the message itself and the look for those he
+    missed can come at once."""
+    _init_db()
+    with _db() as conn:
+        return conn.execute("INSERT OR IGNORE INTO relay_answers (message_id, relay_id) VALUES (?, ?)",
+                            (int(message_id), relay_id)).rowcount == 1
+
+
+def not_answered(message_id: int) -> None:
+    """It wasn't dealt with after all."""
+    _init_db()
+    with _db() as conn:
+        conn.execute("DELETE FROM relay_answers WHERE message_id = ?", (int(message_id),))
+
+
+def to_look_in(back: timedelta, most: int) -> list[tuple[int, int]]:
+    """The DMs that may hold an answer nobody has seen to: the channel, and the
+    first message in it that could be answered. Those with a relay that could
+    be answered within the last `back`, the latest first, `most` at most."""
+    _init_db()
+    with _db() as conn:
+        return conn.execute(
+            """SELECT dm_channel_id, MIN(dm_message_id) FROM relay_messages
+               WHERE status = ? AND forgotten = 0 AND closed_at IS NULL AND answers_kept = 1
+                 AND dm_channel_id IS NOT NULL AND expires_at >= ?
+               GROUP BY dm_channel_id ORDER BY MAX(created_at) DESC LIMIT ?""",
+            (STATUS_DELIVERED, _iso(_now() - back), most)).fetchall()
+
+
+def look_for_none() -> None:
+    """With the relay off, a reply to an old relay is a word to Fritz, and he
+    answers it. So none to those there are is looked for once it is on again."""
+    _init_db()
+    with _db() as conn:
+        conn.execute("UPDATE relay_messages SET answers_kept = 0 WHERE answers_kept = 1")
 
 
 def get(relay_id: str) -> dict | None:

@@ -7,6 +7,7 @@ reaches the agent passes through it. A router that ate every DM would still
 "work" from the code's point of view, so the test that a plain DM still
 reaches ask_stuff is a release blocker, not a nicety.
 """
+import itertools
 import os
 import pathlib
 import sqlite3
@@ -28,12 +29,16 @@ from test_tell_command import RECIPIENT, RECIPIENT_SNOWFLAKE, SENDER, SENDER_SNO
 from test_tell_command import TellTestCase, _http_error, _member
 
 REPO = pathlib.Path(__file__).resolve().parent.parent
+# Each message has its own, as Discord has it: later ones than any relay's
+# (test_tell_command's _SENT_IDS).
+_message_ids = itertools.count(950_000_000_000_000_000)
 
 
 def _dm(content="hello", author_id=4242, *, reference=None,
         message_type=discord.MessageType.default):
     """A DM to Fritz, shaped like the Message on_message actually receives."""
     ctx = MagicMock()
+    ctx.id = next(_message_ids)
     ctx.author = MagicMock()
     ctx.author.id = author_id
     ctx.author.name = "bob"
@@ -256,6 +261,333 @@ class ReplyTestCase(TellTestCase):
         """The embed the original sender received."""
         self.dm_channel.send.assert_awaited_once()
         return self.dm_channel.send.await_args.kwargs["embed"]
+
+
+class TestRepliesHeMissed(ReplyTestCase):
+    """Written while his PC was off or asleep: Discord hands him none of them,
+    and each stood in the DM as if it had been carried."""
+
+    def setUp(self):
+        super().setUp()
+        self.there = []             # in the DM, the oldest first
+        self.looked = []
+        self.client.user.id = 999
+        self.client.get_partial_messageable = self.messageable
+
+    def messageable(self, channel_id, *, type):
+        self.assertIs(type, discord.ChannelType.private)
+
+        async def history(limit):
+            self.looked.append((channel_id, limit))
+            for ctx in self.there[::-1][:limit]:
+                yield ctx
+
+        return MagicMock(history=history)
+
+    def left(self, dm, text="sure, 8 works", ago=timedelta(minutes=5), **how):
+        """A reply that waits for him in the DM."""
+        ctx = self.reply_to(dm, text, **how)
+        ctx.created_at = datetime.now(timezone.utc) - ago
+        ctx.reply = AsyncMock()
+        self.there.append(ctx)
+        return ctx
+
+    def said(self, ctx) -> str:
+        ctx.channel.send.assert_not_awaited()
+        ctx.reply.assert_awaited_once()
+        self.assertIs(ctx.reply.await_args.kwargs["mention_author"], False)
+        self.assert_no_mentions(ctx.reply.await_args.kwargs["allowed_mentions"])
+        return ctx.reply.await_args.args[0]
+
+    def set_rows(self, **columns):
+        with sqlite3.connect(self.db) as conn:
+            for column, value in columns.items():
+                conn.execute(f"UPDATE relay_messages SET {column} = ?", (value,))
+
+    async def test_one_is_carried_and_its_writer_told(self):
+        dm = await self.relayed()
+        ctx = self.left(dm)
+        await relay_router.catch_up(self.client)
+        self.assertEqual(self.carried().description, "sure, 8 works")
+        self.assertEqual(self.carried().timestamp, ctx.created_at, "when it was written")
+        self.assertEqual(self.client.create_dm.await_args.args[0].id, SENDER_SNOWFLAKE)
+        self.assertEqual(self.said(ctx), relay_router.AWAY + "Carried back, in your words.")
+        [original, reply] = self.rows()
+        self.assertEqual((reply["origin_id"], reply["status"]), (original["id"], "delivered"))
+        self.assertEqual(self.looked, [(original["dm_channel_id"], 100)])
+
+    async def test_none_is_carried_twice(self):
+        """He logs in anew whenever the PC wakes."""
+        dm = await self.relayed()
+        ctx = self.left(dm)
+        await relay_router.catch_up(self.client)
+        await relay_router.catch_up(self.client)
+        self.dm_channel.send.assert_awaited_once()
+        ctx.reply.assert_awaited_once()
+        # Nor if it comes in as well: both can be at it at once.
+        self.assertIs(await self.route(ctx), True)
+        self.dm_channel.send.assert_awaited_once()
+        ctx.channel.send.assert_not_awaited()
+
+    async def test_one_dealt_with_as_it_came_in_is_let_be(self):
+        """Carried, or told that it wasn't: a gift, a lapsed one."""
+        dm = await self.relayed()
+        for text in ("sure, 8 works", ""):
+            ctx = self.left(dm, text)
+            await self.route(ctx)
+            ctx.channel.send.assert_awaited_once()
+        self.dm_channel.send.reset_mock()
+        await relay_router.catch_up(self.client)
+        self.dm_channel.send.assert_not_awaited()
+        for ctx in self.there:
+            ctx.reply.assert_not_awaited()
+
+    async def test_several_go_in_the_order_they_were_written(self):
+        dm = await self.relayed()
+        for text in ("yes", "no, sorry", "yes after all"):
+            self.left(dm, text)
+        await relay_router.catch_up(self.client)
+        self.assertEqual([call.kwargs["embed"].description for call in self.dm_channel.send.await_args_list],
+                         ["yes", "no, sorry", "yes after all"])
+
+    async def test_only_replies_to_a_relay_are_his_to_answer(self):
+        """Not what they said to him, nor to anything else, nor his own."""
+        dm = await self.relayed()
+        other = MagicMock(id=123)
+        for ctx in (self.left(dm, "hello?", message_type=discord.MessageType.default),
+                    self.left(other, "what did you mean?"), self.left(dm, "a reply of his", author_id=999),
+                    self.left(dm, "not theirs", author_id=4_000_000)):
+            await relay_router.catch_up(self.client)
+            ctx.reply.assert_not_awaited()
+        self.dm_channel.send.assert_not_awaited()
+
+    async def test_nothing_from_before_the_relay_is_looked_at(self):
+        dm = await self.relayed()
+        ctx = self.left(dm)
+        ctx.id = dm.id - 1
+        await relay_router.catch_up(self.client)
+        ctx.reply.assert_not_awaited()
+
+    async def test_written_in_time_it_is_carried_after_the_window(self):
+        dm = await self.relayed()
+        ctx = self.left(dm, ago=timedelta(hours=8))
+        self.set_rows(expires_at=(datetime.now(timezone.utc) - timedelta(hours=7)).isoformat())
+        await relay_router.catch_up(self.client)
+        self.assertIn("Carried back", self.said(ctx))
+
+    async def test_written_too_late_its_writer_is_told(self):
+        dm = await self.relayed()
+        ctx = self.left(dm, ago=timedelta(hours=6))
+        self.set_rows(expires_at=(datetime.now(timezone.utc) - timedelta(hours=7)).isoformat())
+        await relay_router.catch_up(self.client)
+        self.assertEqual(self.said(ctx), relay_router.AWAY + relay_router.LAPSED)
+        self.dm_channel.send.assert_not_awaited()
+
+    async def test_days_after_none_is_carried_and_its_writer_is_told(self):
+        dm = await self.relayed()
+        ctx = self.left(dm, ago=timedelta(hours=25))
+        self.set_rows(expires_at=(datetime.now(timezone.utc) - timedelta(hours=1)).isoformat())
+        await relay_router.catch_up(self.client)
+        self.assertEqual(self.said(ctx), relay_router.AWAY + relay_router.LAPSED)
+        self.dm_channel.send.assert_not_awaited()
+
+    async def test_too_late_for_one_that_can_be_answered_still(self):
+        """With a longer window than he carries one late: what they write now
+        would be carried, so they aren't told that it wouldn't."""
+        dm = await self.relayed()
+        self.set_rows(expires_at=(datetime.now(timezone.utc) + timedelta(days=2)).isoformat())
+        ctx = self.left(dm, ago=timedelta(hours=25))
+        await relay_router.catch_up(self.client)
+        self.assertEqual(self.said(ctx), relay_router.AWAY + relay_router.TOO_LATE)
+        self.dm_channel.send.assert_not_awaited()
+
+    async def test_neither_carried_nor_told_it_is_found_again(self):
+        """A PC that wakes logs in, and its network may go again."""
+        dm = await self.relayed()
+        ctx = self.left(dm)
+        self.client.create_dm.side_effect = ctx.reply.side_effect = OSError("the network is gone")
+        with self.assertLogs(relay_router.logger, "WARNING"):
+            await relay_router.catch_up(self.client)
+        self.dm_channel.send.assert_not_awaited()
+        self.client.create_dm.side_effect = ctx.reply.side_effect = None
+        ctx.reply.reset_mock()
+        await relay_router.catch_up(self.client)
+        self.assertIn("Carried back", self.said(ctx))
+
+    async def test_carried_or_told_it_is_not(self):
+        dm = await self.relayed()
+        carried, refused = self.left(dm), self.left(dm, "")
+        carried.reply.side_effect = OSError("the network is gone")
+        with self.assertLogs(relay_router.logger, "WARNING"):
+            await relay_router.catch_up(self.client)
+        await relay_router.catch_up(self.client)
+        self.dm_channel.send.assert_awaited_once()
+        self.assertEqual(self.said(refused), relay_router.AWAY + relay_router.NO_WORDS)
+
+    async def test_nor_one_he_answered_without_finding_its_relay(self):
+        """It came before the relay's row was written, and he said that
+        nothing they send is carried; or the store was locked, and he took it
+        for a word to himself."""
+        dm = await self.relayed()
+        early, locked = self.left(dm), self.left(dm)
+        with patch.object(relay_store, "get_by_dm_message", return_value=None), \
+                patch.object(relay_router.relay_format, "relay_kind", return_value="relay"):
+            self.assertIs(await self.route(early), True)
+        self.assertEqual(early.channel.send.await_args.args[0], relay_router.LAPSED)
+        with patch.object(relay_store, "get_by_dm_message", side_effect=sqlite3.OperationalError("locked")), \
+                self.assertLogs(relay_router.logger, "ERROR"):
+            self.assertIs(await self.route(locked), False)
+        await relay_router.catch_up(self.client)
+        self.dm_channel.send.assert_not_awaited()
+        for ctx in self.there:
+            ctx.reply.assert_not_awaited()
+
+    async def test_a_key_in_one_is_refused_as_ever(self):
+        dm = await self.relayed()
+        ctx = self.left(dm, "ABCDEF01-2345-6789-ABCD-EF0123456789ABCDEF01-2345-6789-ABCD-EF0123456789")
+        await relay_router.catch_up(self.client)
+        self.assertIn(fritz_utils.PASTED_KEY_REPLY[:40], self.said(ctx))
+        self.dm_channel.send.assert_not_awaited()
+
+    async def test_of_a_relay_from_before_it_isnt_known_which_were_carried(self):
+        dm = await self.relayed()
+        self.set_rows(answers_kept=0)
+        ctx = self.left(dm)
+        await relay_router.catch_up(self.client)
+        self.assertEqual(self.looked, [])
+        # Nor where another, in the same DM, has him look there.
+        self.set_rows(answers_kept=1)
+        with patch.object(relay_store, "get_by_dm_message",
+                          lambda message_id: dict(self.rows()[0], answers_kept=0)):
+            await relay_router.catch_up(self.client)
+        self.assertEqual(len(self.looked), 1)
+        ctx.reply.assert_not_awaited()
+
+    async def test_with_the_relay_off_none_is_looked_for_then_or_later(self):
+        """He answers such a reply himself then, as one to him."""
+        dm = await self.relayed()
+        ctx = self.left(dm)
+        with patch.object(fritz_utils, "RELAY_ENABLED", False):
+            await relay_router.catch_up(self.client)
+        await relay_router.catch_up(self.client)
+        self.assertEqual(self.looked, [])
+        ctx.reply.assert_not_awaited()
+
+    async def test_a_dm_he_cant_look_in_costs_the_others_nothing(self):
+        dm = await self.relayed()
+        ctx = self.left(dm)
+        [(channel, first)] = relay_store.to_look_in(relay_router.LOOK_BACK, 25)
+        there = self.messageable
+
+        def some_closed(channel_id, *, type):
+            if channel_id == 1:
+                raise _http_error(discord.Forbidden, 403, 50007)
+            return there(channel_id, type=type)
+
+        self.client.get_partial_messageable = some_closed
+        with patch.object(relay_store, "to_look_in", lambda *a: [(1, 1), (channel, first)]), \
+                self.assertLogs(relay_router.logger, "WARNING") as logged:
+            await relay_router.catch_up(self.client)
+        self.assertNotIn("8 works", "".join(logged.output))
+        self.assertIn("Carried back", self.said(ctx))
+
+    async def test_where_the_store_fails_he_comes_up_all_the_same(self):
+        with patch.object(relay_store, "to_look_in", side_effect=sqlite3.OperationalError("locked")), \
+                self.assertLogs(relay_router.logger, "ERROR"):
+            await relay_router.catch_up(self.client)
+
+    async def test_one_that_cant_be_noted_is_carried_as_it_comes_in(self):
+        dm = await self.relayed()
+        ctx = self.reply_to(dm)
+        with patch.object(relay_store, "first_to_answer", side_effect=sqlite3.OperationalError("locked")), \
+                self.assertLogs(relay_router.logger, "ERROR"):
+            await self.route(ctx)
+        self.dm_channel.send.assert_awaited_once()
+
+    async def test_which_dms_he_looks_in(self):
+        first = await self.relayed()
+        await self.relayed(self.interaction(user_id=SENDER_SNOWFLAKE + 7, name="dave"))
+        [(channel, since)] = relay_store.to_look_in(timedelta(days=7), 25)
+        self.assertEqual(since, first.id, "once each, from the first that can be answered")
+        for columns, looked in (({"expires_at": (datetime.now(timezone.utc) - timedelta(days=6)).isoformat()}, 1),
+                                ({"expires_at": (datetime.now(timezone.utc) - timedelta(days=8)).isoformat()}, 0)):
+            self.set_rows(**columns)
+            self.assertEqual(len(relay_store.to_look_in(timedelta(days=7), 25)), looked)
+        self.set_rows(expires_at=datetime.now(timezone.utc).isoformat())
+        for column, value in (("status", "refused"), ("closed_at", "2026-12-27"), ("forgotten", 2)):
+            with self.subTest(column):
+                with sqlite3.connect(self.db) as conn:
+                    kept = [(row["id"], row[column]) for row in self.rows()]
+                    conn.execute(f"UPDATE relay_messages SET {column} = ?", (value,))
+                self.assertEqual(relay_store.to_look_in(timedelta(days=7), 25), [])
+                with sqlite3.connect(self.db) as conn:
+                    conn.executemany(f"UPDATE relay_messages SET {column} = ? WHERE id = ?",
+                                     [(was, relay_id) for relay_id, was in kept])
+        self.assertEqual(relay_store.to_look_in(timedelta(days=7), 0), [])
+        self.assertEqual(len(relay_store.to_look_in(timedelta(days=7), 1)), 1)
+
+    async def test_what_is_noted_of_an_answer_goes_with_the_relay(self):
+        def noted():
+            with sqlite3.connect(self.db) as conn:
+                return conn.execute("SELECT * FROM relay_answers").fetchall()
+
+        dm = await self.relayed()
+        ctx = self.reply_to(dm)
+        await self.route(ctx)
+        [original, _] = self.rows()
+        self.assertEqual(noted(), [(ctx.id, original["id"])], "no words, nor whose they are")
+        relay_store.purge_expired()
+        self.assertEqual(len(noted()), 1)
+        self.set_rows(created_at="2020-01-01T00:00:00+00:00", expires_at="2020-01-02T00:00:00+00:00")
+        relay_store.forget_relay(RECIPIENT)
+        self.assertEqual(noted(), [])
+        dm = await self.relayed()
+        await self.route(self.reply_to(dm))
+        self.assertEqual(len(noted()), 1)
+        self.set_rows(created_at="2020-01-01T00:00:00+00:00", expires_at="2020-01-02T00:00:00+00:00")
+        relay_store.purge_expired()
+        self.assertEqual(noted(), [])
+
+    async def test_and_without_one_once_it_is_as_old_as_a_relay_may_get(self):
+        now = datetime.now(timezone.utc)
+        old, young = (discord.utils.time_snowflake(now - timedelta(days=days)) for days in (31, 29))
+        with patch.object(fritz_utils, "RELAY_RETENTION_DAYS", 30):
+            for message in (old, young):
+                self.assertTrue(relay_store.first_to_answer(message, None))
+            relay_store.purge_expired()
+        self.assertTrue(relay_store.first_to_answer(old, None))
+        self.assertFalse(relay_store.first_to_answer(young, None))
+
+    async def test_with_discords_own_client(self):
+        """The messages as Discord writes them, through discord.py's own."""
+        dm = await self.relayed()
+        client = discord.Client(intents=discord.Intents.none())
+        client._connection.user = MagicMock(id=999)
+        now = discord.utils.time_snowflake(datetime.now(timezone.utc) - timedelta(minutes=3))
+        author = {"id": str(RECIPIENT_SNOWFLAKE), "username": "bob", "discriminator": "0", "avatar": None,
+                  "global_name": "Bob"}
+        common = {"channel_id": "5", "author": author, "timestamp": "2026-12-27T08:00:00+00:00", "edited_timestamp": None,
+                  "tts": False, "mention_everyone": False, "mentions": [], "mention_roles": [], "attachments": [],
+                  "embeds": [], "pinned": False, "flags": 0, "components": []}
+        [(channel, first)] = relay_store.to_look_in(relay_router.LOOK_BACK, 25)
+        there = [{**common, "id": str(now + 1), "type": 0, "content": "and you?"},
+                 {**common, "id": str(now), "type": 19, "content": "sure, 8 works",
+                  "message_reference": {"type": 0, "message_id": str(dm.id), "channel_id": "5"},
+                  "referenced_message": None}]
+        self.assertGreater(now, first, "or the look ends before it")
+        with patch.object(client.http, "logs_from", AsyncMock(return_value=there)) as asked, \
+                patch.object(client.http, "send_message", AsyncMock(return_value={**common, "id": "7", "type": 0,
+                                                                                  "content": ""})) as sent, \
+                patch.object(client, "create_dm", AsyncMock(return_value=self.dm_channel)):
+            await relay_router.catch_up(client)
+        asked.assert_awaited_once()
+        self.assertEqual(asked.await_args.args[:2], (channel, 100), "one request")
+        self.assertEqual(self.carried().description, "sure, 8 works")
+        self.assertEqual(self.carried().timestamp, discord.utils.snowflake_time(now))
+        answered = sent.await_args.kwargs["params"].payload
+        self.assertEqual(answered["content"], relay_router.AWAY + "Carried back, in your words.")
+        self.assertEqual(str(answered["message_reference"]["message_id"]), str(now))
+        self.assertFalse(answered["allowed_mentions"].get("replied_user"))
 
 
 class TestAReplyGoesBack(ReplyTestCase):

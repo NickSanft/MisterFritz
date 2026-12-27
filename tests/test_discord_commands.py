@@ -357,6 +357,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
             (main_discord, "_models_prewarmed", False),
             (main_discord, "_schedules_started", False),
             (main_discord, "_finding_his_voice", None),
+            (main_discord, "_catching_up", None),
             (speech, "_voice", None),           # so his voice is looked for
             (admin_panel, "_PANEL_THREAD", None),
         ):
@@ -378,6 +379,9 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
             patcher = patch.object(main_discord, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        missed = patch.object(main_discord.relay_router, "catch_up", AsyncMock())
+        self.caught_up = missed.start()
+        self.addCleanup(missed.stop)
         installed = patch.object(main_discord.relay_router, "ensure_installed", MagicMock())
         installed.start()
         self.addCleanup(installed.stop)
@@ -648,6 +652,25 @@ class TestOnReadyIsIdempotent(OnReadyCase):
     async def reconnect(self, times=2):
         for _ in range(times):
             await self.ready()
+
+    async def test_the_replies_he_missed_are_looked_for_after_each_login(self):
+        """A PC that slept logs in anew with the same process. One look at a
+        time, and nothing waits for it."""
+        may_end = asyncio.Event()
+
+        async def look(client):
+            await may_end.wait()
+
+        self.caught_up.side_effect = look
+        with self._loading_tts({"return_value": MagicMock()}):
+            await self.reconnect(times=2)
+            await asyncio.sleep(0)
+            self.caught_up.assert_called_once_with(self.client)
+            may_end.set()
+            await main_discord._catching_up
+            await self.reconnect(times=1)
+            await main_discord._catching_up
+        self.assertEqual(self.caught_up.call_count, 2)
 
     async def test_one_scheduler_however_many_reconnects(self):
         with self._loading_tts({"return_value": MagicMock()}):

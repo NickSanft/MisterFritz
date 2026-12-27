@@ -515,6 +515,7 @@ _schedules_started = False
 _models_prewarmed = False
 _warming = None         # the thread that loads the models
 _finding_his_voice = None       # the task that does
+_catching_up = None             # the task that carries the replies he missed
 
 
 def start_what_needs_no_discord() -> None:
@@ -553,7 +554,7 @@ async def _find_his_voice() -> None:
 
 @client.event
 async def on_ready():
-    global _schedules_started, _finding_his_voice
+    global _schedules_started, _finding_his_voice, _catching_up
     relay_router.ensure_installed(client)
     # The relay tool's way onto this loop (relay_service), whether or not it
     # is switched on: mister_fritz offers it only then.
@@ -594,6 +595,9 @@ async def on_ready():
     # Re-entrant by design, and it registers its hourly purge on whichever
     # scheduler it is handed — which is now always the surviving one.
     await relay_housekeeping(schedule_manager)
+    # After every login, as a PC that slept logs in anew. Waited for by nothing.
+    if _catching_up is None or _catching_up.done():
+        _catching_up = asyncio.create_task(relay_router.catch_up(client))
     if client.get_cog("FritzCommands") is None:
         await client.add_cog(FritzCommands(client, schedule_manager, _answer_command))
     if fritz_utils.GW2_ENABLED and client.get_cog("GW2Commands") is None:

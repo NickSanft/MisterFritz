@@ -36,6 +36,9 @@ Nothing here reads bare text, and nothing keeps session state: a button's
 custom_id carries the relay id, and every press is checked against the row
 that id names and the message it was pressed on.
 
+- A reply written while Fritz was away routes too, once he is back
+  (catch_up): Discord hands him no message he missed. Bare text he missed
+  stays unread, as ever.
 - A reply to anything that is not a relay: it falls through to the agent
   exactly as before. A reply to a relay that is no longer live — expired,
   closed, or with no row left at all because someone forgot it or the purge
@@ -47,7 +50,7 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from functools import partial
 
 import discord
@@ -65,6 +68,9 @@ logger = logging.getLogger(__name__)
 # Said to the person who just replied, never to the other party.
 LAPSED = ("That exchange has lapsed, so I have not carried this anywhere. "
           "Anything you send now stays between us.")
+# Of one found later, where the exchange is open still.
+TOO_LATE = ("That was too long ago for me to carry it now, so I have carried nothing. "
+            "Reply to their message again if it still holds.")
 NO_WORDS = ("There were no words in that to carry, so I have carried nothing. "
             "I relay words, not parcels.")
 UNREACHABLE = ("I have no way to reach whoever sent that. "
@@ -95,6 +101,16 @@ BLOCK_GONE = ("I carried that message, but I no longer hold who sent it, so I ca
               "block them from it. /relay block takes their user ID or a mention, and "
               "/relay block-everyone refuses everyone.")
 SELF_BLOCK = "You cannot block yourself, however tempting."
+# Before whatever is said to a reply he found as he came back.
+AWAY = "I was away when you wrote this. "
+
+# How far back he looks for those, and how late he still carries one: "eight
+# works", days after, may be the wrong eight.
+LOOK_BACK = timedelta(days=7)
+CARRIED_LATE = timedelta(days=1)
+# In how many DMs, and through how many of the last messages of each, which is
+# one request.
+LOOKED_IN, LOOKED_THROUGH = 25, 100
 
 
 async def try_route_reply(client, ctx) -> bool:
@@ -125,6 +141,7 @@ async def try_route_reply(client, ctx) -> bool:
         # The agent still gets the message: a store outage must not swallow a
         # DM, and this person is not owed a relay they may not have intended.
         logger.error("relay lookup failed for message %s: %s", reference.message_id, e)
+        await _first(ctx, None)         # answered as a word to him: never carried later
         return False
     if row is None:
         # No row — but it may still have been a relay: forgotten by either
@@ -133,6 +150,9 @@ async def try_route_reply(client, ctx) -> bool:
         # an answer meant for someone else. Anything else is the agent's.
         kind = relay_format.relay_kind(getattr(reference, "resolved", None),
                                        getattr(client, "user", None))
+        if kind == "relay":
+            # Or its row isn't written yet, and would be found later.
+            await _first(ctx, None)
         if kind in ("relay", "receipt") and await _refused_key(ctx.content, partial(_say, ctx)):
             return True
         if kind == "relay":
@@ -154,9 +174,83 @@ async def try_route_reply(client, ctx) -> bool:
                        row["id"], replier)
         return False
 
-    await _answer_relay(client, row, ctx.author, (ctx.content or "").strip(),
-                        partial(_say, ctx), attachments=ctx.attachments)
+    if await _first(ctx, row["id"]):
+        await _answer_relay(client, row, ctx.author, (ctx.content or "").strip(),
+                            partial(_say, ctx), attachments=ctx.attachments)
     return True
+
+
+async def _first(ctx, relay_id: str | None) -> bool:
+    """Whether nobody has seen to this reply yet (relay_store.first_to_answer)."""
+    try:
+        return await run_blocking(relay_store.first_to_answer, ctx.id, relay_id)
+    except Exception as e:
+        # Carried all the same, or its writer told that it wasn't.
+        logger.error("relay: a reply to %s could not be noted: %s", relay_id, e)
+        return True
+
+
+async def catch_up(client) -> None:
+    """Carry the replies written while Fritz was away, or tell whoever wrote
+    one that it wasn't carried. They saw it standing in the DM, and took it for
+    delivered; the sender heard nothing.
+
+    main_discord runs it after every login. Each reply is dealt with once,
+    here or as it comes in (_first)."""
+    try:
+        if not fritz_utils.RELAY_ENABLED:
+            await run_blocking(relay_store.look_for_none)
+            return
+        look_in = await run_blocking(relay_store.to_look_in, LOOK_BACK, LOOKED_IN)
+    except Exception as e:
+        logger.error("relay: could not look for replies he missed: %s", e)
+        return
+    for channel_id, first in look_in:
+        try:
+            for ctx in await _replies_in(client, channel_id, first):
+                await _answer_missed(client, ctx)
+        except Exception as e:
+            # Their DM is closed to him, or Discord is having difficulties.
+            logger.warning("relay: could not look through a DM for replies he missed: %s", type(e).__name__)
+
+
+async def _replies_in(client, channel_id: int, first: int) -> list:
+    """The replies in a DM since message `first`, the oldest first."""
+    channel = client.get_partial_messageable(channel_id, type=discord.ChannelType.private)
+    found = []
+    async for ctx in channel.history(limit=LOOKED_THROUGH):
+        if ctx.id <= first:
+            break
+        if ctx.type is discord.MessageType.reply and ctx.reference is not None and ctx.reference.message_id:
+            found.append(ctx)
+    return found[::-1]
+
+
+async def _answer_missed(client, ctx) -> None:
+    """Deal with a reply found by catch_up, if it is one to a relay and nobody
+    has. Where it was neither carried nor its writer told, as when the network
+    went again, it is found once more after the next login."""
+    row = await run_blocking(relay_store.get_by_dm_message, ctx.reference.message_id)
+    if (row is None or not row["answers_kept"]
+            or not delivered_to(row, canonical_user_id("discord", ctx.author.id))
+            or not await _first(ctx, row["id"])):
+        return
+    METRICS.increment("relay.replies_found_later")
+    told = False
+
+    async def say(text: str) -> None:
+        """_say, to a message of a while ago: beneath it, and why only now."""
+        nonlocal told
+        try:
+            await ctx.reply(AWAY + text, mention_author=False, allowed_mentions=discord.AllowedMentions.none())
+            told = True
+        except Exception as e:
+            logger.warning("could not answer a relay reply he had missed: %s", type(e).__name__)
+
+    carried = await _answer_relay(client, row, ctx.author, (ctx.content or "").strip(), say,
+                                  attachments=ctx.attachments, written=ctx.created_at)
+    if not carried and not told:
+        await run_blocking(relay_store.not_answered, ctx.id)
 
 
 async def _refused_key(body, say) -> bool:
@@ -173,9 +267,10 @@ async def _refused_key(body, say) -> bool:
 
 
 async def _answer_relay(client, row: dict, replier, body: str, say, *,
-                        attachments=()) -> None:
-    """Carry `body` back along `row`, or say why not. `replier` has already
-    been checked as the row's recipient.
+                        attachments=(), written: datetime | None = None) -> bool:
+    """Carry `body` back along `row`, or say why not; whether it was carried.
+    `replier` has already been checked as the row's recipient. `written` is
+    when, of one that was found later: it is judged by that, and carries it.
 
     Shared by a native reply and the [Reply] form, so the two can never
     disagree about what is still open, what counts as words, or where an
@@ -184,22 +279,23 @@ async def _answer_relay(client, row: dict, replier, body: str, say, *,
     # First, whatever else: a key is never carried, and whoever pasted one
     # is told to replace it even when the exchange has lapsed.
     if await _refused_key(body, say):
-        return
-    if not _is_open(row):
+        return False
+    too_late = written is not None and datetime.now(timezone.utc) - written > CARRIED_LATE
+    if too_late or not _is_open(row, written):
         # Deliberately NOT falling through. The reply would otherwise become a
         # Fritz conversation turn containing a message meant for someone else.
-        await say(LAPSED)
-        return
+        await say(TOO_LATE if too_late and _is_open(row) else LAPSED)
+        return False
     if not body:
         await say(NO_WORDS)
-        return
+        return False
     target = _reply_target(row)
     if target is None:
         logger.warning("relay %s has no Discord account to reply to (%r)",
                        row["id"], row.get("sender_account") or row["sender_id"])
         await say(UNREACHABLE)
-        return
-    await _carry_back(client, replier, row, target, body, say, attachments=attachments)
+        return False
+    return await _carry_back(client, replier, row, target, body, say, attachments=attachments, written=written)
 
 
 def delivered_to(row: dict, me: str) -> bool:
@@ -217,8 +313,9 @@ def delivered_to(row: dict, me: str) -> bool:
             or (row.get("recipient_account") is not None and row["recipient_account"] == me))
 
 
-def _is_open(row: dict) -> bool:
-    """A relay can be answered while it is delivered, unclosed and unexpired."""
+def _is_open(row: dict, at: datetime | None = None) -> bool:
+    """A relay can be answered while it is delivered, unclosed and unexpired:
+    now, or `at` the time an answer was written."""
     if row["status"] != relay_store.STATUS_DELIVERED or row["closed_at"]:
         return False
     try:
@@ -229,7 +326,7 @@ def _is_open(row: dict) -> bool:
             # raising: an exception here escapes into on_message, which has no
             # handler around the hook, and the DM would vanish entirely.
             expires = expires.replace(tzinfo=timezone.utc)
-        return datetime.now(timezone.utc) <= expires
+        return (at or datetime.now(timezone.utc)) <= expires
     except (TypeError, ValueError):     # pragma: no cover - a hand-edited row
         return False
 
@@ -260,8 +357,9 @@ async def _say(ctx, text: str) -> None:
 
 
 async def _carry_back(client, author, row: dict, target: str, body: str, say, *,
-                      attachments=()) -> None:
-    """Take the reply through the gate and deliver it, or say why not.
+                      attachments=(), written: datetime | None = None) -> bool:
+    """Take the reply through the gate and deliver it, or say why not; whether
+    it was delivered.
 
     `author` is whoever wrote it — ctx.author for a native reply, the
     presser for the form — and is who the carried embed names.
@@ -279,7 +377,7 @@ async def _carry_back(client, author, row: dict, target: str, body: str, say, *,
     except Exception as e:
         logger.error("relay reply could not be reserved: %s", e)
         await say("I could not arrange that. " + relay_format.NOTHING_SENT)
-        return
+        return False
 
     if not outcome.ok:
         METRICS.increment(f"relay.denied.{outcome.reason}")
@@ -288,12 +386,12 @@ async def _carry_back(client, author, row: dict, target: str, body: str, say, *,
             audit_log("relay_refused", **relay_format.refusal_audit(
                 replier, target, outcome.relay_id, guild_id, body))
             await _refuse(say, outcome.relay_id, deadline)
-            return
+            return False
         audit_log("relay_denied", sender=replier, recipient=target, guild_id=guild_id,
                   reason=outcome.reason, chars=len(body),
                   body_digest=relay_format.audit_digest(body))
         await say(outcome.message)
-        return
+        return False
 
     shown_as = relay_format.author_line(author)
     carried = "" if not attachments else (
@@ -303,6 +401,8 @@ async def _carry_back(client, author, row: dict, target: str, body: str, say, *,
         body, shown_as=shown_as, icon_url=author.display_avatar.url,
         footer=(relay_format.FOOTER_REPLY + " for you." + carried
                 + "\nReply to this to answer; /relay block to stop."))
+    if written is not None:
+        embed.timestamp = written           # Discord shows it beside the footer
     audit = relay_format.refusal_audit(replier, target, outcome.id, guild_id, body)
 
     try:
@@ -320,37 +420,37 @@ async def _carry_back(client, author, row: dict, target: str, body: str, say, *,
                     outcome.id, e.status, e.code)
         audit_log("relay_refused", **audit)
         await _refuse(say, outcome.id, deadline)
-        return
+        return False
     except discord.NotFound as e:
         await _failed(say, outcome.id, audit, e,
                       "Discord could not find that account. " + relay_format.NOTHING_SENT)
-        return
+        return False
     except discord.RateLimited as e:
         await _failed(say, outcome.id, audit, e,
                       f"Discord has asked me to wait {e.retry_after:.0f} seconds before "
                       f"sending more. {relay_format.NOTHING_SENT} Do try again shortly.")
-        return
+        return False
     except discord.DiscordServerError as e:
         await _failed(say, outcome.id, audit, e,
                       f"Discord is having difficulties of its own. "
                       f"{relay_format.NOTHING_SENT} Do try again shortly.")
-        return
+        return False
     except discord.HTTPException as e:
         if e.status == 400:
             # The content itself. The sender's doing, so the sender's charge.
             await _failed(say, outcome.id, audit, e,
                           f"Discord declined that message as written. {relay_format.NOTHING_SENT}",
                           mark=relay_store.mark_rejected)
-            return
+            return False
         note = (f"Discord is rate-limiting me. {relay_format.NOTHING_SENT} Try again in a minute."
                 if e.status == 429 else
                 f"Discord would not take that message. {relay_format.NOTHING_SENT}")
         await _failed(say, outcome.id, audit, e, note)
-        return
+        return False
     except Exception as e:
         await _failed(say, outcome.id, audit, e,
                       f"Something went wrong on my side. {relay_format.NOTHING_SENT}")
-        return
+        return False
 
     recorded = True
     try:
@@ -371,6 +471,7 @@ async def _carry_back(client, author, row: dict, target: str, body: str, say, *,
         confirmation += (" I failed to note it down, however, so a further reply "
                          "may not find its way.")
     await say(confirmation)
+    return True
 
 
 async def _refuse(say, relay_id: str, deadline: float) -> None:
