@@ -17,6 +17,8 @@ from __future__ import annotations
 import asyncio
 import base64
 import functools
+import contextlib
+import itertools
 import json
 import logging
 import os
@@ -24,9 +26,10 @@ import re
 import secrets
 import threading
 import time
+import unicodedata
 from pathlib import Path
 from typing import Optional
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 import queue
 import uvicorn
@@ -72,6 +75,7 @@ from fritz_utils import (
     CHAT_IMAGE_UPLOAD_MAX_BYTES,
     CHAT_PASSWORD,
     DOC_FOLDER,
+    DOC_MAX_FILE_MB,
     MessageSource,
     __version__,
     canonical_user_id,
@@ -525,6 +529,31 @@ async def schedules_list(request: Request) -> HTMLResponse:
     return templates.TemplateResponse(request, "schedules.html", {"schedules": schedules, "unread": unread})
 
 
+# How he stands with each document (document_engine.how_it_stands), as the
+# page says it.
+_STANDS = {
+    "read": "Read",
+    "no text": "Nothing in it he can read: a scan, a picture or an empty file",
+    "too large": f"Not read: it is larger than {DOC_MAX_FILE_MB} MB (DOC_MAX_FILE_MB)",
+    "kind": "Not read: not a kind he reads",
+    "failed": "Couldn't be read: damaged, locked with a password or open in another program",
+    "owed": "Couldn't be read yet, and he tries again: open in another program, locked with a password, damaged, or Ollama is away",
+    "waiting": "Not read yet: he is at it, or it waits for its turn",
+    "new": "Not read yet: he does once somebody next asks him about the documents",
+}
+
+
+def _how_each_stands(paths: list[str]) -> dict[str, str]:
+    """By path, in _STANDS' words."""
+    try:
+        import document_engine
+        stands = document_engine.how_it_stands(paths)
+        return {path: _STANDS[stands[path]] for path in paths}
+    except Exception as e:
+        logger.warning("How he stands with the documents can't be told: %s", e)
+        return {path: "Can't be told: his log says why" for path in paths}
+
+
 async def documents_list(request: Request) -> HTMLResponse:
     docs = []
     try:
@@ -535,6 +564,7 @@ async def documents_list(request: Request) -> HTMLResponse:
                 path = Path(root) / f
                 stat = path.stat()
                 docs.append({
+                    "path": os.path.join(root, f),          # as document_engine names it
                     "name": str(path.relative_to(DOC_FOLDER)),
                     "size_bytes": stat.st_size,
                     "mtime": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stat.st_mtime)),
@@ -542,9 +572,18 @@ async def documents_list(request: Request) -> HTMLResponse:
     except (FileNotFoundError, NotADirectoryError):
         docs = []
     docs.sort(key=lambda d: d["mtime"], reverse=True)
+    stands = await asyncio.get_running_loop().run_in_executor(None, _how_each_stands, [d["path"] for d in docs])
+    # A name is said only of a document that is there: the address is
+    # whatever was typed.
+    names = {d["name"] for d in docs}
+    added, beside = (name if name in names else None for name in map(request.query_params.get, ("added", "beside")))
     return templates.TemplateResponse(request, "documents.html", {
         "doc_folder": DOC_FOLDER,
-        "docs": docs,
+        "shared": fritz_utils.DOCUMENTS_SHARED,
+        "docs": [{**d, "stands": stands[d["path"]]} for d in docs],
+        "refused": _REFUSED_UPLOADS.get(request.query_params.get("refused", "")),
+        "added": added,
+        "beside": beside,
     })
 
 
@@ -1351,14 +1390,73 @@ async def chat_forget(request: Request) -> Response:
 
 # ── Phase web-chat-4: file uploads ───────────────────────────────────────────
 
+# What no file may be called on Windows, whatever comes after its first dot.
+_RESERVED_NAMES = re.compile(r"(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]) *(\.|$)", re.IGNORECASE)
+
+
+def _unseen(c: str) -> bool:
+    """A control character, a line's end or a mark that turns the text round.
+    Not the joiners a word in Persian or Hindi has in it."""
+    return c not in "\u200c\u200d" and (unicodedata.category(c)[0] == "C" or unicodedata.category(c) in ("Zl", "Zp"))
+
+
 def _safe_filename(name: str) -> str:
-    """Strip path separators and exotic punctuation from an uploaded filename.
-    Keeps the extension; replaces unsafe characters with underscores."""
-    base = os.path.basename(name or "upload")
+    """The name a document sent to the panel is kept under: its own, in
+    whatever script, with "_" for what a name can't have in it: a path's
+    parts, what Windows refuses, and characters nobody sees. Every letter
+    outside ASCII was one, and two names in Cyrillic or Chinese became the
+    same."""
+    base = unicodedata.normalize("NFC", re.split(r"[/\\]", name or "")[-1])
+    base = "".join("_" if c in '<>:"|?*' or _unseen(c) else c for c in base)
     stem, dot, ext = base.rpartition(".")
-    safe_stem = re.sub(r"[^a-zA-Z0-9._-]", "_", stem if stem else base)[:80]
-    safe_ext = re.sub(r"[^a-zA-Z0-9]", "", ext)[:8] if dot else ""
-    return f"{safe_stem}.{safe_ext}" if safe_ext else safe_stem
+    # Neither begins nor ends in what one system hides, or another drops. And
+    # Linux counts its length in bytes.
+    stem = (stem if dot else base).strip(" .")[:80].encode()[:200].decode(errors="ignore").rstrip(" .") or "document"
+    if _RESERVED_NAMES.match(stem) or stem.startswith("~$"):        # "~$": Office's own note (_is_document)
+        stem = f"_{stem}"
+    ext = re.sub(r"[^a-zA-Z0-9]", "", ext)[:8] if dot else ""
+    return f"{stem}.{ext}" if ext else stem
+
+
+def _called(folder: str, name: str) -> str:
+    """`name` as it stands in `folder`: on Windows "Notes.md" is "notes.md"."""
+    there = os.listdir(folder)
+    return name if name in there else next((n for n in there if n.lower() == name.lower()), name)
+
+
+def _put_down(folder: str, name: str, raw: bytes, replace: bool) -> tuple[str, str | None]:
+    """Keep `raw` in `folder` as `name`, and say what it is called there, and
+    beside which: another document of that name stays, unless it is to be
+    replaced, and this one has a number after its own. All of it or nothing:
+    it is written under a name of its own first, one the folder's watcher
+    passes over, so a full disk costs nobody the document that was there."""
+    part = os.path.join(folder, f"~${secrets.token_hex(8)}.part")
+    try:
+        with open(part, "xb") as f:
+            f.write(raw)
+        if replace:
+            name = _called(folder, name)
+            os.replace(part, os.path.join(folder, name))
+            return name, None
+        stem, ext = os.path.splitext(name)
+        for number in itertools.count(1):
+            called = f"{stem} ({number}){ext}" if number > 1 else name
+            path = os.path.join(folder, called)
+            beside = _called(folder, name) if number > 1 else None
+            try:
+                if os.name == "nt":
+                    os.rename(part, path)       # refused where there is one
+                else:
+                    open(path, "xb").close()    # elsewhere that takes its place
+                    os.replace(part, path)
+                return called, beside
+            except FileExistsError:
+                with open(path, "rb") as f:
+                    if f.read(len(raw) + 1) == raw:
+                        return _called(folder, called), beside      # sent before
+    finally:
+        with contextlib.suppress(OSError):      # it has its own name by now
+            os.unlink(part)
 
 
 def _safe_stem(name: str) -> str:
@@ -1419,6 +1517,17 @@ def _size(most: int) -> str:
 # Why a picture isn't taken, as the page says it.
 _PICTURE_TOO_LARGE = f"That picture is too large: I take one of up to {_size(CHAT_IMAGE_UPLOAD_MAX_BYTES)}."
 _PICTURE_KINDS = f"That is no picture I can look at. I take {', '.join(sorted(CHAT_ALLOWED_IMAGE_FORMATS)[:-1])} and {max(CHAT_ALLOWED_IMAGE_FORMATS)}."
+
+# Why a document isn't, by what the page's address says of it.
+_REFUSED_UPLOADS = {
+    "none": "No file came with that.",
+    "kind": "That isn't a kind he reads. He takes Word (.docx), PDF, Excel (.xlsx), CSV and plain text (.txt, .md).",
+    "size": f"That is too large: the most he takes here is {_size(CHAT_DOC_UPLOAD_MAX_BYTES)}. "
+            f"Put into the folder itself, he reads one of up to {DOC_MAX_FILE_MB} MB.",
+    "name": "It couldn't be put in his folder: the disk is full, one of that name is open in another program, or the name is one "
+            "this PC won't have. His log says which. Nothing that was there is changed.",
+}
+
 
 async def chat_upload_image(request: Request) -> Response:
     """Accept a multipart-form image and save it to ./temp_images/, where it
@@ -1490,10 +1599,13 @@ async def upload_document_action(request: Request) -> Response:
     inject documents into the shared corpus. _BasicAuthMiddleware has already
     required ADMIN_PANEL_PASSWORD by the time this runs.
     """
+    def refused(why: str) -> Response:
+        return RedirectResponse(url=f"/documents?refused={why}", status_code=303)
+
     form = await request.form()
     upload = form.get("file")
-    if upload is None or not hasattr(upload, "read"):
-        return RedirectResponse(url="/documents", status_code=303)
+    if upload is None or not hasattr(upload, "read") or not upload.filename:
+        return refused("none")
 
     safe_name = _safe_filename(getattr(upload, "filename", "upload"))
     # Defer to document_engine's supported extensions list.
@@ -1505,13 +1617,13 @@ async def upload_document_action(request: Request) -> Response:
     if not dot or f".{ext.lower()}" not in SUPPORTED_EXTENSIONS:
         audit_log("admin_upload_document", admin=_admin(request),
                   result="bad_ext", filename=safe_name)
-        return RedirectResponse(url="/documents", status_code=303)
+        return refused("kind")
 
     raw = await upload.read()
     if len(raw) > CHAT_DOC_UPLOAD_MAX_BYTES:
         audit_log("admin_upload_document", admin=_admin(request),
                   result="rejected_size", bytes=len(raw), cap=CHAT_DOC_UPLOAD_MAX_BYTES)
-        return RedirectResponse(url="/documents", status_code=303)
+        return refused("size")
 
     os.makedirs(DOC_FOLDER, exist_ok=True)
     target = os.path.abspath(os.path.join(DOC_FOLDER, safe_name))
@@ -1520,14 +1632,20 @@ async def upload_document_action(request: Request) -> Response:
     if not (target == doc_root or target.startswith(doc_root + os.sep)):
         audit_log("admin_upload_document", admin=_admin(request),
                   result="path_escape", filename=safe_name)
-        return RedirectResponse(url="/documents", status_code=303)
+        return refused("name")
 
-    with open(target, "wb") as f:
-        f.write(raw)
+    try:
+        name, beside = _put_down(doc_root, safe_name, raw, replace=form.get("replace") == "on")
+    except OSError as e:
+        logger.warning("A document couldn't be kept as %s: %s", target, e)
+        audit_log("admin_upload_document", admin=_admin(request),
+                  result="not_kept", filename=safe_name, error=str(e))
+        return refused("name")
 
     audit_log("admin_upload_document", admin=_admin(request),
-              result="ok", path=target, bytes=len(raw))
-    return RedirectResponse(url="/documents", status_code=303)
+              result="ok", path=os.path.join(doc_root, name), bytes=len(raw))
+    said = {"added": name, "beside": beside} if beside else {"added": name}
+    return RedirectResponse(url=f"/documents?{urlencode(said)}", status_code=303)
 
 
 # ── App factory + server boot ───────────────────────────────────────────────

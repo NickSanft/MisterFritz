@@ -297,7 +297,7 @@ class TestAFolderOfAnySizeIsStored(unittest.TestCase):
         self.assertLess(document_engine.PIECES_AT_ONCE, most)
         self.assertEqual(self._keep(most + 200), most + 200)
         self.assertEqual(self.store._collection.count(), most + 200)
-        self.assertEqual(document_engine._load_index_manifest(), {self.path: self.SEEN},
+        self.assertEqual(document_engine._load_index_manifest(), {self.path: {**self.SEEN, "pieces": most + 200}},
                          "as it was before it was read: changed meanwhile, it is read again")
 
     def test_a_changed_one_takes_the_place_of_what_was_there(self):
@@ -714,7 +714,7 @@ class _RealFolder(unittest.TestCase):
         for name, stub in {
             "DOC_FOLDER": "./input", "INDEXED_FILES_PATH": str(self.tmp / "indexed_files.txt"),
             "CHROMA_DB_PATH": str(self.tmp / "store"), "embedder": lambda: Embedder(size=4),
-            "GLOBAL_VECTORSTORE": None, "_OBSERVER": None, "_WORKER_THREAD": None, "_OWED": {}, "_WATCHED": (None, None),
+            "GLOBAL_VECTORSTORE": None, "_OBSERVER": None, "_WORKER_THREAD": None, "_OWED": {}, "_GIVEN_UP": {}, "_WATCHED": (None, None),
             "SETTLES_IN": 0.2, "TRY_AGAIN_AFTER": 0.3,
         }.items():
             patcher = patch.object(document_engine, name, stub)
@@ -1043,8 +1043,83 @@ class TestHowOftenItIsTried(unittest.TestCase):
                 self.assertLogs("document_engine", "WARNING"):
             document_engine._ingest(MagicMock(), {self.path: {}, __file__: {}})
             self.assertEqual(set(document_engine._OWED), {self.path, __file__})
-            document_engine._ingest(MagicMock(), {self.path: {}})
+            document_engine._ingest(MagicMock(), {self.path: document_engine._get_file_signature(self.path)})
         self.assertEqual(set(document_engine._OWED), {__file__})
+        with patch.object(document_engine, "_load_index_manifest", return_value={}), \
+                patch.object(document_engine, "_is_document", return_value=True):
+            self.assertEqual(document_engine.how_it_stands([self.path]), {self.path: "failed"})
+
+
+class TestHowItStandsWithEach(_RealFolder):
+    """The panel listed every file in the folder as though he had it: a scan
+    without a word he can read, one too large, a kind he doesn't read."""
+
+    def stands(self):
+        return {os.path.basename(path): how for path, how in
+                document_engine.how_it_stands([self.named(name) for name in sorted(os.listdir(self.input))]).items()}
+
+    def test_from_the_folder_as_it_is_found_to_what_he_made_of_it(self):
+        self.write("tea.txt", "Earl Grey.")
+        self.write("scan.txt", "  \n ")
+        self.write("deck.pptx", "slides")
+        self.write("huge.csv", "a,b")
+        too_large = patch.object(document_engine, "DOC_MAX_FILE_MB", 1)
+        too_large.start()
+        self.addCleanup(too_large.stop)
+        (self.input / "huge.csv").write_bytes(b"x" * (1024 * 1024 + 1))
+        self.assertEqual(self.stands(), {"tea.txt": "new", "scan.txt": "new", "deck.pptx": "kind", "huge.csv": "too large"})
+        with self.assertLogs(document_engine.logger, "WARNING") as logs:
+            self.assertEqual(self.stored(), ["Earl Grey."])
+        self.assertTrue(any("Nothing in scan.txt can be read" in line for line in logs.output), logs.output)
+        self.assertEqual(self.stands(), {"tea.txt": "read", "scan.txt": "no text", "deck.pptx": "kind", "huge.csv": "too large"})
+        # Its words came: read. And one more is his to look at, by himself.
+        self.write("scan.txt", "Sugar, two.")
+        self.write("milk.txt", "None.")
+        self.assertIn(self.stands()["scan.txt"], ("waiting", "read"))
+        self.until(lambda: self.stands() == {"tea.txt": "read", "scan.txt": "read", "milk.txt": "read", "deck.pptx": "kind", "huge.csv": "too large"})
+
+    def test_one_he_couldnt_store_is_owed_and_then_given_up(self):
+        self.write("tea.txt", "Earl Grey.")
+        self.assertEqual(self.stored(), ["Earl Grey."])
+        self.away = True
+        self.write("milk.txt", "None.")
+        self.until(lambda: self.stands()["milk.txt"] == "owed")
+        document_engine.shutdown()
+        with patch.object(document_engine, "MOST_TRIES", 0):
+            document_engine._owe(self.named("milk.txt"))
+        self.assertEqual(self.stands(), {"tea.txt": "read", "milk.txt": "failed"})
+        self.write("milk.txt", "A little.")
+        self.assertEqual(self.stands()["milk.txt"], "new", "changed since")
+
+    def test_one_sent_to_the_panel_is_read_whole_and_so_is_the_next(self):
+        """It comes by a rename, and the watcher is told of no other name."""
+        import admin_panel
+        self.stored()
+        self.assertEqual(admin_panel._put_down(str(self.input), "tea.txt", b"Earl Grey.", False), ("tea.txt", None))
+        self.soon({self.named("tea.txt"): "Earl Grey."})
+        self.assertEqual(admin_panel._put_down(str(self.input), "tea.txt", b"Assam, now.", True), ("tea.txt", None))
+        self.soon({self.named("tea.txt"): "Assam, now."})
+        self.assertEqual(admin_panel._put_down(str(self.input), "tea.txt", b"Mint.", False), ("tea (2).txt", "tea.txt"))
+        self.soon({self.named("tea.txt"): "Assam, now.", self.named("tea (2).txt"): "Mint."})
+        self.assertEqual(sorted(os.listdir(self.input)), ["tea (2).txt", "tea.txt"])
+
+    def test_a_scan_from_before_that_was_written_down(self):
+        """It stood in the manifest as read like any other. Nothing is read
+        again for it."""
+        self.write("tea.txt", "Earl Grey.")
+        self.write("scan.txt", " ")
+        document_engine._opened()
+        document_engine.shutdown()
+        manifest = document_engine._load_index_manifest()
+        for as_read in manifest.values():
+            del as_read["pieces"]
+        document_engine._write_index_manifest(manifest)
+        self.assertEqual(self.stands(), {"tea.txt": "read", "scan.txt": "read"})
+        document_engine.GLOBAL_VECTORSTORE = None
+        with patch.object(document_engine, "_ingest") as ingest:
+            document_engine._opened()
+        ingest.assert_not_called()
+        self.assertEqual(self.stands(), {"tea.txt": "read", "scan.txt": "no text"})
 
 
 class TestTwoFirstSearchesAtOnce(_RealFolder):

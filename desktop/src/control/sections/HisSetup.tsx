@@ -131,7 +131,7 @@ export function HisData(props: {
         </>
       }
     >
-      <Row title="His documents" desc="What you put in this folder, he reads, and can find again when you ask." act="documents">
+      <Row title="His documents" desc="What you put in this folder, he reads, and can find again when you ask: Word, PDF, Excel, CSV and plain text (.docx, .pdf, .xlsx, .csv, .txt, .md)." act="documents">
         <Act class="btn btn-secondary" aria-label="Open his documents" onClick={() => props.openDocuments()}>
           Open
         </Act>

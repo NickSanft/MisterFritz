@@ -951,7 +951,7 @@ Auth is HTTP Basic; any username works, only the password matters. Pages:
 | `/users` | Every user with stored data and counts of memories / schedules / workspace |
 | `/users/<id>` | Per-user detail page — memories, schedules, conversation checkpoint count |
 | `/schedules` | All scheduled tasks across all users |
-| `/documents` | Files in `DOC_FOLDER` with sizes and modified times |
+| `/documents` | Files in `DOC_FOLDER` with sizes and modified times, and whether he has read each: one of a kind he doesn't read, one that is too large and a scan with no text in it say so. A new one can be put there from your browser |
 | `/health` | Same JSON snapshot as `:8000/health`, served alongside |
 
 Mutating actions (POST-only, JS-confirmed in the UI):

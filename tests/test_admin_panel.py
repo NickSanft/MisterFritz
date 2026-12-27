@@ -972,6 +972,36 @@ class TestSchedulesPage(unittest.TestCase):
 
 
 class TestDocumentsPage(unittest.TestCase):
+    def test_it_says_how_he_stands_with_each(self):
+        """All were listed alike, a scan he had not a word of among them."""
+        import document_engine
+        alpha, beta = (os.path.join(admin_panel.DOC_FOLDER, name) for name in ("alpha.txt", "beta.pdf"))
+        client = _build_client()
+        with patch.object(document_engine, "how_it_stands", return_value={alpha: "read", beta: "no text"}) as asked:
+            page = client.get("/documents", headers=_auth_header()).text
+        self.assertEqual(sorted(asked.call_args.args[0]), [alpha, beta])
+        self.assertRegex(page, r"alpha\.txt</code></td>\s*<td>Read</td>")
+        self.assertRegex(page, r"beta\.pdf</code></td>\s*<td>Nothing in it he can read")
+        with patch.object(document_engine, "how_it_stands", side_effect=RuntimeError("x")), self.assertLogs(admin_panel.logger, "WARNING"):
+            page = client.get("/documents", headers=_auth_header()).text
+        self.assertEqual(page.count("Can&#39;t be told: his log says why"), 2)
+
+    def test_it_says_who_is_told_of_them(self):
+        """It said that everybody's questions are answered from them, which
+        they no longer are unless the owner says so."""
+        client = _build_client()
+        for shared, said, unsaid in ((False, "for you alone, the owner", "Whoever can talk to him"), (True, "Whoever can talk to him", "for you alone")):
+            with patch.object(fritz_utils, "DOCUMENTS_SHARED", shared):
+                page = client.get("/documents", headers=_auth_header()).text
+            self.assertIn(said, page)
+            self.assertNotIn(unsaid, page)
+
+    def test_every_way_he_can_stand_has_its_words(self):
+        source = (Path(__file__).parent.parent / "document_engine.py").read_text(encoding="utf-8")
+        body = source[source.index("def stands("):source.index("return {path: stands(path)")]
+        said = set(re.findall(r'(?:return|else|if at_it else) "([^"]+)"', body)) | {"no text", "waiting"}
+        self.assertEqual(said, set(admin_panel._STANDS))
+
     def test_lists_files_in_doc_folder(self):
         client = _build_client()
         r = client.get("/documents", headers=_auth_header())
@@ -2757,6 +2787,105 @@ class TestAdminUploadDocument(unittest.TestCase):
             )
         self.assertFalse(os.path.isfile(os.path.join(self.tmp_doc_dir, "notes.md")))
         self.assertEqual(audit.call_args.kwargs["result"], "rejected_size")
+
+    def send(self, name, words=b"# hi", **form):
+        """Where the page goes, and what it says there."""
+        client = _build_client()
+        with patch.object(admin_panel, "audit_log"):
+            r = client.post("/documents/upload", files={"file": (name, words, "application/octet-stream")}, data=form,
+                            headers=_auth_header(), follow_redirects=False)
+            return client.get(r.headers["location"], headers=_auth_header()).text
+
+    def kept(self):
+        return {name: Path(self.tmp_doc_dir, name).read_bytes() for name in os.listdir(self.tmp_doc_dir)}
+
+    def test_one_that_isnt_taken_says_why(self):
+        """The page came back as it was, with no word."""
+        self.assertIn("That isn&#39;t a kind he reads. He takes Word (.docx), PDF,", self.send("deck.pptx"))
+        with patch.object(admin_panel, "CHAT_DOC_UPLOAD_MAX_BYTES", 4):
+            self.assertIn("That is too large: the most he takes here is 10 MB.", self.send("notes.md", b"far too long"))
+        self.assertIn("No file came with that.", self.send(""))
+        with patch.object(admin_panel, "_put_down", side_effect=OSError("no space")), self.assertLogs(admin_panel.logger, "WARNING"):
+            self.assertIn("It couldn&#39;t be put in his folder: the disk is full,", self.send("notes.md"))
+        self.assertEqual(self.kept(), {})
+        page = _build_client().get("/documents?refused=<b>x&added=<b>y", headers=_auth_header()).text
+        self.assertNotIn("<b>", page)
+        self.assertNotIn("<h2>Added</h2>", page)
+
+    def test_names_in_any_script_are_kept_and_kept_apart(self):
+        """Each letter outside ASCII was a "_", so of two names as long as one
+        another the second took the first's place, without a word."""
+        names = ["договор.pdf", "паспорт.pdf", "契約書.pdf", "請求書.pdf", "Müller Rechnung.pdf", "می\u200cخواهم.txt"]
+        for name in names:
+            self.assertIn(f"<code>{name}</code> is in his folder", self.send(name, name.encode()))
+        self.assertEqual(self.kept(), {name: name.encode() for name in names})
+
+    def test_another_of_that_name_stays_unless_it_is_to_go(self):
+        self.send("notes.md", b"the first")
+        page = self.send("notes.md", b"the second")
+        self.assertIn("<code>notes (2).md</code> is in his folder, under that name since there is another <code>notes.md</code>.", page)
+        self.assertIn("<code>notes (3).md</code>", self.send("notes.md", b"the third"))
+        self.assertIn("<code>notes (2).md</code>", self.send("notes.md", b"the second"))
+        self.assertNotIn("there is another", self.send("notes.md", b"the first"))
+        self.assertEqual(self.kept(), {"notes.md": b"the first", "notes (2).md": b"the second", "notes (3).md": b"the third"})
+        self.assertIn("<code>notes (4).md</code>", self.send("notes.md", b"the"), "only the beginning of one is no copy of it")
+        self.assertNotIn("there is another", self.send("notes.md", b"the fourth", replace="on"))
+        self.assertEqual(self.kept()["notes.md"], b"the fourth")
+
+    def test_one_that_couldnt_be_written_costs_nobody_what_was_there(self):
+        """The old one was emptied before the new was written over it."""
+        self.send("notes.md", b"the first")
+        real = open
+
+        class Full:
+            def __init__(self, f):
+                self.f = f
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                self.f.close()
+
+            def write(self, raw):
+                self.f.write(raw[:3])
+                raise OSError(28, "No space left on device")
+
+        def full(path, mode="r", *a, **k):
+            return Full(real(path, mode, *a, **k)) if "b" in mode and ("w" in mode or "x" in mode) else real(path, mode, *a, **k)
+
+        for form in ({"replace": "on"}, {}):
+            with patch.object(admin_panel, "open", full, create=True), self.assertLogs(admin_panel.logger, "WARNING"):
+                self.assertIn("Nothing that was there is changed.", self.send("notes.md", b"the second", **form))
+            self.assertEqual(self.kept(), {"notes.md": b"the first"})
+        with patch.object(admin_panel.os, "replace", side_effect=PermissionError("open in Word")), self.assertLogs(admin_panel.logger, "WARNING"):
+            self.assertIn("is open in another program", self.send("notes.md", b"the second", replace="on"))
+        self.assertEqual(self.kept(), {"notes.md": b"the first"})
+
+    @unittest.skipUnless(os.path.exists(__file__.upper()), "names here differ by case")
+    def test_a_name_in_other_letters_large_and_small(self):
+        """On Windows it is the same file, and the page looked for the name
+        as it was sent."""
+        self.send("notes.md", b"the first")
+        self.assertIn("<code>notes.md</code> is in his folder.", self.send("Notes.md", b"the first"))
+        self.assertIn("<code>Notes (2).md</code> is in his folder, under that name since there is another <code>notes.md</code>.",
+                      self.send("Notes.md", b"the second"))
+        self.assertIn("<code>notes.md</code> is in his folder.", self.send("NOTES.md", b"the third", replace="on"))
+        self.assertEqual(self.kept(), {"notes.md": b"the third", "Notes (2).md": b"the second"})
+
+    def test_a_name_no_file_can_have(self):
+        for sent, called in (("../../etc/x.txt", "x.txt"), ("C:\\Users\\me\\y.txt", "y.txt"), ('a<b>:"c|d?e*.md', "a_b___c_d_e_.md"),
+                             ("CON.txt", "_CON.txt"), ("com1.notes.md", "_com1.notes.md"), ("console.md", "console.md"),
+                             (".hidden.md", "hidden.md"), ("...md", "document.md"), ("~$open.docx", "_~$open.docx"),
+                             ("turned\u202etxt.md", "turned_txt.md"), ("a\x00b\nc.txt", "a_b_c.txt"),
+                             ("caf\u0065\u0301.txt", "caf\u00e9.txt"), ("x. .md", "x.md"), ("no extension", "no extension")):
+            with self.subTest(sent=sent):
+                self.assertEqual(admin_panel._safe_filename(sent), called)
+        for letter in ("a", "ж", "契", "😀"):
+            name = admin_panel._safe_filename(letter * 300 + ".docx")
+            self.assertLessEqual(len(name.encode()), 205)
+            self.assertLessEqual(len(name), 85)
+            self.assertTrue(name.startswith(letter) and name.endswith(".docx"))
 
     def test_chat_page_no_longer_offers_document_upload(self):
         client = _build_client()

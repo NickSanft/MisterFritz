@@ -39,6 +39,7 @@ NOT_SETTINGS = {
     "LOCALAPPDATA": "the OS per-user folder, not a knob: secret_box keeps the Guild Wars 2 secret in it",
     "RGB": "a PIL image mode",
     "RGBA": "likewise",
+    "NFC": "a Unicode normalisation form: admin_panel keeps a document's name in it",
     "NFKC": "a Unicode normalisation form: image_guard reads a prompt in it",
     "NFKD": "a Unicode normalisation form: gw2_items folds item names with it",
 }

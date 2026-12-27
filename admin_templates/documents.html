@@ -2,17 +2,31 @@
 {% block title %}Documents · Mister Fritz Admin{% endblock %}
 
 {% block body %}
+{% if refused %}
+<div class="card" role="alert">
+    <h2>He was not given that document</h2>
+    <p>{{ refused }}</p>
+</div>
+{% elif added %}
+<div class="card" role="status">
+    <h2>Added</h2>
+    <p><code>{{ added }}</code> is in his folder{% if beside %}, under that name since there is another <code>{{ beside }}</code>{% endif %}.
+    How he stands with it is below.</p>
+</div>
+{% endif %}
+
 <div class="card">
     <h2>Add a document</h2>
     <p class="muted">
-        Dropped into <code>{{ doc_folder }}</code>, where the watchdog ingests it
-        into the shared knowledge base every user's questions are answered from.
-        This lives here rather than on the chat page because the chat cookie is a
-        self-asserted name, not a credential.
+        It goes in <code>{{ doc_folder }}</code>, where he reads it.
+        {% if shared %}Whoever can talk to him may be told what is in it (<code>DOCUMENTS_SHARED</code> is on).
+        {% else %}He looks in it for you alone, the owner, unless <code>DOCUMENTS_SHARED</code> is on.{% endif %}
+        It is added here and not on the chat page, where a name is typed and never proven.
     </p>
     <form method="post" action="/documents/upload" enctype="multipart/form-data">
         <input type="file" name="file" required
                accept=".pdf,.docx,.xlsx,.csv,.txt,.md">
+        <label><input type="checkbox" name="replace"> In place of the one of that name</label>
         <button type="submit">Upload</button>
     </form>
 </div>
@@ -22,12 +36,13 @@
     {% if docs %}
     <table>
         <thead>
-            <tr><th>Name</th><th>Size</th><th>Modified</th><th></th></tr>
+            <tr><th>Name</th><th>Has he read it?</th><th>Size</th><th>Modified</th><th></th></tr>
         </thead>
         <tbody>
             {% for d in docs %}
             <tr>
                 <td><code>{{ d.name }}</code></td>
+                <td>{{ d.stands }}</td>
                 <td class="muted">{{ d.size_bytes }} B</td>
                 <td class="muted">{{ d.mtime }}</td>
                 <td>

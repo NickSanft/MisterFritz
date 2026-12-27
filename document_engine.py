@@ -1,4 +1,5 @@
 import atexit
+import contextlib
 import os
 import sys
 import time
@@ -102,6 +103,8 @@ _STOP = threading.Event()
 # The documents that couldn't be read or stored: how often each was tried, and
 # when (time.monotonic()) its next turn is. The worker's, once it runs.
 _OWED: dict[str, tuple[int, float]] = {}
+# Those he has given up on, each as it was then (its signature).
+_GIVEN_UP: dict[str, dict] = {}
 # Which folder DOC_FOLDER was when its watch began: its device and its number,
 # which is None once the watch may have ended by itself.
 _WATCHED: tuple[Optional[int], Optional[int]] = (None, None)
@@ -346,9 +349,14 @@ def _write_index_manifest(manifest: dict) -> None:
         logger.warning("Error writing index manifest: %s", e)
 
 
+def _is_as_read(as_read: Optional[dict], seen: dict) -> bool:
+    """Whether a document is still what the manifest says was read of it."""
+    return as_read is not None and all(as_read.get(what) == is_now for what, is_now in seen.items())
+
+
 def _update_manifest(action: str, file_path: str, seen: Optional[dict] = None) -> None:
     """Write `file_path` down as read when it was as `seen` (a signature from
-    before it was read), or take it out."""
+    before it was read, and how many pieces it came to), or take it out."""
     with MANIFEST_LOCK:
         manifest = _load_index_manifest()
         if action == "delete":
@@ -381,10 +389,57 @@ def _keep(vectorstore, file_path: str, docs: List[Document], text_splitter, seen
     # Not one that was too large to read: the limit may be raised, or what it
     # was before put back.
     if seen["size"] <= DOC_MAX_FILE_MB * 1024 * 1024:
-        _update_manifest("add", file_path, seen)
+        _update_manifest("add", file_path, {**seen, "pieces": len(splits)})
+        if not splits:
+            logger.warning("   - Nothing in %s can be read: a scan, a picture or an empty file", os.path.basename(file_path))
     else:
         _update_manifest("delete", file_path)
     return len(splits)
+
+
+def _count_the_uncounted(vectorstore, manifest: dict) -> None:
+    """How many pieces each document came to, for those read before that was
+    written down (how_it_stands): a scan was written down as read like any."""
+    uncounted = [(path, as_read) for path, as_read in manifest.items() if as_read and "pieces" not in as_read]
+    try:
+        for file_path, as_read in uncounted:
+            as_read["pieces"] = len(vectorstore.get(where={"source": file_path}, include=[])["ids"])
+    except Exception as e:
+        logger.warning("What was read of the documents can't be counted: %s", e)
+    if uncounted:
+        with MANIFEST_LOCK:
+            _write_index_manifest(manifest)
+
+
+def how_it_stands(paths: List[str]) -> dict[str, str]:
+    """How far he is with each document in DOC_FOLDER, for the panel, which
+    listed them all as though he had them: "read", or "no text" (nothing in
+    it to be read), "too large", not a "kind" he reads, "owed" another try or
+    "failed" for good, or not looked at: "waiting" while the folder is watched
+    or read, else "new", since the first question about them has it read."""
+    with MANIFEST_LOCK:         # it is emptied before it is written afresh
+        manifest = _load_index_manifest()
+    at_it = _OPENING.locked() or _OBSERVER is not None
+
+    def stands(path: str) -> str:
+        if not _is_document(path):
+            return "kind"
+        try:
+            seen = _get_file_signature(path)
+        except OSError:
+            return "owed"
+        if seen["size"] > DOC_MAX_FILE_MB * 1024 * 1024:
+            return "too large"
+        as_read = manifest.get(path)
+        if _is_as_read(as_read, seen):
+            return "no text" if as_read.get("pieces") == 0 else "read"
+        if path in _OWED:
+            return "owed"
+        if _GIVEN_UP.get(path) == seen:
+            return "failed"
+        return "waiting" if at_it else "new"
+
+    return {path: stands(path) for path in paths}
 
 
 def _owe(file_path: str) -> None:
@@ -395,6 +450,8 @@ def _owe(file_path: str) -> None:
         return
     if tries > MOST_TRIES:
         logger.warning("   - Given up on %s until it changes, or the next start", os.path.basename(file_path))
+        with contextlib.suppress(OSError):          # gone just now
+            _GIVEN_UP[file_path] = _get_file_signature(file_path)
         return
     _OWED[file_path] = (tries, time.monotonic() + TRY_AGAIN_AFTER * min(2 ** (tries - 1), 60))
 
@@ -464,7 +521,7 @@ def _process_one_ingestion(vectorstore, action: str, file_path: str, text_splitt
             seen = _get_file_signature(file_path)
             # Stored as it is: one event of a save that came late, or a sync
             # program that marked it. The panel's button reads it all the same.
-            if action != "reindex" and _load_index_manifest().get(file_path) == seen:
+            if action != "reindex" and _is_as_read(_load_index_manifest().get(file_path), seen):
                 _OWED.pop(file_path, None)
                 return
             docs = load_document_by_extension(file_path)
@@ -598,6 +655,7 @@ def _ingest(vectorstore, files: dict[str, dict]) -> None:
                         # reader down, with the PC's memory perhaps.
                         left.discard(fp)
                         _OWED.pop(fp, None)
+                        _GIVEN_UP[fp] = files[fp]
                         logger.warning("   - Not tried again until it changes, or the next start")
     finally:
         for fp in left:
@@ -747,6 +805,7 @@ def initialize_vectorstore():
 
     # 2. Identify New Files
     manifest = _load_index_manifest()
+    _count_the_uncounted(vectorstore, manifest)
     indexed_files = set(manifest.keys())
     current_files = {}
     for root, dirs, files in os.walk(DOC_FOLDER):
@@ -772,7 +831,7 @@ def initialize_vectorstore():
         if file_path not in manifest:
             new_files.append(file_path)
             continue
-        if manifest.get(file_path) != current_files[file_path]:
+        if not _is_as_read(manifest[file_path], current_files[file_path]):
             updated_files.append(file_path)
 
     # 3. Parallel Loading & Ingestion
