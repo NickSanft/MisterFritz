@@ -572,6 +572,7 @@ def save_memory(config: RunnableConfig, fact: str):
         flags = config.get("metadata", {}).get("turn_flags")
         if flags is not None:
             flags.remembered = True
+            fritz_utils.did(config, "made a note of what you told me")
         return kept
 
 
@@ -808,7 +809,7 @@ def make_cancel_reminder_tool(user_id: str, schedule_manager) -> BaseTool:
     """Return a tool that cancels a scheduled task by ID."""
 
     @tool
-    def cancel_reminder(schedule_id: str) -> str:
+    def cancel_reminder(schedule_id: str, config: RunnableConfig) -> str:
         """Cancel a scheduled task or reminder by its ID.
         Use list_my_schedules first if you need to find the ID.
 
@@ -817,6 +818,8 @@ def make_cancel_reminder_tool(user_id: str, schedule_manager) -> BaseTool:
         """
         try:
             removed = schedule_manager.remove_schedule(schedule_id, user_id)
+            if removed:
+                fritz_utils.did(config, f"struck `{schedule_id}` from the diary")
             return f"Schedule `{schedule_id}` cancelled." if removed else f"No schedule found with ID `{schedule_id}`."
         except PermissionError as e:
             return str(e)
@@ -873,6 +876,7 @@ def make_schedule_message_tool(user_id: str, channel_id: int, schedule_manager) 
             asker = (config.get("metadata") or {}).get("discord_id")
             sid = schedule_manager.schedule_once(channel_id, user_id, moment, message, mention=asker)
             from scheduler import stamp
+            fritz_utils.did(config, f"set a reminder for {stamp(moment)}, with the ID `{sid}`")
             return f"Scheduled (ID: {sid}) for {stamp(moment)}."
         except OverflowError:
             return "Failed to schedule: that is too far off."
@@ -984,8 +988,9 @@ def make_desk_reminder_tool(user_id: str, schedule_manager) -> BaseTool:
                 raise ValueError(f"it is too long: {DESK_REMINDER_MAX_CHARS} characters at most")
             moment = _reminder_time(delay_minutes, at, timezone_name)
             sid = schedule_manager.remind(user_id, moment, words)
-            return (f"Set (ID: {sid}) for {scheduler.moment(moment, fritz_utils.SCHEDULE_TIMEZONE)}. "
-                    "It will show on their desktop then.")
+            when = scheduler.moment(moment, fritz_utils.SCHEDULE_TIMEZONE)
+            fritz_utils.did(config, f"set a reminder for {when}, with the ID {sid}")
+            return f"Set (ID: {sid}) for {when}. It will show on their desktop then."
         except OverflowError:
             return "FAILED, nothing is set: that is too far off."
         except ValueError as e:
@@ -1136,6 +1141,8 @@ def make_relay_tool(sender: str, guild_id: int | None) -> BaseTool:
                     relays.said[this] = relay_service.BROKE
                     relays.said[this] = relay_service.relay(sender=sender, guild_id=guild_id, name=name, body=message,
                                                             mentions=tuple(turn.get("mentions") or ()))
+                    if relays.said[this].startswith("DELIVERED"):
+                        fritz_utils.did(config, f"carried your message to {name}")
                 said = relays.said[this]
                 if RELAY_NOT_SENT in said:      # too long, or he was slow to find them: it may be tried again
                     del relays.said[this]
@@ -1189,7 +1196,10 @@ def create_poll(question: str, answers: list[str], config: RunnableConfig, hours
         return f"FAILED: {google_mcp.NOT_AFTER_READING}"
     if google_mcp.looked_up_this_turn(config):
         return POLL_AFTER_THE_WEB
-    return config["metadata"]["polls"].put_up(question, answers, hours, multiple)
+    said = config["metadata"]["polls"].put_up(question, answers, hours, multiple)
+    if said.startswith("POSTED"):
+        fritz_utils.did(config, "put up the poll")
+    return said
 
 
 @tool
@@ -1201,7 +1211,10 @@ def channel_poll(config: RunnableConfig, do: Literal["look", "close", "remove"] 
     The result begins with FAILED if it could not be done. It gives times as <t:...> tags: copy them exactly."""
     if do == "remove" and (google_mcp.read_this_turn(config) or google_mcp.looked_up_this_turn(config)):
         return POLL_NOT_REMOVED
-    return config["metadata"]["polls"].see_to(do, google_mcp.quotes(config["metadata"].get("turn_flags")))
+    said = config["metadata"]["polls"].see_to(do, google_mcp.quotes(config["metadata"].get("turn_flags")))
+    if said.startswith(("CLOSED", "REMOVED")):
+        fritz_utils.did(config, "closed the poll" if do == "close" else "taken the poll away")
+    return said
 
 
 # propose_event (discord_events), for the list of his tools.
@@ -1272,11 +1285,14 @@ def make_desk_note_tool(user_id: str) -> BaseTool:
         if gw2_tools.perhaps_in_this_turn(config):
             return GW2_PERHAPS_NO_NOTE
         since = ((config or {}).get("metadata") or {}).get("desk_since")
+        had = widgets.note_of(user_id) is not None
         with time_tool("desk_note"):
             try:
                 left = widgets.leave_note(user_id, note, since=since)
             except widgets.Forgotten:
                 return "This conversation was forgotten as you wrote it; no note is left on the desk."
+        if left or had:
+            fritz_utils.did(config, "changed the note on my desk" if left else "taken the note off my desk")
         if left is None:
             return "There is no note on your desk now."
         return f"Left on your desk: {left.text}"

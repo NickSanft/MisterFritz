@@ -81,6 +81,9 @@ export function reportsFor(was: TurnView, now: TurnView, e: TurnEvent): Report[]
   return out;
 }
 
+/** A note his bubble doesn't show. */
+export const noteReport = (text: string): Report => report("note", { reply: text });
+
 /** A reminder, as it came. */
 export const reminderReport = (text: string): Report => report("reminder", { reply: text });
 

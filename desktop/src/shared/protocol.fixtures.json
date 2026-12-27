@@ -237,6 +237,19 @@
           "images": [
             "data:image/png;base64,iVBORw0KGgo="
           ],
+          "interrupted": false,
+          "by_then": "by_then"
+        }
+      },
+      {
+        "why": "done from a server older than some of its fields",
+        "frame": {
+          "type": "done",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "text": "Good evening, sir.",
+          "images": [
+            "data:image/png;base64,iVBORw0KGgo="
+          ],
           "interrupted": false
         }
       },
@@ -1318,7 +1331,8 @@
           "images": [
             "data:image/png;base64,iVBORw0KGgo="
           ],
-          "interrupted": false
+          "interrupted": false,
+          "by_then": "by_then"
         }
       },
       {
@@ -1330,7 +1344,8 @@
           "images": [
             "data:image/png;base64,iVBORw0KGgo="
           ],
-          "interrupted": false
+          "interrupted": false,
+          "by_then": "by_then"
         }
       },
       {
@@ -1342,7 +1357,8 @@
           "images": [
             "data:image/png;base64,iVBORw0KGgo="
           ],
-          "interrupted": false
+          "interrupted": false,
+          "by_then": "by_then"
         }
       },
       {
@@ -1353,7 +1369,8 @@
           "images": [
             "data:image/png;base64,iVBORw0KGgo="
           ],
-          "interrupted": false
+          "interrupted": false,
+          "by_then": "by_then"
         }
       },
       {
@@ -1365,7 +1382,8 @@
           "images": [
             "data:image/png;base64,iVBORw0KGgo="
           ],
-          "interrupted": false
+          "interrupted": false,
+          "by_then": "by_then"
         }
       },
       {
@@ -1377,7 +1395,8 @@
           "images": [
             "data:image/png;base64,iVBORw0KGgo="
           ],
-          "interrupted": false
+          "interrupted": false,
+          "by_then": "by_then"
         }
       },
       {
@@ -1386,7 +1405,8 @@
           "type": "done",
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "text": "Good evening, sir.",
-          "interrupted": false
+          "interrupted": false,
+          "by_then": "by_then"
         }
       },
       {
@@ -1396,7 +1416,8 @@
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "text": "Good evening, sir.",
           "images": null,
-          "interrupted": false
+          "interrupted": false,
+          "by_then": "by_then"
         }
       },
       {
@@ -1406,7 +1427,8 @@
           "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
           "text": "Good evening, sir.",
           "images": "x",
-          "interrupted": false
+          "interrupted": false,
+          "by_then": "by_then"
         }
       },
       {
@@ -1418,7 +1440,8 @@
           "images": [
             null
           ],
-          "interrupted": false
+          "interrupted": false,
+          "by_then": "by_then"
         }
       },
       {
@@ -1430,7 +1453,8 @@
           "images": [
             1
           ],
-          "interrupted": false
+          "interrupted": false,
+          "by_then": "by_then"
         }
       },
       {
@@ -1441,7 +1465,8 @@
           "text": "Good evening, sir.",
           "images": [
             "data:image/png;base64,iVBORw0KGgo="
-          ]
+          ],
+          "by_then": "by_then"
         }
       },
       {
@@ -1453,7 +1478,8 @@
           "images": [
             "data:image/png;base64,iVBORw0KGgo="
           ],
-          "interrupted": null
+          "interrupted": null,
+          "by_then": "by_then"
         }
       },
       {
@@ -1465,7 +1491,8 @@
           "images": [
             "data:image/png;base64,iVBORw0KGgo="
           ],
-          "interrupted": "true"
+          "interrupted": "true",
+          "by_then": "by_then"
         }
       },
       {
@@ -1477,7 +1504,34 @@
           "images": [
             "data:image/png;base64,iVBORw0KGgo="
           ],
-          "interrupted": 1
+          "interrupted": 1,
+          "by_then": "by_then"
+        }
+      },
+      {
+        "why": "done.by_then: null where null isn't allowed",
+        "frame": {
+          "type": "done",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "text": "Good evening, sir.",
+          "images": [
+            "data:image/png;base64,iVBORw0KGgo="
+          ],
+          "interrupted": false,
+          "by_then": null
+        }
+      },
+      {
+        "why": "done.by_then: a number for a string",
+        "frame": {
+          "type": "done",
+          "turn_id": "7f3c2a10-4b5e-4f6a-9c8d-0e1f2a3b4c5d",
+          "text": "Good evening, sir.",
+          "images": [
+            "data:image/png;base64,iVBORw0KGgo="
+          ],
+          "interrupted": false,
+          "by_then": 1
         }
       },
       {

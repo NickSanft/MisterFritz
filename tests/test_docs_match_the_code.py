@@ -42,6 +42,8 @@ NOT_SETTINGS = {
     "NFC": "a Unicode normalisation form: admin_panel keeps a document's name in it",
     "NFKC": "a Unicode normalisation form: image_guard reads a prompt in it",
     "NFKD": "a Unicode normalisation form: gw2_items folds item names with it",
+    "DELIVERED": "how relay_message's answer begins",
+    "POSTED": "how create_poll's answer begins",
 }
 
 # Documented, but read by a dependency rather than by this code. Both are real

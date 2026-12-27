@@ -57,6 +57,8 @@ Where this differs from the plan's sketch, and why:
 - An stt_failed says whether nothing was heard in the clip (`silent`, plan
   22's R32) or the transcriber failed: only the first may be the
   microphone's doing, and a desk that hardly heard the clip itself says so.
+- A turn that was stopped says what it had done by then (`by_then`, plan
+  27): it is in its text too, which a desk doesn't show after Never mind.
 
 - afresh and afresh_said (plan 27) are Settings › About you's as well: the
   desk's conversation is deleted, and a new one begins. Asked and answered as
@@ -276,12 +278,16 @@ class Done(BaseModel):
 
     `images` are data: URLs (data:image/png;base64,...), so the client needs
     nothing but this socket to show them, on this machine or another.
+
+    `by_then`: of a turn that was stopped, what it had done that stands (a
+    reminder set, say), in his words; "" for nothing.
     """
     type: Literal["done"] = "done"
     turn_id: str
     text: str
     images: list[str] = Field(default_factory=list)
     interrupted: bool = False
+    by_then: str = ""
 
 
 class Error(BaseModel):

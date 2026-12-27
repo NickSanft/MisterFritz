@@ -210,6 +210,9 @@ export interface Speak {
  *
  * `images` are data: URLs (data:image/png;base64,...), so the client needs
  * nothing but this socket to show them, on this machine or another.
+ *
+ * `by_then`: of a turn that was stopped, what it had done that stands (a
+ * reminder set, say), in his words; "" for nothing.
  */
 export interface Done {
   type: "done";
@@ -217,6 +220,7 @@ export interface Done {
   text: string;
   images: string[];
   interrupted: boolean;
+  by_then?: string;
 }
 
 /**
@@ -486,7 +490,7 @@ const SERVER_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["progress", shape({ type: oneOf(["progress"]), turn_id: str, text: str, act: orMissing(orNull(str)), card: orMissing(orNull(str)) })],
   ["speech", shape({ type: oneOf(["speech"]), turn_id: str, seq: int, mime: oneOf(["audio/wav"]), b64: str, final: bool })],
   ["speak", shape({ type: oneOf(["speak"]), turn_id: str, seq: int, text: str, final: bool })],
-  ["done", shape({ type: oneOf(["done"]), turn_id: str, text: str, images: listOf(str), interrupted: bool })],
+  ["done", shape({ type: oneOf(["done"]), turn_id: str, text: str, images: listOf(str), interrupted: bool, by_then: orMissing(str) })],
   ["error", shape({ type: oneOf(["error"]), turn_id: orNull(str), code: oneOf(ERROR_CODE_VALUES), text: str, silent: orMissing(bool) })],
   ["widget", shape({ type: oneOf(["widget"]), name: str, payload: isObj, ttl_s: int })],
   ["fed", shape({ type: oneOf(["fed"]), widgets: listOf(str) })],

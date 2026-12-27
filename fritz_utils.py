@@ -1460,6 +1460,15 @@ def _gw2_subtoken(payload_b64: str) -> bool:
             and all(isinstance(p, str) and p in GW2_SCOPES for p in permissions))
 
 
+def did(config, what: str) -> None:
+    """For a tool that has done something: note on its turn `what` that was
+    ("set a reminder for ..."). Should they stop him before he has told them,
+    nothing else would (mister_fritz._by_then)."""
+    acts = getattr(((config or {}).get("metadata") or {}).get("turn_flags"), "did", None)
+    if acts is not None:
+        acts.append(what)
+
+
 def secret_shaped(text, *, whole: bool = False) -> bool:
     """Whether `text` holds a Guild Wars 2 API key or subtoken.
 

@@ -77,7 +77,8 @@ class FakeAskStuff:
 
     def __init__(self, deltas=("Good evening", ", sir."), progress=(), images=(),
                  gate: threading.Event | None = None, pause_after: int = 1,
-                 fail: BaseException | None = None, mood: str | None = None):
+                 fail: BaseException | None = None, mood: str | None = None, by_then: str = ""):
+        self.by_then = by_then
         self.deltas, self.progress, self.images = list(deltas), list(progress), list(images)
         self.gate, self.pause_after, self.fail, self.mood = gate, pause_after, fail, mood
         self.calls: list[dict] = []
@@ -116,7 +117,7 @@ class FakeAskStuff:
 
     def _result(self, said, interrupted):
         text = f"{said.rstrip()}{mister_fritz.INTERRUPTED_MARK}".strip() if interrupted else said
-        return {"text": text, "image_paths": list(self.images), "timestamp": "now",
+        return {"text": text, "image_paths": list(self.images), "timestamp": "now", "by_then": self.by_then if interrupted else "",
                 "interrupted": interrupted}
 
 
@@ -281,7 +282,7 @@ class TestTheFakeKeepsFaithWithAskStuff(unittest.TestCase):
         self.assertEqual(seen, [("a", "a", True), ("b", "ab", False), ("c", "abc", False)])
         self.assertEqual(notices, ["Making enquiries"])
         self.assertEqual(result, {"text": "abc", "image_paths": [], "timestamp": "now",
-                                  "interrupted": False})
+                                  "interrupted": False, "by_then": ""})
 
     def test_it_stops_between_deltas_when_cancelled(self):
         cancel, gate = threading.Event(), threading.Event()
@@ -542,7 +543,7 @@ class TestTurns(CompanionTest):
             {"type": "token", "turn_id": "7f3", "delta": "Good evening", "restart": True},
             {"type": "token", "turn_id": "7f3", "delta": ", sir.", "restart": False},
             {"type": "done", "turn_id": "7f3", "text": "Good evening, sir.", "images": [],
-             "interrupted": False},
+             "interrupted": False, "by_then": ""},
             {"type": "state", "turn_id": "7f3", "state": "idle"},
         ])
         call = self.fake.calls[0]
@@ -611,10 +612,25 @@ class TestTurns(CompanionTest):
         gate.set()
         done, idle = self.until_idle(ws, "t1")
         self.assertEqual(done, {"type": "done", "turn_id": "t1", "text": "one" + mister_fritz.INTERRUPTED_MARK,
-                                "images": [], "interrupted": True})
+                                "images": [], "interrupted": True, "by_then": ""})
         self.assertEqual(idle["state"], "idle")
         self.audit.assert_any_call("companion_turn", user_id=ANY, client=ANY, chars=5,
                                    result="interrupted", reply_chars=ANY, images=0, seconds=ANY)
+
+    def test_what_a_cancelled_turn_had_done_is_told_apart(self):
+        """After Never mind the desk shows none of its text (plan 27, no. 35)."""
+        gate = threading.Event()
+        by_then = "By then I had already set a reminder for four."
+        self.use(FakeAskStuff(gate=gate, by_then=by_then))
+        ws, _ = self.desk()
+        ws.send_json({"type": "say", "turn_id": "t1", "text": "remind me at four"})
+        self.assertTrue(self.fake.in_flight.wait(10))
+        ws.send_json({"type": "cancel", "turn_id": "t1"})
+        ws.send_json({"type": "ping", "t": 1})
+        while receive(ws)["type"] != "pong":
+            pass
+        gate.set()
+        self.assertEqual(self.until_idle(ws, "t1")[-2]["by_then"], by_then)
 
     def test_the_turn_after_a_cancelled_one_runs_whole(self):
         """Each turn has its own cancel; one shared per session would make
@@ -684,7 +700,7 @@ class TestTurns(CompanionTest):
         early = self.barge_in(ws, {"type": "cancel", "turn_id": "t1"},
                               {"type": "say", "turn_id": "t2", "text": "two"},
                               {"type": "cancel", "turn_id": "t2"})
-        self.assertEqual(early, [{"type": "done", "turn_id": "t2", "text": "", "images": [], "interrupted": True},
+        self.assertEqual(early, [{"type": "done", "turn_id": "t2", "text": "", "images": [], "interrupted": True, "by_then": ""},
                                  {"type": "state", "turn_id": "t2", "state": "idle"}])
         gate.set()
         self.assertTrue(self.until_idle(ws, "t1")[-2]["interrupted"])
@@ -723,7 +739,7 @@ class TestTurns(CompanionTest):
         turn.cancel.set()
         session = type("S", (), {"identity": "desktop-pc", "canonical_id": "desktop-pc",
                                  "thread_id": "desktop-pc#desktop", "send_from_thread": print})()
-        self.assertEqual(companion_api._ask(session, turn, "hello", MessageSource.DESKTOP_TEXT), ("", [], True))
+        self.assertEqual(companion_api._ask(session, turn, "hello", MessageSource.DESKTOP_TEXT), ("", [], True, ""))
         self.assertEqual(self.fake.calls, [])
         self.audit.assert_called_once_with("companion_turn", user_id="desktop-pc", client="desktop-pc",
                                            chars=5, result="cancelled_before_start")
@@ -1118,7 +1134,7 @@ class TestTheAudioTurn(CompanionTest):
         self.speak(ws, "a2")
         ws.send_json({"type": "cancel", "turn_id": "a2"})
         frames = self.until_idle(ws, "a2")
-        self.assertIn({"type": "done", "turn_id": "a2", "text": "", "images": [], "interrupted": True}, frames)
+        self.assertIn({"type": "done", "turn_id": "a2", "text": "", "images": [], "interrupted": True, "by_then": ""}, frames)
         gate.set()
         self.until_idle(ws, "t1")
         self.assertEqual(self.transcribe.clips, [])
@@ -1135,7 +1151,7 @@ class TestTheAudioTurn(CompanionTest):
         early = self.cancel(ws, "a1")
         gate.set()
         frames = self.until_idle(ws, "a1", early)
-        self.assertEqual(frames, [{"type": "done", "turn_id": "a1", "text": "", "images": [], "interrupted": True},
+        self.assertEqual(frames, [{"type": "done", "turn_id": "a1", "text": "", "images": [], "interrupted": True, "by_then": ""},
                                   {"type": "state", "turn_id": "a1", "state": "idle"}])
         self.assertEqual(self.fake.calls, [])
         self.audit.assert_any_call("companion_audio", user_id="desktop-nick-pc", client="desktop-nick-pc",
@@ -1410,7 +1426,7 @@ class TestHisMood(CompanionTest):
             {"type": "token", "turn_id": "m1", "delta": "Very good", "restart": True},
             {"type": "token", "turn_id": "m1", "delta": ", sir.", "restart": False},
             {"type": "done", "turn_id": "m1", "text": "Very good, sir.", "images": [],
-             "interrupted": False},
+             "interrupted": False, "by_then": ""},
             {"type": "state", "turn_id": "m1", "state": "idle"},
         ])
 

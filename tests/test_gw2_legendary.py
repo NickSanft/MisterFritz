@@ -1733,6 +1733,17 @@ class TestTheGoal(LegendaryCase):
         # A weight given with no name is the goal's, not this.
         self.assertEqual(self.plan(None, weight="heavy"), named)
 
+    def test_the_turn_notes_that_it_was_set_or_cleared(self):
+        """For a reply that is stopped before he says so (test_by_then)."""
+        did = "your Guild Wars 2 goal"
+        for args, acts in (({"name": "sunblade"}, [f"set {did}"]), ({}, []), ({"name": "blade"}, []),
+                           ({"clear": True}, [f"cleared {did}"]), ({"clear": True}, [])):
+            with self.subTest(args=args):
+                flags = _Flags()
+                flags.did = []
+                self.goal(flags, **args)
+                self.assertEqual(flags.did, acts)
+
     def test_one_at_a_time(self):
         self.goal(name="sunblade")
         self.goal(name="banner")

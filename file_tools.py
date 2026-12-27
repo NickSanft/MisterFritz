@@ -27,6 +27,7 @@ from fritz_utils import (
     EXEC_TIMEOUT_MAX,
     MAX_FILE_SIZE_BYTES,
     MAX_READ_LINES,
+    did,
     is_admin,
 )
 from observability import METRICS, audit_log, time_tool
@@ -427,6 +428,7 @@ def write_file(config: RunnableConfig, path: str, content: str) -> str:
     line_count = content.count('\n') + (1 if content and not content.endswith('\n') else 0)
     if "\r\n" in text and "\r\n" not in content:
         kept.append("with Windows line ends" + (", as it had" if existed else ""))
+    did(config, f"{'changed' if existed else 'written'} '{path}'")
     action = "Updated" if existed else "Created"
     return "; ".join([f"{action} '{path}' ({line_count} lines, {_format_size(bytes_written)})", *kept])
 
@@ -501,6 +503,7 @@ def edit_file(config: RunnableConfig, path: str, old_text: str, new_text: str) -
         path=path, old_len=len(old_text), new_len=len(new_text),
         replaced=1, remaining_occurrences=max(0, occurrences - 1), result="ok",
     )
+    did(config, f"changed '{path}'")
     info = f"Edited '{path}': replaced 1 occurrence"
     if occurrences > 1:
         info += f" ({occurrences - 1} additional occurrence(s) remain)"
@@ -874,6 +877,7 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
         return denial
 
     rejection = _validate_command_argv(argv, workspace)
+    program = shlex.join(argv[:1])       # as he wrote it: below it may be a whole path, with somebody's name in it
     if rejection is None:
         argv = _as_run(argv)
         rejection = _not_for_cmd(argv)
@@ -905,6 +909,7 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
             "exec", user_id=user_id, workspace=workspace_root,
             argv=argv, exit_code=result.returncode, result="ok",
         )
+        did(config, f"run `{program}`")
         return _told(result)
 
     except FileNotFoundError:
@@ -919,12 +924,14 @@ def execute_command(config: RunnableConfig, command: str, timeout: int = 30) -> 
             "exec", user_id=user_id, workspace=workspace_root,
             argv=argv, timeout=timeout, result="timeout",
         )
+        did(config, f"begun `{program}`, which ran out of time part way")
         return f"Error: Command timed out after {timeout} seconds. It was ended, and everything it had started with it."
     except programs.Stopped:
         audit_log(
             "exec", user_id=user_id, workspace=workspace_root,
             argv=argv, result="stopped",
         )
+        did(config, f"begun `{program}`, which was ended part way")
         return "Error: Command stopped before it was done, as this turn was."
     except Exception as e:
         METRICS.record_error("execute_command", e)

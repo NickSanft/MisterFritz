@@ -120,7 +120,10 @@ keyboard in it (or gives a waiting box the keyboard). Its key stands
 beside it, as those of *Hide Fritz* (or *Show*) and *Arrange* beside theirs,
 as they are bound now. Under *Ask Fritz…*, *Never mind* has him leave
 off: the question he is answering is cancelled, his voice stops and his
-bubble goes (the pointer over him doesn't bring it back). It is greyed out
+bubble goes (the pointer over him doesn't bring it back). If he had done
+something by then, such as set a reminder, that stands, and his bubble comes
+back to say what it was. If you ask something else instead, he goes by it,
+and it is in *What he said*. It is greyed out
 while there is nothing to stop, and leaves a held push-to-talk and the tour
 (which has its own *Stop*) alone. Esc in the box with nothing typed does
 the same.

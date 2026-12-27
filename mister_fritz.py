@@ -1682,6 +1682,31 @@ def _read_off(final_state, saw: str, asked: str = "") -> bool:
 INTERRUPTED_MARK = " [interrupted]"
 
 
+# The most things done that a reply cut short names.
+_ACTS_NAMED = 6
+
+
+def _acts(did: list[str]) -> str:
+    """What a turn has done (turn_flags.did), as words to go after "I have"."""
+    acts = list(dict.fromkeys(did))
+    if len(acts) > _ACTS_NAMED:
+        acts = [*acts[:_ACTS_NAMED], f"done {len(acts) - _ACTS_NAMED} more"]
+    return " and ".join(filter(None, (", ".join(acts[:-1]), acts[-1]))) if acts else ""
+
+
+def _by_then(did: list[str]) -> str:
+    """What a turn that was cut short had done, or "". The tool's answer goes
+    with the turn, so that neither they nor his next turn knew: "no, at four"
+    set a second reminder, and both came."""
+    acts = _acts(did)
+    return f"By then I had already {acts}. What was done stands unless you tell me otherwise." if acts else ""
+
+
+# Its line: alike on every reply cut short, it tells none from another
+# (_placed).
+_BY_THEN_LINE = re.compile(r"By then I had already .*? What was done stands unless you tell me otherwise\.", re.DOTALL)
+
+
 class _TurnCancelled(Exception):
     """The person stopped this turn. Raised inside the model call; executor catches it."""
 
@@ -1759,6 +1784,11 @@ class _TurnFlags:
         # The turn hit its super-step bound, or an answer's limit: the reply
         # ends on an apology, and may lack what it was asked for.
         self.bound_hit = False
+        # What his tools did that stands, whatever becomes of the reply, each
+        # in words (fritz_utils.did); and the line made of them (_by_then) for
+        # a reply that was stopped, which may be in none that is shown.
+        self.did: list[str] = []
+        self.by_then = ""
         # The reply as Discord is to show it, with its times as `<t:...>`,
         # where what is kept has them in words; else None. A schedule's too,
         # which may go there (its desk's sink puts them in words).
@@ -1979,7 +2009,7 @@ def _placed(quoted: str, messages: list) -> list:
     is out of the conversation by now, or was never in it. Not their question,
     which it can repeat above the answer (/ask)."""
     def words(text: str) -> list[str]:
-        return re.findall(r"[^\W_]+", text.casefold())
+        return re.findall(r"[^\W_]+", _BY_THEN_LINE.sub("", text).casefold())
 
     def rows(said: list[str]) -> set:
         return {tuple(said[i:i + _TOLD_BY]) for i in range(len(said) - _TOLD_BY + 1)} or {tuple(said)}
@@ -2788,6 +2818,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # Each part without its leading mood tag, as it was shown.
         shown = (mood_tags.strip_leading(s)[1] for s in segments.values())
         spoken = "\n\n".join(s for s in shown if s.strip())
+        turn_flags.by_then = _by_then(turn_flags.did)
+        if turn_flags.by_then:
+            from discord_turns import beneath
+            spoken = beneath(spoken.rstrip(), turn_flags.by_then)      # not in a block of code he was writing
         resp = f"{spoken.rstrip()}{INTERRUPTED_MARK}".strip()
         turn_flags.interrupted = True
     else:
@@ -2807,6 +2841,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
             logger.warning("a turn hit the %d-super-step bound", AGENT_RECURSION_LIMIT)
             stopped = ("I found myself going round in circles with my own tools, so I "
                        "stopped. Do ask again, more narrowly if you can.")
+        stopped = " ".join(filter(None, (stopped, _by_then(turn_flags.did))))
         # The turn ends on a tool's output or a call for one, not an answer:
         # the reply is what the model last said, as the stream showed it
         # (its ends trimmed).
@@ -2815,6 +2850,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # Streamed as well, or a spoken turn's voice stops on the last
         # preamble ("Let me try that again") and never says why.
         emitter.end_with(stopped)
+    elif not interrupted and isinstance(resp, str) and not resp.strip() and turn_flags.did:
+        # Not a word of it, though he was asked again.
+        resp = f"I have {_acts(turn_flags.did)}."
+        emitter.end_with(resp)
     elif not interrupted and isinstance(resp, str) and resp.strip():
         ends = [READ_TOO_MUCH] if turn_flags.left_out else []
         if _ran_on(final_state):
@@ -3192,6 +3231,9 @@ def ask_stuff(
         "image_paths": image_paths,
         "timestamp": get_current_time_internal(),
         "interrupted": turn_flags.interrupted,
+        # What it had done, of a turn that was stopped: in its text too, which
+        # may be shown nowhere (the desk's Never mind).
+        "by_then": turn_flags.by_then,
         "bound_hit": turn_flags.bound_hit,
     }
 

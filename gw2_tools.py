@@ -3483,7 +3483,10 @@ def goal(user_id: str, config, name: str | None = None, weight: str | None = Non
     usable key with inventories), and no key is sent."""
     def first():
         if clear:
-            return GOAL_CLEARED if gw2_store.clear_goal_of(user_id) else NO_GOAL_SAVED
+            if not gw2_store.clear_goal_of(user_id):
+                return NO_GOAL_SAVED
+            fritz_utils.did(config, "cleared your Guild Wars 2 goal")
+            return GOAL_CLEARED
         if not _tidy(name):
             kept = gw2_store.goal(user_id)
             return f"Your Guild Wars 2 goal is {_goal_shown(kept)}." if kept is not None else NO_GOAL_SAVED
@@ -3493,6 +3496,7 @@ def goal(user_id: str, config, name: str | None = None, weight: str | None = Non
         kept = gw2_store.set_goal(user_id, *found.goal)
         if kept is None:
             return NO_KEY
+        fritz_utils.did(config, "set your Guild Wars 2 goal")
         return (f"I shall keep {_goal_shown(kept)} in mind as your goal. Ask how far you are from your goal, "
                 "or use /gw2 legendary without a name, and I'll answer for it.")
 

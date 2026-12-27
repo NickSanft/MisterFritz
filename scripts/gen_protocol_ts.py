@@ -66,7 +66,7 @@ ALIASES = {"Cap": cp.Cap, "TurnState": cp.TurnState, "ErrorCode": cp.ErrorCode,
 # for that it would be lost whole.
 ADDED = {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place"),
          ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"), ("Reminder", "once"),
-         ("Error", "silent")}
+         ("Error", "silent"), ("Done", "by_then")}
 # A TypeScript name for a model whose own would shadow a global (Error) or be
 # taken for another module's type (settings.ts's Mood, the colours).
 RENAMED = {"Error": "ErrorFrame", "Mood": "MoodFrame"}

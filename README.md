@@ -1079,6 +1079,7 @@ Ask him at the desktop app to remind you of something ("in half an hour", "at 3"
 - **It waits for you.** It is kept in `fritz.db` until his bubble has shown it on a desk of yours (sent it, for an app from before this), so a restart loses none. One that falls due while the brain is off, the PC asleep or the app closed, or that he was holding back when you closed him, comes once it can, and says when it was for.
 - **Ask him what is set, or to cancel one.** They are also in `/schedule list` if the desk is linked to your Discord identity, on the admin panel's *Schedules*, and in `/export`; `/forget schedules` removes them. They don't count toward `MAX_SCHEDULES_PER_USER`.
 - **It comes once.** Reminders that repeat are still made with `/schedule add` on Discord.
+- **Stopping him doesn't unset it.** If you stop him, or ask something else, just after he set one, it stays set, and he knows of it when you ask next. You are told as well: after *Never mind* his bubble says so, and if you asked something else it is in *What he said*. On Discord the reply he had begun ends with it, as it does in the web chat once the page is loaded again. That goes for whatever else he had done by then: a file changed, a message carried, a poll put up.
 - **When he won't.** Not in a turn that has read your mail, files or diary, nor while Guild Wars 2 is in the conversation: what is kept is listed where those are not. Ask again in a message of its own.
 
 ### Who the desk is

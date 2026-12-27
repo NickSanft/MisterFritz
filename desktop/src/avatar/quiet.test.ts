@@ -58,6 +58,8 @@ describe("whether he is to be quiet", () => {
       'import { QUIET_EVENT, fetchQuiet, parseQuiet } from "./quiet";',
       "let quiet = false;",
       "const speak = readTyped && !quiet && companion.speaks();",
+      // What a turn they stopped had done is said all the same.
+      "free: mayTip({ ended: turn.ended, speaking: speech.busy, standing: bubbleClock.standing, touring: tour.active || tourLeaving, quiet: false, hidden: status?.parked === true }),",
       "if (!reminders.hear(frame.schedule_id, frame.text, quiet, frame.once)) return;",
       'companion.on("widget", (frame) => hop.heard(frame.name, frame.payload, turn.ended ? null : turn.turnId, quiet));',
       "const may = mayTip({ ended: turn.ended, speaking: speech.busy, standing: bubbleClock.standing, touring: tour.active || tourLeaving, quiet, hidden: status?.parked === true });",

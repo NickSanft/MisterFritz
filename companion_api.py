@@ -869,14 +869,14 @@ async def _run_turn(session: _Session, turn: _Turn, text: str, source: MessageSo
                 return      # ended already, with done or stt_failed
             text = heard
             session.send(State(turn_id=turn.turn_id, state="thinking"))
-        reply, images, interrupted = await run_blocking(_ask, session, turn, text, source)
+        reply, images, interrupted, by_then = await run_blocking(_ask, session, turn, text, source)
     except Exception as e:
         session.send(Error(turn_id=turn.turn_id, code="turn_failed",
                            text=fritz_error("companion_turn", e, note=why_not(e, owner=True))))
     else:
         # After every token: the pool thread queued those with
         # call_soon_threadsafe before it returned, so they are ahead of this.
-        session.send(Done(turn_id=turn.turn_id, text=reply, images=images, interrupted=interrupted))
+        session.send(Done(turn_id=turn.turn_id, text=reply, images=images, interrupted=interrupted, by_then=by_then))
         # His desk's last exchange, for every desk of the identity that shows
         # it: only a turn that ended whole, with something said (whether
         # there is, record_exchange decides, by the bubble's own white space:
@@ -991,7 +991,7 @@ def _transcribe_clip(pcm: bytes) -> str | None:
             logger.warning("companion: could not delete the clip's WAV %s: %s", path, e)
 
 
-def _ask(session: _Session, turn: _Turn, text: str, source: MessageSource) -> tuple[str, list[str], bool]:
+def _ask(session: _Session, turn: _Turn, text: str, source: MessageSource) -> tuple[str, list[str], bool, str]:
     """The turn itself, on a pool thread."""
     if turn.cancel.is_set():
         # Cancelled, or its desk gone, while it waited for a pool thread. It
@@ -999,7 +999,7 @@ def _ask(session: _Session, turn: _Turn, text: str, source: MessageSource) -> tu
         # cancelled while queued for its conversation.
         audit_log("companion_turn", user_id=session.identity, client=session.canonical_id,
                   chars=len(text), result="cancelled_before_start")
-        return "", [], True
+        return "", [], True, ""
 
     from mister_fritz import ask_stuff   # heavy; and imported late, as the web chat does
 
@@ -1053,7 +1053,7 @@ def _ask(session: _Session, turn: _Turn, text: str, source: MessageSource) -> tu
               chars=len(text), result="interrupted" if interrupted else "ok",
               reply_chars=len(reply), images=len(images),
               seconds=round(time.monotonic() - turn.started, 2))
-    return reply, images, interrupted
+    return reply, images, interrupted, result.get("by_then") or ""
 
 
 def _data_urls(paths: list[str]) -> list[str]:

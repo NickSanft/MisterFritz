@@ -162,10 +162,11 @@ import { LevelMeter } from "./meter";
 import { REMINDER_HOLD_MS, Reminders } from "./reminders";
 import { announce, ARRANGE_TOLD, Teller } from "./announce";
 import { AWAY_EVENT, fetchAway, parseAway } from "./away";
+import { ByThen } from "./byThen";
 import { EASY_EVENT, fetchEasy, parseEasy } from "./easy";
 import { QUIET_EVENT, fetchQuiet, parseQuiet } from "./quiet";
 import { keepPictures } from "./pictures";
-import { SaidSender, reminderReport, reportsFor } from "./said";
+import { SaidSender, noteReport, reminderReport, reportsFor } from "./said";
 import { INITIAL, cancelFirst, isReminder, pressOf, reduce, type TurnEvent, type TurnView } from "./state";
 import { loadAs, shipped, wear } from "./wear";
 import { HitPublisher, shapeNow, stamped } from "./hitShape";
@@ -351,6 +352,8 @@ const stoppable = new Stoppable();
 window.setInterval(() => stoppable.now(canStop()), 250);
 /** What he said's entries, sent to the shell in order (R3). */
 const said = new SaidSender();
+/** What stopped turns had done, to be told. */
+const byThen = new ByThen();
 /** The brain's turn Never mind cancelled: what it still sends is let go. */
 let hushed: string | null = null;
 /** A frame of the turn Never mind cancelled. */
@@ -498,6 +501,20 @@ companion.on("done", (frame) => {
   if (ofHushed(frame) || frame.images.length === 0) return;
   void keepPictures(frame.images).then((kept) => apply({ kind: "kept", turnId: frame.turn_id, kept }));
 });
+// What a turn that was stopped had done, where its reply isn't shown.
+companion.on("done", (frame) => {
+  if (ofHushed(frame) || frame.turn_id !== turn.turnId) byThen.hear(frame.by_then, performance.now());
+});
+/** By a timer of its own, so parked it is kept too. In his quiet as well: it
+ * answers what the owner just did. */
+window.setInterval(() => {
+  const then = byThen.next(performance.now(), {
+    asking: cancelFirst(turn) !== null,
+    free: mayTip({ ended: turn.ended, speaking: speech.busy, standing: bubbleClock.standing, touring: tour.active || tourLeaving, quiet: false, hidden: status?.parked === true }),
+  });
+  for (const text of then.keep) void said.send(noteReport(text));
+  if (then.show !== null) apply({ kind: "tip", text: then.show });
+}, 250);
 companion.on("reminder", (frame) => {
   // One his brain sends again, not having heard that it was shown.
   if (!reminders.hear(frame.schedule_id, frame.text, quiet, frame.once)) return;
