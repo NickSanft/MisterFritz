@@ -137,6 +137,11 @@ class TestHisIcon(unittest.TestCase):
         self.assertEqual(sizes[0], 32, "Tauri takes the first for his windows")
         self.assertEqual(sorted(sizes), [16, 20, 24, 32, 40, 48, 64, 256])
 
+    def test_one_drawn_anew_gets_into_the_next_build(self):
+        """Tauri's own build step doesn't look whether it changed: a build on
+        the same PC kept the old one."""
+        self.assertIn('println!("cargo:rerun-if-changed=icons");', (REPO / "desktop/src-tauri/build.rs").read_text(encoding="utf-8"))
+
     def test_every_picture_the_installer_names_is_drawn(self):
         named = json.loads((REPO / "desktop" / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))["bundle"]["icon"]
         for icon in named:
