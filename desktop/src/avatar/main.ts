@@ -149,7 +149,7 @@ import {
   takeSay,
   type Clip,
 } from "./companionLink";
-import { GW2_EVENT, linkGw2 } from "./gw2Link";
+import { AFRESH_EVENT, GW2_EVENT, linkGw2 } from "./gw2Link";
 import { REFUSED_EVENT, refusalWords } from "./refused";
 import { TIP_EVENT, mayTip, parseTip, sendTipped, tipWords } from "./tips";
 import { linkWidgets } from "./widgetLink";
@@ -1081,6 +1081,12 @@ async function main(): Promise<void> {
   // the page's answer, and the key is never kept here.
   const gw2 = linkGw2(companion);
   await listen<unknown>(GW2_EVENT, (e) => gw2.ask(e.payload));
+  // And its new conversation (plan 27). The brain stops what it is writing;
+  // what he is saying of the old one aloud is stopped here.
+  await listen<unknown>(AFRESH_EVENT, (e) => {
+    neverMind();
+    gw2.afresh(e.payload);
+  });
   // The tour, as the shell carries it out.
   await listen<unknown>(TOUR_STEP_EVENT, (e) => perform(e.payload));
   await listen(TOUR_PAUSE_EVENT, () => tour.pause());

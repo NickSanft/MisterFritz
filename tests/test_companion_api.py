@@ -2266,6 +2266,102 @@ class TestTheGw2Form(CompanionTest):
         self.assertNotIn("status said", json.dumps(record.call_args_list))
 
 
+class TestANewConversation(CompanionTest):
+    """Settings › About you (plan 27, no. 111): without Discord, one that had
+    gone astray could be left only by having him forget everything."""
+
+    ASKED = {"type": "afresh", "ask_id": "afresh-1"}
+    BEGUN = {"type": "afresh_said", "ask_id": "afresh-1", "text": companion_api._COPY_AFRESH, "done": True}
+
+    def setUp(self):
+        super().setUp()
+        self.forget = MagicMock(return_value=7)
+        self.stack.enter_context(patch.object(companion_api.privacy, "forget_conversation", self.forget))
+
+    def test_the_desks_own_is_deleted_and_nothing_else(self):
+        ws, welcome = self.desk()
+        ws.send_json(self.ASKED)
+        self.assertEqual(receive(ws), self.BEGUN)
+        self.forget.assert_called_once_with("desktop-nick-pc", "desktop-nick-pc#desktop")
+        self.assertEqual(welcome["thread_id"], "desktop-nick-pc#desktop")
+        self.audit.assert_any_call("companion_forget_conversation", user_id="desktop-nick-pc", removed=7)
+        self.assertEqual(self.fake.calls, [], "it is no turn")
+
+    def test_a_linked_desks_is_its_owners(self):
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"desktop-nick-pc": "discord-1"}):
+            ws, _ = self.desk()
+            ws.send_json(self.ASKED)
+            self.assertEqual(receive(ws), self.BEGUN)
+        self.forget.assert_called_once_with("discord-1", "discord-1#desktop")
+
+    def test_what_he_is_saying_is_stopped_and_what_waits_with_it(self):
+        gate = threading.Event()
+        self.use(FakeAskStuff(gate=gate))
+        ws, _ = self.desk()
+        ws.send_json({"type": "say", "turn_id": "t1", "text": "a long tale"})
+        self.assertTrue(self.fake.in_flight.wait(5))
+        # A second waits behind the first, which was cancelled and goes on.
+        before = self.cancel(ws, "t1")
+        ws.send_json({"type": "say", "turn_id": "t2", "text": "and another"})
+        ws.send_json(self.ASKED)
+        gate.set()
+        frames = list(before)
+        while self.BEGUN not in frames or {"type": "state", "turn_id": "t1", "state": "idle"} not in frames:
+            frames.append(receive(ws))
+        done = {f["turn_id"]: f["interrupted"] for f in frames if f["type"] == "done"}
+        self.assertEqual(done, {"t1": True, "t2": True})
+        self.assertEqual(len(self.fake.calls), 1, "the second never began")
+
+    def test_one_that_is_only_answering_is_stopped(self):
+        gate = threading.Event()
+        self.use(FakeAskStuff(gate=gate))
+        ws, _ = self.desk()
+        ws.send_json({"type": "say", "turn_id": "t1", "text": "a long tale"})
+        self.assertTrue(self.fake.in_flight.wait(5))
+        ws.send_json(self.ASKED)
+        frames = []
+        while self.BEGUN not in frames:
+            frames.append(receive(ws))
+        gate.set()
+        frames = self.until_idle(ws, "t1", frames)
+        self.assertTrue([f for f in frames if f["type"] == "done"][0]["interrupted"])
+
+    def test_one_that_couldnt_be_deleted_is_never_said_to_be(self):
+        self.forget.side_effect = companion_api.privacy.PrivacyOperationFailed("forget_conversation", RuntimeError("locked"))
+        ws, _ = self.desk()
+        with self.assertLogs(level="ERROR"):
+            ws.send_json(self.ASKED)
+            self.assertEqual(receive(ws), {**self.BEGUN, "text": companion_api._COPY_NOT_AFRESH, "done": False})
+        self.assertNotIn("locked", companion_api._COPY_NOT_AFRESH)
+
+    def test_one_at_a_time(self):
+        """Each waits on the pool for the turn it stopped."""
+        inside, gate = threading.Event(), threading.Event()
+        self.addCleanup(gate.set)
+
+        def slow(*_):
+            inside.set()
+            gate.wait(10)
+            return 1
+        self.forget.side_effect = slow
+        ws, _ = self.desk()
+        ws.send_json(self.ASKED)
+        self.assertTrue(inside.wait(5))
+        ws.send_json({**self.ASKED, "ask_id": "afresh-2"})
+        self.assertEqual(receive(ws), {**self.BEGUN, "ask_id": "afresh-2", "text": companion_api._COPY_AFRESH_BUSY, "done": False})
+        gate.set()
+        self.assertEqual(receive(ws), self.BEGUN)
+        ws.send_json({**self.ASKED, "ask_id": "afresh-3"})
+        self.assertEqual(receive(ws), {**self.BEGUN, "ask_id": "afresh-3"})
+        self.assertEqual(self.forget.call_count, 2)
+
+    def test_a_broken_one_is_refused_under_its_id(self):
+        ws, _ = self.desk()
+        ws.send_json({"type": "afresh", "ask_id": "not an id!"})
+        self.assertEqual(receive(ws)["turn_id"], None)
+        self.forget.assert_not_called()
+
+
 class TestAPrivateLink(unittest.TestCase):
     """A key may come over TLS, or from the brain's own machine."""
 

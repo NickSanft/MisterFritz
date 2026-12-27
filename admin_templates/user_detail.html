@@ -18,6 +18,17 @@
     <p>Not shown below: {{ unread | join(", ") }}. They may be there all the same; his log says why they could not be read.</p>
 </div>
 {% endif %}
+{% if afresh == "yes" %}
+<div class="card" role="status">
+    <h2>A new conversation</h2>
+    <p>What was said so far is deleted. The next thing they say to him begins anew.</p>
+</div>
+{% elif afresh == "no" %}
+<div class="card" role="alert">
+    <h2>The conversation is still there</h2>
+    <p>It could not be deleted. His log says why; it can be pressed again.</p>
+</div>
+{% endif %}
 
 {% if linked_to %}
 {# IDENTITY_LINKS treats this identity as another. Every read and every delete
@@ -155,6 +166,11 @@
         <tr><th>Memory entries</th><td>{{ "could not be read" if "export_memories" in data.failed else data.memories | length }}</td></tr>
         <tr><th>Schedules</th><td>{{ "could not be read" if "export_schedules" in data.failed else data.schedules | length }}</td></tr>
     </table>
+    <form method="post" action="/users/{{ user_id | urlencode }}/conversation/forget" style="margin-top: 1rem;"
+          data-confirm="Start a new conversation with {{ who }}? What was said so far is deleted, wherever they talk to him, and cannot be brought back. What he remembers of them stays, and their schedules.">
+        <button type="submit">Start a new conversation</button>
+        <span class="muted">For one that has gone astray: what he remembers of them stays, and their schedules.</span>
+    </form>
     <form method="post" action="/users/{{ user_id | urlencode }}/forget" style="margin-top: 1rem;"
           data-confirm="Permanently delete ALL data for {{ who }} (memories, conversation, schedules, workspace{% if data.gw2 and data.gw2.registered %}, Guild Wars 2 key{% endif %})? This cannot be undone.">
         <button type="submit" class="danger">Forget everything about {{ who }}</button>

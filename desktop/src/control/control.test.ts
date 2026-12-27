@@ -254,6 +254,7 @@ describe("the control window's wire", () => {
     expect(Object.keys(args.gw2Ask("status"))).toEqual(c.gw2Ask.args);
     expect(args.gw2Ask("status")).toEqual({ action: "status", key: null });
     expect(args.gw2Ask("register", "k")).toEqual({ action: "register", key: "k" });
+    expect(CMD.beginAfresh).toBe(c.beginAfresh.name);
     expect(c.companionConnect.args).toEqual([]);
     expect(Object.values(CMD)).not.toContain(c.companionConfig.name);
     expect(COMPANION_STATUS_EVENT).toBe(fixture.events.companionStatus);

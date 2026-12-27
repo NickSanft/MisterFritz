@@ -378,6 +378,15 @@
         }
       },
       {
+        "why": "afresh_said",
+        "frame": {
+          "type": "afresh_said",
+          "ask_id": "afresh-2",
+          "text": "A new conversation, then.",
+          "done": true
+        }
+      },
+      {
         "why": "ping",
         "frame": {
           "type": "ping",
@@ -1933,6 +1942,93 @@
         }
       },
       {
+        "why": "afresh_said without ask_id",
+        "frame": {
+          "type": "afresh_said",
+          "text": "A new conversation, then.",
+          "done": true
+        }
+      },
+      {
+        "why": "afresh_said.ask_id: null where null isn't allowed",
+        "frame": {
+          "type": "afresh_said",
+          "ask_id": null,
+          "text": "A new conversation, then.",
+          "done": true
+        }
+      },
+      {
+        "why": "afresh_said.ask_id: a number for a string",
+        "frame": {
+          "type": "afresh_said",
+          "ask_id": 1,
+          "text": "A new conversation, then.",
+          "done": true
+        }
+      },
+      {
+        "why": "afresh_said without text",
+        "frame": {
+          "type": "afresh_said",
+          "ask_id": "afresh-2",
+          "done": true
+        }
+      },
+      {
+        "why": "afresh_said.text: null where null isn't allowed",
+        "frame": {
+          "type": "afresh_said",
+          "ask_id": "afresh-2",
+          "text": null,
+          "done": true
+        }
+      },
+      {
+        "why": "afresh_said.text: a number for a string",
+        "frame": {
+          "type": "afresh_said",
+          "ask_id": "afresh-2",
+          "text": 1,
+          "done": true
+        }
+      },
+      {
+        "why": "afresh_said without done",
+        "frame": {
+          "type": "afresh_said",
+          "ask_id": "afresh-2",
+          "text": "A new conversation, then."
+        }
+      },
+      {
+        "why": "afresh_said.done: null where null isn't allowed",
+        "frame": {
+          "type": "afresh_said",
+          "ask_id": "afresh-2",
+          "text": "A new conversation, then.",
+          "done": null
+        }
+      },
+      {
+        "why": "afresh_said.done: a string for a bool",
+        "frame": {
+          "type": "afresh_said",
+          "ask_id": "afresh-2",
+          "text": "A new conversation, then.",
+          "done": "true"
+        }
+      },
+      {
+        "why": "afresh_said.done: a number for a bool",
+        "frame": {
+          "type": "afresh_said",
+          "ask_id": "afresh-2",
+          "text": "A new conversation, then.",
+          "done": 1
+        }
+      },
+      {
         "why": "ping without t",
         "frame": {
           "type": "ping"
@@ -2131,6 +2227,10 @@
         "ask_id": "gw2-1",
         "action": "register",
         "key": "a-pasted-key"
+      },
+      "afresh": {
+        "type": "afresh",
+        "ask_id": "afresh-2"
       },
       "ping": {
         "type": "ping",

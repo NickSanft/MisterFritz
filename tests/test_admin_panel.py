@@ -374,6 +374,13 @@ class TestUserDetailPage(unittest.TestCase):
         for what in re.findall(r'_failed\("((?:export|count|get)_\w+)"', source):
             self.assertIn(what, admin_panel._UNREAD)
 
+    def test_a_new_conversation_is_there_to_be_had(self):
+        page = self.page()
+        self.assertIn('action="/users/alice/conversation/forget"', page)
+        self.assertNotIn("A new conversation", page)
+        self.assertIn("What was said so far is deleted.", self.page("/users/alice?afresh=yes"))
+        self.assertIn("The conversation is still there", self.page("/users/alice?afresh=no"))
+
     def test_renders_user_data(self):
         manager = MagicMock()
         client = _build_client(schedule_manager=manager)
@@ -1053,6 +1060,46 @@ class TestForgetUserMutation(unittest.TestCase):
         client = _build_client()
         r = client.post("/users/alice/forget", follow_redirects=False)
         self.assertEqual(r.status_code, 401)
+
+
+class TestANewConversationFromThePanel(unittest.TestCase):
+    """Without Discord, "Forget everything" was the only way to a fresh one."""
+
+    def press(self, who="web-alice", **knobs):
+        client = _build_client(schedule_manager=MagicMock())
+        with patch.object(privacy, "forget_conversation", **knobs) as forget, \
+             patch.object(privacy, "forget_all") as everything, \
+             patch.object(admin_panel, "audit_log") as audit:
+            r = client.post(f"/users/{who}/conversation/forget", headers=_auth_header(), follow_redirects=False)
+        everything.assert_not_called()
+        return r, forget, audit
+
+    def test_the_whole_conversation_and_nothing_else(self):
+        r, forget, audit = self.press(return_value=5)
+        self.assertEqual((r.status_code, r.headers["location"]), (303, "/users/web-alice?afresh=yes"))
+        forget.assert_called_once_with("web-alice")
+        audit.assert_called_once_with("admin_forget_conversation", admin="admin", target_user="web-alice", removed=5)
+
+    def test_one_that_couldnt_be_deleted_is_never_said_to_be(self):
+        refused = privacy.PrivacyOperationFailed("forget_conversation", RuntimeError("locked"))
+        with self.assertLogs(admin_panel.logger, "ERROR"):
+            r, _, audit = self.press(side_effect=refused)
+        self.assertEqual(r.headers["location"], "/users/web-alice?afresh=no")
+        self.assertIn("error", audit.call_args.kwargs)
+
+    def test_not_from_a_linked_ones_page(self):
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {"web-alice": "discord-1"}), \
+             patch.object(admin_panel, "_linked_to", return_value="discord-1"):
+            r, forget, _ = self.press()
+        forget.assert_not_called()
+        self.assertEqual(r.headers["location"], "/users/web-alice")
+
+    def test_only_with_the_password_and_never_by_a_link(self):
+        client = _build_client(schedule_manager=MagicMock())
+        with patch.object(privacy, "forget_conversation") as forget:
+            self.assertEqual(client.post("/users/web-alice/conversation/forget").status_code, 401)
+            self.assertEqual(client.get("/users/web-alice/conversation/forget", headers=_auth_header()).status_code, 405)
+        forget.assert_not_called()
 
 
 class TestDisableWorkspaceMutation(unittest.TestCase):

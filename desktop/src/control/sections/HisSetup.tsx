@@ -183,8 +183,8 @@ export function HisData(props: {
         title="His panel"
         desc={
           up()
-            ? "His documents, his schedules and the people he knows, in your browser. It asks for a password: Fritz copies it, so paste it there. Any name will do."
-            : "Once his brain is running: his documents, his schedules and the people he knows, in your browser."
+            ? "His documents, his schedules and the people he knows, each of whom he can be made to forget there, in your browser. It asks for a password: Fritz copies it, so paste it there. Any name will do."
+            : "Once his brain is running: his documents, his schedules and the people he knows, each of whom he can be made to forget there, in your browser."
         }
         failed={refused.said("panel")}
       >

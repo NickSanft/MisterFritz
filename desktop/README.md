@@ -373,7 +373,8 @@ with their list down its left side in five groups. *Him* has Fritz (show,
 hide or arrange him, his tour, what he does by himself, starting him with
 Windows), Hotkeys, Voice and Model; *His brain* has Brain (where it is, its
 access code, whether he is connected, a question to ask him), About you (your
-town and time zone, your Guild Wars 2 key) and Documents & data; *The desk*
+town and time zone, your Guild Wars 2 key, a new conversation) and Documents &
+data; *The desk*
 has Appearance and Layout; *Connections* has Discord and Google; *The app* has
 Diagnostics (his logs) and About (newer versions, the first run again, credits
 and licences). Documents & data and Discord are there only for [the brain he
@@ -639,7 +640,8 @@ The first run sets it up, and Settings has the same rows from then on (plan
 22, R29): where he runs and his models in Brain, and the rest in *About
 you*, *Discord* and *Documents & data*. The last two show only while Fritz
 runs his brain, as one you run has those in its `.env` and its own folder;
-*About you* then has your Guild Wars 2 key alone. The shell's part is
+*About you* then has your Guild Wars 2 key and *Start a new conversation*
+alone. The shell's part is
 [`setup.rs`](src-tauri/src/setup.rs), which runs the brain's own
 `setup_steps.py`, as the terminal wizard does:
 
@@ -819,6 +821,16 @@ field is cleared as soon as it is sent. With `GW2_ENABLED` off on a brain
 you run, the section says so and asks for no key. The root README's [Guild
 Wars 2 accounts](../README.md#guild-wars-2-accounts) says what is kept and
 where Fritz uses it.
+
+*Start a new conversation*, at that section's foot, is asked first too, and
+goes the same way to the brain, whoever runs it. What was said at the desk is
+deleted there, as `/forget conversation` on Discord does it, with the last
+answer his card on the desk shows and his note; what he is writing and saying
+is stopped first.
+What he remembers of you, your reminders and his documents stay. *What he
+said* holds this app's own copy of his last replies, which goes as Fritz
+closes. A brain older than this one doesn't know the question, and the row
+says so.
 
 Settings › Google gives the brain he runs what it reads your Gmail, Drive
 and Google Calendar with, a row at a time, each greyed until the one before

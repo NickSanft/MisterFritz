@@ -513,6 +513,7 @@ async def user_detail(request: Request) -> HTMLResponse:
         "copies": traces.copies(), "copies_days": traces.COPIES_DAYS,
         "kept": [_KEPT[what] for what in request.query_params.get("kept", "").split(",") if what in _KEPT],
         "unread": [_UNREAD.get(what, what) for what in data.get("failed", ())],
+        "afresh": request.query_params.get("afresh"),
     })
 
 
@@ -635,6 +636,26 @@ async def forget_user_action(request: Request) -> Response:
         # Back to their page, which says what is still there.
         return RedirectResponse(url=f"/users/{quote(user_id, safe='')}?kept={','.join(kept)}", status_code=303)
     return RedirectResponse(url="/users", status_code=303)
+
+
+async def forget_conversation_action(request: Request) -> Response:
+    """Start a new conversation with them, on every surface: /forget
+    conversation from Discord, for whoever has no Discord. Nothing else of
+    theirs goes."""
+    user_id = request.path_params["user_id"]
+    linked_to = _linked_to(user_id)
+    if linked_to is not None:
+        return _refused_as_linked(request, "admin_forget_conversation", user_id, linked_to)
+    try:
+        # Off the event loop: it waits for a turn in flight.
+        removed = await asyncio.get_running_loop().run_in_executor(None, privacy.forget_conversation, user_id)
+        audit_log("admin_forget_conversation", admin=_admin(request), target_user=user_id, removed=removed)
+        said = "yes"
+    except privacy.PrivacyOperationFailed as e:
+        logger.error("admin forget conversation failed for %s: %s", user_id, e)
+        audit_log("admin_forget_conversation", admin=_admin(request), target_user=user_id, error=str(e))
+        said = "no"
+    return RedirectResponse(url=f"/users/{quote(user_id, safe='')}?afresh={said}", status_code=303)
 
 
 async def disable_workspace_action(request: Request) -> Response:
@@ -1675,6 +1696,8 @@ def create_app(password: str, schedule_manager=None, chat_password: str | None =
         # Mutating actions (POST only).
         Route("/users/{user_id}/forget", forget_user_action,
               methods=["POST"], name="forget_user"),
+        Route("/users/{user_id}/conversation/forget", forget_conversation_action,
+              methods=["POST"], name="forget_conversation"),
         Route("/users/{user_id}/workspace/disable", disable_workspace_action,
               methods=["POST"], name="disable_workspace"),
         Route("/schedules/{schedule_id}/cancel", cancel_schedule_action,

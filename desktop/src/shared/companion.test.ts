@@ -666,6 +666,20 @@ describe("sending a clip", () => {
   });
 });
 
+describe("Settings › About you (afresh)", () => {
+  it("asks for a new conversation once he is online, whoever's brain it is", () => {
+    const h = harness();
+    expect(h.client.afresh("afresh-1")).toBe("offline");
+    h.client.configure({ ...CONFIG, url: "ws://10.0.0.5:8001/companion" });
+    h.last().open();
+    expect(h.client.afresh("afresh-1"), "before the welcome").toBe("offline");
+    h.last().frame(WELCOME);
+    expect(h.client.afresh("afresh-1")).toBe("sent");
+    expect(h.last().sent.filter((f) => f.type === "afresh")).toEqual([{ type: "afresh", ask_id: "afresh-1" }]);
+    expect(h.client.afresh("not an id!")).toBe("bad");
+  });
+});
+
 describe("Settings › About you (gw2)", () => {
   const KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9";
 

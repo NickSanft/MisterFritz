@@ -108,6 +108,10 @@ private link, TLS or the brain's own machine (the desk checks its own
 address first; this is the backstop), and is never logged; a failure is
 said in Discord's fixed words and logged by its type alone. A malformed
 gw2 is a bad_frame error under its ask_id.
+
+There too, an `afresh` starts a new conversation at the desk (plan 27): what
+he is saying is stopped, the desk's thread is deleted with its card, and an
+`afresh_said` says so. The rest of what he has of its owner stays.
 """
 from __future__ import annotations
 
@@ -134,10 +138,11 @@ import fritz_utils
 import gw2_client
 import gw2_store
 import identity_store
+import privacy
 from bot_adapters import fritz_error, run_blocking, why_not
 import widgets
 from companion_protocol import (CLOSE_BAD_FRAME, CLOSE_BAD_TOKEN, CLOSE_FULL, CLOSE_GONE_QUIET,
-                                CLOSE_NO_HELLO, CLOSE_UNSUPPORTED, PROTOCOL_VERSION, AudioEnd, BadFrame,
+                                CLOSE_NO_HELLO, CLOSE_UNSUPPORTED, PROTOCOL_VERSION, Afresh, AfreshSaid, AudioEnd, BadFrame,
                                 Cancel, Done, Error, Fed, Gw2, Gw2Said, Hello, Mood, Ping, Pong, Progress,
                                 Say, Shown, Speak, Reminder, State, Stt, Subscribe, Token, Welcome, Widget,
                                 parse_client_frame)
@@ -289,6 +294,7 @@ class _Session:
         # connection, and whether a request of its is still being answered.
         self.private = _private_link(ws)
         self.gw2_busy = False
+        self.afresh_busy = False        # the same of its `afresh`
 
     def send(self, frame) -> None:
         """Queue a frame for the sender task. On the event loop only."""
@@ -509,16 +515,7 @@ def _dispatch(session: _Session, raw: str) -> None:
     if isinstance(frame, Say):
         _start_turn(session, frame.turn_id, frame.text, MessageSource.DESKTOP_TEXT, aloud=frame.speak)
     elif isinstance(frame, Cancel):
-        waiting = session.waiting
-        if session.active is not None and session.active.turn_id == frame.turn_id:
-            session.active.cancel.set()
-        elif waiting is not None and waiting.turn_id == frame.turn_id:
-            # Never started, so nothing ran: it ends as ask_stuff ends a turn
-            # cancelled while queued, empty and interrupted.
-            session.waiting = None
-            session.send(Done(turn_id=waiting.turn_id, text="", interrupted=True))
-            session.send(State(turn_id=waiting.turn_id, state="idle"))
-        # Otherwise the turn is unknown or already over: nothing to stop.
+        _stop(session, frame.turn_id)
     elif isinstance(frame, Ping):
         session.send(Pong(t=frame.t))
     elif isinstance(frame, Pong):
@@ -531,9 +528,50 @@ def _dispatch(session: _Session, raw: str) -> None:
         _subscribe(session, frame.widgets)
     elif isinstance(frame, Gw2):
         _gw2(session, frame)
+    elif isinstance(frame, Afresh):
+        if session.afresh_busy:         # each holds a thread of the pool while it waits
+            session.send(AfreshSaid(ask_id=frame.ask_id, text=_COPY_AFRESH_BUSY, done=False))
+            return
+        session.afresh_busy = True
+        for turn in (session.waiting, session.active):
+            if turn is not None:
+                _stop(session, turn.turn_id)
+        task = asyncio.create_task(_begin_afresh(session, frame))
+        _TURN_TASKS.add(task)
+        task.add_done_callback(_TURN_TASKS.discard)
     else:   # a second hello
         logger.warning("companion: %s sent %s mid-session", session.canonical_id, frame.type)
         session.send(Error(code="bad_frame", text=_COPY_BAD_FRAME))
+
+
+def _stop(session: _Session, turn_id: str) -> None:
+    """Stop that turn, if it is running or waits to."""
+    waiting = session.waiting
+    if session.active is not None and session.active.turn_id == turn_id:
+        session.active.cancel.set()
+    elif waiting is not None and waiting.turn_id == turn_id:
+        # Never started, so nothing ran: it ends as ask_stuff ends a turn
+        # cancelled while queued, empty and interrupted.
+        session.waiting = None
+        session.send(Done(turn_id=waiting.turn_id, text="", interrupted=True))
+        session.send(State(turn_id=waiting.turn_id, state="idle"))
+    # Otherwise the turn is unknown or already over: nothing to stop.
+
+
+async def _begin_afresh(session: _Session, frame: Afresh) -> None:
+    """Delete the desk's conversation. On the pool: it waits for the turn just
+    stopped, and for any another desk of the identity has on the thread."""
+    try:
+        removed = await run_blocking(privacy.forget_conversation, session.identity, session.thread_id)
+    except Exception as e:
+        logger.error("companion: the conversation of %s could not be deleted: %s", session.canonical_id, e)
+        audit_log("companion_forget_conversation", user_id=session.identity, error=str(e))
+        session.send(AfreshSaid(ask_id=frame.ask_id, text=_COPY_NOT_AFRESH, done=False))
+        return
+    finally:
+        session.afresh_busy = False
+    audit_log("companion_forget_conversation", user_id=session.identity, removed=removed)
+    session.send(AfreshSaid(ask_id=frame.ask_id, text=_COPY_AFRESH, done=True))
 
 
 _TURN_ID_FIELD = re.compile(r'"turn_id"\s*:\s*"([A-Za-z0-9_-]{1,64})"')
@@ -589,6 +627,9 @@ async def _send_widget(session: _Session, name: str) -> None:
 
 # How a key is registered again, as the form's answers say it.
 GW2_AGAIN = "Settings › About you"
+_COPY_AFRESH = "A new conversation, then. What was said here before is deleted; what I remember of you stays."
+_COPY_NOT_AFRESH = "I could not delete what was said, so the conversation goes on. My log says why."
+_COPY_AFRESH_BUSY = "One moment: I am still putting the last one away."
 _COPY_GW2_OFF = "Guild Wars 2 is off on my side (GW2_ENABLED), so I keep no key here."
 _COPY_GW2_BUSY = "One moment: I am still at your last Guild Wars 2 request."
 _COPY_GW2_NOT_PRIVATE = ("I take a key only over a private link: from a desk on the machine I run "

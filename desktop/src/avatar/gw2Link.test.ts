@@ -3,11 +3,14 @@
  * hands over is sent on, and the shell is answered once, with the brain's
  * words or why there are none. The key is never logged.
  */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fixture from "./wire.fixture.json";
 import type { Gw2Sent, LinkStatus } from "../shared/companion";
 import type { Gw2Action, ServerFrame } from "../shared/protocol";
 import {
+  AFRESH_EVENT,
   GW2_ANSWER_CMD,
   GW2_EVENT,
   GW2_PAGE_WAIT_MS,
@@ -25,12 +28,16 @@ const KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D
 type Frame<K extends ServerFrame["type"]> = Extract<ServerFrame, { type: K }>;
 
 class FakeClient {
-  sent: { askId: string; action: Gw2Action; key?: string }[] = [];
+  sent: { askId: string; action: Gw2Action | "afresh"; key?: string }[] = [];
   next: Gw2Sent = "sent";
   frames = new Map<string, Set<(f: never) => void>>();
   links = new Set<(s: LinkStatus) => void>();
   gw2(askId: string, action: Gw2Action, key?: string): Gw2Sent {
     if (this.next === "sent") this.sent.push(key === undefined ? { askId, action } : { askId, action, key });
+    return this.next;
+  }
+  afresh(askId: string): Gw2Sent {
+    if (this.next === "sent") this.sent.push({ askId, action: "afresh" });
     return this.next;
   }
   on<K extends ServerFrame["type"]>(type: K, cb: (f: Frame<K>) => void): () => void {
@@ -92,6 +99,7 @@ afterEach(() => vi.restoreAllMocks());
 describe("what the shell hands over", () => {
   it("is the fixture's event, answered by the fixture's command", () => {
     expect(GW2_EVENT).toBe(fixture.events.companionGw2);
+    expect(AFRESH_EVENT).toBe(fixture.events.companionAfresh);
     expect(GW2_ANSWER_CMD).toBe(fixture.commands.companionGw2Answer.name);
     expect(Object.keys(answerArgs(3, { refused: "silent" }))).toEqual(fixture.commands.companionGw2Answer.args);
   });
@@ -226,6 +234,65 @@ describe("the page's part", () => {
     expect(spies.some((s) => s.mock.calls.length > 0), "something was logged").toBe(true);
     const logged = JSON.stringify(spies.flatMap((s) => s.mock.calls), (_k, v) => (v instanceof Error ? String(v) : v));
     for (let i = 0; i + 8 <= KEY.length; i++) expect(logged).not.toContain(KEY.slice(i, i + 8));
+  });
+});
+
+describe("a new conversation", () => {
+  const begun = (askId: string, done = true): Frame<"afresh_said"> => ({ type: "afresh_said", ask_id: askId, text: "A new one, then.", done });
+
+  it("is sent on, and answered with the brain's words, done or not", () => {
+    for (const done of [true, false]) {
+      const h = harness();
+      h.link.afresh({ id: 7 });
+      expect(h.client.sent).toEqual([{ askId: "afresh-7", action: "afresh" }]);
+      h.client.frame(begun("afresh-8"));
+      expect(h.answers).toEqual([]);
+      h.client.frame(begun("afresh-7", done));
+      h.client.frame(begun("afresh-7", !done));
+      expect(h.answers).toEqual([[7, { text: "A new one, then.", done }]]);
+      expect(h.timers.pending.size).toBe(0);
+    }
+  });
+
+  it("says why there is no answer, as the form does", () => {
+    const ends: [string, (h: ReturnType<typeof harness>) => void][] = [
+      ["unsupported", (h) => h.client.frame({ type: "error", turn_id: null, code: "bad_frame", text: "x" })],
+      ["dropped", (h) => h.client.link("offline")],
+      ["silent", (h) => h.timers.fire()],
+    ];
+    for (const [refused, end] of ends) {
+      const h = harness();
+      h.link.afresh({ id: 3 });
+      end(h);
+      expect(h.answers).toEqual([[3, { refused }]]);
+    }
+    const h = harness();
+    h.client.next = "offline";
+    h.link.afresh({ id: 3 });
+    expect(h.answers).toEqual([[3, { refused: "offline" }]]);
+  });
+
+  it("is what an older brain doesn't know, and not the key it is at", () => {
+    const h = harness();
+    h.link.ask({ id: 1, action: "register", key: "k" });
+    h.link.afresh({ id: 2 });
+    h.client.frame({ type: "error", turn_id: null, code: "bad_frame", text: "x" });
+    expect(h.answers).toEqual([[2, { refused: "unsupported" }]]);
+    h.client.frame({ type: "gw2_said", ask_id: "gw2-1", text: "I have it.", enabled: true, held: true });
+    expect(h.answers.at(-1)).toEqual([1, { text: "I have it.", enabled: true, held: true }]);
+  });
+
+  it("stops what he is saying aloud first", () => {
+    const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
+    expect(main).toMatch(/listen<unknown>\(AFRESH_EVENT, \(e\) => \{\n {4}neverMind\(\);\n {4}gw2\.afresh\(e\.payload\);\n {2}\}\);/);
+  });
+
+  it("is nothing without its number", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = harness();
+    for (const bad of [null, {}, { id: 0 }, { id: "3" }]) h.link.afresh(bad);
+    expect(h.client.sent).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(4);
   });
 });
 

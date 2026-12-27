@@ -95,6 +95,7 @@ beforeEach(() => {
     widget_states: () => fixture.widgetStatesSample,
     // Settings › About you asks what he holds once he's online.
     gw2_ask: () => ({ text: "I hold no Guild Wars 2 key of yours.", enabled: true, held: false }),
+    begin_afresh: () => "A new conversation, then.",
     "plugin:event|listen": (a) => {
       const event = a.event as string;
       listeners.set(event, [...(listeners.get(event) ?? []), a.handler as number]);
@@ -2043,7 +2044,7 @@ describe("the first run in the control window", () => {
     answers.set_brain_hosted = () => null;
     const view = render(() => <App />);
     const rows = (section: string) => [...view.container.querySelectorAll(`section#${section} .row-title`)].map((r) => r.textContent);
-    await waitFor(() => expect(rows("you")).toEqual(["Time zone", "His weather", "Units", "You play Guild Wars 2"]));
+    await waitFor(() => expect(rows("you")).toEqual(["Time zone", "His weather", "Units", "You play Guild Wars 2", "Start a new conversation"]));
     expect(rows("brain").at(-1)).toBe("His models");
     expect(rows("discord")).toEqual(["His bot"]);
     expect(rows("data").slice(0, 4)).toEqual(["His documents", "Others may ask about them", "The web chat", "His panel"]);
@@ -2052,6 +2053,7 @@ describe("the first run in the control window", () => {
     expect(asked("setup_status")).toHaveLength(1);
     // A game they don't play: he is asked nothing about its key.
     expect(asked("gw2_ask")).toEqual([]);
+    expect(asked("begin_afresh")).toEqual([]);
     // Nothing of his is asked for by this alone.
     for (const cmd of ["setup_ollama", "check_discord", "find_place"]) expect(asked(cmd), cmd).toEqual([]);
     // His settings file, changed by hand meanwhile.

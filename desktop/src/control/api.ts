@@ -35,6 +35,7 @@ export const CMD = {
   companionConnect: "companion_connect",
   companionSay: "companion_say",
   gw2Ask: "gw2_ask",
+  beginAfresh: "begin_afresh",
   setHotkey: "set_hotkey",
   hotkeysBound: "hotkeys_bound",
   hotkeysTyped: "hotkeys_typed",
@@ -1146,4 +1147,11 @@ export async function gw2Ask(action: Gw2Action, key?: string): Promise<Gw2Answer
   const answer = parseGw2Answer(await invoke<unknown>(CMD.gw2Ask, args.gw2Ask(action, key)));
   if (answer === null) throw "His brain's answer didn't make sense.";
   return answer;
+}
+
+/** Have the brain begin a new conversation at this desk, through his window:
+ * what it says once the old one is deleted. The shell's refusal says why it
+ * isn't. */
+export async function beginAfresh(): Promise<string> {
+  return await invoke<string>(CMD.beginAfresh);
 }

@@ -109,6 +109,16 @@ export interface Gw2 {
   key?: string | null;
 }
 
+/**
+ * Settings › About you: delete this desk's conversation, so that the
+ * next turn begins a new one. What he is saying is stopped first. Answered
+ * by an afresh_said with the same ask_id.
+ */
+export interface Afresh {
+  type: "afresh";
+  ask_id: string;
+}
+
 // ── Server to client ────────────────────────────────────────────────────────
 
 export interface Welcome {
@@ -274,6 +284,17 @@ export interface Gw2Said {
   held: boolean | null;
 }
 
+/**
+ * The brain's answer to an afresh, in words fit to show, and whether the
+ * conversation is gone.
+ */
+export interface AfreshSaid {
+  type: "afresh_said";
+  ask_id: string;
+  text: string;
+  done: boolean;
+}
+
 // ── Both ways: either side pings, and the other answers ─────────────────────
 
 /**
@@ -414,8 +435,8 @@ export const WIDGET_NAMES = [
   "inbox",
 ] as const satisfies readonly (keyof WidgetPayloads)[];
 
-export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Ping | Pong;
-export type ServerFrame = Welcome | State | Stt | Token | MoodFrame | Progress | Speech | Speak | Done | ErrorFrame | Widget | Fed | Reminder | Gw2Said | Ping | Pong;
+export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | Ping | Pong;
+export type ServerFrame = Welcome | State | Stt | Token | MoodFrame | Progress | Speech | Speak | Done | ErrorFrame | Widget | Fed | Reminder | Gw2Said | AfreshSaid | Ping | Pong;
 
 /** Every `type` the server sends. */
 export const SERVER_FRAME_TYPES = [
@@ -433,6 +454,7 @@ export const SERVER_FRAME_TYPES = [
   "fed",
   "reminder",
   "gw2_said",
+  "afresh_said",
   "ping",
   "pong",
 ] as const satisfies readonly ServerFrame["type"][];
@@ -470,6 +492,7 @@ const SERVER_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["fed", shape({ type: oneOf(["fed"]), widgets: listOf(str) })],
   ["reminder", shape({ type: oneOf(["reminder"]), schedule_id: str, text: str, once: orMissing(bool) })],
   ["gw2_said", shape({ type: oneOf(["gw2_said"]), ask_id: str, text: str, enabled: bool, held: orNull(bool) })],
+  ["afresh_said", shape({ type: oneOf(["afresh_said"]), ask_id: str, text: str, done: bool })],
   ["ping", shape({ type: oneOf(["ping"]), t: int })],
   ["pong", shape({ type: oneOf(["pong"]), t: int })],
 ]);

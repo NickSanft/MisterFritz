@@ -124,6 +124,8 @@ pub const COMPANION_SAY_EVENT: &str = "companion:say";
 /// one it holds (plan 15 G8). The page sends it on and answers
 /// `companion_gw2_answer` once, with the brain's words or why there are none.
 pub const COMPANION_GW2_EVENT: &str = "companion:gw2";
+/// Settings › About you wants a new conversation (`{id}`): answered the same way.
+pub const COMPANION_AFRESH_EVENT: &str = "companion:afresh";
 /// Sent to the avatar's page with `{press}`, from the ears' own thread, as
 /// push-to-talk opens the microphone for the brain: he is listening. Each
 /// press for the brain is numbered, and its outcome (`ptt:nothing` or
@@ -2855,18 +2857,16 @@ fn gw2_outcome(answer: &serde_json::Value) -> Result<Gw2Said, &'static str> {
     }
 }
 
-/// Settings › About you: register a Guild Wars 2 key, or see or forget the one his
-/// brain holds for this desk, through the avatar's page (it holds the
-/// session). Refused, with why, when his window is closed or the link isn't
-/// online. Logs the action and whether it was answered, never the key nor
-/// the answer's words (they name the account).
-#[tauri::command]
-async fn gw2_ask(app: AppHandle, webview: tauri::Webview, action: String, key: Option<String>) -> Result<Gw2Said, String> {
-    from_the_control(webview.label())?;
-    if let Some(why) = gw2_refusal(&action, key.as_deref()) {
-        return Err(why.to_owned());
-    }
-    let avatar = overlay_windows::status(&app);
+/// Ask the brain, for Settings, through the avatar's page (it holds the
+/// session): `event`, with what `payload` makes of the request's number. The
+/// page's answer, or None when there was none in time. Refused, with why,
+/// when his window is closed or the link isn't online.
+async fn ask_through_his_page(
+    app: &AppHandle,
+    event: &str,
+    payload: impl FnOnce(u64) -> serde_json::Value,
+) -> Result<Option<serde_json::Value>, String> {
+    let avatar = overlay_windows::status(app);
     if !avatar.open || avatar.phase == overlay_machine::PhaseName::Closing {
         return Err("His window is closed: show him first.".to_owned());
     }
@@ -2874,9 +2874,7 @@ async fn gw2_ask(app: AppHandle, webview: tauri::Webview, action: String, key: O
         return Err(companion::NOT_CONNECTED.to_owned());
     }
     let (id, answer) = await_gw2();
-    let payload = gw2_payload(id, &action, key.as_deref());
-    drop(key);
-    if let Err(e) = app.emit_to(OVERLAY_LABEL, COMPANION_GW2_EVENT, payload) {
+    if let Err(e) = app.emit_to(OVERLAY_LABEL, event, payload(id)) {
         stop_awaiting_gw2(id);
         return Err(format!("Couldn't reach his window: {e}"));
     }
@@ -2886,10 +2884,59 @@ async fn gw2_ask(app: AppHandle, webview: tauri::Webview, action: String, key: O
         .flatten();
     // Off the list already, unless the blocking task itself failed.
     stop_awaiting_gw2(id);
+    Ok(heard)
+}
+
+/// Settings › About you: register a Guild Wars 2 key, or see or forget the one his
+/// brain holds for this desk ([`ask_through_his_page`]). Logs the action and
+/// whether it was answered, never the key nor the answer's words (they name
+/// the account).
+#[tauri::command]
+async fn gw2_ask(app: AppHandle, webview: tauri::Webview, action: String, key: Option<String>) -> Result<Gw2Said, String> {
+    from_the_control(webview.label())?;
+    if let Some(why) = gw2_refusal(&action, key.as_deref()) {
+        return Err(why.to_owned());
+    }
+    let heard = ask_through_his_page(&app, COMPANION_GW2_EVENT, |id| gw2_payload(id, &action, key.as_deref())).await?;
     let outcome = heard.as_ref().map_or(Err(GW2_UNSURE), gw2_outcome);
     match &outcome {
         Ok(_) => tracing::info!("Settings › About you: Guild Wars 2 {action} answered"),
         Err(why) => tracing::warn!("Settings › About you: Guild Wars 2 {action} not answered: {why}"),
+    }
+    outcome.map_err(str::to_owned)
+}
+
+/// No answer to a request for a new conversation: he may still see to it.
+const AFRESH_UNSURE: &str = "His brain didn't answer in time. It may still be done: his next answer shows whether he remembers this conversation.";
+
+/// What his page's answer to it means for Settings: the brain's words once
+/// it is done, or why it isn't.
+fn afresh_outcome(answer: &serde_json::Value) -> Result<String, &str> {
+    if let Some(why) = answer.get("refused") {
+        return Err(match why.as_str() {
+            Some("offline") => companion::NOT_CONNECTED,
+            Some("unsupported") => "His brain is from before this: update it.",
+            Some("dropped" | "silent") => AFRESH_UNSURE,
+            _ => "His brain couldn't read that request.",
+        });
+    }
+    match (answer.get("text").and_then(serde_json::Value::as_str), answer.get("done").and_then(serde_json::Value::as_bool)) {
+        (Some(text), Some(true)) => Ok(text.to_owned()),
+        (Some(text), Some(false)) => Err(text),
+        _ => Err("His window's answer didn't make sense."),
+    }
+}
+
+/// Settings › About you: a new conversation at this desk (plan 27). The brain
+/// deletes the one so far ([`ask_through_his_page`]).
+#[tauri::command]
+async fn begin_afresh(app: AppHandle, webview: tauri::Webview) -> Result<String, String> {
+    from_the_control(webview.label())?;
+    let heard = ask_through_his_page(&app, COMPANION_AFRESH_EVENT, |id| serde_json::json!({ "id": id })).await?;
+    let outcome = heard.as_ref().map_or(Err(AFRESH_UNSURE), afresh_outcome);
+    match &outcome {
+        Ok(_) => tracing::info!("Settings › About you: a new conversation was begun"),
+        Err(why) => tracing::warn!("Settings › About you: no new conversation: {why}"),
     }
     outcome.map_err(str::to_owned)
 }
@@ -2901,10 +2948,10 @@ async fn companion_gw2_answer(webview: tauri::Webview, id: u64, answer: serde_js
     match stop_awaiting_gw2(id) {
         Some(waiting) => {
             if waiting.send(answer).is_err() {
-                tracing::warn!(id, "his page answered a Guild Wars 2 request as its wait ended");
+                tracing::warn!(id, "his page answered Settings' request as its wait ended");
             }
         }
-        None => tracing::warn!(id, "his page answered a Guild Wars 2 request after its wait"),
+        None => tracing::warn!(id, "his page answered Settings' request after its wait"),
     }
     Ok(())
 }
@@ -3199,6 +3246,7 @@ pub fn run() {
             companion_take,
             companion_said,
             gw2_ask,
+            begin_afresh,
             companion_gw2_answer,
             ptt_take,
             ptt_sent,
@@ -3534,6 +3582,7 @@ mod tests {
         assert_eq!(events["companionConfig"], super::COMPANION_CONFIG_EVENT);
         assert_eq!(events["companionSay"], super::COMPANION_SAY_EVENT);
         assert_eq!(events["companionGw2"], super::COMPANION_GW2_EVENT);
+        assert_eq!(events["companionAfresh"], super::COMPANION_AFRESH_EVENT);
         assert_eq!(events["hookStatus"], crate::hook::STATUS_EVENT);
         assert_eq!(events["promptWaiting"], crate::prompt::WAITING_EVENT);
         assert_eq!(events["pttListening"], super::PTT_LISTENING_EVENT);
@@ -3566,7 +3615,7 @@ mod tests {
         assert_eq!(events["controlShown"], super::CONTROL_SHOWN_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 58, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 59, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -5261,6 +5310,23 @@ mod tests {
         }
         // What Settings is sent: the three, as protocol.ts's Gw2Said has them.
         assert_eq!(serde_json::to_value(said("t", true, None)).unwrap(), json!({ "text": "t", "enabled": true, "held": null }));
+    }
+
+    /// A new conversation: what he said once it is begun, or why it isn't.
+    #[test]
+    fn a_new_conversation_in_settings_words() {
+        use serde_json::json;
+        assert_eq!(super::afresh_outcome(&json!({ "text": "A new one, then.", "done": true })), Ok("A new one, then.".to_owned()));
+        assert_eq!(super::afresh_outcome(&json!({ "text": "It is all still here.", "done": false })), Err("It is all still here."));
+        assert_eq!(super::afresh_outcome(&json!({ "refused": "offline" })), Err(crate::companion::NOT_CONNECTED));
+        // It may be done all the same: never said not to be.
+        for why in ["dropped", "silent"] {
+            assert_eq!(super::afresh_outcome(&json!({ "refused": why })), Err(super::AFRESH_UNSURE), "{why}");
+        }
+        assert!(super::afresh_outcome(&json!({ "refused": "unsupported" })).unwrap_err().contains("update it"));
+        for broken in [json!({}), json!({ "text": "t" }), json!({ "done": true }), json!({ "text": 1, "done": true })] {
+            assert_eq!(super::afresh_outcome(&broken), Err("His window's answer didn't make sense."), "{broken}");
+        }
     }
 
     #[test]

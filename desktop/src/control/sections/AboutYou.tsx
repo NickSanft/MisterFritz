@@ -2,12 +2,14 @@
  * Settings › About you (plan 22, R29): what he knows of the owner, in one
  * place. For the brain Fritz runs, the few settings of his that are about
  * them (You.tsx), and Guild Wars 2's key once they say they play; for one
- * the owner runs, that key, as the rest is in its .env.
+ * the owner runs, that key, as the rest is in its .env. And, for either, a
+ * new conversation (plan 27).
  */
 import { createMemo, Show, type JSX } from "solid-js";
 import type { BrainHost } from "../api";
 import { Row, Section } from "../layout";
 import type { SetupStore } from "../setupStore";
+import { Afresh, type AfreshProps } from "./Afresh";
 import { Gw2Rows, type Gw2Props } from "./Gw2";
 import { You } from "./You";
 
@@ -16,6 +18,7 @@ export function AboutYou(props: {
   /** The brain Fritz runs, or could; null before the shell has said. */
   host: BrainHost | null;
   gw2: Gw2Props;
+  afresh: AfreshProps["begin"];
 }): JSX.Element {
   const his = createMemo(() => props.host?.available === true && props.host.hosted);
   /** Whether they play, as far as is known: of a brain of their own, he is
@@ -31,16 +34,22 @@ export function AboutYou(props: {
           : "So that what he looks up is about where you are, and what you play."
       }
       more={
-        <Show when={plays()}>
-          <h3 class="part">Your Guild Wars 2 account</h3>
-          <p class="part-desc">
-            With an API key of yours, he reads it when you ask about it. The key stays with his brain: only its last four characters are ever
-            shown.
-          </p>
-          <div class="panel gw2-rows">
-            <Gw2Rows {...props.gw2} />
+        <>
+          <Show when={plays()}>
+            <h3 class="part">Your Guild Wars 2 account</h3>
+            <p class="part-desc">
+              With an API key of yours, he reads it when you ask about it. The key stays with his brain: only its last four characters are ever
+              shown.
+            </p>
+            <div class="panel gw2-rows">
+              <Gw2Rows {...props.gw2} />
+            </div>
+          </Show>
+          <h3 class="part">Your conversation with him</h3>
+          <div class="panel">
+            <Afresh link={props.gw2.link} begin={props.afresh} />
           </div>
-        </Show>
+        </>
       }
     >
       <Show

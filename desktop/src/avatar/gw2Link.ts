@@ -15,12 +15,17 @@
  *
  * The key is in this page only while it is sent: never kept, never logged
  * (a warning names the command, never the payload).
+ *
+ * There too, a new conversation (plan 27): `companion:afresh`, `{id}`, sent
+ * on as an `afresh` and answered by the same command, with its
+ * `afresh_said` or the same refusals.
  */
 import { invoke } from "@tauri-apps/api/core";
 import type { CompanionClient, Gw2Sent } from "../shared/companion";
 import { GW2_ACTION_VALUES, type Gw2Action } from "../shared/protocol";
 
 export const GW2_EVENT = "companion:gw2";
+export const AFRESH_EVENT = "companion:afresh";
 export const GW2_ANSWER_CMD = "companion_gw2_answer";
 /** How long the page waits for the brain: registering asks ArenaNet, up
  * to twice, at 15 seconds a read. The shell waits a little longer. */
@@ -35,19 +40,29 @@ export interface Gw2Ask {
 
 export type Gw2Refusal = Exclude<Gw2Sent, "sent"> | "bad_frame" | "unsupported" | "dropped" | "silent";
 /** What the page tells the shell: the brain's answer, or why there is none. */
-export type Gw2Answer = { text: string; enabled: boolean; held: boolean | null } | { refused: Gw2Refusal };
+export type Gw2Answer =
+  | { text: string; enabled: boolean; held: boolean | null }
+  | { text: string; done: boolean }
+  | { refused: Gw2Refusal };
 
 const obj = (v: unknown): Record<string, unknown> | null =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 
+/** The number of what the shell hands over, or null when it has none. */
+export function askNumber(v: unknown): number | null {
+  const id = obj(v)?.id;
+  return typeof id === "number" && Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
 /** A `companion:gw2`, or null when it isn't one. */
 export function parseGw2Ask(v: unknown): Gw2Ask | null {
   const o = obj(v);
-  if (!o || !(typeof o.id === "number" && Number.isSafeInteger(o.id) && o.id > 0)) return null;
+  const id = askNumber(v);
+  if (!o || id === null) return null;
   if (!(GW2_ACTION_VALUES as readonly unknown[]).includes(o.action)) return null;
   const action = o.action as Gw2Action;
-  if (action === "register") return typeof o.key === "string" ? { id: o.id, action, key: o.key } : null;
-  return o.key === undefined || o.key === null ? { id: o.id, action } : null;
+  if (action === "register") return typeof o.key === "string" ? { id, action, key: o.key } : null;
+  return o.key === undefined || o.key === null ? { id, action } : null;
 }
 
 /** The brain's name for request `id`. */
@@ -78,13 +93,14 @@ const browserTimers: Gw2Timers = {
   clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 };
 
-/** The page's part, on `client`: `ask` takes what the shell handed over;
- * `stop` lets go of the client's frames (and answers nothing more). */
+/** The page's part, on `client`: `ask` and `afresh` take what the shell
+ * handed over; `stop` lets go of the client's frames (and answers nothing
+ * more). */
 export function linkGw2(
-  client: Pick<CompanionClient, "gw2" | "on" | "onLink">,
+  client: Pick<CompanionClient, "gw2" | "afresh" | "on" | "onLink">,
   answer: (id: number, a: Gw2Answer) => Promise<void> = answerGw2,
   timers: Gw2Timers = browserTimers,
-): { ask(payload: unknown): void; stop(): void } {
+): { ask(payload: unknown): void; afresh(payload: unknown): void; stop(): void } {
   const waiting = new Map<string, { id: number; timer: unknown }>();
 
   const settle = (askId: string, a: Gw2Answer): void => {
@@ -98,12 +114,28 @@ export function linkGw2(
     for (const askId of [...waiting.keys()]) settle(askId, a);
   };
 
+  /** Send request `id` on, once, and wait for its answer. */
+  const put = (id: number, askId: string, send: () => Gw2Sent): void => {
+    if (waiting.has(askId)) return;
+    const sent = send();
+    if (sent !== "sent") {
+      void answer(id, { refused: sent });
+      return;
+    }
+    waiting.set(askId, { id, timer: timers.set(() => settle(askId, { refused: "silent" }), GW2_PAGE_WAIT_MS) });
+  };
+
   const unsubscribe = [
     client.on("gw2_said", (f) => settle(f.ask_id, { text: f.text, enabled: f.enabled, held: f.held })),
+    client.on("afresh_said", (f) => settle(f.ask_id, { text: f.text, done: f.done })),
     client.on("error", (f) => {
       if (f.code !== "bad_frame") return;
-      if (f.turn_id !== null) settle(f.turn_id, { refused: "bad_frame" });
-      else settleAll({ refused: "unsupported" });
+      if (f.turn_id !== null) return settle(f.turn_id, { refused: "bad_frame" });
+      // Whichever this brain is too old for. With both waiting that is the
+      // newer question: it may be at the key's this moment.
+      const asked = [...waiting.keys()];
+      const newer = asked.filter((askId) => askId.startsWith("afresh-"));
+      for (const askId of newer.length > 0 ? newer : asked) settle(askId, { refused: "unsupported" });
     }),
     client.onLink((s) => {
       if (s.link !== "online") settleAll({ refused: "dropped" });
@@ -119,13 +151,16 @@ export function linkGw2(
         return;
       }
       const askId = askIdOf(ask.id);
-      if (waiting.has(askId)) return;
-      const sent = client.gw2(askId, ask.action, ask.key);
-      if (sent !== "sent") {
-        void answer(ask.id, { refused: sent });
+      put(ask.id, askId, () => client.gw2(askId, ask.action, ask.key));
+    },
+    afresh(payload: unknown): void {
+      const id = askNumber(payload);
+      if (id === null) {
+        console.warn("avatar: a companion:afresh that isn't one");
         return;
       }
-      waiting.set(askId, { id: ask.id, timer: timers.set(() => settle(askId, { refused: "silent" }), GW2_PAGE_WAIT_MS) });
+      const askId = `afresh-${id}`;
+      put(id, askId, () => client.afresh(askId));
     },
     stop(): void {
       for (const off of unsubscribe) off();

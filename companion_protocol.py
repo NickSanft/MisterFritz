@@ -58,6 +58,10 @@ Where this differs from the plan's sketch, and why:
   22's R32) or the transcriber failed: only the first may be the
   microphone's doing, and a desk that hardly heard the clip itself says so.
 
+- afresh and afresh_said (plan 27) are Settings › About you's as well: the
+  desk's conversation is deleted, and a new one begins. Asked and answered as
+  a gw2 is, an older brain's refusal included.
+
 Most models are declared ahead of the server code that sends or reads them,
 so the generated types are whole from the start. Which frames the server
 handles today is companion_api's business, not this module's.
@@ -168,6 +172,14 @@ class Gw2(BaseModel):
         if (self.action == "register") != (self.key is not None):
             raise ValueError("a key comes with register, and only with register")
         return self
+
+
+class Afresh(BaseModel):
+    """Settings › About you: delete this desk's conversation, so that the
+    next turn begins a new one. What he is saying is stopped first. Answered
+    by an afresh_said with the same ask_id."""
+    type: Literal["afresh"] = "afresh"
+    ask_id: TurnId
 
 
 class Ping(BaseModel):
@@ -315,6 +327,15 @@ class Gw2Said(BaseModel):
     held: bool | None
 
 
+class AfreshSaid(BaseModel):
+    """The brain's answer to an afresh, in words fit to show, and whether the
+    conversation is gone."""
+    type: Literal["afresh_said"] = "afresh_said"
+    ask_id: str
+    text: str
+    done: bool
+
+
 # ── widget payloads (PR 14) ──────────────────────────────────────────────────
 
 class ClockPayload(BaseModel):
@@ -428,10 +449,10 @@ class Reminder(BaseModel):
     once: bool = False
 
 
-ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Shown, Gw2, Ping, Pong],
+ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Shown, Gw2, Afresh, Ping, Pong],
                         Field(discriminator="type")]
 ServerFrame = Annotated[Union[Welcome, State, Stt, Token, Mood, Progress, Speech, Speak, Done,
-                              Error, Widget, Fed, Reminder, Gw2Said, Ping, Pong],
+                              Error, Widget, Fed, Reminder, Gw2Said, AfreshSaid, Ping, Pong],
                         Field(discriminator="type")]
 
 _CLIENT_FRAME: TypeAdapter = TypeAdapter(ClientFrame)
@@ -452,7 +473,7 @@ class BadFrame(ValueError):
         self.turn_id = turn_id
 
 
-def parse_client_frame(raw: str | bytes) -> Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Ping | Pong:
+def parse_client_frame(raw: str | bytes) -> Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | Ping | Pong:
     """One client frame from its JSON, or BadFrame."""
     try:
         return _CLIENT_FRAME.validate_json(raw)
@@ -474,11 +495,11 @@ def _reason(error: ValidationError) -> str:
 
 
 def _turn_id_of(raw: str | bytes) -> str | None:
-    """The frame's own turn_id when well formed; a gw2's ask_id stands in
-    for it."""
+    """The frame's own turn_id when well formed; the ask_id of a gw2 or an
+    afresh stands in for it."""
     try:
         obj = json.loads(raw)
-        candidate = obj.get("ask_id") if obj.get("type") == "gw2" else obj.get("turn_id")
+        candidate = obj.get("ask_id") if obj.get("type") in ("gw2", "afresh") else obj.get("turn_id")
         return _TURN_ID.validate_python(candidate, strict=True)
     except (ValueError, TypeError, AttributeError, RecursionError, ValidationError):
         return None
