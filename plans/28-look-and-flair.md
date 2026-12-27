@@ -1,7 +1,8 @@
 # 28. A bolder desk, and a livelier Fritz on Discord: research and recommendations
 
-_2026-12-26, at a57d23f (desktop 0.11.0). Research and mockups only: nothing
-here is built, and nothing in it overrides [DECISIONS.md](DECISIONS.md) or the
+_2026-12-26, at a57d23f (desktop 0.11.0). Research and mockups, and nothing was
+built with it; what has been since says so in its place (H1, 2026-12-27).
+Nothing in it overrides [DECISIONS.md](DECISIONS.md) or the
 other plans. Where a recommendation would revisit a decision, it says which.
 Paths starting `src/` or `src-tauri/` are under `desktop/`._
 
@@ -425,6 +426,11 @@ recognised by their footer, so their colour is free to change. The web admin
 page keeps its brown until you say otherwise, so the comment that ties them
 changes too.
 
+> **Built 2026-12-27** (`discord_colours.py`), the violet alone. *The gold waits*
+> for a card that says something is finished: there is none yet, and a colour
+> nothing uses would be a colour nobody has checked. The card for a server event
+> had no colour at all, and has the violet now.
+
 **F23 ◐ His face as his picture, and a banner with tonight's moon** (S, then S).
 The avatar is his ringed bow tie with his six marks round it. At 32 px the ring
 and tie still read and the marks become a glow. You upload it once in Discord's
@@ -462,6 +468,12 @@ you live. *Waking up*, *Attending to somebody* and *Indisposed* never change.
 His cards keep one colour all year, because gold already means "finished". Built
 with F6's table.
 
+> **Built 2026-12-27** (`almanac.py`, `discord_status.ON_ITS_DAY`), before F6 and
+> without its table: he works the days out himself, within 5 minutes of the US
+> Naval Observatory's full moons and 14 of its seasons. Each lasts from twelve
+> hours before its moment to twelve after, for everybody at once, so it is a day
+> and not a night, and says nothing of where he runs. F6 can use the same module.
+
 ### E. Discord: answers
 
 **F26 ✔ One card kit, each card with a plain twin** (S-M). A heading with a
@@ -492,6 +504,13 @@ mention and any "this was for" note, and calls `schedule_once`
 (`scheduler.py:920`). Only the person it was for may press. A reminder too long
 for one message has no snooze. The same reminder also rings on every connected
 desk, so either copy closes both, and a snooze rings once in each place.
+
+> **Built 2026-12-27** (`discord_reminders.py`). Where it differs from the text:
+> - *Neither copy closes the other yet.* Nothing the brain can say to a desk takes
+>   a reminder away, so that needs a new word between the two and a new version
+>   of the desktop app. A snooze does ring once in each place.
+> - *One too long has no buttons at all,* not even *Done*.
+> - *Tomorrow at 9* before five in the morning is the morning to come.
 
 **F28 ◐ Guild Wars 2 answers as ledgers** (M, then M). First `/gw2 vault`,
 `today` and `wallet`: a heading with when it resets, sections parted by thin
@@ -546,6 +565,10 @@ First the fault with three Jokers, and decks kept in his database, with an
 expiry, so that a restart doesn't end a session. Then the hand as one picture,
 with the tally in words and *Draw one more* and *Reshuffle* under it. Your house
 rules stay exactly as they are. Only the deck's owner may press.
+
+> **The mending built 2026-12-27** (`cards.py`): any number of Jokers counts, and
+> a deck is kept for forty days after its last draw. The hand as a picture and
+> its buttons are H7's.
 
 **F33 ◐ The daily lock** (S-M). One small puzzle a day for everybody: find four
 sigils of seven, in order, in seven tries. Each try answers "2 in place, 1
