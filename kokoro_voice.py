@@ -7,7 +7,9 @@ Voice or desktop/scripts/fetch_voice.py puts them in, so a voice sounds the
 same in both; which one speaks here is KOKORO_VOICE's to say, not the desk's
 setting's. Text goes to espeak-ng, which says it in the phonetic alphabet; those
 letters are Kokoro's tokens; and Kokoro's model, with the voice's style, makes
-sound of them: mono, 24,000 samples a second.
+sound of them: mono, 24,000 samples a second. espeak-ng leaves out the commas
+and the stops, which Kokoro has tokens for too, so they are put back
+(`clauses`).
 
 The two are held together by desktop/src-tauri/voice-cases.json, which the
 tests of each read. What isn't the desk's here:
@@ -133,6 +135,70 @@ def halves(text: str) -> tuple[str, str] | None:
 
 
 # ── text into phonemes ───────────────────────────────────────────────────────
+
+# What ends a clause, but for the dash; and what may stand after it, or before
+# a word.
+_ENDS = ";:,.!?…"
+_CLOSERS = "\"'”’)]}»"
+_OPENERS = "([{\"'“‘«"
+# Said even with a mark after them: "5 %."
+_SIGNS = "%‰°€$£¥=+×÷&@#"
+# Said the same without their stop, at which espeak-ng ends a clause.
+_ABBREVIATIONS = frozenset({"mr", "mrs", "ms", "dr", "prof", "st", "jr", "sr", "vs", "cf", "approx"})
+
+
+def _mark(run: str) -> str:
+    """The one mark Kokoro is given for a run of them: "?" for "?!", and ","
+    for the ".," of "in the U.K., sir"."""
+    for mark in "?!…":
+        if mark in run:
+            return mark
+    return "…" if run.count(".") > 1 else run[-1:]
+
+
+def clauses(text: str) -> list[tuple[str, str]]:
+    """`text` cut where a voice would pause: each clause's words, and the mark
+    after it, one of ;:,.!?…— or none. A mark is one only at a word's end, so
+    "3.50" and "7:45" are whole, and so are "Mr. Fritz", "e.g." and "J. R.",
+    and what goes on in small letters: "tea, cake, etc. and so on"."""
+    out: list[tuple[str, str]] = []
+    said: list[str] = []
+    words = text.replace("—", " — ").split()
+    for n, word in enumerate(words):
+        if any(letter.isalnum() for letter in word):
+            core = word.rstrip(_CLOSERS)
+            body = core.rstrip(_ENDS)
+            run = core[len(body):]
+            if run == "." and n + 1 < len(words):
+                short = body.lstrip(_OPENERS).lower()
+                if short in _ABBREVIATIONS:
+                    said.append(body)
+                    continue
+                if words[n + 1][0].islower() or short == "a":
+                    said.append(core)           # "a" would be said as the word
+                    continue
+                if short != "i" and all(len(part) == 1 and part.isalpha() for part in short.split(".")):
+                    said.append(body)
+                    continue
+            said.append(body if run else word)
+            mark = _mark(run)
+        elif not word.strip("-–—"):
+            mark = "—"
+        else:
+            mark = _mark("".join(letter for letter in word if letter in _ENDS))
+            sign = "".join(letter for letter in word if letter in _SIGNS) if mark else word
+            if sign:
+                said.append(sign)
+        if mark and said:
+            out.append((" ".join(said), mark))
+            said = []
+    return [*out, (" ".join(said), "")] if said else out
+
+
+def punctuated(phonemes: list[str], marks: list[str]) -> str:
+    """Each clause's phonemes with its mark, as Kokoro was taught them."""
+    return " ".join(said + (" —" if mark == "—" else mark) for said, mark in zip(phonemes, marks) if said)
+
 
 def clean_ipa(raw: str) -> str:
     """espeak-ng's answer as one line of phonemes: without its marks of a
@@ -265,6 +331,20 @@ class KokoroVoice:
         return [ids] if len(ids) > 2 else []
 
     def _phonemes(self, text: str) -> str:
+        """`text` in phonemes, with its punctuation. espeak-ng is asked once,
+        with a blank line between the clauses, and says each on a line of its
+        own. Where it says one on more, or on none, which is rare, it is asked
+        for each by itself."""
+        cut = clauses(text)
+        if not cut:
+            return ""
+        said, marks = [clause for clause, _ in cut], [mark for _, mark in cut]
+        lines = [line for line in map(clean_ipa, self._ask("\n\n".join(said)).splitlines()) if line]
+        if len(lines) != len(said):
+            lines = [clean_ipa(self._ask(clause)) for clause in said]
+        return punctuated(lines, marks)
+
+    def _ask(self, text: str) -> str:
         program, data = self._espeak()
         # Not his own surroundings, which hold his bot's token.
         env = {name: os.environ[name] for name in ("SYSTEMROOT", "PATH", "HOME") if name in os.environ}
@@ -284,7 +364,7 @@ class KokoroVoice:
             raise CannotSpeak(f"espeak-ng couldn't be run: {e}") from e
         if ran.returncode:
             raise CannotSpeak(f"espeak-ng ended with {ran.returncode}: {ran.stderr.decode('utf-8', 'replace').strip()[:200]}")
-        return clean_ipa(ran.stdout.decode("utf-8", "replace"))
+        return ran.stdout.decode("utf-8", "replace")
 
     def _load(self) -> None:
         if self._session is not None:

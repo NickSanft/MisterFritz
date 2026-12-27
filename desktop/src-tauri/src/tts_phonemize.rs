@@ -20,6 +20,8 @@
 //! voice's folder is in the owner's own, which may have such a letter in its
 //! name, so espeak-ng is started in it and told `--path .`. And no
 //! thiserror: the errors say themselves, so no crate is added for them.
+//! espeak-ng leaves out the commas and the stops, which Kokoro has tokens for
+//! and was taught with, so they are put back (`clauses`).
 
 use std::fmt;
 use std::io::Write;
@@ -90,7 +92,24 @@ impl Phonemizer {
     }
 
     /// Phonemize `text` in `lang` (e.g. `"en-us"`) to a continuous IPA string
-    /// with stress marks — the form Kokoro's vocab maps to token ids.
+    /// with stress marks and its punctuation — the form Kokoro's vocab maps to
+    /// token ids. espeak-ng is asked once, with a blank line between the
+    /// clauses, and says each on a line of its own. Where it says one on more,
+    /// or on none, which is rare, it is asked for each by itself.
+    pub fn phonemize(&self, text: &str, lang: &str) -> Result<String, PhonemizeError> {
+        let (said, marks): (Vec<String>, Vec<Option<char>>) = clauses(text).into_iter().unzip();
+        if said.is_empty() {
+            return Ok(String::new());
+        }
+        let all = self.ask(&said.join("\n\n"), lang)?;
+        let mut lines: Vec<String> = all.lines().map(clean_ipa).filter(|line| !line.is_empty()).collect();
+        if lines.len() != said.len() {
+            lines = said.iter().map(|clause| self.ask(clause, lang).map(|ipa| clean_ipa(&ipa))).collect::<Result<_, _>>()?;
+        }
+        Ok(punctuated(&lines, &marks))
+    }
+
+    /// espeak-ng's own answer to `text`.
     ///
     /// Returns [`PhonemizeError::NotInstalled`] without spawning anything when
     /// the binary is absent (so it can never hang waiting on a missing tool).
@@ -100,7 +119,7 @@ impl Phonemizer {
     /// process with no console of its own to share, so each spawn — one per
     /// chunk of a line — could open a window of its own, over a game, when a
     /// timer's line fires unattended.
-    pub fn phonemize(&self, text: &str, lang: &str) -> Result<String, PhonemizeError> {
+    fn ask(&self, text: &str, lang: &str) -> Result<String, PhonemizeError> {
         if !self.is_available() {
             return Err(PhonemizeError::NotInstalled(self.bin.clone()));
         }
@@ -136,8 +155,99 @@ impl Phonemizer {
                 stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
             });
         }
-        Ok(clean_ipa(&String::from_utf8_lossy(&output.stdout)))
+        Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
+}
+
+/// What ends a clause, but for the dash; and what may stand after it, or
+/// before a word.
+const ENDS: &[char] = &[';', ':', ',', '.', '!', '?', '\u{2026}'];
+const CLOSERS: &[char] = &['"', '\'', '\u{201d}', '\u{2019}', ')', ']', '}', '\u{bb}'];
+const OPENERS: &[char] = &['(', '[', '{', '"', '\'', '\u{201c}', '\u{2018}', '\u{ab}'];
+const DASH: char = '\u{2014}';
+/// Said even with a mark after them: "5 %."
+const SIGNS: &str = "%\u{2030}\u{b0}\u{20ac}$\u{a3}\u{a5}=+\u{d7}\u{f7}&@#";
+/// Said the same without their stop, at which espeak-ng ends a clause.
+const ABBREVIATIONS: &[&str] = &["mr", "mrs", "ms", "dr", "prof", "st", "jr", "sr", "vs", "cf", "approx"];
+
+/// The one mark Kokoro is given for a run of them: `?` for `?!`, and `,` for
+/// the `.,` of "in the U.K., sir".
+fn mark_of(run: &str) -> Option<char> {
+    ['?', '!', '\u{2026}']
+        .into_iter()
+        .find(|m| run.contains(*m))
+        .or_else(|| (run.matches('.').count() > 1).then_some('\u{2026}'))
+        .or_else(|| run.chars().last())
+}
+
+/// `text` cut where a voice would pause: each clause's words, and the mark
+/// after it, if there is one. A mark is one only at a word's end, so "3.50"
+/// and "7:45" are whole, and so are "Mr. Fritz", "e.g." and "J. R.", and what
+/// goes on in small letters: "tea, cake, etc. and so on".
+fn clauses(text: &str) -> Vec<(String, Option<char>)> {
+    let mut out = Vec::new();
+    let mut said: Vec<&str> = Vec::new();
+    let text = text.replace(DASH, " \u{2014} ");
+    let words: Vec<&str> = text.split_whitespace().collect();
+    for (n, word) in words.iter().copied().enumerate() {
+        let mark = if word.chars().any(char::is_alphanumeric) {
+            let core = word.trim_end_matches(CLOSERS);
+            let body = core.trim_end_matches(ENDS);
+            let run = &core[body.len()..];
+            if let (".", Some(next)) = (run, words.get(n + 1)) {
+                let short = body.trim_start_matches(OPENERS).to_lowercase();
+                if ABBREVIATIONS.contains(&short.as_str()) {
+                    said.push(body);
+                    continue;
+                }
+                if next.starts_with(char::is_lowercase) || short == "a" {
+                    said.push(core); // "a" would be said as the word
+                    continue;
+                }
+                let letter = |c: char| c.is_alphabetic() && !c.is_numeric();
+                if short != "i" && short.split('.').all(|part| part.chars().count() == 1 && part.chars().all(letter)) {
+                    said.push(body);
+                    continue;
+                }
+            }
+            said.push(if run.is_empty() { word } else { body });
+            mark_of(run)
+        } else if word.chars().all(|c| matches!(c, '-' | '\u{2013}' | DASH)) {
+            Some(DASH)
+        } else {
+            let mark = mark_of(&word.chars().filter(|c| ENDS.contains(c)).collect::<String>());
+            if mark.is_none() {
+                said.push(word);
+            } else {
+                said.extend(word.split(|c| !SIGNS.contains(c)).filter(|sign| !sign.is_empty()));
+            }
+            mark
+        };
+        if mark.is_some() && !said.is_empty() {
+            out.push((said.join(" "), mark));
+            said.clear();
+        }
+    }
+    if !said.is_empty() {
+        out.push((said.join(" "), None));
+    }
+    out
+}
+
+/// Each clause's phonemes with its mark, as Kokoro was taught them.
+fn punctuated(phonemes: &[String], marks: &[Option<char>]) -> String {
+    let mut out = String::new();
+    for (said, mark) in phonemes.iter().zip(marks).filter(|(said, _)| !said.is_empty()) {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(said);
+        if *mark == Some(DASH) {
+            out.push(' ');
+        }
+        out.extend(mark);
+    }
+    out
 }
 
 /// The espeak-ng arguments for quiet IPA phonemization. `-q` suppresses audio;
@@ -269,7 +379,7 @@ mod tests {
         assert_eq!(args.last().map(String::as_str), Some("--stdin"));
         let file = include_str!("tts_phonemize.rs").replace('\r', "");
         let prod = &file[..file.find(concat!("#[cfg(test)]\nmod ", "tests {")).unwrap()];
-        let body = &prod[prod.find(concat!("pub fn ", "phonemize(")).unwrap()..];
+        let body = &prod[prod.find(concat!("fn ", "ask(")).unwrap()..];
         let body = &body[..body.find("\n    }\n").unwrap()];
         let at = |needle: &str| body.find(needle).unwrap_or_else(|| panic!("{needle}"));
         assert_eq!(body.matches(concat!(".arg", "s(")).count(), 1, "only espeak_args'");
@@ -312,9 +422,13 @@ mod tests {
         }
         // The last letter is read, with no stop after it, or a multi-byte
         // letter last (espeak-ng's --stdin overwrites the input's last byte).
-        assert_eq!(p.phonemize("Buy milk", "en-gb").unwrap(), p.phonemize("Buy milk.", "en-gb").unwrap());
-        assert_eq!(p.phonemize("Hi", "en-gb").unwrap(), p.phonemize("Hi.", "en-gb").unwrap());
-        assert_eq!(p.phonemize("caf\u{e9}", "en-gb").unwrap(), p.phonemize("caf\u{e9}.", "en-gb").unwrap());
+        for text in ["Buy milk", "Hi", "caf\u{e9}"] {
+            assert_eq!(p.phonemize(text, "en-gb").unwrap() + ".", p.phonemize(&format!("{text}."), "en-gb").unwrap());
+        }
+        // Each clause on a line of its own, and one that is on more.
+        assert_eq!(p.phonemize("Tea, sir?", "en-gb").unwrap(), "t\u{2c8}i\u{2d0}, s\u{2c8}\u{25c}\u{2d0}?");
+        let initials = p.phonemize("A. Hartley, sir.", "en-gb").unwrap();
+        assert!(initials.ends_with(", s\u{2c8}\u{25c}\u{2d0}.") && initials.matches(',').count() == 1, "{initials}");
         // And in the folder of somebody whose name isn't plain letters: one
         // that Windows' code page has, and one it hasn't.
         for name in ["Jos\u{e9} \u{d1}and\u{fa}", "\u{141}ukasz \u{65e5}\u{672c}"] {
@@ -365,6 +479,20 @@ mod tests {
         for case in ipa {
             assert_eq!(clean_ipa(case["raw"].as_str().unwrap()), case["clean"].as_str().unwrap(), "{case}");
         }
+        let cut = cases["clauses"].as_array().unwrap();
+        assert!(cut.len() > 20);
+        for case in cut {
+            let ours: Vec<(String, String)> =
+                clauses(case["text"].as_str().unwrap()).into_iter().map(|(said, mark)| (said, mark.map(String::from).unwrap_or_default())).collect();
+            let wanted: Vec<(String, String)> = serde_json::from_value(case["clauses"].clone()).unwrap();
+            assert_eq!(ours, wanted, "{case}");
+        }
+        for case in cases["punctuated"].as_array().unwrap() {
+            let phonemes: Vec<String> = serde_json::from_value(case["phonemes"].clone()).unwrap();
+            let marks: Vec<String> = serde_json::from_value(case["marks"].clone()).unwrap();
+            let marks: Vec<Option<char>> = marks.iter().map(|m| m.chars().next()).collect();
+            assert_eq!(punctuated(&phonemes, &marks), case["said"].as_str().unwrap(), "{case}");
+        }
         let args = cases["args"].as_array().unwrap();
         assert_eq!(args.len(), 2);
         for case in args {
@@ -389,7 +517,7 @@ mod tests {
     /// so a timer's line never opens a console over a game. Whether a window
     /// shows depends on how the app was started (a debug build shares its
     /// console), so this reads the source: the flag is set under
-    /// `cfg(windows)` in `phonemize`, before the child is spawned. Needles
+    /// `cfg(windows)` in `ask`, before the child is spawned. Needles
     /// are split by `concat!` so they can't match themselves.
     #[test]
     fn phonemize_never_opens_a_console() {
@@ -399,8 +527,8 @@ mod tests {
             .expect("the tests module");
         let prod = &file[..tests_at];
         let start = prod
-            .find(concat!("pub fn ", "phonemize("))
-            .expect("phonemize");
+            .find(concat!("fn ", "ask("))
+            .expect("ask");
         let body = &prod[start..];
         let body = &body[..body.find("\n    }\n").expect("its end")];
         let at = |needle: &str| body.find(needle).unwrap_or_else(|| panic!("{needle}"));

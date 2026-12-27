@@ -71,6 +71,52 @@
     {"raw": "a ) b", "clean": "a b"},
     {"raw": "a  b", "clean": "a  b"}
   ],
+  "clauses": [
+    {"text": "", "clauses": []},
+    {"text": "  ", "clauses": []},
+    {"text": "Good evening, sir.", "clauses": [["Good evening", ","], ["sir", "."]]},
+    {"text": "Buy milk", "clauses": [["Buy milk", ""]]},
+    {"text": "Two things, sir: the car is ready; and your sister rang.", "clauses": [["Two things", ","], ["sir", ":"], ["the car is ready", ";"], ["and your sister rang", "."]]},
+    {"text": "It is half past nine — shall I draw the curtains?", "clauses": [["It is half past nine", "—"], ["shall I draw the curtains", "?"]]},
+    {"text": "The docs at a link—they are good", "clauses": [["The docs at a link", "—"], ["they are good", ""]]},
+    {"text": "Tea – or coffee - at 7:45, sir?", "clauses": [["Tea", "—"], ["or coffee", "—"], ["at 7:45", ","], ["sir", "?"]]},
+    {"text": "A well-known 3-5 PM, 3.50 or 1,200.", "clauses": [["A well-known 3-5 PM", ","], ["3.50 or 1,200", "."]]},
+    {"text": "What?! You can't... Well!!! If you must.", "clauses": [["What", "?"], ["You can't", "…"], ["Well", "!"], ["If you must", "."]]},
+    {"text": "No . Yes ?!", "clauses": [["No", "."], ["Yes", "?"]]},
+    {"text": "He said “go to a link.” Then (quietly, of course) he left.", "clauses": [["He said “go to a link", "."], ["Then (quietly", ","], ["of course) he left", "."]]},
+    {"text": "Mr. Fritz, Dr. Who and (St. James) are in.", "clauses": [["Mr Fritz", ","], ["Dr Who and (St James) are in", "."]]},
+    {"text": "I asked the good Mr.", "clauses": [["I asked the good Mr", "."]]},
+    {"text": "It rose by 5 %.", "clauses": [["It rose by 5 %", "."]]},
+    {"text": "That is 20 €, sir. 45 °!", "clauses": [["That is 20 €", ","], ["sir", "."], ["45 °", "!"]]},
+    {"text": "5 × 3 =: 15", "clauses": [["5 × 3 =", ":"], ["15", ""]]},
+    {"text": "100 %, sir", "clauses": [["100 %", ","], ["sir", ""]]},
+    {"text": "At 7 a.m. Monday, sir. Tea?", "clauses": [["At 7 a.m Monday", ","], ["sir", "."], ["Tea", "?"]]},
+    {"text": "The U.S. Army (e.g. London), and George W. Bush.", "clauses": [["The U.S Army (e.g London)", ","], ["and George W Bush", "."]]},
+    {"text": "A. Milne, a. b", "clauses": [["A. Milne", ","], ["a. b", ""]]},
+    {"text": "Ⅳ. Then", "clauses": [["Ⅳ", "."], ["Then", ""]]},
+    {"text": "nice 🙂, sir", "clauses": [["nice", ","], ["sir", ""]]},
+    {"text": "J. R. R. Tolkien wrote it, not I. Truly.", "clauses": [["J R R Tolkien wrote it", ","], ["not I", "."], ["Truly", "."]]},
+    {"text": "At 9 p.m. in the U.S. and the U.K., sir.", "clauses": [["At 9 p.m. in the U.S. and the U.K", ","], ["sir", "."]]},
+    {"text": "It was 3.50. Shall I?", "clauses": [["It was 3.50", "."], ["Shall I", "?"]]},
+    {"text": "Tea, cake, etc. and so on.", "clauses": [["Tea", ","], ["cake", ","], ["etc. and so on", "."]]},
+    {"text": "Is it Q & A, or 5 + 3?", "clauses": [["Is it Q & A", ","], ["or 5 + 3", "?"]]},
+    {"text": "... and then?", "clauses": [["and then", "?"]]},
+    {"text": "Well … — no.", "clauses": [["Well", "…"], ["no", "."]]},
+    {"text": "— , !", "clauses": []},
+    {"text": "x, , y,", "clauses": [["x", ","], ["y", ","]]},
+    {"text": "Naïve café, señor; ’tis so.", "clauses": [["Naïve café", ","], ["señor", ";"], ["’tis so", "."]]},
+    {"text": "你好, sir。", "clauses": [["你好", ","], ["sir。", ""]]},
+    {"text": "🙂, sir.", "clauses": [["sir", "."]]},
+    {"text": "1. Open it.", "clauses": [["1", "."], ["Open it", "."]]},
+    {"text": "Hm…", "clauses": [["Hm", "…"]]}
+  ],
+  "punctuated": [
+    {"phonemes": ["a", "b", "c"], "marks": [",", "—", "."], "said": "a, b — c."},
+    {"phonemes": ["a", "", "b"], "marks": ["!", "?", ""], "said": "a! b"},
+    {"phonemes": ["a"], "marks": ["—"], "said": "a —"},
+    {"phonemes": [], "marks": [], "said": ""},
+    {"phonemes": ["a b", "c"], "marks": ["", "…"], "said": "a b c…"}
+  ],
   "args": [
     {"lang": "en-gb", "data": false, "args": ["-q", "--ipa", "-v", "en-gb", "--stdin"]},
     {"lang": "en-us", "data": true, "args": ["-q", "--ipa", "-v", "en-us", "--path", ".", "--stdin"]}
@@ -92,9 +138,10 @@
     {"ids": 512, "rows": 510, "row": 509}
   ],
   "spoken": [
-    {"voice": "bm_george", "text": "Good evening, sir. I trust this voice will do.", "phonemes": "ɡˈʊd ˈiːvnɪŋ sˈɜː aɪ tɹˈʌst ðɪs vˈɔɪs wɪl dˈuː", "ids": [0, 92, 156, 135, 46, 16, 156, 51, 158, 64, 56, 102, 112, 16, 61, 156, 87, 158, 16, 43, 102, 16, 62, 123, 156, 138, 61, 62, 16, 81, 102, 61, 16, 64, 156, 76, 102, 61, 16, 65, 102, 54, 16, 46, 156, 63, 158, 0], "samples": 88800},
-    {"voice": "bm_george", "text": "It is half past nine — shall I draw the curtains?", "phonemes": "ɪt ɪz hˈɑːf pˈast nˈaɪn ʃˌal aɪ dɹˈɔː ðə kˈɜːtənz", "ids": [0, 102, 62, 16, 102, 68, 16, 50, 156, 69, 158, 48, 16, 58, 156, 43, 61, 62, 16, 56, 156, 43, 102, 56, 16, 131, 157, 43, 54, 16, 43, 102, 16, 46, 123, 156, 76, 158, 16, 81, 83, 16, 53, 156, 87, 158, 62, 83, 56, 68, 0], "samples": 93000},
-    {"voice": "am_puck", "text": "I’ve £3.50, a café at 7:45, and Mr. Żukowski’s No. 42", "phonemes": "aɪv pˈaʊnd θɹˈiː pɔɪnt fˈaɪv zˈiəɹoʊ ɐ kæfˈeɪ æt sˈɛvən fˈɔːɹɾi fˈaɪv ænd mˈɪstɚ zjuːkˈaʊskɪz nˈoʊ fˈɔːɹɾi tˈuː", "ids": [0, 43, 102, 64, 16, 58, 156, 43, 135, 56, 46, 16, 119, 123, 156, 51, 158, 16, 58, 76, 102, 56, 62, 16, 48, 156, 43, 102, 64, 16, 68, 156, 51, 83, 123, 57, 135, 16, 70, 16, 53, 72, 48, 156, 47, 102, 16, 72, 62, 16, 61, 156, 86, 64, 83, 56, 16, 48, 156, 76, 158, 123, 125, 51, 16, 48, 156, 43, 102, 64, 16, 72, 56, 46, 16, 55, 156, 102, 61, 62, 85, 16, 68, 52, 63, 158, 53, 156, 43, 135, 61, 53, 102, 68, 16, 56, 156, 57, 135, 16, 48, 156, 76, 158, 123, 125, 51, 16, 62, 156, 63, 158, 0], "samples": 169800},
-    {"voice": "af_heart", "text": "Buy milk", "phonemes": "bˈaɪ mˈɪlk", "ids": [0, 44, 156, 43, 102, 16, 55, 156, 102, 54, 53, 0], "samples": 34800}
+    {"voice": "bm_george", "text": "Good evening, sir. I trust this voice will do.", "phonemes": "ɡˈʊd ˈiːvnɪŋ, sˈɜː. aɪ tɹˈʌst ðɪs vˈɔɪs wɪl dˈuː.", "ids": [0, 92, 156, 135, 46, 16, 156, 51, 158, 64, 56, 102, 112, 3, 16, 61, 156, 87, 158, 4, 16, 43, 102, 16, 62, 123, 156, 138, 61, 62, 16, 81, 102, 61, 16, 64, 156, 76, 102, 61, 16, 65, 102, 54, 16, 46, 156, 63, 158, 4, 0], "samples": 90000},
+    {"voice": "bm_george", "text": "It is half past nine — shall I draw the curtains?", "phonemes": "ɪt ɪz hˈɑːf pˈast nˈaɪn — ʃˌal aɪ dɹˈɔː ðə kˈɜːtənz?", "ids": [0, 102, 62, 16, 102, 68, 16, 50, 156, 69, 158, 48, 16, 58, 156, 43, 61, 62, 16, 56, 156, 43, 102, 56, 16, 9, 16, 131, 157, 43, 54, 16, 43, 102, 16, 46, 123, 156, 76, 158, 16, 81, 83, 16, 53, 156, 87, 158, 62, 83, 56, 68, 6, 0], "samples": 92400},
+    {"voice": "am_puck", "text": "I’ve £3.50, a café at 7:45, and Mr. Żukowski’s No. 42", "phonemes": "aɪv pˈaʊnd θɹˈiː pɔɪnt fˈaɪv zˈiəɹoʊ, ɐ kæfˈeɪ æt sˈɛvən fˈɔːɹɾi fˈaɪv, ænd mˈɪstɚ zjuːkˈaʊskɪz nˈoʊ. fˈɔːɹɾi tˈuː", "ids": [0, 43, 102, 64, 16, 58, 156, 43, 135, 56, 46, 16, 119, 123, 156, 51, 158, 16, 58, 76, 102, 56, 62, 16, 48, 156, 43, 102, 64, 16, 68, 156, 51, 83, 123, 57, 135, 3, 16, 70, 16, 53, 72, 48, 156, 47, 102, 16, 72, 62, 16, 61, 156, 86, 64, 83, 56, 16, 48, 156, 76, 158, 123, 125, 51, 16, 48, 156, 43, 102, 64, 3, 16, 72, 56, 46, 16, 55, 156, 102, 61, 62, 85, 16, 68, 52, 63, 158, 53, 156, 43, 135, 61, 53, 102, 68, 16, 56, 156, 57, 135, 4, 16, 48, 156, 76, 158, 123, 125, 51, 16, 62, 156, 63, 158, 0], "samples": 175200},
+    {"voice": "af_heart", "text": "Buy milk", "phonemes": "bˈaɪ mˈɪlk", "ids": [0, 44, 156, 43, 102, 16, 55, 156, 102, 54, 53, 0], "samples": 34800},
+    {"voice": "bm_george", "text": "Two things, sir: the car is ready; and, if I may... shall we go?", "phonemes": "tˈuː θˈɪŋz, sˈɜː: ðə kˈɑːɹ ɪz ɹˈɛdi; ˈand, ɪf aɪ mˈeɪ… ʃˌal wiː ɡˈəʊ?", "ids": [0, 62, 156, 63, 158, 16, 119, 156, 102, 112, 68, 3, 16, 61, 156, 87, 158, 2, 16, 81, 83, 16, 53, 156, 69, 158, 123, 16, 102, 68, 16, 123, 156, 86, 46, 51, 1, 16, 156, 43, 56, 46, 3, 16, 102, 48, 16, 43, 102, 16, 55, 156, 47, 102, 10, 16, 131, 157, 43, 54, 16, 65, 51, 158, 16, 92, 156, 83, 135, 6, 0], "samples": 113400}
   ]
 }

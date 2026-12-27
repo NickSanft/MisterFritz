@@ -1011,7 +1011,9 @@ He speaks with Kokoro, on the CPU, in the shell
 ([`kokoro_tts.rs`](src-tauri/src/kokoro_tts.rs), with
 [`tts_phonemize.rs`](src-tauri/src/tts_phonemize.rs) and
 [`tts_tokens.rs`](src-tauri/src/tts_tokens.rs), lifted from DivoraVoice):
-espeak-ng reads the text as phonemes, Kokoro's model says them in the voice
+espeak-ng reads the text as phonemes, a clause at a time, as it leaves out the
+commas and the stops, which are put back for his pauses
+(`tts_phonemize.rs`'s `clauses`); Kokoro's model says them in the voice
 `audio.ttsVoice` names (George, `bm_george`, by default and in place of any
 voice he doesn't have), and his page is handed 24 kHz mono samples
 (`tts_synthesize`). A sentence is said whole (one Kokoro can't take whole,

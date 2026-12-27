@@ -64,6 +64,10 @@ class TestAsTheDeskDoes(unittest.TestCase):
             self.assertEqual(kv.clean_ipa(case["raw"]), case["clean"], case)
         for case in CASES["args"]:
             self.assertEqual(kv.espeak_args(case["lang"], case["data"]), case["args"])
+        for case in CASES["clauses"]:
+            self.assertEqual([list(clause) for clause in kv.clauses(case["text"])], case["clauses"], case["text"])
+        for case in CASES["punctuated"]:
+            self.assertEqual(kv.punctuated(case["phonemes"], case["marks"]), case["said"], case)
         vocab = kv.read_vocab(CASES["config"])
         self.assertEqual(len(vocab), 7)
         for case in CASES["tokens"]:
@@ -100,7 +104,8 @@ class TestThePack(unittest.TestCase):
 
 class Speaking(unittest.TestCase):
     """His voice with its files there, a model that answers as many samples as
-    it is given tokens, and an espeak-ng that says each word is "hello"."""
+    it is given tokens, and an espeak-ng that says each word is "hello", and
+    each clause on a line of its own."""
 
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
@@ -115,9 +120,9 @@ class Speaking(unittest.TestCase):
 
         def run(args, **how):
             self.asked.append((args, how))
-            words = how["input"].decode().split()
-            said = " ".join(["he(en)llo"] * len(words))
-            return types.SimpleNamespace(returncode=0, stdout=f" {said}\n".encode(), stderr=b"")
+            clauses = how["input"].decode().split("\n\n")
+            said = "\r\n".join(" " + " ".join(["he(en)llo"] * len(clause.split())) for clause in clauses)
+            return types.SimpleNamespace(returncode=0, stdout=f"{said}\n".encode(), stderr=b"")
 
         def infer(outputs, inputs, options):
             self.given.append(inputs)
@@ -185,6 +190,25 @@ class TestSaying(Speaking):
         self.voice.say("a")
         self.assertEqual(self.given[0]["style"][0][0], 101)
 
+    def test_the_pauses_are_kept(self):
+        """espeak-ng leaves the commas and the stops out, and Kokoro was given
+        none: "Two things, sir: the car is ready" was said in one breath."""
+        text = "Two things, sir: tea is served \u2014 shall I pour?"
+        self.assertEqual(self.voice._phonemes(text), "hello hello, hello: hello hello hello \u2014 hello hello hello?")
+        self.assertEqual([how["input"] for _, how in self.asked], [b"Two things\n\nsir\n\ntea is served\n\nshall I pour\n"],
+                         "asked once: each time is a program started")
+        self.assertEqual(self.voice._phonemes("\u2014"), "")
+        self.assertEqual(len(self.asked), 1, "there is nothing to ask")
+
+    def test_a_clause_said_on_two_lines_keeps_its_place(self):
+        """As "A. Hartley" is, and an odd letter may be on none: each clause
+        is then asked for by itself, or the marks would be put elsewhere."""
+        lines = {"A. Hartley": b" e\r\n h\r\n", "sir": b" s\r\n", "A. Hartley\n\nsir": b" e\r\n h\r\n s\r\n"}
+        self.run.side_effect = lambda args, **how: types.SimpleNamespace(
+            returncode=0, stdout=lines[how["input"].decode().removesuffix("\n")], stderr=b"")
+        self.assertEqual(self.voice._phonemes("A. Hartley, sir."), "e h, s.")
+        self.assertEqual(self.run.call_count, 3)
+
     def test_espeak_is_given_the_text_alone_and_out_of_sight(self):
         with patch.object(kv.sys, "platform", "win32"), \
                 patch.dict(os.environ, {"DISCORD_BOT_TOKEN": "hush", "SYSTEMROOT": "C:\\Windows"}), \
@@ -194,7 +218,7 @@ class TestSaying(Speaking):
         self.assertEqual(args, [str(self.folder / "espeak-ng.exe"), "-q", "--ipa", "-v", "en-gb",
                                 "--path", ".", "--stdin"])
         self.assertEqual(how["cwd"], self.folder)
-        self.assertEqual(how["input"], "Caf\u00e9 \u2014 \u017bukowski's\n".encode())
+        self.assertEqual(how["input"], "Caf\u00e9\n\n\u017bukowski's\n".encode())
         self.assertEqual(how["creationflags"], 0x0800_0000)
         self.assertEqual(how["env"].get("SYSTEMROOT"), "C:\\Windows")
         self.assertLessEqual(set(how["env"]), {"SYSTEMROOT", "PATH", "HOME"})
