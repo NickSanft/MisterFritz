@@ -127,6 +127,8 @@ pub const COMPANION_SAY_EVENT: &str = "companion:say";
 pub const COMPANION_GW2_EVENT: &str = "companion:gw2";
 /// Settings › About you wants a new conversation (`{id}`): answered the same way.
 pub const COMPANION_AFRESH_EVENT: &str = "companion:afresh";
+/// Settings › Discord sees to his banner there (`{id, action}`): answered the same way.
+pub const COMPANION_BANNER_EVENT: &str = "companion:banner";
 /// Sent to the avatar's page with `{press}`, from the ears' own thread, as
 /// push-to-talk opens the microphone for the brain: he is listening. Each
 /// press for the brain is numbered, and its outcome (`ptt:nothing` or
@@ -2954,6 +2956,53 @@ async fn begin_afresh(app: AppHandle, webview: tauri::Webview) -> Result<String,
     outcome.map_err(str::to_owned)
 }
 
+/// His banner on Discord, for Settings: his words, whether it is up (None:
+/// nothing can be done about it from this desk), and the picture, a PNG in
+/// base64.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+struct BannerSaid {
+    text: String,
+    up: Option<bool>,
+    picture: String,
+}
+
+/// No answer about his banner: he may still see to it.
+const BANNER_UNSURE: &str = "His brain didn't answer in time. It may still be done: his profile on Discord shows whether it is.";
+
+/// What his page's answer about it means for Settings.
+fn banner_outcome(answer: &serde_json::Value) -> Result<BannerSaid, &'static str> {
+    if let Some(why) = answer.get("refused") {
+        return Err(match why.as_str() {
+            Some("offline") => companion::NOT_CONNECTED,
+            Some("unsupported") => "His brain is from before this: update it.",
+            Some("dropped" | "silent") => BANNER_UNSURE,
+            _ => "His brain couldn't read that request.",
+        });
+    }
+    let said = |field: &str| answer.get(field).and_then(serde_json::Value::as_str).map(str::to_owned);
+    match (said("text"), answer.get("up"), said("picture")) {
+        (Some(text), Some(up), Some(picture)) if up.is_null() || up.is_boolean() => Ok(BannerSaid { text, up: up.as_bool(), picture }),
+        _ => Err("His window's answer didn't make sense."),
+    }
+}
+
+/// Settings › Discord: see his banner there, put it up or take it down (plan
+/// 28, F23). The brain has the picture ([`ask_through_his_page`]).
+#[tauri::command]
+async fn banner_ask(app: AppHandle, webview: tauri::Webview, action: String) -> Result<BannerSaid, String> {
+    from_the_control(webview.label())?;
+    if !["status", "put_up", "take_down"].contains(&action.as_str()) {
+        return Err(format!("He can't do that with his banner: {action:?}"));
+    }
+    let heard = ask_through_his_page(&app, COMPANION_BANNER_EVENT, |id| serde_json::json!({ "id": id, "action": action })).await?;
+    let outcome = heard.as_ref().map_or(Err(BANNER_UNSURE), banner_outcome);
+    match &outcome {
+        Ok(said) => tracing::info!(up = ?said.up, "Settings › Discord: his banner, {action}: answered"),
+        Err(why) => tracing::warn!("Settings › Discord: his banner, {action}: {why}"),
+    }
+    outcome.map_err(str::to_owned)
+}
+
 /// The avatar's page says what became of Settings' request `id`.
 #[tauri::command]
 async fn companion_gw2_answer(webview: tauri::Webview, id: u64, answer: serde_json::Value) -> Result<(), String> {
@@ -3261,6 +3310,7 @@ pub fn run() {
             companion_said,
             gw2_ask,
             begin_afresh,
+            banner_ask,
             companion_gw2_answer,
             ptt_take,
             ptt_sent,
@@ -3598,6 +3648,7 @@ mod tests {
         assert_eq!(events["companionSay"], super::COMPANION_SAY_EVENT);
         assert_eq!(events["companionGw2"], super::COMPANION_GW2_EVENT);
         assert_eq!(events["companionAfresh"], super::COMPANION_AFRESH_EVENT);
+        assert_eq!(events["companionBanner"], super::COMPANION_BANNER_EVENT);
         assert_eq!(events["hookStatus"], crate::hook::STATUS_EVENT);
         assert_eq!(events["promptWaiting"], crate::prompt::WAITING_EVENT);
         assert_eq!(events["pttListening"], super::PTT_LISTENING_EVENT);
@@ -3630,7 +3681,7 @@ mod tests {
         assert_eq!(events["controlShown"], super::CONTROL_SHOWN_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 59, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 60, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -5343,6 +5394,29 @@ mod tests {
         for broken in [json!({}), json!({ "text": "t" }), json!({ "done": true }), json!({ "text": 1, "done": true })] {
             assert_eq!(super::afresh_outcome(&broken), Err("His window's answer didn't make sense."), "{broken}");
         }
+    }
+
+    /// His banner on Discord: what he said of it and the picture, or why not.
+    #[test]
+    fn his_banner_in_settings_words() {
+        use serde_json::json;
+        let said = |up| super::BannerSaid { text: "t".to_owned(), up, picture: "iVBO".to_owned() };
+        for up in [Some(true), Some(false), None] {
+            assert_eq!(super::banner_outcome(&json!({ "text": "t", "up": up, "picture": "iVBO" })), Ok(said(up)));
+        }
+        assert_eq!(super::banner_outcome(&json!({ "refused": "offline" })), Err(crate::companion::NOT_CONNECTED));
+        // It may be done all the same: never said not to be.
+        for why in ["dropped", "silent"] {
+            assert_eq!(super::banner_outcome(&json!({ "refused": why })), Err(super::BANNER_UNSURE), "{why}");
+        }
+        assert!(super::banner_outcome(&json!({ "refused": "unsupported" })).unwrap_err().contains("update it"));
+        assert!(super::banner_outcome(&json!({ "refused": "bad_frame" })).is_err());
+        for broken in [json!({}), json!({ "text": "t", "picture": "" }), json!({ "text": "t", "up": true }), json!({ "up": true, "picture": "" }),
+                       json!({ "text": "t", "up": "yes", "picture": "" }), json!({ "text": "t", "up": true, "picture": 1 })] {
+            assert_eq!(super::banner_outcome(&broken), Err("His window's answer didn't make sense."), "{broken}");
+        }
+        // What Settings is sent: the three, as api.ts's BannerAnswer has them.
+        assert_eq!(serde_json::to_value(said(None)).unwrap(), json!({ "text": "t", "up": null, "picture": "iVBO" }));
     }
 
     #[test]

@@ -44,6 +44,8 @@ import {
   type Cancel,
   type Cap,
   type Afresh,
+  type BannerAction,
+  type BannerAsk,
   type Gw2,
   type Gw2Action,
   type Hello,
@@ -182,6 +184,8 @@ export const gw2Frame = (askId: string, action: Gw2Action, key?: string): Gw2 =>
 
 export const afreshFrame = (askId: string): Afresh => ({ type: "afresh", ask_id: askId });
 
+export const bannerFrame = (askId: string, action: BannerAction): BannerAsk => ({ type: "banner", ask_id: askId, action });
+
 /** Whether `url`'s brain is on this PC: a loopback host (localhost, 127.x,
  * ::1). Settings › Brain says so ("On-device"). */
 export function onThisPc(url: string): boolean {
@@ -207,7 +211,7 @@ export function privateUrl(url: string): boolean {
   return scheme === "wss:" || onThisPc(url);
 }
 
-/** What became of a `gw2` or an `afresh` asked of the client: sent, or why not. */
+/** What became of a `gw2`, an `afresh` or a `banner` asked of the client: sent, or why not. */
 export type Gw2Sent = "sent" | "offline" | "not_private" | "bad";
 
 /** `text` as a `say` may carry it: trimmed, and 1 to SAY_MAX_CHARS
@@ -393,6 +397,13 @@ export class CompanionClient {
   afresh(askId: string): Gw2Sent {
     if (!TURN_ID_PATTERN.test(askId)) return "bad";
     return this.online() && this.send(afreshFrame(askId)) ? "sent" : "offline";
+  }
+
+  /** Settings › Discord: see his banner there, put it up or take it down;
+   * the brain answers with a `banner_said` under `askId`. */
+  banner(askId: string, action: BannerAction): Gw2Sent {
+    if (!TURN_ID_PATTERN.test(askId)) return "bad";
+    return this.online() && this.send(bannerFrame(askId, action)) ? "sent" : "offline";
   }
 
   /** Stop a turn (the brain ends it with `done`, interrupted). */

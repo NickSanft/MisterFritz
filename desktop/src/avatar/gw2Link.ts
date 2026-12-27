@@ -18,14 +18,17 @@
  *
  * There too, a new conversation (plan 27): `companion:afresh`, `{id}`, sent
  * on as an `afresh` and answered by the same command, with its
- * `afresh_said` or the same refusals.
+ * `afresh_said` or the same refusals. And Settings › Discord's banner of his
+ * (plan 28): `companion:banner`, `{id, action}`, as a `banner`, with its
+ * `banner_said`.
  */
 import { invoke } from "@tauri-apps/api/core";
 import type { CompanionClient, Gw2Sent } from "../shared/companion";
-import { GW2_ACTION_VALUES, type Gw2Action } from "../shared/protocol";
+import { BANNER_ACTION_VALUES, GW2_ACTION_VALUES, type BannerAction, type Gw2Action } from "../shared/protocol";
 
 export const GW2_EVENT = "companion:gw2";
 export const AFRESH_EVENT = "companion:afresh";
+export const BANNER_EVENT = "companion:banner";
 export const GW2_ANSWER_CMD = "companion_gw2_answer";
 /** How long the page waits for the brain: registering asks ArenaNet, up
  * to twice, at 15 seconds a read. The shell waits a little longer. */
@@ -43,6 +46,7 @@ export type Gw2Refusal = Exclude<Gw2Sent, "sent"> | "bad_frame" | "unsupported" 
 export type Gw2Answer =
   | { text: string; enabled: boolean; held: boolean | null }
   | { text: string; done: boolean }
+  | { text: string; up: boolean | null; picture: string }
   | { refused: Gw2Refusal };
 
 const obj = (v: unknown): Record<string, unknown> | null =>
@@ -93,14 +97,18 @@ const browserTimers: Gw2Timers = {
   clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 };
 
-/** The page's part, on `client`: `ask` and `afresh` take what the shell
- * handed over; `stop` lets go of the client's frames (and answers nothing
+/** What this brain may be too old for, the newest first: each question's name
+ * begins so (the rest are the key's). */
+const NEWER = ["banner-", "afresh-"] as const;
+
+/** The page's part, on `client`: `ask`, `afresh` and `banner` take what the
+ * shell handed over; `stop` lets go of the client's frames (and answers nothing
  * more). */
 export function linkGw2(
-  client: Pick<CompanionClient, "gw2" | "afresh" | "on" | "onLink">,
+  client: Pick<CompanionClient, "gw2" | "afresh" | "banner" | "on" | "onLink">,
   answer: (id: number, a: Gw2Answer) => Promise<void> = answerGw2,
   timers: Gw2Timers = browserTimers,
-): { ask(payload: unknown): void; afresh(payload: unknown): void; stop(): void } {
+): { ask(payload: unknown): void; afresh(payload: unknown): void; banner(payload: unknown): void; stop(): void } {
   const waiting = new Map<string, { id: number; timer: unknown }>();
 
   const settle = (askId: string, a: Gw2Answer): void => {
@@ -128,14 +136,15 @@ export function linkGw2(
   const unsubscribe = [
     client.on("gw2_said", (f) => settle(f.ask_id, { text: f.text, enabled: f.enabled, held: f.held })),
     client.on("afresh_said", (f) => settle(f.ask_id, { text: f.text, done: f.done })),
+    client.on("banner_said", (f) => settle(f.ask_id, { text: f.text, up: f.up, picture: f.picture })),
     client.on("error", (f) => {
       if (f.code !== "bad_frame") return;
       if (f.turn_id !== null) return settle(f.turn_id, { refused: "bad_frame" });
-      // Whichever this brain is too old for. With both waiting that is the
-      // newer question: it may be at the key's this moment.
+      // Whichever this brain is too old for. With several waiting that is the
+      // newest question: it may be at the others this moment.
       const asked = [...waiting.keys()];
-      const newer = asked.filter((askId) => askId.startsWith("afresh-"));
-      for (const askId of newer.length > 0 ? newer : asked) settle(askId, { refused: "unsupported" });
+      const newest = NEWER.map((kind) => asked.filter((askId) => askId.startsWith(kind))).find((of) => of.length > 0);
+      for (const askId of newest ?? asked) settle(askId, { refused: "unsupported" });
     }),
     client.onLink((s) => {
       if (s.link !== "online") settleAll({ refused: "dropped" });
@@ -161,6 +170,16 @@ export function linkGw2(
       }
       const askId = `afresh-${id}`;
       put(id, askId, () => client.afresh(askId));
+    },
+    banner(payload: unknown): void {
+      const id = askNumber(payload);
+      const action = obj(payload)?.action as BannerAction;
+      if (id === null || !BANNER_ACTION_VALUES.includes(action)) {
+        console.warn("avatar: a companion:banner that isn't one");
+        return;
+      }
+      const askId = `banner-${id}`;
+      put(id, askId, () => client.banner(askId, action));
     },
     stop(): void {
       for (const off of unsubscribe) off();

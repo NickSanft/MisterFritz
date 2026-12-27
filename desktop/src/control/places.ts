@@ -42,8 +42,8 @@ export const GROUPS: readonly { name: string; sections: readonly SectionId[] }[]
 ];
 
 /** The sections only the brain Fritz runs has: one of the owner's own has
- * these in its .env and its folder, which aren't Fritz's to change. */
-export const ONLY_HIS: readonly SectionId[] = ["data", "discord"];
+ * this in its .env and its folder, which aren't Fritz's to change. */
+export const ONLY_HIS: readonly SectionId[] = ["data"];
 
 /** The section a place is in, itself if it is one. */
 export function sectionOf(at: Spot): SectionId {

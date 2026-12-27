@@ -111,6 +111,8 @@ His status says whether he can answer: *At your service*, *Attending to a reques
 
 What he does and how it went have seals of his own there in place of stock emoji: a book while he consults the library, a square on *Stop*, a tick or a cross on what a command came to. As he first connects he puts these 24 up among his application's own emoji, where no server has to allow them, and he looks at each start whether one is missing or was drawn anew. Until one is there, the stock emoji it replaces stands. They are drawn by `art/build.py`, as his icons are, and are in `discord_art/`.
 
+His profile there can have a banner too: him, holding up the moon as it is that night. It goes up only when you say so, in the desktop app's Settings › Discord, where *See it* shows it first; the desk has to be [linked to you](#desktop-companion) if you run his brain yourself. From then on he puts up another whenever the moon has moved on an eighth of its way, about every four days. The banner he had before is kept in `fritz.db` and goes back up when you take his down. If you put one up yourself meanwhile, in Discord's developer portal, he leaves yours be and stops.
+
 A relayed DM also carries **Apps → Block this sender** and `[Reply]` / `[Not now]` / `[Block sender]` buttons, so a recipient never has to learn a command to answer it or to stop it.
 
 ---
@@ -543,9 +545,9 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `CHROMA_DB_PATH` | `./chroma_store` | ChromaDB persistence path. Treat it as code rather than data: Chroma builds an embedding function named in a collection's own schema and calls it on every write, so a store from somewhere else can decide where your text is sent. Fritz refuses one that names an embedder. |
 | `CHROMA_COLLECTION_NAME` | `word_docs_rag` | Collection holding the document index. |
 | `ANONYMIZED_TELEMETRY` | `FALSE` (set in `.env.example`) | Chroma's own product telemetry, read by Chroma directly. The pinned chromadb cannot send anything — its telemetry client is a no-op and the `posthog` dependency is gone — so this matters only if you pin an older one yourself. |
-| `DB_NAME` | `fritz.db` | The unified database: conversation checkpoints, schedules, relay rows and blocks, identity aliases, workspaces, polls, and Guild Wars 2 keys, sealed. |
+| `DB_NAME` | `fritz.db` | The unified database: conversation checkpoints, schedules, relay rows and blocks, identity aliases, workspaces, polls, the banner his own took the place of on Discord, and Guild Wars 2 keys, sealed. |
 | `CHAT_DB_NAME` | `DB_NAME` | Override to split conversation history into its own file. |
-| `SCHEDULE_DB` | `DB_NAME` | Override to split off all of that but the conversations: the schedules, and with them the relay and its blocks, the aliases, the workspaces, the polls and the Guild Wars 2 keys. |
+| `SCHEDULE_DB` | `DB_NAME` | Override to split off all of that but the conversations: the schedules, and with them the relay and its blocks, the aliases, the workspaces, the polls, the banner that was there before his and the Guild Wars 2 keys. |
 | `WORKSPACES_ROOT` | `./workspaces` | Parent directory for per-user sandboxed workspaces created via `/workspace enable`. |
 | `CHROMA_PATH` | `chroma_store` | Read only by `migrate_identity.py`, as the default for its `--chroma` argument. |
 

@@ -21,6 +21,7 @@
     "companionSay": "companion:say",
     "companionGw2": "companion:gw2",
     "companionAfresh": "companion:afresh",
+    "companionBanner": "companion:banner",
     "hookStatus": "hook:status",
     "promptWaiting": "prompt:waiting",
     "pttListening": "ptt:listening",
@@ -883,6 +884,10 @@
     "beginAfresh": {
       "name": "begin_afresh",
       "args": []
+    },
+    "bannerAsk": {
+      "name": "banner_ask",
+      "args": ["action"]
     },
     "companionGw2Answer": {
       "name": "companion_gw2_answer",

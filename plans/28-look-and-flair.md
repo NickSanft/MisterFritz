@@ -441,7 +441,7 @@ changes too.
 > nothing uses would be a colour nobody has checked. The card for a server event
 > had no colour at all, and has the violet now.
 
-**F23 ◐ His face as his picture, and a banner with tonight's moon** (S, then S).
+**F23 ✓ His face as his picture, and a banner with tonight's moon** (S, then S).
 The avatar is his ringed bow tie with his six marks round it. At 32 px the ring
 and tie still read and the marks become a glow. You upload it once in Discord's
 portal, and the bot never touches it. One thing changed while I checked it: the
@@ -456,7 +456,19 @@ you put there yourself, and changes nothing at start.
 
 > **The avatar built 2026-12-27** (`discord_art/avatar.png`, 1,024 px, 210 KB),
 > with the crossbar at full strength and the moon on top, which a test holds it
-> to. The README says where it is put up. The banner is still to come.
+> to. The README says where it is put up.
+>
+> **The banner built 2026-12-27** (`discord_banner.py`, `art/banner.py`), eight
+> pictures of 1360 × 480 px, 1.23 MB in all. He is drawn from his own model
+> (`art/him.py`, which F39's figure cards can use as it is), one hand held flat
+> beneath the moon, like a tray. The phase is worked out here (`almanac.moon`),
+> right to within an hour against the US Naval Observatory. *His banner* is in
+> Settings › Discord, whoever runs his brain. *See it* shows tonight's, and it
+> goes up only once you say so twice. Before each change he looks whether the
+> one that is up is still his: if you have put up another since, he leaves it be
+> and stops. What was there before is in `fritz.db`, and *Take it down* puts it
+> back. Discord says nowhere how often a banner may be changed, so after a no he
+> waits a day.
 
 **F24 ◐ His own seals in place of stock emoji** (M). A dark disc with a violet
 rim and one of his sigils: a tome while he consults the library, a bell on
@@ -827,8 +839,7 @@ and can be swapped freely, as long as H2 comes before anything drawn on Discord.
 8. **H8 Settings and first run:** the motion rule (F16), pictures (F17), name
    bar (F18), first run (F19, F20), finish (F21).
 9. **H9 The 22 old cards** (F39, F35): five cards, your eye, then the rest.
-10. **H10 The board and the table** (F34, F36), covers and the moon's banner
-    (F37, F23).
+10. **H10 The board and the table** (F34, F36), and covers (F37).
 11. **H11 The almanac and the rest** (F6, F5, F14), and perhaps the orrery as a
     second scene.
 

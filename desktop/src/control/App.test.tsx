@@ -97,6 +97,7 @@ beforeEach(() => {
     // Settings › About you asks what he holds once he's online.
     gw2_ask: () => ({ text: "I hold no Guild Wars 2 key of yours.", enabled: true, held: false }),
     begin_afresh: () => "A new conversation, then.",
+    banner_ask: () => ({ text: "Tonight it would show the full moon.", up: false, picture: "iVBORw0KGgo=" }),
     "plugin:event|listen": (a) => {
       const event = a.event as string;
       listeners.set(event, [...(listeners.get(event) ?? []), a.handler as number]);
@@ -2130,8 +2131,10 @@ describe("the first run in the control window", () => {
     emit("brain:host", { ...none, available: true });
     await waitFor(() => expect(rows("you").slice(0, 2)).toEqual(["Time zone, weather and units", "What he holds"]));
     expect(rows("brain")).not.toContain("His models");
-    expect([rows("discord"), rows("data")]).toEqual([[], []]);
-    expect(view.queryAllByRole("button", { name: /^(Discord|Documents & data)$/ })).toEqual([]);
+    // His bot is in his brain's own settings then: only the banner is here.
+    expect([rows("discord"), rows("data")]).toEqual([["His banner"], []]);
+    expect(view.queryAllByRole("button", { name: /^(Discord|Documents & data)$/ }).map((b) => b.textContent)).toEqual(["Discord"]);
+    expect(asked("banner_ask"), "until it is wanted").toEqual([]);
     window.dispatchEvent(new Event("focus"));
     await new Promise((r) => setTimeout(r, 0));
     expect(asked("setup_status")).toHaveLength(reads);
@@ -2377,7 +2380,7 @@ describe("the first run in the control window", () => {
 
   it("has a list of its sections, in the page's order, each headed by its name", async () => {
     answers.setup_status = () => fixture.setupSamples.fresh;
-    for (const [host, without] of [["none", ["data", "discord"]], ["running", []]] as const) {
+    for (const [host, without] of [["none", ["data"]], ["running", []]] as const) {
       answers.brain_host_status = () => fixture.brainHostSamples[host];
       const view = render(() => <App />);
       const ids = () => [...view.container.querySelectorAll("main > section")].map((s) => s.id);

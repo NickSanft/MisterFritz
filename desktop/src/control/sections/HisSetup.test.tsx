@@ -40,7 +40,7 @@ function mount(first: typeof HIS | null = HIS, more: Parameters<typeof fakeSetup
       <Goes.Provider value={go}>
         <HisModels setup={setup.store} />
         <HisData setup={setup.store} host={host()} openDocuments={openDocuments} />
-        <HisDiscord setup={setup.store} brain={brain} />
+        <HisDiscord here={host()?.hosted === true} setup={setup.store} brain={brain} banner={async () => ({ text: "", up: null, picture: "" })} />
       </Goes.Provider>
     );
   });
@@ -118,6 +118,23 @@ describe("his models and his bot, in Settings", () => {
     expect(view.queryByText("Add him to a server")).toBeNull();
     // A panel stands in none.
     expect(view.container.querySelector(".panel .panel")).toBeNull();
+  });
+});
+
+describe("Settings › Discord", () => {
+  const rows = (view: ReturnType<typeof mount>["view"]) =>
+    [...view.container.querySelectorAll("section#discord .row-title")].map((r) => r.textContent);
+
+  it("has his banner once he has a bot, and always for a brain of the owner's own", () => {
+    const { view } = mount(HIS, { status: { ...DONE, token: "no" } });
+    expect(rows(view)).toEqual(["His bot"]);
+    view.unmount();
+    const has = mount(HIS, { status: DONE });
+    expect(rows(has.view)).toEqual(["His bot", "His banner"]);
+    has.view.unmount();
+    const mine = mount(MINE, { status: null });
+    expect(rows(mine.view)).toEqual(["His banner"]);
+    expect(mine.view.getByText(/DISCORD_BOT_TOKEN, in its \.env file/)).toBeInTheDocument();
   });
 });
 

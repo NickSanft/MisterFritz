@@ -380,8 +380,8 @@ town and time zone, your Guild Wars 2 key, a new conversation) and Documents &
 data; *The desk*
 has Appearance and Layout; *Connections* has Discord and Google; *The app* has
 Diagnostics (his logs) and About (newer versions, the first run again, credits
-and licences). Documents & data and Discord are there only for [the brain he
-runs himself](#the-brain-he-runs-himself). What is for whoever looks after him
+and licences). Documents & data is there only for [the brain he runs
+himself](#the-brain-he-runs-himself). What is for whoever looks after him
 is under *Advanced* in Model, Brain, Documents & data and Diagnostics: closed
 at first, and then left as you leave it (plan 22, R21). A click in the list,
 or on a *Settings › …* that a row or the window's foot names, goes there and
@@ -648,10 +648,10 @@ keeps it waiting for five.
 
 The first run sets it up, and Settings has the same rows from then on (plan
 22, R29): where he runs and his models in Brain, and the rest in *About
-you*, *Discord* and *Documents & data*. The last two show only while Fritz
-runs his brain, as one you run has those in its `.env` and its own folder;
+you*, *Discord* and *Documents & data*. The last shows only while Fritz
+runs his brain, as one you run has that in its `.env` and its own folder;
 *About you* then has your Guild Wars 2 key and *Start a new conversation*
-alone. The shell's part is
+alone, and *Discord* his banner. The shell's part is
 [`setup.rs`](src-tauri/src/setup.rs), which runs the brain's own
 `setup_steps.py`, as the terminal wizard does:
 
@@ -842,6 +842,14 @@ What he remembers of you, your reminders and his documents stay. *What he
 said* holds this app's own copy of his last replies, which goes as Fritz
 closes. A brain older than this one doesn't know the question, and the row
 says so.
+
+*His banner*, in Settings › Discord, goes the same way to the brain, whoever
+runs it (plan 28, F23): him, holding up the moon as it is that night, for his
+profile there. Nothing is asked of the brain until *See it* is pressed, which
+shows the picture. *Put it up* is asked about first, since whoever opens his
+profile sees it; *Take it down* puts back the one that was there before. The
+brain has the pictures and changes them with the moon ([`discord_banner.py`](../discord_banner.py)).
+It does so for its owner's desk alone, and says so to any other.
 
 Settings › Google gives the brain he runs what it reads your Gmail, Drive
 and Google Calendar with, a row at a time, each greyed until the one before

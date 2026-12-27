@@ -1,7 +1,7 @@
 /**
  * What the first run set up for the brain Fritz runs (plan 19, I5), to
- * change at any time: his models, in Settings › Brain, and the two sections
- * only that brain has (plan 22, R29), Discord and Documents & data. His
+ * change at any time: his models, in Settings › Brain, his bot, in Discord,
+ * and the section only that brain has (plan 22, R29), Documents & data. His
  * models and his bot are opened by their rows, as each looks around when it
  * shows: for Ollama, or with Discord. His settings file, his documents and
  * his panel are the owner's to look into.
@@ -15,6 +15,7 @@ import type { SetupStatus } from "../setup";
 import type { SetupStore } from "../setupStore";
 import { discordLine, modelsLine } from "../setupView";
 import type { BrainProps } from "./Brain";
+import { Banner, type BannerProps } from "./Banner";
 import { BringOver } from "./BringOver";
 import { Discord } from "./Discord";
 import { Models } from "./Models";
@@ -83,21 +84,36 @@ export function HisModels(props: { setup: SetupStore }): JSX.Element {
   );
 }
 
-/** Settings › Discord. */
-export function HisDiscord(props: { setup: SetupStore; brain: BrainProps }): JSX.Element {
+/** Settings › Discord: his bot there, and his banner. */
+export function HisDiscord(props: {
+  /** Fritz runs his brain. One of the owner's own has its bot in its .env. */
+  here: boolean;
+  setup: SetupStore;
+  brain: BrainProps;
+  banner: BannerProps["ask"];
+}): JSX.Element {
   const [open, setOpen] = createSignal(false);
   return (
     <Section
       id="discord"
       line="Where else he answers"
-      desc="With a bot of his own he answers on Discord too. Without one he is on your desktop alone, and can still remind you of things there."
+      desc={
+        props.here
+          ? "With a bot of his own he answers on Discord too. Without one he is on your desktop alone, and can still remind you of things there."
+          : "He answers there too if his brain has a bot's token (DISCORD_BOT_TOKEN, in its .env file)."
+      }
       more={
-        <Show when={open()}>
+        <Show when={props.here && open()}>
           <Discord setup={props.setup} brain={props.brain} />
         </Show>
       }
     >
-      <Opens setup={props.setup} title="His bot" desc={discordLine} label="Change how he is on Discord" open={open()} set={setOpen} />
+      <Show when={props.here}>
+        <Opens setup={props.setup} title="His bot" desc={discordLine} label="Change how he is on Discord" open={open()} set={setOpen} />
+      </Show>
+      <Show when={!props.here || props.setup.status()?.token === "yes"}>
+        <Banner link={props.brain.link} ask={props.banner} />
+      </Show>
     </Section>
   );
 }

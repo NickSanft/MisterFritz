@@ -8,9 +8,10 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fixture from "./wire.fixture.json";
 import type { Gw2Sent, LinkStatus } from "../shared/companion";
-import type { Gw2Action, ServerFrame } from "../shared/protocol";
+import type { BannerAction, Gw2Action, ServerFrame } from "../shared/protocol";
 import {
   AFRESH_EVENT,
+  BANNER_EVENT,
   GW2_ANSWER_CMD,
   GW2_EVENT,
   GW2_PAGE_WAIT_MS,
@@ -28,7 +29,7 @@ const KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D
 type Frame<K extends ServerFrame["type"]> = Extract<ServerFrame, { type: K }>;
 
 class FakeClient {
-  sent: { askId: string; action: Gw2Action | "afresh"; key?: string }[] = [];
+  sent: { askId: string; action: Gw2Action | BannerAction | "afresh"; key?: string }[] = [];
   next: Gw2Sent = "sent";
   frames = new Map<string, Set<(f: never) => void>>();
   links = new Set<(s: LinkStatus) => void>();
@@ -38,6 +39,10 @@ class FakeClient {
   }
   afresh(askId: string): Gw2Sent {
     if (this.next === "sent") this.sent.push({ askId, action: "afresh" });
+    return this.next;
+  }
+  banner(askId: string, action: BannerAction): Gw2Sent {
+    if (this.next === "sent") this.sent.push({ askId, action });
     return this.next;
   }
   on<K extends ServerFrame["type"]>(type: K, cb: (f: Frame<K>) => void): () => void {
@@ -100,6 +105,7 @@ describe("what the shell hands over", () => {
   it("is the fixture's event, answered by the fixture's command", () => {
     expect(GW2_EVENT).toBe(fixture.events.companionGw2);
     expect(AFRESH_EVENT).toBe(fixture.events.companionAfresh);
+    expect(BANNER_EVENT).toBe(fixture.events.companionBanner);
     expect(GW2_ANSWER_CMD).toBe(fixture.commands.companionGw2Answer.name);
     expect(Object.keys(answerArgs(3, { refused: "silent" }))).toEqual(fixture.commands.companionGw2Answer.args);
   });
@@ -293,6 +299,41 @@ describe("a new conversation", () => {
     for (const bad of [null, {}, { id: 0 }, { id: "3" }]) h.link.afresh(bad);
     expect(h.client.sent).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe("his banner on Discord", () => {
+  it("is asked about, and answered with the brain's words and the picture", () => {
+    const h = harness();
+    h.link.banner({ id: 7, action: "put_up" });
+    expect(h.client.sent).toEqual([{ askId: "banner-7", action: "put_up" }]);
+    h.client.frame({ type: "banner_said", ask_id: "banner-7", text: "It is up.", up: true, picture: "iVBO" });
+    expect(h.answers).toEqual([[7, { text: "It is up.", up: true, picture: "iVBO" }]]);
+    h.client.next = "offline";
+    h.link.banner({ id: 8, action: "status" });
+    expect(h.answers.at(-1)).toEqual([8, { refused: "offline" }]);
+  });
+
+  it("is what an older brain doesn't know, before all it was asked besides", () => {
+    const h = harness();
+    h.link.ask({ id: 1, action: "status" });
+    h.link.afresh({ id: 2 });
+    h.link.banner({ id: 3, action: "status" });
+    const refuse = () => h.client.frame({ type: "error", turn_id: null, code: "bad_frame", text: "x" });
+    refuse();
+    expect(h.answers).toEqual([[3, { refused: "unsupported" }]]);
+    refuse();
+    expect(h.answers.at(-1)).toEqual([2, { refused: "unsupported" }]);
+    refuse();
+    expect(h.answers.at(-1)).toEqual([1, { refused: "unsupported" }]);
+  });
+
+  it("is nothing without its number and what to do", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = harness();
+    for (const bad of [null, {}, { id: 3 }, { action: "status" }, { id: 3, action: "burn" }]) h.link.banner(bad);
+    expect(h.client.sent).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(5);
   });
 });
 

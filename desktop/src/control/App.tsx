@@ -20,7 +20,7 @@ import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
   SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
-  autostartStatus, avatarModel, avatarStatus, beginAfresh, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, muteMicrophone, gw2Ask,
+  autostartStatus, avatarModel, avatarStatus, bannerAsk, beginAfresh, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, muteMicrophone, gw2Ask,
   getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, settingsKept, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
   lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, tourLeft, parseTourLeft, TOUR_LEFT_EVENT, unplaceWidget,
   fetchUpdate, stopUpdate, updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, widgetsNow, clockFormat, peekStudy, type AutostartStatus, type BrainHost, type CardStates, type CardWords, type ControlSettings, type HookStatus, type HotkeysTyped, type HotkeyAction, type HotkeysBound, type LayoutView,
@@ -1150,9 +1150,7 @@ function Page(props: { failures: Failures }): JSX.Element {
               peek={() => void attempt("layout.peek", "show you the study", peekStudy)}
             />
 
-            <Show when={hostsHim()}>
-              <HisDiscord setup={setup} brain={brainProps()} />
-            </Show>
+            <HisDiscord here={hostsHim()} setup={setup} brain={brainProps()} banner={bannerAsk} />
 
             <Google {...googleProps()} />
 

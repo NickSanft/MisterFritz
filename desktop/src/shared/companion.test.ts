@@ -680,6 +680,19 @@ describe("Settings › About you (afresh)", () => {
   });
 });
 
+describe("Settings › Discord (banner)", () => {
+  it("asks about his banner once he is online", () => {
+    const h = harness();
+    h.client.configure(CONFIG);
+    h.last().open();
+    expect(h.client.banner("banner-1", "status"), "before the welcome").toBe("offline");
+    h.last().frame(WELCOME);
+    expect(h.client.banner("banner-1", "put_up")).toBe("sent");
+    expect(h.last().sent.filter((f) => f.type === "banner")).toEqual([{ type: "banner", ask_id: "banner-1", action: "put_up" }]);
+    expect(h.client.banner("not an id!", "status")).toBe("bad");
+  });
+});
+
 describe("Settings › About you (gw2)", () => {
   const KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9";
 

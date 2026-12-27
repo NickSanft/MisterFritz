@@ -5,7 +5,7 @@ import {
 } from "../avatar/status";
 import {
   AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
-  SETTINGS_EVENT, SETTINGS_KEPT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
+  SETTINGS_EVENT, SETTINGS_KEPT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBannerAnswer, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
   HEARD, MIC_LEVEL_EVENT, VOICES, VOICE_DEFAULT, parseMicLevel, parseMicrophones, parseTried,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
   type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft,
@@ -255,6 +255,14 @@ describe("the control window's wire", () => {
     expect(args.gw2Ask("status")).toEqual({ action: "status", key: null });
     expect(args.gw2Ask("register", "k")).toEqual({ action: "register", key: "k" });
     expect(CMD.beginAfresh).toBe(c.beginAfresh.name);
+    expect(CMD.bannerAsk).toBe(c.bannerAsk.name);
+    const banner = { text: "It is up.", up: true, picture: "iVBORw0KGgo=" };
+    expect(parseBannerAnswer(banner)).toEqual(banner);
+    expect(parseBannerAnswer({ ...banner, up: null, picture: "" })).toEqual({ ...banner, up: null, picture: "" });
+    for (const bad of [null, {}, { ...banner, up: "yes" }, { ...banner, text: 1 }, { ...banner, picture: "x\" onerror=" }]) {
+      expect(parseBannerAnswer(bad), JSON.stringify(bad)).toBeNull();
+    }
+    expect(Object.keys(args.bannerAsk("put_up"))).toEqual(c.bannerAsk.args);
     expect(c.companionConnect.args).toEqual([]);
     expect(Object.values(CMD)).not.toContain(c.companionConfig.name);
     expect(COMPANION_STATUS_EVENT).toBe(fixture.events.companionStatus);

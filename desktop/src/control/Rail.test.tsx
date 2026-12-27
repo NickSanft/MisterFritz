@@ -75,11 +75,11 @@ describe("Settings' list of sections", () => {
     expect(within(nav).getByRole("button", { name: "Fritz" })).toHaveAttribute("aria-current", "true");
     setAt("voice");
     expect(within(nav).getAllByRole("button").filter((b) => b.hasAttribute("aria-current")).map((b) => b.textContent)).toEqual(["Voice"]);
-    // Only the ones on the page: a brain of the owner's own has two fewer.
+    // Only the ones on the page: a brain of the owner's own has one fewer.
     const voice = within(nav).getByRole("button", { name: "Voice" });
     setSections(SECTIONS.filter((s) => !ONLY_HIS.includes(s)));
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(
-      ["Fritz", "Hotkeys", "Voice", "Model", "Brain", "About you", "Appearance", "Layout", "Google", "Diagnostics", "About"]);
+      ["Fritz", "Hotkeys", "Voice", "Model", "Brain", "About you", "Appearance", "Layout", "Discord", "Google", "Diagnostics", "About"]);
     expect(within(nav).getByRole("button", { name: "Voice" }), "the rest are left as they were").toBe(voice);
   });
 

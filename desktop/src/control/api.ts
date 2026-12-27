@@ -7,7 +7,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { WEARINGS, parseStatus, type AvatarStatus, type Wearing } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import { parseCompanionStatus } from "../shared/link";
-import type { Gw2Action } from "../shared/protocol";
+import type { BannerAction, Gw2Action } from "../shared/protocol";
 import { TOUR, TOUR_STOPS, type TourStop } from "../shared/tour";
 import { spokenBy, type Spoken } from "../shared/spoken";
 import { SETTINGS_EVENT, parseBrain, parseTheme, type Brain, type Theme } from "../shared/settings";
@@ -36,6 +36,7 @@ export const CMD = {
   companionSay: "companion_say",
   gw2Ask: "gw2_ask",
   beginAfresh: "begin_afresh",
+  bannerAsk: "banner_ask",
   setHotkey: "set_hotkey",
   hotkeysBound: "hotkeys_bound",
   hotkeysTyped: "hotkeys_typed",
@@ -723,6 +724,7 @@ export const args = {
   setToken: (token: string) => ({ token }),
   companionSay: (text: string) => ({ text }),
   gw2Ask: (action: Gw2Action, key?: string) => ({ action, key: key ?? null }),
+  bannerAsk: (action: BannerAction) => ({ action }),
   setHotkey: (action: HotkeyAction, accelerator: string) => ({ action, accelerator }),
   setAutostart: (on: boolean) => ({ on }),
   placeWidget: (name: WidgetName, p: Place) => ({ name, x: p.x, y: p.y, scale: p.scale }),
@@ -1166,4 +1168,29 @@ export async function gw2Ask(action: Gw2Action, key?: string): Promise<Gw2Answer
  * isn't. */
 export async function beginAfresh(): Promise<string> {
   return await invoke<string>(CMD.beginAfresh);
+}
+
+/** What he says of his banner on Discord, whether it is up (null: there is
+ * nothing to be done about it from here), and the picture itself, a PNG in
+ * base64 ("" when he has none to show). */
+export interface BannerAnswer {
+  text: string;
+  up: boolean | null;
+  picture: string;
+}
+
+/** The shell's `banner_ask` answer, or null when it isn't one. */
+export function parseBannerAnswer(v: unknown): BannerAnswer | null {
+  const o = obj(v);
+  if (!o || typeof o.text !== "string" || !(o.up === null || typeof o.up === "boolean")) return null;
+  if (typeof o.picture !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(o.picture)) return null;
+  return { text: o.text, up: o.up, picture: o.picture };
+}
+
+/** Have the brain, through his window, show his banner on Discord, put it up
+ * or take it down. The shell's refusal says why it didn't. */
+export async function bannerAsk(action: BannerAction): Promise<BannerAnswer> {
+  const answer = parseBannerAnswer(await invoke<unknown>(CMD.bannerAsk, args.bannerAsk(action)));
+  if (answer === null) throw "His brain's answer didn't make sense.";
+  return answer;
 }
