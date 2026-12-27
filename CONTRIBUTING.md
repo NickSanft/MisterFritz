@@ -106,6 +106,23 @@ the README's *Configuration Reference*, and a place in one of the three lists in
 [bring_over.py](bring_over.py) (`BROUGHT`, `HIS_PLACES` or `LEFT_BEHIND`), which
 say what comes along when an older Fritz is brought over. Tests ask for all three.
 
+## Changing a picture
+
+His icons, his picture for Discord and his seals there are drawn by
+[`art/build.py`](art/build.py), from marks kept as numbers: his face's in
+`desktop/model/design/face.json`, the desktop app's sigils in `Sigil.tsx`, and
+the rest in `art/design/marks.json`. Change those, never a PNG. Then run
+
+```
+python art/build.py
+```
+
+and look at what it drew at the size it is seen at. `tests/test_art.py` draws
+everything again and compares, so one that is out of date fails it. A seal
+that changes gets the next number in `discord_art/seals.json`, which is how
+every Fritz knows to put the new one on Discord. The marks are all rights
+reserved, whatever the scripts' own licence: see the `NOTICE` beside them.
+
 ## Reporting bugs
 
 Open a GitHub issue using the **Bug report** template. Include the bot
