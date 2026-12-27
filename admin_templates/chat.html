@@ -71,8 +71,9 @@
         border: 1px solid rgba(var(--amethyst-rgb), 0.24);
         clip-path: var(--clip-facet-r);
         color: #c4b8d8;
-        white-space: pre-wrap;
     }
+    /* The message's own line breaks, and not this template's round it. */
+    .msg-row.user .speaker ~ div { white-space: pre-wrap; }
 
     .speaker {
         display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px;
@@ -499,7 +500,7 @@
         {% endif %}
 
         {# Lives inside the scrolled column so it sits under the newest
-           message and travels with it. #}
+           message and travels with it: each is put before it (addRow). #}
         <div class="status-row" id="status-row">
             <span class="status-chip" id="status-chip"></span>
             <span class="facet">
@@ -870,19 +871,27 @@
     function uploadImage(file) {
         if (!file) return;
         if (!file.type.startsWith("image/")) {
-            setStatus("That does not appear to be an image.", false);
+            notice("error", {{ picture_kinds | tojson }});
+            return;
+        }
+        // Said before it is sent: a large one takes a while.
+        if (file.size > {{ picture_max }}) {
+            notice("error", {{ picture_too_large | tojson }});
             return;
         }
         const fd = new FormData();
         fd.append("file", file);
         fetch("/chat/upload/image", {
             method: "POST", body: fd, credentials: "same-origin",
-        }).then(r => r.json().then(j => ({ ok: r.ok, body: j })))
-          .then(({ ok, body }) => {
+        }).then(r => r.json().catch(() => ({})).then(j => ({ ok: r.ok, status: r.status, body: j })))
+          .then(({ ok, status, body }) => {
               if (!ok) {
-                  setStatus("Upload refused: " + (body.error || "unknown"), false);
+                  notice("error", status === 401
+                      ? "You are no longer signed in, so I was given no picture. Load this page again to sign in."
+                      : (body.error || "I was not given that picture. Do try again."));
                   return;
               }
+              dismissNotice();
               pendingImg.src = body.url;
               pendingName.textContent = body.name || "attachment";
               // Kept for the sent-message card. Dimensions and format are the
@@ -893,7 +902,7 @@
               };
               pendingRow.classList.add("active");
           })
-          .catch(err => setStatus("Upload failed: " + err.message, false));
+          .catch(err => notice("error", "I was not given that picture: " + err.message));
     }
 
     if (attachBtn) attachBtn.addEventListener("click", () => imageInput.click());
@@ -953,6 +962,12 @@
         return row;
     }
 
+    // Above the status row, which has the button that stops him: it is to be
+    // under the newest message, and scrolled away as more were put after it.
+    function addRow(row) {
+        list.insertBefore(row, document.getElementById("status-row"));
+    }
+
     function makeProgressLine(text) {
         const div = document.createElement("div");
         div.className = "chat-progress";
@@ -995,7 +1010,7 @@
         const textSpan = document.createElement("span");
         textSpan.textContent = message;
         userRow._body.appendChild(textSpan);
-        list.appendChild(userRow);
+        addRow(userRow);
         // What is shown beside the message is what goes with it (uploads.take).
         const picture = pendingMeta ? pendingMeta.url.split("/").pop() : "";
         clearPending();
@@ -1005,7 +1020,7 @@
         const fritzRow = makeRow("fritz");
         const body = fritzRow._body;
         body.className = "fritz-md";
-        list.appendChild(fritzRow);
+        addRow(fritzRow);
 
         textarea.value = "";
         autoGrow();

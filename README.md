@@ -960,6 +960,8 @@ Mutating actions (POST-only, JS-confirmed in the UI):
 - **Cancel** (next to each row on `/schedules`) — bypasses ownership check since an admin is acting.
 - **Re-index** (next to each row on `/documents`) — re-enqueues the file for ingestion.
 
+What the panel can't read, a locked database say, it names as unread; it never shows it as though there were none.
+
 Every mutating action writes a line to `AUDIT_LOG_PATH` with the Basic-auth username, the target, and the result.
 
 If `ADMIN_PANEL_PASSWORD` is unset the panel doesn't start at all.
@@ -995,7 +997,7 @@ The identity cookie is HMAC-signed (so it can't be tampered to impersonate anoth
 | **Streaming responses** | Fritz's reply appears token-by-token via Server-Sent Events (delta frames), with a blinking cursor while he writes. A `reset` frame clears the bubble when he starts a fresh answer — e.g. after narrating, calling a tool, and beginning again. |
 | **Markdown rendering** | Code blocks, tables, lists, bold/italic all render. Markdown is finalised when the response completes. |
 | **Tool progress** | Ephemeral italic lines in Fritz's voice ("🌐 Making enquiries further afield.", "🗝️ Consulting my notes on you.") show what he is doing, then vanish when the answer lands. |
-| **Conversation history** | The page hydrates with your last 40 messages on load, so a refresh doesn't lose context. |
+| **Conversation history** | The page hydrates with your last 40 messages on load, so a refresh doesn't lose context. They are the last you and he said, those he has since summed up for himself among them. |
 | **New conversation** | A header button resets just this thread's context (calls `forget_conversation`). Your memories and schedules are untouched. |
 | **Image analysis** | Drag an image anywhere onto the chat, or click 📎, then send a message — Fritz analyses it with the vision model. |
 | **Inline images** | Images Fritz generates render directly in his reply bubble. |

@@ -88,7 +88,9 @@ def verify_cookie(
         f"{username}:{ts}".encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
-    if not hmac.compare_digest(expected, sig):
+    # As bytes: compare_digest raises on a str with a letter outside ASCII,
+    # and this one is whatever the browser sent.
+    if not hmac.compare_digest(expected.encode(), sig.encode("utf-8", "surrogatepass")):
         return None
 
     current = int(now if now is not None else time.time())

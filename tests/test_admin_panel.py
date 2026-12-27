@@ -175,6 +175,37 @@ class TestDestructiveConfirmsSurviveTheCSP(unittest.TestCase):
         self.assertIn("preventDefault", src)
 
 
+class TestAPasswordWithAnyLetter(unittest.TestCase):
+    """compare_digest raises on a str with a letter outside ASCII: whoever
+    chose "schlüssel" was let in nowhere, and answered with a 500."""
+
+    PASSWORD = "schlüssel-ключ-鍵"
+
+    def client(self):
+        app = admin_panel.create_app(self.PASSWORD, chat_password=self.PASSWORD)
+        return TestClient(app, raise_server_exceptions=False)
+
+    def test_the_panel(self):
+        client = self.client()
+        for typed, status in ((self.PASSWORD, 200), ("schlussel", 401), ("schlüssel", 401), ("", 401)):
+            with self.subTest(typed=typed):
+                self.assertEqual(client.get("/health", headers=_auth_header(typed)).status_code, status)
+        # A plain one, and a letter by mistake.
+        self.assertEqual(_build_client().get("/health", headers=_auth_header("secrét")).status_code, 401)
+        self.assertIn('charset="UTF-8"', client.get("/health").headers["WWW-Authenticate"])
+
+    def test_the_web_chat(self):
+        client = self.client()
+        self.assertEqual(_login(client, password="schlüssel").status_code, 401)
+        self.assertEqual(client.get("/chat/history").status_code, 401)
+        self.assertEqual(_login(client, password=self.PASSWORD, follow_redirects=False).status_code, 303)
+        self.assertEqual(client.get("/chat/history").status_code, 200)
+
+    def test_a_cookie_somebody_made_up(self):
+        import chat_auth
+        self.assertIsNone(chat_auth.verify_cookie("alice:1:é", "a-secret", now=1))
+
+
 class TestThemeSplit(unittest.TestCase):
     """The theme splits three ways (DECISIONS.md #12): a shared base, the admin
     palette, and the chat surface's dark academia. These guard the seams — a
@@ -289,7 +320,60 @@ class TestUsersListPage(unittest.TestCase):
         self.assertIn("bob", r.text)
 
 
+    def test_a_store_that_cant_be_read_is_no_absence(self):
+        """The cause was in the log at DEBUG, which nobody has on."""
+        manager = MagicMock()
+        manager.list_all_schedules.side_effect = RuntimeError("database is locked")
+        refused = privacy.PrivacyOperationFailed("get_workspace_for_export", RuntimeError("locked"))
+        client = _build_client(schedule_manager=manager)
+        with patch.object(admin_panel.identity_store, "list_all", return_value=[{"user_id": "discord-7"}]), \
+             patch.object(privacy, "export_memories", return_value=[]), \
+             patch.object(privacy, "export_schedules", return_value=[]), \
+             patch.object(privacy, "get_workspace_for_export", side_effect=refused), \
+             self.assertLogs(admin_panel.logger, "WARNING") as logs:
+            page = client.get("/users", headers=_auth_header()).text
+        self.assertIn("discord-7", page)
+        self.assertIn("The schedules could not be read, so whoever is in those alone is not listed.", page)
+        self.assertRegex(page, r"<td>\s*\?\s*</td>")
+        self.assertTrue(any("database is locked" in line for line in logs.output), logs.output)
+        with patch.object(admin_panel.identity_store, "list_all", return_value=[]), \
+             patch.object(admin_panel.workspace_store, "list_all", return_value=[]):
+            page = client.get("/users", headers=_auth_header()).text
+            self.assertNotIn("No users with stored data", page)
+            manager.list_all_schedules.side_effect = None
+            manager.list_all_schedules.return_value = []
+            page = client.get("/users", headers=_auth_header()).text
+        self.assertIn("No users with stored data", page)
+        self.assertNotIn("could not be read", page)
+
+
 class TestUserDetailPage(unittest.TestCase):
+    NOTHING = {"user_id": "alice", "memories": [], "schedules": [], "conversation_checkpoint_count": 0, "workspace_path": None, "failed": []}
+
+    def page(self, address="/users/alice", **data):
+        with patch.object(privacy, "export_user_data", return_value={**self.NOTHING, **data}):
+            return _build_client(schedule_manager=MagicMock()).get(address, headers=_auth_header()).text
+
+    def test_what_couldnt_be_read_isnt_said_to_be_absent(self):
+        """"No memories stored" of a store that refused, and "Forget
+        everything" beside it."""
+        page = self.page(failed=["export_memories"])
+        self.assertIn("Not shown below: their memories.", page)
+        self.assertNotIn("No memories stored", page)
+        self.assertIn("No schedules.", page)
+        page = self.page(failed=["export_schedules", "count_conversation_checkpoints", "get_workspace_for_export", "export_gw2", "export_relay"])
+        self.assertIn("Not shown below: their schedules, their conversation, their workspace, their Guild Wars 2 key, their relayed messages.", page)
+        self.assertNotIn("No schedules.", page)
+        self.assertNotIn('<span class="muted">none</span>', page)
+        self.assertEqual(page.count("could not be read"), 5)        # why, the three in the table, and the schedules' own card
+        self.assertIn("No memories stored", page)
+        self.assertNotIn("could not be read", self.page())
+
+    def test_every_section_that_can_fail_has_a_name(self):
+        source = inspect.getsource(privacy)
+        for what in re.findall(r'_failed\("((?:export|count|get)_\w+)"', source):
+            self.assertIn(what, admin_panel._UNREAD)
+
     def test_renders_user_data(self):
         manager = MagicMock()
         client = _build_client(schedule_manager=manager)
@@ -451,7 +535,7 @@ class TestALinkedIdentityIsNotItsOwnPerson(unittest.TestCase):
         stack, _reads = self.counted()
         with self.linked(links), stack, \
              patch.object(workspace_store, "list_all", return_value=[{"user_id": "discord-40"}]):
-            self.assertEqual(admin_panel._collect_users(self.manager), sorted([*links, *links.values()]))
+            self.assertEqual(admin_panel._collect_users(self.manager), (sorted([*links, *links.values()]), []))
             page = self.get("/users")
         for alias, primary in links.items():
             self.assertIn(f"counted with <code>{primary}</code>", self.row_of(page, alias))
@@ -876,6 +960,15 @@ class TestSchedulesPage(unittest.TestCase):
         r = client.get("/schedules", headers=_auth_header())
         self.assertEqual(r.status_code, 200)
         self.assertIn("No schedules", r.text)
+
+
+    def test_one_that_cant_be_read_is_not_said_to_be_empty(self):
+        manager = MagicMock()
+        manager.list_all_schedules.side_effect = RuntimeError("locked")
+        page = _build_client(schedule_manager=manager).get("/schedules", headers=_auth_header()).text
+        self.assertIn("The schedules could not be read.", page)
+        self.assertNotIn("No schedules registered", page)
+        self.assertNotIn("locked", page)
 
 
 class TestDocumentsPage(unittest.TestCase):
@@ -2047,20 +2140,11 @@ class TestChatThreadId(unittest.TestCase):
     def test_history_load_uses_the_same_thread_as_the_write_path(self):
         # The read path used to re-derive the thread id with its own inline
         # copy of the regex; that drift is the /forget bug for punctuated names.
-        captured = {}
-
-        def _fake_get_state(config):
-            captured["thread_id"] = config["configurable"]["thread_id"]
-            raise RuntimeError("stop here — we only want the config")
-
         fake_mf = MagicMock()
-        fake_mf.app.get_state.side_effect = _fake_get_state
-        fake_mf.get_config_values.side_effect = lambda c: {
-            "configurable": {"thread_id": c["metadata"]["thread_id"]},
-        }
-        with patch.dict(sys.modules, {"mister_fritz": fake_mf}):
-            admin_panel._load_chat_history("web-alice")
-        self.assertEqual(captured["thread_id"], admin_panel._chat_thread_id("web-alice"))
+        fake_mf.said_so_far.side_effect = RuntimeError("stop here — we only want the thread")
+        with patch.dict(sys.modules, {"mister_fritz": fake_mf}), self.assertLogs(admin_panel.logger, "WARNING"):
+            self.assertEqual(admin_panel._load_chat_history("web-alice"), [])
+        fake_mf.said_so_far.assert_called_once_with(admin_panel._chat_thread_id("web-alice"), 40)
 
 
 class TestChatAsset(unittest.TestCase):
@@ -2287,6 +2371,38 @@ class TestChatUploadImage(unittest.TestCase):
                 files={"file": ("a.svg", b"<svg/>", "image/svg+xml")},
             )
         self.assertEqual(r.status_code, 415)
+        self.assertEqual(r.json()["error"], "That is no picture I can look at. I take GIF, JPEG, PNG and WEBP.")
+
+    def test_the_page_shows_why_a_picture_isnt_taken(self):
+        """The three ways it fails were said to a screen reader alone."""
+        client = _build_client()
+        _login(client)
+        code = client.get("/chat").text
+        upload = code[code.index("function uploadImage("):code.index('attachBtn.addEventListener("click"')]
+        self.assertNotIn("setStatus(", upload)
+        self.assertEqual(upload.count('notice("error"'), 4)
+        self.assertIn("That is no picture I can look at. I take GIF, JPEG, PNG and WEBP.", upload)
+        self.assertIn(f"file.size > {admin_panel.CHAT_IMAGE_UPLOAD_MAX_BYTES}", upload)
+        self.assertIn("That picture is too large: I take one of up to 10 MB.", upload)
+        self.assertIn("body.error ||", upload)
+
+    def test_what_is_said_goes_above_the_button_that_stops_him(self):
+        """Put after it, it scrolled the button away: the only way there is
+        to stop him on this page."""
+        client = _build_client()
+        _login(client)
+        code = client.get("/chat").text
+        self.assertNotIn("list.appendChild(", code)
+        self.assertEqual(code.count("addRow(userRow);"), 1)
+        self.assertEqual(code.count("addRow(fritzRow);"), 1)
+        self.assertIn('list.insertBefore(row, document.getElementById("status-row"));', code)
+
+    def test_your_words_line_breaks_are_kept_and_the_templates_arent(self):
+        """Each of your messages stood in a box several lines too tall."""
+        code = (Path(admin_panel.__file__).parent / "admin_templates" / "chat.html").read_text(encoding="utf-8")
+        bubble = code[code.index(".msg-row.user .bubble {"):]
+        self.assertNotIn("white-space", bubble[:bubble.index("}")])
+        self.assertIn(".msg-row.user .speaker ~ div { white-space: pre-wrap; }", code)
 
     def test_rejects_oversized_image(self):
         client = _build_client()

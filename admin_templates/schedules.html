@@ -3,7 +3,7 @@
 
 {% block body %}
 <div class="card">
-    <h2>All scheduled tasks <span class="pill">{{ schedules | length }}</span></h2>
+    <h2>All scheduled tasks <span class="pill">{{ "?" if unread else schedules | length }}</span></h2>
     {% if schedules %}
     <table>
         <thead>
@@ -31,6 +31,8 @@
             {% endfor %}
         </tbody>
     </table>
+    {% elif unread %}
+    <p role="alert">The schedules could not be read. His log says why.</p>
     {% else %}
     <p class="muted">No schedules registered.</p>
     {% endif %}

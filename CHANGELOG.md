@@ -121,6 +121,12 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
   - `chat_upload_image` returns `width`, `height` and `format` alongside the URL, read off the sniffed bytes rather than anything the client asserted, and sent images render as the framed card with a `1440×900 · PNG` caption.
 
 ### Fixed
+- **A refresh of the web chat no longer hides most of the conversation.** Once he had summed up a long one for himself, the page came back with the last dozen messages. Now it shows the last 40, as it says it does.
+- **What you said fits its box on the web chat.** After a refresh, each of your messages stood in a box several lines too tall.
+- **"Enough" stays under what he is writing.** The button that stops him scrolled away upwards with the first words of his answer.
+- **A picture he can't take says why.** On the web chat only a screen reader was told; everybody else saw nothing happen. Now the page says that it is too large, or no picture he can look at, before it is sent if it can.
+- **A password with an ü in it opens the door.** With a letter outside plain ASCII in `ADMIN_PANEL_PASSWORD` or `CHAT_PASSWORD`, the panel or the web chat answered every try, right or wrong, with an error.
+- **The panel no longer says "none" of what it couldn't read.** With a store locked or damaged, a person's page read as though he held nothing of them. Now it names what is missing.
 - **An answer that is a number is said.** Asked aloud what twelve times twelve is, he wrote "144. Will there be anything else, sir?" and said only the question: a number at the start of a line was taken for a list's. Now a list's numbers are left out only where there is a list, so an answer never is.
 - **Prices, times and dates are said as you would say them.** "$12.75" was "dollar twelve point seven five", "5:00 PM" was "five zero zero P M", "3-5 PM" had a "dash" in it, and "Dec 24" was "deck twenty-four". Those, and units such as km/h and °F, are now put in words before he says them, at your desk and on Discord. What could mean two things, as "3/4" or "3-2", he reads as it stands.
 - **He pauses where the commas are.** His voice was never told of commas, stops or question marks, and guessed: "Two things, sir: the car is ready" came in one breath, and so did a list of short things. At your desk most of this needs the next version of the desktop app.

@@ -2,6 +2,12 @@
 {% block title %}Users · Mister Fritz Admin{% endblock %}
 
 {% block body %}
+{% if unread %}
+<div class="card" role="alert">
+    <h2>Somebody may be missing here</h2>
+    <p>The {{ unread | join(" and the ") }} could not be read, so whoever is in those alone is not listed. His log says why.</p>
+</div>
+{% endif %}
 <div class="card">
     <h2>Users with data</h2>
     {% if users %}
@@ -49,7 +55,9 @@
                 {% endif %}
                 <td>{{ u.schedule_count }}</td>
                 <td>
-                    {% if u.workspace %}
+                    {% if u.workspace == "?" %}
+                    ?
+                    {% elif u.workspace %}
                     <code>{{ u.workspace }}</code>
                     {% else %}
                     <span class="muted">—</span>
@@ -59,7 +67,7 @@
             {% endfor %}
         </tbody>
     </table>
-    {% else %}
+    {% elif not unread %}
     <p class="muted">No users with stored data yet.</p>
     {% endif %}
 </div>

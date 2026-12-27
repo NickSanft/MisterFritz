@@ -2898,8 +2898,7 @@ class TestTheWebChatPage(unittest.TestCase):
         thread = [HumanMessage(content="how many gems", id="h1"), _gw2_reply(id="a1"),
                   HumanMessage(content="will that do?", id="h3"), _gw2_reply("Your dozen will do.", mark="quoted_gw2", id="a3"),
                   HumanMessage(content="and the time?", id="h2"), AIMessage(content="Noon, sir.", id="a2")]
-        snapshot = MagicMock(values={"messages": thread})
-        with patch.object(mister_fritz.app, "get_state", return_value=snapshot):
+        with patch.object(mister_fritz, "said_so_far", return_value=thread):
             return " ".join(m["content"] for m in admin_panel._load_chat_history("web-alice"))
 
     def test_none_without_its_setting(self):

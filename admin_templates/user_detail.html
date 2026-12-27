@@ -12,6 +12,12 @@
     <em>Forget everything</em> can be pressed again.</p>
 </div>
 {% endif %}
+{% if unread %}
+<div class="card" role="alert">
+    <h2>Not everything could be read</h2>
+    <p>Not shown below: {{ unread | join(", ") }}. They may be there all the same; his log says why they could not be read.</p>
+</div>
+{% endif %}
 
 {% if linked_to %}
 {# IDENTITY_LINKS treats this identity as another. Every read and every delete
@@ -142,11 +148,12 @@
                   data-confirm="Disable workspace for {{ who }}? Files on disk are kept.">
                 <button type="submit">Disable workspace</button>
             </form>
+            {% elif "get_workspace_for_export" in data.failed %}could not be read
             {% else %}<span class="muted">none</span>{% endif %}
         </td></tr>
-        <tr><th>Conversation checkpoints</th><td>{{ data.conversation_checkpoint_count }}</td></tr>
-        <tr><th>Memory entries</th><td>{{ data.memories | length }}</td></tr>
-        <tr><th>Schedules</th><td>{{ data.schedules | length }}</td></tr>
+        <tr><th>Conversation checkpoints</th><td>{{ "could not be read" if "count_conversation_checkpoints" in data.failed else data.conversation_checkpoint_count }}</td></tr>
+        <tr><th>Memory entries</th><td>{{ "could not be read" if "export_memories" in data.failed else data.memories | length }}</td></tr>
+        <tr><th>Schedules</th><td>{{ "could not be read" if "export_schedules" in data.failed else data.schedules | length }}</td></tr>
     </table>
     <form method="post" action="/users/{{ user_id | urlencode }}/forget" style="margin-top: 1rem;"
           data-confirm="Permanently delete ALL data for {{ who }} (memories, conversation, schedules, workspace{% if data.gw2 and data.gw2.registered %}, Guild Wars 2 key{% endif %})? This cannot be undone.">
@@ -175,13 +182,15 @@
             {% endfor %}
         </tbody>
     </table>
+    {% elif "export_schedules" in data.failed %}
+    <p>They could not be read.</p>
     {% else %}
     <p class="muted">No schedules.</p>
     {% endif %}
 </div>
 
 <div class="card">
-    <h2>Memories ({{ data.memories | length }})</h2>
+    <h2>Memories{% if "export_memories" not in data.failed %} ({{ data.memories | length }}){% endif %}</h2>
     {% if data.memories %}
     <table>
         <thead><tr><th>Key</th><th>Content</th></tr></thead>
@@ -194,6 +203,8 @@
             {% endfor %}
         </tbody>
     </table>
+    {% elif "export_memories" in data.failed %}
+    <p>They could not be read.</p>
     {% else %}
     <p class="muted">No memories stored.</p>
     {% endif %}

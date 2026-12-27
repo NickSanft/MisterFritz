@@ -2216,6 +2216,24 @@ def _asked_in_most(surfaces=()) -> dict:
     return last[times.most_common(1)[0][0]] if times else {}
 
 
+def said_so_far(thread_id: str, most: int) -> list:
+    """The last `most` messages of a conversation, the oldest first, for a
+    page that shows it. More than he is shown of it himself: a trim takes the
+    older ones from him (summarize_conversation), and they stay in the
+    checkpoints from before it, as long as there are any: forgetting the
+    conversation deletes every one."""
+    found: list = []
+    known: set = set()
+    config = {"configurable": {"thread_id": thread_id, "checkpoint_ns": ""}}
+    for kept in checkpointer.list(config, limit=_LATELY):       # the newest first
+        older = [m for m in kept.checkpoint["channel_values"].get("messages", []) if m.id not in known]
+        found = older + found
+        known.update(m.id for m in older)
+        if len(found) >= most:
+            break
+    return found[-most:]
+
+
 def read_his_prompt(schedule_manager=None, surfaces=("discord",)) -> None:
     """Have the model read his prompt before anybody asks him anything
     (prewarm): his character and tools, as they are where he is asked in most

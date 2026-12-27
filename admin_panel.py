@@ -152,6 +152,13 @@ class _SameOriginMiddleware(BaseHTTPMiddleware):
             "carried out.", status_code=403)
 
 
+def _is_the_password(typed: str, password: str) -> bool:
+    """In constant time, and as bytes: compare_digest raises on a str with a
+    letter outside ASCII, so a password with one let nobody in, and one typed
+    by mistake was answered with an error of the server's."""
+    return secrets.compare_digest(typed.encode("utf-8", "surrogatepass"), password.encode("utf-8", "surrogatepass"))
+
+
 class _BasicAuthMiddleware(BaseHTTPMiddleware):
     """HTTP Basic auth keyed by ADMIN_PANEL_PASSWORD.
 
@@ -182,7 +189,7 @@ class _BasicAuthMiddleware(BaseHTTPMiddleware):
         if ":" not in decoded:
             return _unauthorized()
         username, _, password = decoded.partition(":")
-        if not secrets.compare_digest(password, self._password):
+        if not _is_the_password(password, self._password):
             return _unauthorized()
         # Stash the supplied username for audit log attribution. Shared password
         # means anyone could enter any name; we still record what they typed so
@@ -253,14 +260,17 @@ def _unauthorized() -> Response:
     return Response(
         status_code=401,
         content="Authentication required.",
-        headers={"WWW-Authenticate": 'Basic realm="MisterFritz admin"'},
+        # The charset is how a browser is told to send a letter outside ASCII.
+        headers={"WWW-Authenticate": 'Basic realm="MisterFritz admin", charset="UTF-8"'},
     )
 
 
 # ── Page handlers ───────────────────────────────────────────────────────────
 
-def _collect_users(schedule_manager) -> list[str]:
-    """Union of every user_id we have data on (schedules + workspaces + aliases).
+def _collect_users(schedule_manager) -> tuple[list[str], list[str]]:
+    """Union of every user_id we have data on (schedules + workspaces + aliases),
+    and which of those three couldn't be read: whoever is in that one alone is
+    missing.
 
     Chroma namespaces aren't easily enumerated; users with memories but no
     schedule, workspace or recorded alias won't appear in the listing.
@@ -274,24 +284,17 @@ def _collect_users(schedule_manager) -> list[str]:
     has never written a name to).
     """
     seen: set[str] = set()
-    if schedule_manager is not None:
+    unread = []
+    stores = [("schedules", schedule_manager.list_all_schedules)] if schedule_manager is not None else []
+    stores += [("workspaces", workspace_store.list_all), ("names", identity_store.list_all)]
+    for what, read in stores:
         try:
-            for s in schedule_manager.list_all_schedules():
-                seen.add(s["user_id"])
+            seen |= {row["user_id"] for row in read()}
         except Exception as e:
-            logger.debug("collecting users from schedules failed: %s", e)
-    try:
-        for w in workspace_store.list_all():
-            seen.add(w["user_id"])
-    except Exception as e:
-        logger.debug("collecting users from workspaces failed: %s", e)
-    try:
-        for a in identity_store.list_all():
-            seen.add(a["user_id"])
-    except Exception as e:
-        logger.debug("collecting users from aliases failed: %s", e)
+            logger.warning("users list: the %s could not be read: %s", what, e)
+            unread.append(what)
     seen |= {resolve_identity(user_id) for user_id in seen}
-    return sorted(seen)
+    return sorted(seen), unread
 
 
 def _linked_to(user_id: str) -> str | None:
@@ -413,7 +416,7 @@ async def overview(request: Request) -> HTMLResponse:
 
 async def users_list(request: Request) -> HTMLResponse:
     schedule_manager = _schedule_manager_from_request(request)
-    user_ids = _collect_users(schedule_manager)
+    user_ids, unread = _collect_users(schedule_manager)
     rows = []
     for uid in user_ids:
         linked_to = _linked_to(uid)
@@ -450,7 +453,7 @@ async def users_list(request: Request) -> HTMLResponse:
             workspace = privacy.get_workspace_for_export(uid)
         except privacy.PrivacyOperationFailed as e:
             logger.warning("users list: %s for %s", e, uid)
-            workspace = None
+            workspace = "?"
         platform, _bare = split_user_id(uid)
         rows.append({
             "user_id": uid,
@@ -462,7 +465,7 @@ async def users_list(request: Request) -> HTMLResponse:
             "workspace": workspace,
             "linked_to": None,
         })
-    return templates.TemplateResponse(request, "users.html", {"users": rows})
+    return templates.TemplateResponse(request, "users.html", {"users": rows, "unread": unread})
 
 
 # What a forget that a store refused has left (privacy.forget_all's `failed`),
@@ -471,6 +474,11 @@ _KEPT = {
     "forget_memories": "their memories", "forget_conversation": "their conversation", "forget_schedules": "their schedules",
     "forget_workspace": "their workspace", "forget_alias": "their name", "forget_relay": "their relayed messages",
     "forget_pictures": "their pictures", "forget_gw2": "their Guild Wars 2 key",
+}
+# And what of theirs couldn't be read (privacy.export_user_data's `failed`).
+_UNREAD = {
+    "export_memories": "their memories", "count_conversation_checkpoints": "their conversation", "export_schedules": "their schedules",
+    "get_workspace_for_export": "their workspace", "export_relay": "their relayed messages", "export_gw2": "their Guild Wars 2 key",
 }
 
 
@@ -500,18 +508,21 @@ async def user_detail(request: Request) -> HTMLResponse:
         # Only what is in the table: the address is whatever was typed.
         "copies": traces.copies(), "copies_days": traces.COPIES_DAYS,
         "kept": [_KEPT[what] for what in request.query_params.get("kept", "").split(",") if what in _KEPT],
+        "unread": [_UNREAD.get(what, what) for what in data.get("failed", ())],
     })
 
 
 async def schedules_list(request: Request) -> HTMLResponse:
     schedule_manager = _schedule_manager_from_request(request)
     schedules = []
+    unread = False
     if schedule_manager is not None:
         try:
             schedules = schedule_manager.list_all_schedules()
         except Exception as e:
             logger.warning("list_all_schedules failed: %s", e)
-    return templates.TemplateResponse(request, "schedules.html", {"schedules": schedules})
+            unread = True
+    return templates.TemplateResponse(request, "schedules.html", {"schedules": schedules, "unread": unread})
 
 
 async def documents_list(request: Request) -> HTMLResponse:
@@ -915,33 +926,32 @@ def _doc_to_message(checkpoint_msg) -> dict | None:
 
 
 def _load_chat_history(user_id: str, limit: int = 40) -> list[dict]:
-    """Load the recent message history from the LangGraph SqliteSaver. Returns
-    a list of {role, content, html} dicts ready for the template. Best-effort
-    — returns [] on any failure."""
+    """The last `limit` messages of their conversation, as the page shows them
+    ({role, content, html} dicts), those he is himself shown no more among
+    them (mister_fritz.said_so_far): a refresh lost all but the last few just
+    after a trim. Best-effort — returns [] on any failure."""
     if not user_id:
         return []
     try:
         # Lazy import — same reasoning as in chat_send.
         import gw2_tools
-        from mister_fritz import GATE_CLOSED_MARKS, _without_gw2, app as agent_app, get_config_values
+        from mister_fritz import GATE_CLOSED_MARKS, _without_gw2, said_so_far
         thread_id = _chat_thread_id(user_id)
         if not thread_id:
             return []
-        config = get_config_values({"metadata": {"user_id": thread_id, "thread_id": thread_id}})
-        snapshot = agent_app.get_state(config)
-        messages = (snapshot.values or {}).get("messages", []) if snapshot else []
+        messages = said_so_far(thread_id, limit)
         # A thread linked to another surface's (IDENTITY_LINKS) may hold
         # Guild Wars 2 answers given there. The web chat's name is typed, not
         # proven: unless GW2_WEB_ENABLED, its page shows none of them, as its
         # turns are shown none (plans/15-guild-wars-2.md, G5).
         if not gw2_tools.gate("web", True):
-            messages = _without_gw2(list(messages), marks=GATE_CLOSED_MARKS)
+            messages = _without_gw2(messages, marks=GATE_CLOSED_MARKS)
     except Exception as e:
-        logger.debug("Could not load chat history for %s: %s", user_id, e)
+        logger.warning("Could not load chat history for %s: %s", user_id, e)
         return []
 
     out: list[dict] = []
-    for m in messages[-limit:]:
+    for m in messages:
         converted = _doc_to_message(m)
         if converted is not None:
             out.append(converted)
@@ -974,6 +984,9 @@ async def chat_page(request: Request) -> HTMLResponse:
         "username": display,
         "messages": history,
         "message_max": CHAT_MESSAGE_MAX_CHARS,
+        "picture_max": CHAT_IMAGE_UPLOAD_MAX_BYTES,
+        "picture_too_large": _PICTURE_TOO_LARGE,
+        "picture_kinds": _PICTURE_KINDS,
     })
     _set_chat_cookie(request, response, display)
     return response
@@ -1003,7 +1016,7 @@ async def chat_login(request: Request) -> Response:
         audit_log("chat_login", result="disabled")
         return templates.TemplateResponse(request, "chat_login.html", {"off": True}, status_code=503)
 
-    if not secrets.compare_digest(password, chat_password):
+    if not isinstance(password, str) or not _is_the_password(password, chat_password):
         audit_log("chat_login", result="bad_password",
                   attempted_user=_sanitise_chat_username(username) or "(unusable)",
                   client=request.client.host if request.client else None)
@@ -1398,6 +1411,15 @@ def _sniff_image(raw: bytes) -> tuple[str, int, int] | None:
     return fmt, int(size[0]), int(size[1])
 
 
+def _size(most: int) -> str:
+    """A limit in bytes, as a person says it."""
+    return f"{most / 1024 / 1024:g} MB" if most % (1024 * 1024) == 0 else f"{most:,} bytes"
+
+
+# Why a picture isn't taken, as the page says it.
+_PICTURE_TOO_LARGE = f"That picture is too large: I take one of up to {_size(CHAT_IMAGE_UPLOAD_MAX_BYTES)}."
+_PICTURE_KINDS = f"That is no picture I can look at. I take {', '.join(sorted(CHAT_ALLOWED_IMAGE_FORMATS)[:-1])} and {max(CHAT_ALLOWED_IMAGE_FORMATS)}."
+
 async def chat_upload_image(request: Request) -> Response:
     """Accept a multipart-form image and save it to ./temp_images/, where it
     waits for the message it goes with: /chat/stream passes it to ask_stuff
@@ -1417,28 +1439,19 @@ async def chat_upload_image(request: Request) -> Response:
     if content_type not in CHAT_ALLOWED_IMAGE_TYPES:
         audit_log("chat_upload_image", user_id=user, result="rejected_type",
                   content_type=content_type)
-        return JSONResponse(
-            {"error": f"unsupported image type '{content_type}'"},
-            status_code=415,
-        )
+        return JSONResponse({"error": _PICTURE_KINDS}, status_code=415)
 
     raw = await upload.read()
     if len(raw) > CHAT_IMAGE_UPLOAD_MAX_BYTES:
         audit_log("chat_upload_image", user_id=user, result="rejected_size",
                   bytes=len(raw), cap=CHAT_IMAGE_UPLOAD_MAX_BYTES)
-        return JSONResponse(
-            {"error": f"image exceeds {CHAT_IMAGE_UPLOAD_MAX_BYTES} byte cap"},
-            status_code=413,
-        )
+        return JSONResponse({"error": _PICTURE_TOO_LARGE}, status_code=413)
 
     sniffed = _sniff_image(raw)
     if sniffed is None:
         audit_log("chat_upload_image", user_id=user, result="rejected_content",
                   declared_type=content_type, bytes=len(raw))
-        return JSONResponse(
-            {"error": "file content is not a supported image"},
-            status_code=415,
-        )
+        return JSONResponse({"error": _PICTURE_KINDS}, status_code=415)
     fmt, width, height = sniffed
     canonical_ext, _canonical_mime = CHAT_ALLOWED_IMAGE_FORMATS[fmt]
 
