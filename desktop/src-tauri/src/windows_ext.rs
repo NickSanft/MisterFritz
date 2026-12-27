@@ -619,20 +619,27 @@ pub fn intersects(a: Bounds, b: Bounds) -> bool {
     a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom
 }
 
-/// Every monitor as (whole monitor, work area).
-pub fn monitors() -> Vec<(Bounds, Bounds)> {
+/// The handles of the monitors connected now.
+fn monitor_handles() -> Vec<HMONITOR> {
     unsafe extern "system" fn each(mon: HMONITOR, _: HDC, _: *mut RECT, data: LPARAM) -> BOOL {
         // SAFETY: `data` is the Vec below, alive for the whole enumeration.
-        let out = unsafe { &mut *(data.0 as *mut Vec<(Bounds, Bounds)>) };
-        if let Some(info) = monitor_info(mon) {
-            out.push((Bounds::of(info.rcMonitor), Bounds::of(info.rcWork)));
-        }
+        let out = unsafe { &mut *(data.0 as *mut Vec<HMONITOR>) };
+        out.push(mon);
         BOOL(1)
     }
-    let mut out: Vec<(Bounds, Bounds)> = Vec::new();
+    let mut out: Vec<HMONITOR> = Vec::new();
     // SAFETY: a callback that only pushes into `out`, which outlives the call.
     let _ = unsafe { EnumDisplayMonitors(None, None, Some(each), LPARAM(&raw mut out as isize)) };
     out
+}
+
+/// Every monitor as (whole monitor, work area).
+pub fn monitors() -> Vec<(Bounds, Bounds)> {
+    monitor_handles()
+        .into_iter()
+        .filter_map(monitor_info)
+        .map(|info| (Bounds::of(info.rcMonitor), Bounds::of(info.rcWork)))
+        .collect()
 }
 
 /// `b` unchanged if its middle is on one of the work areas `works`; else
@@ -661,10 +668,43 @@ pub fn settle(b: Bounds, works: &[Bounds]) -> Bounds {
     }
 }
 
-/// [`settle`] against the monitors connected now.
-pub fn onto_screen(b: Bounds) -> Bounds {
-    let works: Vec<Bounds> = monitors().into_iter().map(|(_, w)| w).collect();
-    settle(b, &works)
+/// `b`, measured at `dpi`, as it is to stand on one of `works` (work areas,
+/// each with its DPI), and the DPI it then has. On a monitor of the scale it
+/// was measured at, [`settle`]'s answer. On one of another, sized for that,
+/// and as far across and down the work area as it stood in it: what stood in
+/// a corner stands there still, whole. With `dpi` not known (0), no scale is
+/// guessed at.
+pub fn settle_at(b: Bounds, dpi: u32, works: &[(Bounds, u32)]) -> (Bounds, u32) {
+    let areas: Vec<Bounds> = works.iter().map(|&(w, _)| w).collect();
+    let settled = settle(b, &areas);
+    let (cx, cy) = (settled.left + settled.width() / 2, settled.top + settled.height() / 2);
+    let Some(&(w, now)) = works.iter().find(|(w, _)| cx >= w.left && cx < w.right && cy >= w.top && cy < w.bottom) else {
+        return (settled, dpi);
+    };
+    if dpi == 0 || now == 0 || dpi == now {
+        return (settled, now);
+    }
+    // Along one side: its length at the new scale, and its start.
+    let along = |start: i32, len: i32, from: i32, room: i32| {
+        let scaled = f64::from(len) * f64::from(now) / f64::from(dpi);
+        #[allow(clippy::cast_possible_truncation)]
+        let sized = (scaled.round() as i32).clamp(1, room.max(1));
+        let (free, left) = (f64::from(room - len), f64::from(room - sized));
+        // Longer than the work area before, it stood nowhere in particular.
+        let part = if free > 0.0 { (f64::from(start - from) / free).clamp(0.0, 1.0) } else { 1.0 };
+        #[allow(clippy::cast_possible_truncation)]
+        let at = from + (left * part).round() as i32;
+        (at, at + sized)
+    };
+    let (left, right) = along(b.left, b.width(), w.left, w.width());
+    let (top, bottom) = along(b.top, b.height(), w.top, w.height());
+    (Bounds { left, top, right, bottom }, now)
+}
+
+/// [`settle_at`] against the monitors connected now.
+pub fn onto_screen(b: Bounds, dpi: u32) -> (Bounds, u32) {
+    let works: Vec<(Bounds, u32)> = monitor_handles().into_iter().filter_map(work_and_dpi).collect();
+    settle_at(b, dpi, &works)
 }
 
 /// The monitors `at` overlaps (any part of him), in enumeration order.
@@ -1288,7 +1328,7 @@ pub(crate) mod tests {
         apply_toolwindow, can_take_foreground, covers, foreground_window, fullscreen_on, hwnd,
         intersects, is_app_window, is_shell_class, lock_state, make_layered_opaque, monitors,
         next_app_window, owned_by_us, passed_over_as_ours, pick_app, pin_toolwindow, session_locked,
-        settle,
+        settle, settle_at,
         toolwindow_style, touching, try_foreground, window_bounds, Bounds,
     };
     use windows::core::w;
@@ -1720,6 +1760,47 @@ pub(crate) mod tests {
         );
         // With no monitors known, nothing moves.
         assert_eq!(settle(gone, &[]), gone);
+    }
+
+    /// On a monitor of another scale he is sized for it, whole on it, and in
+    /// the corner he stood in; on one of the same scale, `settle`'s answer.
+    #[test]
+    fn a_spot_on_a_monitor_of_another_scale_is_sized_for_it() {
+        // The review's own: his first spot on a full HD monitor at 100% to
+        // the right of a laptop at 200%, which is then all there is.
+        let laptop = (b(0, 0, 3840, 2352), 192);
+        let hd = (b(3840, 0, 5760, 1040), 96);
+        let on_hd = b(5396, 376, 5736, 1016);
+        assert_eq!(settle_at(on_hd, 96, &[laptop, hd]), (on_hd, 96), "its monitor is there");
+        let (at, dpi) = settle_at(on_hd, 96, &[laptop]);
+        assert_eq!((at.width(), at.height(), dpi), (680, 1280, 192));
+        assert!(covers(laptop.0, at), "{at:?} is whole on it");
+        assert_eq!(at.right, 3840, "at the right, where he stood");
+        // The other way, and with the scale changed under one monitor: his
+        // bottom right corner stays his.
+        let first = b(3112, 1024, 3792, 2304);
+        let (at, dpi) = settle_at(first, 192, &[(b(0, 0, 1920, 1040), 96)]);
+        assert_eq!((at.width(), at.height(), dpi), (340, 640, 96));
+        assert_eq!((at.right, at.bottom), (1920, 1040), "past it before, at its corner now");
+        let (at, dpi) = settle_at(first, 192, &[(b(0, 0, 3840, 2352), 144)]);
+        assert_eq!((at.width(), at.height(), dpi), (510, 960, 144));
+        assert!((3784..=3796).contains(&at.right) && (2284..=2296).contains(&at.bottom), "{at:?}");
+        // Left and top likewise, on a work area away from the origin.
+        let left = (b(-1920, -200, 0, 880), 96);
+        let (at, _) = settle_at(b(-1920, -200, -1240, 700), 192, &[left]);
+        assert_eq!(at, b(-1920, -200, -1580, 250));
+        // Too tall for it at the new scale: as tall as it is.
+        let (at, _) = settle_at(b(100, 0, 780, 1040), 96, &[(b(0, 0, 1366, 720), 192)]);
+        assert_eq!((at.top, at.bottom, at.width()), (0, 720, 1360));
+        // The same scale, or one not known: no size is changed.
+        let gone = b(4000, 500, 4600, 1420);
+        assert_eq!(settle_at(gone, 192, &[laptop]), (settle(gone, &[laptop.0]), 192));
+        assert_eq!(settle_at(gone, 0, &[laptop]), (settle(gone, &[laptop.0]), 192));
+        assert_eq!(settle_at(gone, 96, &[(laptop.0, 0)]), (settle(gone, &[laptop.0]), 0));
+        assert_eq!(settle_at(gone, 96, &[]), (gone, 96), "no monitors known");
+        // Once sized, the same again.
+        let once = settle_at(on_hd, 96, &[laptop]);
+        assert_eq!(settle_at(once.0, once.1, &[laptop]), once);
     }
 
     /// Straddling two monitors, both are tested: a sliver over a fullscreen

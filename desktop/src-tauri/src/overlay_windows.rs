@@ -114,7 +114,7 @@ pub struct OverlayShared {
     /// placed, from the window itself just before it is parked, and to the
     /// spot he left while he visits a card. A leaf lock, never held across
     /// a window call.
-    home: Mutex<Option<OverlayRect>>,
+    home: Mutex<Option<Spot>>,
     /// Held while a park is decided and stepped, by the owner's Hide/Show and
     /// by the cover watch, so the watch's check and its act see the same
     /// state (an owner's Hide landing in between can't be taken for the
@@ -146,9 +146,19 @@ impl OverlayShared {
         self.core.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn home(&self) -> MutexGuard<'_, Option<OverlayRect>> {
+    fn home(&self) -> MutexGuard<'_, Option<Spot>> {
         self.home.lock().unwrap_or_else(PoisonError::into_inner)
     }
+}
+
+/// Where Fritz stands, in physical pixels, and the DPI of the monitor they
+/// were measured on (0: not known). The same pixels are another size on a
+/// monitor of another scale, and he may come back to one: undocked while he
+/// was parked, or at the next start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Spot {
+    pub rect: OverlayRect,
+    pub dpi: u32,
 }
 
 /// The thread the event loop runs on, set at setup.
@@ -222,9 +232,9 @@ pub fn init(app: &tauri::App) {
     app.manage(OverlayShared::new());
 }
 
-/// Build the window at `rect` (Windows' default spot when `None`) and show it
+/// Build the window at `spot` (Windows' default one when `None`) and show it
 /// once its page is ready.
-pub async fn open(app: AppHandle, rect: Option<OverlayRect>) -> Result<OverlayStatus, String> {
+pub async fn open(app: AppHandle, spot: Option<Spot>) -> Result<OverlayStatus, String> {
     let (status, effects) = match step_effects(&app, Input::Open { fit: false }) {
         Err(Refusal::Closing) => {
             // The last window is still going: wait for it, then try once more.
@@ -246,7 +256,7 @@ pub async fn open(app: AppHandle, rect: Option<OverlayRect>) -> Result<OverlaySt
         _ => None,
     });
     match build {
-        Some(instance) => build_window(&app, instance, rect).await,
+        Some(instance) => build_window(&app, instance, spot).await,
         // Open, or still opening: nothing to build.
         None => Ok(status),
     }
@@ -258,7 +268,7 @@ pub async fn open(app: AppHandle, rect: Option<OverlayRect>) -> Result<OverlaySt
 async fn build_window(
     app: &AppHandle,
     instance: u32,
-    rect: Option<OverlayRect>,
+    spot: Option<Spot>,
 ) -> Result<OverlayStatus, String> {
     let Some(shared) = shared(app) else {
         return Err(NOT_OPEN.to_owned());
@@ -330,9 +340,9 @@ async fn build_window(
             tracing::warn!("couldn't keep the avatar window out of Alt-Tab");
         }
     });
-    if let Some(rect) = rect.and_then(OverlayRect::sane) {
-        place_window(&window, rect);
-        *shared.home() = Some(rect);
+    if let Some(spot) = spot.filter(|s| s.rect.sane().is_some()) {
+        place_window(&window, spot.rect);
+        *shared.home() = Some(spot);
     }
     let status = step(app, Input::Built { instance }).map_err(|r| r.message().to_owned());
     drop(placing);
@@ -381,8 +391,8 @@ fn adopt(shared: &OverlayShared, hwnd: isize) {
 fn going(shared: &OverlayShared, n: &impl Native) {
     let hwnd = shared.hwnd.load(Ordering::SeqCst);
     if !shared.window_parked.load(Ordering::SeqCst) && !shared.window_away.load(Ordering::SeqCst) {
-        if let Some(b) = n.bounds(hwnd) {
-            *shared.home() = Some(rect_of(b));
+        if let Some(at) = n.spot(hwnd) {
+            *shared.home() = Some(at);
         }
     }
     n.unmark_non_rude(hwnd);
@@ -508,11 +518,13 @@ fn park_step(app: &AppHandle, on: bool) -> OverlayStatus {
     status
 }
 
-/// `rect` moved, if need be, so its middle is on some monitor's work area:
-/// a saved spot on a monitor that has since been unplugged comes back to
-/// the nearest one.
-pub fn onto_screen(rect: OverlayRect) -> OverlayRect {
-    rect_of(windows_ext::onto_screen(bounds_of(rect)))
+/// `spot` moved, if need be, so its middle is on some monitor's work area: a
+/// saved spot on a monitor that has since been unplugged comes back to the
+/// nearest one. On a monitor of another scale than it was measured at, sized
+/// for that.
+pub fn onto_screen(spot: Spot) -> Spot {
+    let (b, dpi) = windows_ext::onto_screen(bounds_of(spot.rect), spot.dpi);
+    Spot { rect: rect_of(b), dpi }
 }
 
 /// `avatar_handshake`, from the page. A command rather than a listener:
@@ -595,7 +607,7 @@ pub fn avatar_hwnd(app: &AppHandle) -> isize {
 /// Where Fritz stands (or would stand, when parked), in physical pixels:
 /// the state file keeps it, a reopened window goes there, and the study's
 /// circle is drawn there. While he visits a card, the spot he left.
-pub fn standing(app: &AppHandle) -> Option<OverlayRect> {
+pub fn standing(app: &AppHandle) -> Option<Spot> {
     spot(app, false)
 }
 
@@ -603,24 +615,23 @@ pub fn standing(app: &AppHandle) -> Option<OverlayRect> {
 /// there, the cover watch tests its monitor, and the prompt opens beside
 /// it. Parked, where he would stand.
 pub fn live(app: &AppHandle) -> Option<OverlayRect> {
-    spot(app, true)
+    spot(app, true).map(|s| s.rect)
 }
 
-fn spot(app: &AppHandle, live: bool) -> Option<OverlayRect> {
+fn spot(app: &AppHandle, live: bool) -> Option<Spot> {
     spot_on(&*shared(app)?, live, &Desktop(None, keyboard::Desk(0, 0)))
 }
 
 /// The window's bounds, unless it is parked or, for home, away at a card:
 /// then `home`.
-fn spot_on(shared: &OverlayShared, live: bool, n: &impl Native) -> Option<OverlayRect> {
+fn spot_on(shared: &OverlayShared, live: bool, n: &impl Native) -> Option<Spot> {
     let parked = shared.core().parked;
     let on_screen = (!parked && !shared.window_parked.load(Ordering::SeqCst))
-        .then(|| n.bounds(shared.hwnd.load(Ordering::SeqCst)))
+        .then(|| n.spot(shared.hwnd.load(Ordering::SeqCst)))
         .flatten()
         // Looked at after the bounds: the window is marked away before its
         // move to a card, so a read that saw the card sees the mark.
-        .filter(|_| live || !shared.window_away.load(Ordering::SeqCst))
-        .map(rect_of);
+        .filter(|_| live || !shared.window_away.load(Ordering::SeqCst));
     let home = *shared.home();
     on_screen.or(home)
 }
@@ -955,7 +966,8 @@ fn arrive(shared: &OverlayShared, gen: u32, to: OverlayRect, n: &impl Native) ->
     if shared.window_parked.load(Ordering::SeqCst) {
         return Some(false);
     }
-    *shared.home() = Some(back);
+    let dpi = n.dpi(shared.hwnd.load(Ordering::SeqCst));
+    *shared.home() = Some(Spot { rect: back, dpi });
     shared.window_away.store(true, Ordering::SeqCst);
     Some(moved_to(shared, to, n))
 }
@@ -967,12 +979,14 @@ fn arrive(shared: &OverlayShared, gen: u32, to: OverlayRect, n: &impl Native) ->
 /// it on, so readers keep `home` until a park or a new window. Whether it
 /// was read back at `to`; parked counts.
 fn go_back(shared: &OverlayShared, to: OverlayRect, n: &impl Native) -> bool {
-    *shared.home() = Some(to);
+    let hwnd = shared.hwnd.load(Ordering::SeqCst);
+    // The spot he left, as it was measured then; never left, as he is.
+    let left = (*shared.home()).filter(|h| h.rect == to);
+    *shared.home() = Some(left.unwrap_or_else(|| Spot { rect: to, dpi: n.dpi(hwnd) }));
     if shared.window_parked.load(Ordering::SeqCst) {
         // Off screen: the park took the away mark off.
         return true;
     }
-    let hwnd = shared.hwnd.load(Ordering::SeqCst);
     if !n.place(hwnd, to) {
         tracing::warn!("couldn't move the avatar window home from a card");
         return false;
@@ -1074,8 +1088,10 @@ fn return_focus(shared: &OverlayShared, n: &impl Native) {
 
 /// Park: remember where he stands (unless he's already off screen, or away
 /// at a card, when `home` holds the spot he left) and move him off every
-/// monitor. Unpark: back to where he stood. A move, never a hide or a show,
-/// so the window is never re-shown or re-activated.
+/// monitor. Unpark: back to where he stood, sized for the monitor there now,
+/// which may be another, or have another scale, since. A move Windows
+/// refused leaves him parked, so that readers keep `home`. A move, never a
+/// hide or a show, so the window is never re-shown or re-activated.
 fn park(shared: &OverlayShared, on: bool, n: &impl Native) {
     let hwnd = shared.hwnd.load(Ordering::SeqCst);
     if on {
@@ -1083,8 +1099,8 @@ fn park(shared: &OverlayShared, on: bool, n: &impl Native) {
         if !shared.window_parked.swap(true, Ordering::SeqCst)
             && !shared.window_away.load(Ordering::SeqCst)
         {
-            if let Some(b) = n.bounds(hwnd) {
-                *shared.home() = Some(rect_of(b));
+            if let Some(at) = n.spot(hwnd) {
+                *shared.home() = Some(at);
             }
         }
         n.move_to(PARK_AT.0, PARK_AT.1);
@@ -1092,15 +1108,33 @@ fn park(shared: &OverlayShared, on: bool, n: &impl Native) {
         shared.window_away.store(false, Ordering::SeqCst);
     } else {
         let home = *shared.home();
-        match home.map(|r| n.on_screen(r)) {
-            Some(r) => {
-                *shared.home() = Some(r);
-                n.move_to(r.x, r.y);
-                shared.window_parked.store(false, Ordering::SeqCst);
-            }
-            None => tracing::warn!("unparked with nowhere to stand; Fritz stays off screen"),
+        let Some(to) = home.map(|s| n.on_screen(s)) else {
+            tracing::warn!("unparked with nowhere to stand; Fritz stays off screen");
+            return;
+        };
+        *shared.home() = Some(to);
+        if stand(hwnd, to.rect, n) {
+            shared.window_parked.store(false, Ordering::SeqCst);
+        } else {
+            tracing::warn!("couldn't move the avatar window back onto the screen");
         }
     }
+}
+
+/// Size, move and read back, as `place_window` does off the main thread, and
+/// for the same reason: crossing onto a monitor of another scale, tao sizes
+/// the window anew inside the call. Its own event for that is delivered
+/// later, and sizes nothing. Whether Windows moves the window at all.
+fn stand(hwnd: isize, to: OverlayRect, n: &impl Native) -> bool {
+    for _ in 0..3 {
+        if !n.place(hwnd, to) {
+            return false;
+        }
+        if n.bounds(hwnd).map(rect_of) == Some(to) {
+            break;
+        }
+    }
+    true
 }
 
 /// `Watchdog(instance)` once `WATCHDOG` has passed.
@@ -1351,9 +1385,17 @@ trait Native: Keyboard {
     fn destroy(&self);
     fn unmark_non_rude(&self, hwnd: isize);
     fn bounds(&self, hwnd: isize) -> Option<Bounds>;
+    /// The window's DPI: its monitor's (0 for none).
+    fn dpi(&self, hwnd: isize) -> u32;
+    /// Where the window is, with the DPI it is measured at.
+    fn spot(&self, hwnd: isize) -> Option<Spot> {
+        let dpi = self.dpi(hwnd);
+        self.bounds(hwnd).map(|b| Spot { rect: rect_of(b), dpi })
+    }
     fn move_to(&self, x: i32, y: i32);
-    /// `r`, moved onto a live monitor if its middle is on none.
-    fn on_screen(&self, r: OverlayRect) -> OverlayRect;
+    /// `s`, moved onto a live monitor if its middle is on none, and sized
+    /// for the scale of the one it is on.
+    fn on_screen(&self, s: Spot) -> Spot;
     /// Whether the cloak was taken.
     fn cloak(&self, hwnd: isize, on: bool) -> bool;
     /// Move and size in one call; whether it was taken.
@@ -1420,14 +1462,18 @@ impl Native for Desktop {
         windows_ext::window_bounds(hwnd)
     }
 
+    fn dpi(&self, hwnd: isize) -> u32 {
+        windows_ext::window_dpi(hwnd)
+    }
+
     fn move_to(&self, x: i32, y: i32) {
         if let Some(w) = &self.0 {
             let _ = w.set_position(PhysicalPosition::new(x, y));
         }
     }
 
-    fn on_screen(&self, r: OverlayRect) -> OverlayRect {
-        onto_screen(r)
+    fn on_screen(&self, s: Spot) -> Spot {
+        onto_screen(s)
     }
 
     fn cloak(&self, hwnd: isize, on: bool) -> bool {
@@ -1479,7 +1525,7 @@ mod tests {
     use super::{
         adopt, apply_setters, arrive, ask_on, avatar_url, flushes, forget, go_back, going,
         main_thread_effects, no_ready_script, park, render_script, return_focus, run_on, show, spot_on,
-        wait_closed, window_effect, Native, OverlayShared, Shell, BROWSER_ARGS, NOT_HOME, PARK_AT,
+        wait_closed, window_effect, Native, OverlayShared, Shell, Spot, BROWSER_ARGS, NOT_HOME, PARK_AT,
     };
     use crate::keyboard::Keyboard;
     use crate::overlay_machine::{
@@ -1514,14 +1560,18 @@ mod tests {
         z: Vec<isize>,
         next_app: isize,
         bounds: Option<Bounds>,
-        /// Where `on_screen` puts a rect; unchanged when None.
-        screen: Option<OverlayRect>,
+        /// The window's DPI.
+        dpi: u32,
+        /// Where `on_screen` puts a spot; unchanged when None.
+        screen: Option<Spot>,
         /// Cloaks fail.
         cloak_fails: bool,
         /// Where the last `place` left the window; `bounds` reads it first.
         placed: Cell<Option<Bounds>>,
         /// Where a `place` lands instead of where it was sent (a rescale).
         lands: Option<Bounds>,
+        /// How many of the first `place`s land there; none: all.
+        rescales: Cell<Option<u32>>,
         /// Windows refuses the moves.
         place_fails: bool,
         /// What `place` notes first, as it is called.
@@ -1566,11 +1616,14 @@ mod tests {
         fn bounds(&self, _hwnd: isize) -> Option<Bounds> {
             self.placed.get().or(self.bounds)
         }
+        fn dpi(&self, _hwnd: isize) -> u32 {
+            self.dpi
+        }
         fn move_to(&self, x: i32, y: i32) {
             self.log(format!("move {x} {y}"));
         }
-        fn on_screen(&self, r: OverlayRect) -> OverlayRect {
-            self.screen.unwrap_or(r)
+        fn on_screen(&self, s: Spot) -> Spot {
+            self.screen.unwrap_or(s)
         }
         fn cloak(&self, _hwnd: isize, on: bool) -> bool {
             self.log(format!("cloak {on}"));
@@ -1584,9 +1637,21 @@ mod tests {
             if self.place_fails {
                 return false;
             }
-            self.placed.set(self.lands.or(Some(super::bounds_of(r))));
+            let rescaled = self.rescales.get() != Some(0);
+            self.rescales.set(self.rescales.get().map(|n| n.saturating_sub(1)));
+            self.placed.set(self.lands.filter(|_| rescaled).or(Some(super::bounds_of(r))));
             true
         }
+    }
+
+    /// A spot `at` that place.
+    fn home_at(x: i32, y: i32) -> Spot {
+        Spot { rect: OverlayRect { x, y, width: 300, height: 460 }, dpi: 96 }
+    }
+
+    /// Where `home` says he stands.
+    fn stood(shared: &OverlayShared) -> Option<(i32, i32)> {
+        shared.home().map(|s| (s.rect.x, s.rect.y))
     }
 
     fn placed(r: OverlayRect) -> String {
@@ -2037,6 +2102,7 @@ mod tests {
         let shared = with_window(Phase::Painted { instance: 1 });
         let fake = Fake {
             bounds: at(1500, 600),
+            dpi: 144,
             ..Fake::default()
         };
         park(&shared, true, &fake);
@@ -2045,14 +2111,11 @@ mod tests {
             fake.calls(),
             [
                 format!("move {} {}", PARK_AT.0, PARK_AT.1),
-                "move 1500 600".into()
+                "place 1500 600 300 460".into()
             ]
         );
         let home = shared.home().unwrap();
-        assert_eq!(
-            (home.x, home.y, home.width, home.height),
-            (1500, 600, 300, 460)
-        );
+        assert_eq!(home, Spot { rect: OverlayRect { x: 1500, y: 600, width: 300, height: 460 }, dpi: 144 });
     }
 
     /// Parked twice (the window already off screen): home stays where he
@@ -2078,33 +2141,57 @@ mod tests {
         );
         let fake = Fake::default();
         park(&shared, false, &fake);
-        assert_eq!(fake.calls(), ["move 200 300"]);
+        assert_eq!(fake.calls(), ["place 200 300 300 460"]);
     }
 
     /// Unparked to a spot no monitor shows any more (undocked since): he
-    /// comes back onto a live one, and that is home now.
+    /// comes back onto a live one, sized for it, and that is home now.
     #[test]
     fn unpark_comes_back_onto_a_live_monitor() {
         let shared = with_window(Phase::Painted { instance: 1 });
-        *shared.home() = Some(OverlayRect {
-            x: 4000,
-            y: 500,
-            width: 300,
-            height: 460,
-        });
-        let fixed = OverlayRect {
-            x: 1500,
-            y: 500,
-            width: 300,
-            height: 460,
-        };
+        *shared.home() = Some(Spot { rect: OverlayRect { x: 4000, y: 500, width: 300, height: 460 }, dpi: 96 });
+        let fixed = Spot { rect: OverlayRect { x: 1200, y: 500, width: 600, height: 920 }, dpi: 192 };
         let fake = Fake {
             screen: Some(fixed),
             ..Fake::default()
         };
         park(&shared, false, &fake);
-        assert_eq!(fake.calls(), ["move 1500 500"]);
-        assert_eq!(shared.home().map(|r| r.x), Some(1500));
+        assert_eq!(fake.calls(), ["place 1200 500 600 920"]);
+        assert_eq!(*shared.home(), Some(fixed));
+    }
+
+    /// The move back onto a monitor of another scale sizes the window anew
+    /// (tao's), so it is made again until it is read back right, three times
+    /// at most.
+    #[test]
+    fn unpark_sees_that_he_is_where_he_belongs() {
+        let there = Spot { rect: OverlayRect { x: 1200, y: 500, width: 600, height: 920 }, dpi: 192 };
+        let doubled = Some(Bounds { left: 1200, top: 500, right: 2400, bottom: 2340 });
+        for (rescales, places) in [(Some(0), 1), (Some(1), 2), (Some(2), 3), (None, 3)] {
+            let shared = with_window(Phase::Painted { instance: 1 });
+            shared.window_parked.store(true, Ordering::SeqCst);
+            *shared.home() = Some(there);
+            let fake = Fake { lands: doubled, rescales: Cell::new(rescales), ..Fake::default() };
+            park(&shared, false, &fake);
+            assert_eq!(fake.calls(), vec![placed(there.rect); places], "{rescales:?}");
+            assert_eq!(*shared.home(), Some(there));
+            assert!(!shared.window_parked.load(Ordering::SeqCst), "on screen all the same");
+        }
+    }
+
+    /// Off screen still, when Windows wouldn't move him: readers keep the
+    /// spot he belongs at, never take the parking spot for it.
+    #[test]
+    fn an_unpark_windows_refused_leaves_him_parked() {
+        let shared = with_window(Phase::Painted { instance: 1 });
+        let refused = Fake { bounds: at(PARK_AT.0, PARK_AT.1), place_fails: true, ..Fake::default() };
+        shared.window_parked.store(true, Ordering::SeqCst);
+        *shared.home() = Some(home_at(200, 300));
+        park(&shared, false, &refused);
+        assert_eq!(refused.calls(), ["place 200 300 300 460"], "asked once");
+        assert!(shared.window_parked.load(Ordering::SeqCst));
+        assert_eq!(spot_on(&shared, false, &refused), Some(home_at(200, 300)));
+        assert_eq!(spot_on(&shared, true, &refused), Some(home_at(200, 300)));
     }
 
     /// A Park effect goes where the core says when it runs, not where it
@@ -2113,19 +2200,14 @@ mod tests {
     #[test]
     fn a_stale_park_follows_the_core() {
         let shared = with_window(Phase::Painted { instance: 1 });
-        *shared.home() = Some(OverlayRect {
-            x: 100,
-            y: 200,
-            width: 300,
-            height: 460,
-        });
+        *shared.home() = Some(home_at(100, 200));
         shared.core().parked = false;
         let fake = Fake {
             bounds: at(100, 200),
             ..Fake::default()
         };
         window_effect(&shared, Effect::Park { on: true }, &fake);
-        assert_eq!(fake.calls(), ["move 100 200"]);
+        assert_eq!(fake.calls(), ["place 100 200 300 460"]);
 
         shared.core().parked = true;
         let fake = Fake {
@@ -2159,20 +2241,16 @@ mod tests {
     #[test]
     fn going_remembers_where_he_stood() {
         let shared = with_window(Phase::Painted { instance: 1 });
-        *shared.home() = Some(OverlayRect {
-            x: 1,
-            y: 2,
-            width: 300,
-            height: 460,
-        });
+        *shared.home() = Some(home_at(1, 2));
         going(
             &shared,
             &Fake {
                 bounds: at(900, 400),
+                dpi: 120,
                 ..Fake::default()
             },
         );
-        assert_eq!(shared.home().map(|r| (r.x, r.y)), Some((900, 400)));
+        assert_eq!(*shared.home(), Some(Spot { dpi: 120, ..home_at(900, 400) }));
 
         // Parked, then going: the park spot is not where he stood.
         park(
@@ -2190,7 +2268,7 @@ mod tests {
                 ..Fake::default()
             },
         );
-        assert_eq!(shared.home().map(|r| (r.x, r.y)), Some((900, 400)));
+        assert_eq!(stood(&shared), Some((900, 400)));
     }
 
     /// A monitor far to the left of the primary has coordinates like the
@@ -2204,11 +2282,11 @@ mod tests {
             ..Fake::default()
         };
         going(&shared, &far_left);
-        assert_eq!(shared.home().map(|r| (r.x, r.y)), Some((-6500, 300)));
+        assert_eq!(stood(&shared), Some((-6500, 300)));
         park(&shared, true, &far_left);
         let fake = Fake::default();
         park(&shared, false, &fake);
-        assert_eq!(fake.calls(), ["move -6500 300"]);
+        assert_eq!(fake.calls(), ["place -6500 300 300 460"]);
         assert!(!shared.window_parked.load(Ordering::SeqCst));
     }
 
@@ -2245,6 +2323,7 @@ mod tests {
         width: 300,
         height: 460,
     };
+    const BACK_SPOT: Spot = Spot { rect: BACK, dpi: 96 };
     const AT_CARD: OverlayRect = OverlayRect {
         x: 2400,
         y: 90,
@@ -2264,7 +2343,7 @@ mod tests {
             stage,
             moved,
         });
-        *shared.home() = Some(BACK);
+        *shared.home() = Some(BACK_SPOT);
         shared
     }
 
@@ -2278,16 +2357,17 @@ mod tests {
         let seen = Rc::clone(&shared);
         let fake = Fake {
             bounds: at(BACK.x, BACK.y),
+            dpi: BACK_SPOT.dpi,
             on_place: Some(Box::new(move || {
                 let away = seen.window_away.load(Ordering::SeqCst);
-                format!("away {away}, home {:?}", seen.home().map(|r| (r.x, r.y)))
+                format!("away {away}, home {:?}", stood(&seen))
             })),
             ..Fake::default()
         };
         assert_eq!(arrive(&shared, 1, AT_CARD, &fake), Some(true));
         assert_eq!(fake.calls(), ["away true, home Some((100, 200))".to_owned(), placed(AT_CARD)]);
         assert!(shared.window_away.load(Ordering::SeqCst));
-        assert_eq!(*shared.home(), Some(BACK));
+        assert_eq!(*shared.home(), Some(BACK_SPOT));
         // A move in flight when a trip home was stepped, or one for an
         // earlier visit: nothing to do.
         for (gen, stage, moved) in [
@@ -2340,15 +2420,16 @@ mod tests {
         let shared = visiting(Stage::AtCard, false);
         shared.window_away.store(true, Ordering::SeqCst);
         going(&shared, &at_card());
-        assert_eq!(*shared.home(), Some(BACK), "closing");
+        assert_eq!(*shared.home(), Some(BACK_SPOT), "closing");
         park(&shared, true, &at_card());
-        assert_eq!(*shared.home(), Some(BACK), "a park");
+        assert_eq!(*shared.home(), Some(BACK_SPOT), "a park");
         let fake = at_card();
         assert!(go_back(&shared, BACK, &fake), "parked counts");
         assert!(fake.calls().is_empty());
         assert!(!shared.window_away.load(Ordering::SeqCst));
+        assert_eq!(*shared.home(), Some(BACK_SPOT), "as it was measured then, not as he is now");
         park(&shared, false, &fake);
-        assert_eq!(fake.calls(), [format!("move {} {}", BACK.x, BACK.y)]);
+        assert_eq!(fake.calls(), [placed(BACK)]);
     }
 
     /// The app's side over the fake: what it does goes in the fake's calls,
@@ -2383,6 +2464,7 @@ mod tests {
         let shared = visiting(Stage::Granted, false);
         let fake = Fake {
             bounds: at(BACK.x, BACK.y),
+            dpi: BACK_SPOT.dpi,
             ..Fake::default()
         };
         let app = Steps(&shared, &fake);
@@ -2409,13 +2491,14 @@ mod tests {
             ]
             .map(str::to_owned)
         );
-        assert_eq!(*shared.home(), Some(BACK));
+        assert_eq!(*shared.home(), Some(BACK_SPOT));
         assert!(!shared.window_away.load(Ordering::SeqCst));
 
         let shared = visiting(Stage::AtCard, false);
         shared.window_away.store(true, Ordering::SeqCst);
         let fake = Fake {
             bounds: at(AT_CARD.x, AT_CARD.y),
+            dpi: BACK_SPOT.dpi,
             ..Fake::default()
         };
         Steps(&shared, &fake).step_now(Input::Park { on: true });
@@ -2424,7 +2507,7 @@ mod tests {
             fake.calls(),
             ["cloak true", &back, &park, "cloak false", "emit"].map(str::to_owned)
         );
-        assert_eq!(*shared.home(), Some(BACK));
+        assert_eq!(*shared.home(), Some(BACK_SPOT));
         assert_eq!(shared.core().visit, None);
         assert!(shared.window_parked.load(Ordering::SeqCst));
         assert!(!shared.window_away.load(Ordering::SeqCst));
@@ -2440,10 +2523,11 @@ mod tests {
         *shared.home() = None;
         let fake = Fake {
             lands: at(BACK.x + 7, BACK.y),
+            dpi: BACK_SPOT.dpi,
             ..Fake::default()
         };
         assert!(!go_back(&shared, BACK, &fake));
-        assert_eq!(*shared.home(), Some(BACK));
+        assert_eq!(*shared.home(), Some(BACK_SPOT));
         assert!(!shared.window_away.load(Ordering::SeqCst));
 
         let shared = visiting(Stage::Returning, false);
@@ -2451,18 +2535,19 @@ mod tests {
         *shared.home() = None;
         let refused = Fake {
             bounds: at(AT_CARD.x, AT_CARD.y),
+            dpi: BACK_SPOT.dpi,
             place_fails: true,
             ..Fake::default()
         };
         assert!(!go_back(&shared, BACK, &refused));
-        assert_eq!(*shared.home(), Some(BACK));
+        assert_eq!(*shared.home(), Some(BACK_SPOT));
         assert!(shared.window_away.load(Ordering::SeqCst));
-        assert_eq!(spot_on(&shared, false, &refused), Some(BACK));
+        assert_eq!(spot_on(&shared, false, &refused), Some(BACK_SPOT));
         park(&shared, true, &refused);
-        assert_eq!(*shared.home(), Some(BACK));
+        assert_eq!(*shared.home(), Some(BACK_SPOT));
         assert!(!shared.window_away.load(Ordering::SeqCst), "off screen, no longer away");
         park(&shared, false, &refused);
-        assert_eq!(refused.calls().last().map(String::as_str), Some("move 100 200"));
+        assert_eq!(refused.calls().last(), Some(&placed(BACK)));
     }
 
     /// A cloak that fails is remembered (the move waits longer) until one
@@ -2535,20 +2620,22 @@ mod tests {
         let shared = visiting(Stage::AtCard, false);
         let fake = Fake {
             bounds: at(AT_CARD.x, AT_CARD.y),
+            dpi: 144,
             ..Fake::default()
         };
+        let there = Spot { rect: AT_CARD, dpi: 144 };
         let spots = |s: &OverlayShared| (spot_on(s, false, &fake), spot_on(s, true, &fake));
-        assert_eq!(spots(&shared), (Some(AT_CARD), Some(AT_CARD)), "not marked away");
+        assert_eq!(spots(&shared), (Some(there), Some(there)), "not marked away");
         shared.window_away.store(true, Ordering::SeqCst);
-        assert_eq!(spots(&shared), (Some(BACK), Some(AT_CARD)));
+        assert_eq!(spots(&shared), (Some(BACK_SPOT), Some(there)));
         shared.core().parked = true;
-        assert_eq!(spots(&shared), (Some(BACK), Some(BACK)));
+        assert_eq!(spots(&shared), (Some(BACK_SPOT), Some(BACK_SPOT)));
         shared.core().parked = false;
         shared.window_parked.store(true, Ordering::SeqCst);
-        assert_eq!(spots(&shared), (Some(BACK), Some(BACK)));
+        assert_eq!(spots(&shared), (Some(BACK_SPOT), Some(BACK_SPOT)));
         shared.window_parked.store(false, Ordering::SeqCst);
         let unread = Fake::default();
-        assert_eq!(spot_on(&shared, true, &unread), Some(BACK));
+        assert_eq!(spot_on(&shared, true, &unread), Some(BACK_SPOT));
     }
 
     fn body<'a>(src: &'a str, name: &str) -> &'a str {
@@ -2726,7 +2813,7 @@ mod tests {
         }
         let src = include_str!("overlay_windows.rs").replace("\r\n", "\n");
         assert!(body(&src, "standing").contains("spot(app, false)"));
-        assert!(body(&src, "live").contains("spot(app, true)"));
+        assert!(body(&src, "live").contains("spot(app, true).map"));
     }
 
     /// Destroying takes the mark off first; closing goes through the window's
@@ -2749,12 +2836,7 @@ mod tests {
     fn the_cells_follow_the_window() {
         let shared = OverlayShared::new();
         shared.return_to.store(GAME, Ordering::SeqCst);
-        *shared.home() = Some(OverlayRect {
-            x: 1,
-            y: 2,
-            width: 3,
-            height: 4,
-        });
+        *shared.home() = Some(home_at(1, 2));
         adopt(&shared, OURS);
         assert_eq!(shared.hwnd.load(Ordering::SeqCst), OURS);
         assert_eq!(shared.return_to.load(Ordering::SeqCst), 0);

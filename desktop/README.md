@@ -1165,7 +1165,10 @@ meanwhile is there to read when he is back.
 His window is 340×640 the first time (shorter on a screen that hasn't the
 room), the top 28% kept clear for the bubble (he stands as tall as he did in
 300×460). A window you arranged before keeps its size, so he looks smaller
-in it until you arrange him taller.
+in it until you arrange him taller. Its place is kept with the scale of the
+monitor it was on (`avatar.rect.dpi`): on one of another scale, as when a
+laptop leaves its dock, he is sized for that one and stands at the same part
+of it.
 
 ## The prompt
 

@@ -188,8 +188,13 @@ fn foreground_log_path(s: &Settings) -> Option<PathBuf> {
 
 /// The first placement, in physical pixels.
 pub(crate) fn first_rect() -> Option<OverlayRect> {
+    first_spot().map(|s| s.rect)
+}
+
+/// [`first_rect`], with the DPI it is for.
+fn first_spot() -> Option<overlay_windows::Spot> {
     let (work, dpi) = windows_ext::primary_work_area()?;
-    first_rect_in(work, dpi)
+    first_rect_in(work, dpi).map(|rect| overlay_windows::Spot { rect, dpi })
 }
 
 /// The first placement in work area `work` at `dpi`: `FIRST_SIZE` at its
@@ -218,15 +223,16 @@ fn first_rect_in(work: windows_ext::Bounds, dpi: u32) -> Option<OverlayRect> {
 }
 
 /// Open (or reopen) the avatar window where Fritz last stood, brought onto a
-/// live monitor if that spot's monitor is gone.
+/// live monitor if that spot's monitor is gone, and sized for the scale of
+/// the one he opens on.
 pub(crate) fn open_avatar(app: &AppHandle) {
-    let rect = overlay_windows::standing(app)
-        .or_else(avatar_state::saved_rect)
+    let spot = overlay_windows::standing(app)
+        .or_else(avatar_state::saved_spot)
         .map(overlay_windows::onto_screen)
-        .or_else(first_rect);
+        .or_else(first_spot);
     let h = app.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(e) = overlay_windows::open(h.clone(), rect).await {
+        if let Err(e) = overlay_windows::open(h.clone(), spot).await {
             tracing::warn!(error = %e, "couldn't open the avatar");
         }
         tray::refresh(&h);

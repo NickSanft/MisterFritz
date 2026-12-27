@@ -181,6 +181,10 @@ pub struct SavedRect {
     pub y: i32,
     pub width: u32,
     pub height: u32,
+    /// The DPI of the monitor it was measured on, for a start on one of
+    /// another scale; 0 for a spot from before it was kept.
+    #[serde(default)]
+    pub dpi: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1487,7 +1491,7 @@ mod tests {
         let d = dir("save");
         let path = d.join(FILE);
         let mut s = Settings::default();
-        s.avatar.rect = Some(SavedRect { x: -1200, y: 40, width: 300, height: 460 });
+        s.avatar.rect = Some(SavedRect { x: -1200, y: 40, width: 300, height: 460, dpi: 144 });
         write(&path, &s).unwrap();
         s.avatar.parked = true;
         write(&path, &s).unwrap();
@@ -1538,7 +1542,7 @@ mod tests {
         .unwrap();
         assert_eq!(load_from(&d).0, Loaded::Imported);
         let s = get();
-        assert_eq!(s.avatar.rect, Some(SavedRect { x: -1200, y: 40, width: 300, height: 460 }));
+        assert_eq!(s.avatar.rect, Some(SavedRect { x: -1200, y: 40, width: 300, height: 460, dpi: 0 }), "no scale said");
         assert!(s.avatar.parked);
         assert!(!d.join(SPIKE_STATE).exists());
         assert!(d.join("avatar-state.imported.json").exists());
@@ -1552,7 +1556,7 @@ mod tests {
         let _one = serial();
         let d = dir("both");
         let mut mine = Settings::default();
-        mine.avatar.rect = Some(SavedRect { x: 10, y: 20, width: 300, height: 460 });
+        mine.avatar.rect = Some(SavedRect { x: 10, y: 20, width: 300, height: 460, dpi: 96 });
         write(&d.join(FILE), &mine).unwrap();
         fs::write(d.join(SPIKE_STATE), r#"{"rect":{"x":-1,"y":-1,"width":9,"height":9},"parked":true}"#)
             .unwrap();
@@ -1605,14 +1609,14 @@ mod tests {
         thread::sleep(Duration::from_millis(60));
         let other = thread::spawn(|| set("audio.ttsVoice", json!("af_heart"), |_| {}).unwrap());
         let saver = thread::spawn(|| {
-            update(|s| s.avatar.rect = Some(SavedRect { x: 1, y: 2, width: 3, height: 4 }))
+            update(|s| s.avatar.rect = Some(SavedRect { x: 1, y: 2, width: 3, height: 4, dpi: 96 }))
         });
         for t in [slow.join().is_ok(), other.join().is_ok(), saver.join().is_ok()] {
             assert!(t);
         }
         for s in [get(), read(&d.join(FILE)).0] {
             assert!(!s.avatar.lookat_cursor && s.audio.tts_voice == "af_heart", "{s:?}");
-            assert_eq!(s.avatar.rect, Some(SavedRect { x: 1, y: 2, width: 3, height: 4 }));
+            assert_eq!(s.avatar.rect, Some(SavedRect { x: 1, y: 2, width: 3, height: 4, dpi: 96 }));
         }
     }
 

@@ -548,7 +548,7 @@ fn look(app: &AppHandle, ticked: bool) {
     let status = crate::overlay_windows::status(app);
     let here = status.open && !status.parked;
     let shown = shown(status.open, status.parked, status.visit.is_some());
-    let standing = crate::overlay_windows::standing(app).map(|r| Bounds {
+    let standing = crate::overlay_windows::standing(app).map(|s| s.rect).map(|r| Bounds {
         left: r.x,
         top: r.y,
         right: r.x.saturating_add(i32::try_from(r.width).unwrap_or(0)),

@@ -10,30 +10,21 @@ use std::time::Duration;
 use tauri::AppHandle;
 
 use crate::overlay_machine::OverlayRect;
+use crate::overlay_windows::Spot;
 use crate::settings::{self, Avatar, SavedRect};
 
 /// How often the saver looks for a change.
 const SAVE_EVERY: Duration = Duration::from_secs(5);
 
-impl From<OverlayRect> for SavedRect {
-    fn from(r: OverlayRect) -> Self {
-        Self {
-            x: r.x,
-            y: r.y,
-            width: r.width,
-            height: r.height,
-        }
+impl From<Spot> for SavedRect {
+    fn from(Spot { rect: r, dpi }: Spot) -> Self {
+        Self { x: r.x, y: r.y, width: r.width, height: r.height, dpi }
     }
 }
 
-impl From<SavedRect> for OverlayRect {
+impl From<SavedRect> for Spot {
     fn from(r: SavedRect) -> Self {
-        Self {
-            x: r.x,
-            y: r.y,
-            width: r.width,
-            height: r.height,
-        }
+        Self { rect: OverlayRect { x: r.x, y: r.y, width: r.width, height: r.height }, dpi: r.dpi }
     }
 }
 
@@ -41,7 +32,7 @@ impl From<SavedRect> for OverlayRect {
 /// somewhere (a window that never opened keeps the last saved one), and the
 /// owner's Hide only: a park by the cover watch is undone when the
 /// fullscreen app goes, and must not outlive a restart.
-pub fn next(avatar: &Avatar, standing: Option<OverlayRect>, owner_parked: bool) -> Avatar {
+pub fn next(avatar: &Avatar, standing: Option<Spot>, owner_parked: bool) -> Avatar {
     Avatar {
         rect: standing.map(SavedRect::from).or(avatar.rect),
         parked: owner_parked,
@@ -59,8 +50,8 @@ pub fn save_now(app: &AppHandle) {
 }
 
 /// Where he last stood, if anywhere.
-pub fn saved_rect() -> Option<OverlayRect> {
-    settings::get().avatar.rect.map(OverlayRect::from)
+pub fn saved_spot() -> Option<Spot> {
+    settings::get().avatar.rect.map(Spot::from)
 }
 
 /// Save whenever the state changes (checked every few seconds), so a drag in
@@ -81,14 +72,17 @@ pub fn start_saver(app: AppHandle) {
 mod tests {
     use super::next;
     use crate::overlay_machine::OverlayRect;
+    use crate::overlay_windows::Spot;
     use crate::settings::{Avatar, SavedRect};
 
-    const AT: OverlayRect = OverlayRect { x: -1200, y: 40, width: 300, height: 460 };
+    const AT: Spot = Spot { rect: OverlayRect { x: -1200, y: 40, width: 300, height: 460 }, dpi: 144 };
 
+    /// His spot is kept with the scale it was measured at, and read back so.
     #[test]
     fn where_he_stands_is_kept() {
         let a = next(&Avatar::default(), Some(AT), false);
-        assert_eq!(a.rect, Some(SavedRect { x: -1200, y: 40, width: 300, height: 460 }));
+        assert_eq!(a.rect, Some(SavedRect { x: -1200, y: 40, width: 300, height: 460, dpi: 144 }));
+        assert_eq!(a.rect.map(Spot::from), Some(AT));
         assert!(!a.parked);
     }
 
