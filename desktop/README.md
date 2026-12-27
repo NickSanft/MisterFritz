@@ -7,12 +7,12 @@ over the `/companion` WebSocket ([plan 14](../plans/14-desktop-companion.md),
 Today it is one persistent, transparent, never-focused avatar window with a
 WebGL VRM in it, a control window (tray > Settings…), a tray, four hotkeys,
 the prompt (*Ask Fritz*: Ctrl+Alt+F, a double-click on him, or his menu),
-and a mouse hook that makes his body his to click. That is Phase 1 of the
-build plan, its CI job (PR 7) included. Voice (Phase 2) is under way: PR 8
-gives him ears (push-to-talk, below), which stay shut until his brain can
-hear. Phase 3 has begun: his study scene is drawn behind your desktop's
-icons (*The study scene*, below), with the brain's widgets on it. Spike 0 proved the window
-([docs/SPIKE0.md](docs/SPIKE0.md)), and its table is PR 2's acceptance.
+and a mouse hook that makes his body his to click. He hears you
+while you hold push-to-talk (*His ears*) and answers aloud (*His voice*), and
+his study is drawn behind your desktop's icons, with the brain's widgets on it
+(*The study scene*). Installed, he can run his own brain (*The
+brain he runs himself*) and fetch newer versions of himself (*Installing*).
+Spike 0 proved the window ([docs/SPIKE0.md](docs/SPIKE0.md)).
 
 ## What it keeps, and where
 
@@ -21,7 +21,7 @@ opens it):
 
 | File | What |
 |---|---|
-| `settings.json` | The settings ([`settings.rs`](src-tauri/src/settings.rs)), saved as they change. A file that doesn't parse is moved to `settings.corrupt-<time>.json` and the defaults used; one that can't be read, though he tries for a second or so, is left alone and not saved over that run, and Settings says so |
+| `settings.json` | The settings ([`settings.rs`](src-tauri/src/settings.rs)), saved as they change. A file that doesn't parse is moved to `settings.corrupt-<time>.json` and the defaults used; one that can't be read, though he tries for a second or so, is left alone and not saved over that run, and Settings says so. A change that can't be saved is tried again every few seconds, and Settings says so until it is |
 | `companion.token` | The brain's `COMPANION_TOKEN`, saved by Settings › Brain ([`companion.rs`](src-tauri/src/companion.rs)). Never in the settings or a log, and given only to his own window |
 | `startup.log`, `crash.log` | A line per start, stop and resume, and every panic. Kept across runs (the previous one as `.old` past 64 KiB): read these after a start that died |
 | `logs\fritz.log` | This run's detailed log, started afresh each run |
@@ -117,7 +117,7 @@ greyed out ("Can't reach his brain", "His brain is starting…"), then
 Fritz runs on its way; *Restart his brain* once that brain has stopped or
 failed) and *Settings › Brain…*. Otherwise its first item, *Ask Fritz…*, opens the box with the
 keyboard in it (or gives a waiting box the keyboard). Its key stands
-beside it, as those of *Hide Fritz* (or *Show*) and *Arrange* beside theirs,
+beside it, as those of *Hide Fritz* (or *Show Fritz*) and *Arrange Fritz…* beside theirs,
 as they are bound now. Under *Ask Fritz…*, *Never mind* has him leave
 off: the question he is answering is cancelled, his voice stops and his
 bubble goes (the pointer over him doesn't bring it back). If he had done
@@ -410,9 +410,8 @@ cleared whatever the answer; his bot's token and the Google client's secret
 stay, to be mended, until they are kept
 ([`Secret.tsx`](src/control/Secret.tsx), plan 22, R35).
 
-Closing the window only hides it. The rest (`brain.clientId` and
-`brain.clientName`) is still set by editing `settings.json` with Fritz quit,
-until the sections for them land.
+Closing the window only hides it. `brain.clientId` and `brain.clientName`
+have no row in it: they are set by editing `settings.json` with Fritz quit.
 
 ## Starting with Windows
 
@@ -535,8 +534,8 @@ your model out first, and `brain\` if you may want him to remember you.
 **Smart App Control** (Windows 11: Windows Security › App & browser
 control) blocks unsigned programs it doesn't know, with no exception to
 add, so on a PC where it is on the installer and Fritz's exe are likely
-blocked. The choices are a signed build (Phase 5 ships unsigned for now:
-[plan 17](../plans/17-desktop-phase-5.md), question 4), building him from
+blocked. He isn't signed
+([plan 17](../plans/17-desktop-phase-5.md), question 4), so the choices are building him from
 the repo on that PC (*Build*), or turning Smart App Control off: a
 security setting that is yours to decide on, so read Microsoft's current
 word on turning it back on first. Microsoft Defender may also take an
@@ -564,7 +563,8 @@ were fetched), and what the last one says isn't ready has a button to the step
 that sees to it. Left in the middle, its window closed or Fritz quit,
 it opens again at the next start, at the step it was left at (`firstRun.at` in
 `settings.json`), until its last step is reached; with his brain run by Fritz,
-that also takes having his models. Summoned while they are still coming, he
+that also takes having the models he thinks with (not `llava`, which only
+looks at pictures). Summoned while they are still coming, he
 comes, and Settings goes on saying that setup isn't finished until they are
 here. *Finish later*, at every step until then,
 leaves it for Settings, where *Setup isn't finished* comes before everything
@@ -666,7 +666,8 @@ alone. The shell's part is
   choice changes what he thinks with afterwards. The
   download starts on a click, goes on whichever step shows, and can be
   stopped; leaving his brain to you stops it too. `THINKING_OLLAMA_MODEL` and `FAST_OLLAMA_MODEL` are written once
-  the models are there.
+  what he thinks with is there, and he is started again to read them: he can
+  answer while `llava` is still coming.
 
   Beneath them, *Keep Ollama's memory use down* is off until you turn it on
   (plan 26, E1). It gives Ollama two settings of its own, so that it holds less
@@ -748,8 +749,8 @@ otherwise here. *Bring him over* then copies it
 - **It takes the place of what he knows here**; the two aren't made one.
   What was here is set aside whole, in `backups\before-bringing-1` in his
   folder. To have it back, quit Fritz, take everything out of his folder but
-  `backups`, `google`, `hearing`, `logs`, `output` and `version.txt`, and put
-  in what is in there. Nothing of the other's may stay: a `fritz.db-wal`
+  `backups`, `google`, `hearing`, `logs`, `output`, `version.txt` and
+  `.chat_cookie_secret`, and put in what is in there. Nothing of the other's may stay: a `fritz.db-wal`
   beside a database it isn't from would spoil it.
 - **Nothing is changed in the other folder.** He mustn't be running from
   there while it is copied, and can't be started meanwhile. Afterwards, don't
@@ -1181,7 +1182,7 @@ menu, or Esc in an empty box), or a reminder takes its place. A change
 counts at once, for a bubble already up too, but the tour's lines keep
 their own pace. While words are kept up he keeps to them, as while the
 cursor is over him: his habits wait (plan 22, R14), as they do while he is quiet. A turn that fails shows his apology; asking again while he answers
-stops the first reply. Pictures aren't shown in the bubble yet. Each one he
+stops the first reply. The bubble doesn't show pictures. Each one he
 conjures is kept in a *Mister Fritz* folder in your Pictures (wherever
 Windows keeps Pictures, OneDrive's included), named by when it came ("Fritz
 2026-12-22 15.04.05.png"), never over a file there, and the bubble's note
@@ -1243,6 +1244,18 @@ in Settings' words, and ends in *Earlier ›*, which opens *What he said*
 with the keyboard, keeping what you'd typed; closing it gives the keyboard
 back to the window you were in before the box. Nothing in it moves, and it uses only the text colours
 that read well on its panel in every mood.
+
+## What he said
+
+*What he said…* in his menu (or the tray's), and *Earlier ›* in the *Ask
+Fritz* box, open a window with the last twenty things he said to you here,
+the oldest first ([`said.rs`](src-tauri/src/said.rs),
+[`src/said/`](src/said)): his answers, with what you asked, his apologies,
+his notes and his reminders, each with its time and a *Copy* button. A web
+address in one is a link, shown whole, which opens in your browser. They are
+kept in memory only, never written to a file or the log, and are gone once
+Fritz quits. Drag the window by its top; *Close* or Esc puts it away and
+gives the keyboard back.
 
 ## The study scene
 
@@ -1473,7 +1486,7 @@ python ..\scripts\build_brain_pack.py $env:FRITZ_BRAIN_PACK   # his brain, for t
 pnpm tauri build                               # the same build, then the installer
 ```
 
-It is `src-tauri/target/release/bundle/nsis/Mister Fritz_0.11.0_x64-setup.exe`
+It is `src-tauri/target/release/bundle/nsis/Mister Fritz_1.0.0_x64-setup.exe`
 (the version is `tauri.conf.json`'s, kept the same in `package.json` and
 `Cargo.toml`). The first time, the CLI's bundler downloads NSIS 3.11 and
 its `nsis_tauri_utils` plugin (0.5.3) from Tauri's own GitHub releases,
@@ -1547,10 +1560,10 @@ one they ask about.
   Microsoft clears covers that one file, by its SHA-256 (`Get-FileHash`
   shows it), so every rebuild is a new file to Defender and may be flagged
   again. Signing might help, though it doesn't stop these detections (a
-  signed app has been flagged too); Phase 5 ships unsigned for now
+  signed app has been flagged too); he isn't signed
   ([plan 17](../plans/17-desktop-phase-5.md), question 4).
 
-`pnpm build` refuses an avatar, prompt, tour panel or study-scene page
+`pnpm build` refuses an avatar, prompt, *What he said*, tour panel or study-scene page
 that could animate outside its paced loop. `scripts/check-paced.mjs` reads our own
 modules each page reaches (`scripts/reach.mjs` follows the imports;
 packages are listed, not read) for requestAnimationFrame, setAnimationLoop,
@@ -1590,7 +1603,7 @@ a run nobody clicks; set to a section (`brain`, `hotkeys`, `appearance`,
 `lib.rs` has them all), it opens there, and set to `wizard`, at the first
 run. The two that only the brain Fritz runs has (`data`, `discord`) come
 once the window has heard of it, so for those it may open at Brain. Without
-a token it opens at the first run anyway. In a debug build,
+a token it opens at the first run, unless a section or a place is named. In a debug build,
 `FRITZ_PRETEND_AVATAR_NO_READY` has his window never say it has started, and
 `FRITZ_PRETEND_SAY` asks the brain its text once he first connects, as Ask
 would, and `FRITZ_SAVE_CLIPS` set to a folder opens the microphone while
@@ -1817,14 +1830,19 @@ over all of it. With the scene off it was 5% with him idle, and nothing with
 him parked. Since then the scene draws the whole screen only every five seconds
 ([plan 26](../plans/26-efficiency.md), E3): its page by itself, in Edge on
 the same GPU, went from 11.9% to 3.3%, and to 0.3% on a monitor he isn't on.
-It also stops behind a maximised window. Neither has been measured in the app
-yet.
+It also stops behind a maximised window. In the app, on the evening of
+24 December and with him idle, that GPU was 8.2% busy with the scene in view (6.0 to 10.0; 12.9 to 14.0
+just after the PC was unlocked), 4.4 and 4.9% under a maximised window, and
+about 3% with energy saver on or nobody at the PC.
 
 What he holds of the PC's memory, `scripts/memory.ps1` says: the desktop app
 and each of its WebView2 processes, the brain, and Ollama, at the moment you
 run it. The desktop app held 594 MB of RAM soon after its start, 839 once he
-had spoken, and 963 once Settings › Model had been seen, and keeps it until he
-quits (plan 26, E5).
+had spoken, and 963 once Settings › Model had been seen, in that build, which
+kept it all until he quit. Since then he lets go of his voice after ten quiet
+minutes, and of the Fritz in Settings › Model a minute after Settings is closed
+([plan 26](../plans/26-efficiency.md), E5): one line took the app's own process
+from 16 MB to 170, and ten minutes later it was at 32.
 
 For measuring, a dev build can be made to do any of these over and over,
 at a frame rate and pixel ratio of your choosing: `diagnostics.render`, in

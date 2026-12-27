@@ -752,12 +752,13 @@ class TestTheDesktopJobBuildsWhatTheReadmeSays(unittest.TestCase):
         self.assertLess(autocrlf, checkout)
 
 
-class TestTheDesktopVersionIsOne(unittest.TestCase):
+class TestTheVersionIsOne(unittest.TestCase):
     """The installer and Settings' About line take the version from
     tauri.conf.json, the shell's log from Cargo.toml, and package.json says
-    it too; desktop/README.md names the installer. Starting with Windows comes back
-    after an upgrade only when the version changed, so the three move
-    together, and the README with them."""
+    it too; desktop/README.md names the installer. Starting with Windows comes
+    back after an upgrade only when the version changed, so the three move
+    together, and the README with them. The brain, which one installer brings
+    with the desk, says it on Discord and in the panel (since 1.0.0)."""
 
     DESKTOP = REPO / "desktop"
 
@@ -771,6 +772,8 @@ class TestTheDesktopVersionIsOne(unittest.TestCase):
         version = conf["version"]
         self.assertRegex(version, r"^\d+\.\d+\.\d+$")
         self.assertEqual({package["version"], crate, locked}, {version})
+        [brain] = re.findall(r'^__version__ = "([^"]+)"', (REPO / "fritz_utils.py").read_text(encoding="utf-8"), re.M)
+        self.assertEqual(brain, version, "the brain says another version than the desk")
         readme = (self.DESKTOP / "README.md").read_text(encoding="utf-8")
         named = set(re.findall(r"Mister Fritz_([0-9.]+)_x64-setup\.exe", readme))
         self.assertEqual(named, {version}, "the README names the installer by another version")

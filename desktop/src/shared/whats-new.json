@@ -1,10 +1,10 @@
 {
-  "version": "0.11.0",
+  "version": "1.0.0",
   "notes": [
-    "Your documents are searched for you alone. To let friends ask about them: Settings › Documents & data, Others may ask about them.",
-    "Reminders work without Discord: ask him at your desk. One that comes while you are away waits until you are back.",
-    "In his menu: What he said, for his last twenty replies, and Quiet for an hour. Settings › Appearance has larger words.",
-    "On Discord: /ask, polls, server events, voice channels again. His role needs Connect, Speak, Send Voice Messages, Create Polls and Create Events.",
-    "He answers sooner, and he and his study ask less of your PC."
+    "Reminders set on Discord before this version are lost: ask again. From now on they outlast a restart, and one for “tomorrow at 9” comes at 9.",
+    "Settings › About you can start a new conversation, and Settings › Documents & data has a switch for the web chat.",
+    "His voice says prices, times and dates as you would, and pauses where the commas are. He hears you sooner, too.",
+    "He keeps the thread of a long talk, and says so when Ollama is off, a model is missing or something can't be done.",
+    "He mends more by himself: a model that crashes, an Ollama that was away, a window that failed, a long answer cut short on Discord."
   ]
 }
