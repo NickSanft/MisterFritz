@@ -181,10 +181,10 @@ class TestWhatIsSaid(unittest.TestCase):
     def test_it_is_for_the_ear(self):
         for text, said in (
             ("**Good evening**, sir. See [the page](https://example.com/a_b).", ["Good evening, sir.", "See the page."]),
-            ("## Today\n- The *kettle* is on.\n- So is `the light`.", ["Today The kettle is on.", "So is the light."]),
+            ("## Today\n- The *kettle* is on.\n- So is `the light`.", ["Today, The kettle is on.", "So is the light."]),
             # With its year, once that is over.
             ("It is at <t:1798034400:F> (<t:1798034400:R>), sir.",
-             [f"It is at {moment(datetime.fromtimestamp(1798034400, timezone.utc), 'UTC')}, sir."]),
+             ["It is at Wednesday 23 December at 2 PM (UTC), sir."]),
             ("Ask <@123>, <@!4>, <@&5> or <#6> <a:wave:78>now.", ["Ask , ,  or now."]),
             ("", []), ("  \n ", []),
         ):
