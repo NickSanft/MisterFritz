@@ -912,8 +912,10 @@ async fn voice_status() -> voice_fetch::Status {
 /// Settings › Voice's *Fetch his voice*: his voice's files fetched into his
 /// folder on a thread of its own, each checked against its pin before it is
 /// kept (voice_fetch.rs). Settings hears how it goes; once he can speak
-/// where he couldn't, the avatar's page is told to ask again, so the link
-/// offers to voice his answers. Only Fritz's Settings.
+/// where he couldn't, and has finished what he is saying here, the avatar's
+/// page is told to ask again, so the link offers to voice his answers: it is
+/// made anew for that, and an answer under way would be lost with the old
+/// one. Only Fritz's Settings.
 #[tauri::command]
 async fn fetch_voice(app: AppHandle, webview: tauri::Webview) -> Result<voice_fetch::Status, String> {
     from_the_control(webview.label())?;
@@ -928,6 +930,7 @@ async fn fetch_voice(app: AppHandle, webview: tauri::Webview) -> Result<voice_fe
         },
         move |speaks| {
             if speaks {
+                once_he_is_done();
                 let _ = app.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
             }
         },
@@ -4244,6 +4247,17 @@ mod tests {
         assert!(!waits.is_finished());
         super::ANSWERING.store(false, super::Ordering::SeqCst);
         waits.join().unwrap();
+    }
+
+    /// His voice is offered to the brain by a new link, made once he has
+    /// finished: the answer he was giving as it arrived was cut off.
+    #[test]
+    fn his_voice_is_offered_once_he_has_finished() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let cmd = &all[all.find("async fn fetch_voice(").unwrap()..];
+        let cmd = &cmd[..cmd.find("\n}\n").unwrap()];
+        let then = ["move |speaks| {", "if speaks {", "once_he_is_done();", "app.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ())"];
+        assert!(then.map(|step| cmd.find(step).expect(step)).is_sorted(), "{cmd}");
     }
 
     #[test]
