@@ -5,12 +5,15 @@ This script runs once, against the owner's live data, with no undo other than
 mutating during a dry run, writing the mapping file after the mutation instead
 of before, and half-migrating on an unmapped key.
 """
+import contextlib
+import io
 import json
 import os
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import migrate_identity
 
@@ -237,6 +240,80 @@ class TestChroma(unittest.TestCase):
         self.assertEqual([round(v, 4) for v in got["embeddings"][0]], [0.4, 0.5, 0.6])
         self.assertEqual(col.get(ids=["profile_divora"])["ids"], [])
 
+    def _profile(self, col, name, **what):
+        col.add(ids=[f"profile_{name}"], embeddings=[[0.4, 0.5, 0.6]], documents=["profile blob"],
+                metadatas=[{"namespace": name, "original_key": f"profile_{name}", "profile_data": json.dumps(what)}])
+
+    def _kept(self):
+        _client, col = self._collection()
+        got = col.get(include=["metadatas"])
+        return {i: json.loads(m["profile_data"]) for i, m in zip(got["ids"], got["metadatas"])}
+
+    def test_one_that_is_there_already_is_added_to(self):
+        """He was started on this version before the migration: chromadb's
+        add() left the new profile as it was and said nothing, and the old
+        one was then deleted, with years in it."""
+        _client, col = self._collection()
+        self._profile(col, "divora", interests=["tea", "clocks"], notes="Works nights.", interaction_count=40)
+        self._profile(col, "discord-1", interests=["ships", "tea"], notes="", interaction_count=2)
+        mapping = {"divora": "discord-1"}
+        self.assertEqual(migrate_identity.profiles_to_merge(str(self.tmp), mapping), {"discord-1": ["discord-1", "divora"]})
+        self.assertEqual(migrate_identity.rewrite_chroma(str(self.tmp), mapping), 1)
+        whole = {"interests": ["ships", "tea", "clocks"], "notes": "Works nights.", "interaction_count": 42, "relationship_level": "trusted"}
+        self.assertEqual(self._kept(), {"profile_discord-1": whole})
+        self.assertEqual(migrate_identity.rewrite_chroma(str(self.tmp), mapping), 0)
+        self.assertEqual(self._kept(), {"profile_discord-1": whole})
+
+    def test_two_old_names_of_one_person(self):
+        _client, col = self._collection()
+        self._profile(col, "divora", interests=["tea"], interaction_count=3)
+        self._profile(col, "Divora", interests=["clocks"], interaction_count=4)
+        mapping = {"divora": "discord-1", "Divora": "discord-1", "gone": "discord-1", "other": "discord-2"}
+        self.assertEqual(migrate_identity.profiles_to_merge(str(self.tmp), mapping), {"discord-1": ["Divora", "divora"]})
+        self.assertEqual(migrate_identity.rewrite_chroma(str(self.tmp), mapping), 2)
+        [(name, both)] = self._kept().items()
+        self.assertEqual((name, sorted(both["interests"]), both["interaction_count"]), ("profile_discord-1", ["clocks", "tea"], 7))
+
+    def test_cut_short_and_run_again_it_adds_nothing_twice(self):
+        _client, col = self._collection()
+        self._profile(col, "divora", interests=["tea"], interaction_count=3)
+        self._profile(col, "discord-1", interests=["ships"], interaction_count=4)
+        with patch("chromadb.api.models.Collection.Collection.delete", side_effect=RuntimeError("the power went")), \
+                self.assertRaises(RuntimeError):
+            migrate_identity.rewrite_chroma(str(self.tmp), {"divora": "discord-1"})
+        self.assertEqual(len(self._kept()), 2)
+        migrate_identity.rewrite_chroma(str(self.tmp), {"divora": "discord-1"})
+        self.assertEqual([p["interaction_count"] for p in self._kept().values()], [7])
+
+    def test_one_that_wasnt_written_is_not_deleted(self):
+        _client, col = self._collection()
+        self._profile(col, "divora", interests=["tea"])
+        with patch("chromadb.api.models.Collection.Collection.add"), self.assertRaisesRegex(RuntimeError, "left as it is"):
+            migrate_identity.rewrite_chroma(str(self.tmp), {"divora": "discord-1"})
+        self.assertEqual(self._kept(), {"profile_divora": {"interests": ["tea"]}})
+
+    def test_whoever_runs_it_is_told_first(self):
+        """--reverse gives the old name all that the merged one holds."""
+        _client, col = self._collection()
+        self._profile(col, "divora", interests=["tea"])
+        self._profile(col, "discord-1", interests=["ships"])
+        database = str(self.tmp / "fritz.db")
+        with contextlib.closing(sqlite3.connect(database)) as conn, conn:
+            conn.execute("CREATE TABLE schedules (user_id TEXT)")
+        for mapping, told in (("divora=discord-1", True), ("divora=discord-2", False)):
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                self.assertEqual(migrate_identity.main(["--dry-run", "--db", database, "--chroma", str(self.tmp), "--map", mapping]), 0)
+            self.assertEqual("'discord-1' <- 'discord-1', 'divora'" in said.getvalue(), told)
+            self.assertEqual(f"copy {self.tmp} somewhere before --apply" in said.getvalue(), told)
+        self.assertEqual(len(self._kept()), 2)
+
+    def test_nothing_to_merge(self):
+        _client, col = self._collection()
+        self._profile(col, "divora", interests=["tea"])
+        for mapping in ({"divora": "discord-1"}, {"divora": "divora"}, {}):
+            self.assertEqual(migrate_identity.profiles_to_merge(str(self.tmp), mapping), {})
+
     def test_unmapped_namespace_is_left_alone(self):
         _client, col = self._collection()
         col.add(ids=["mem1"], embeddings=[[0.1, 0.2, 0.3]],
@@ -252,6 +329,25 @@ class TestChroma(unittest.TestCase):
         self.assertEqual(
             migrate_identity.rewrite_chroma(str(self.tmp / "nope"), {"a": "b"}), 0)
         self.assertEqual(migrate_identity.survey_chroma(str(self.tmp / "nope")), {})
+
+
+class TestANameThatIsRenamedAndRenamedTo(_MigrationTestCase):
+    """Each is renamed once, in no order: with divora=ann and ann=discord-1,
+    some of divora's was then Ann's and some of it discord-1's."""
+
+    def test_it_is_refused_before_anything_is_written(self):
+        before = Path(self.db).read_bytes()
+        for maps in (("divora=ann", "ann=discord-1"), ("divora=ann", "ann=divora")):
+            with self.subTest(maps=maps), contextlib.redirect_stdout(io.StringIO()) as said:
+                self.assertEqual(self._run("--apply", *(a for m in maps for a in ("--map", m))), 2)
+            self.assertIn("'ann'", said.getvalue())
+            self.assertIn("is to be renamed, and another name is to become it", said.getvalue())
+        self.assertEqual(Path(self.db).read_bytes(), before)
+
+    def test_two_that_become_one_are_not(self):
+        with contextlib.redirect_stdout(io.StringIO()) as said:
+            self._run("--map", "divora=discord-1", "--map", "ann=discord-1", "--map", "discord-1=discord-1")
+        self.assertNotIn("error", said.getvalue())
 
 
 class TestCanonicalKeysNeedNoMapping(_MigrationTestCase):

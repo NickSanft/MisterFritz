@@ -649,7 +649,7 @@ Dry run is the default — it reports every distinct key it finds in each store 
 python migrate_identity.py --map divora=discord-123456789 --apply
 ```
 
-`--apply` writes `identity_migration_<timestamp>.json` *before* touching anything; pass it back via `--reverse` to undo the run exactly. A second `--apply` is a no-op. It refuses to run if any discovered key is unmapped, rather than leaving the stores half-migrated.
+`--apply` writes `identity_migration_<timestamp>.json` *before* touching anything; pass it back via `--reverse` to undo the run exactly. One thing it can't undo: where Fritz has a profile of you under the new id already, the two become one. And where two of the old names are one person, `--reverse` refuses, as it can't tell what was whose. The dry run names the profiles that become one; copy `chroma_store` and `fritz.db` somewhere first. A second `--apply` is a no-op. It refuses to run if any discovered key is unmapped, rather than leaving the stores half-migrated.
 
 Then set `ROOT_USER` to the canonical form in `.env` — **before restarting, or you lose admin commands**. Get your numeric Discord id by enabling Developer Mode and right-clicking your name → Copy User ID.
 

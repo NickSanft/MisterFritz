@@ -48,6 +48,7 @@ import sys
 import time
 
 from fritz_utils import is_canonical_user_id, refuse_stored_embedders
+from merge_identity import MERGED_FROM, _merged_token, _profile_of, merge_profiles
 
 # Imported lazily inside main() so --help works without a configured .env.
 CHROMA_COLLECTION = "langchain_store"
@@ -259,7 +260,9 @@ def rewrite_chroma(chroma_path: str, mapping: dict[str, str]) -> int:
 
     The profile document is the one identity-derived *id* (`profile_<user_id>`);
     it is re-added under the new id carrying its existing embedding, then the
-    old id is deleted.
+    old id is deleted. Where there is one under the new id already (Fritz was
+    started on this version first, or two old names are one person), the two
+    are made one, as merge_identity makes them.
     """
     try:
         import chromadb
@@ -312,14 +315,46 @@ def rewrite_chroma(chroma_path: str, mapping: dict[str, str]) -> int:
     if update_ids:
         collection.update(ids=update_ids, metadatas=update_metas)
     for old_id, new_id, meta, document, embedding in renames:
-        # add() rather than upsert() so an existing new_id is a loud failure
-        # rather than a silent overwrite of somebody's profile.
-        kwargs = {"ids": [new_id], "metadatas": [meta], "documents": [document]}
-        if embedding is not None:
-            kwargs["embeddings"] = [embedding]
-        collection.add(**kwargs)
+        # Looked for as each is written: the one before it may have made it.
+        # chromadb's add() says nothing of an id that is there, and leaves it
+        # as it is; the old profile was then deleted, with all it held.
+        there = collection.get(ids=[new_id], include=["metadatas"])
+        token = _merged_token(old_id.removeprefix("profile_"), meta)
+        if there["ids"]:
+            mine = there["metadatas"][0] or {}
+            if mine.get(MERGED_FROM) != token:      # a run cut short after it wrote
+                both = merge_profiles(_profile_of(mine), _profile_of(meta))
+                # Metadata only, which is all a profile is read from.
+                collection.update(ids=[new_id], metadatas=[{**mine, "profile_data": json.dumps(both), MERGED_FROM: token}])
+        else:
+            kwargs = {"ids": [new_id], "metadatas": [{**meta, MERGED_FROM: token}], "documents": [document]}
+            if embedding is not None:
+                kwargs["embeddings"] = [embedding]
+            collection.add(**kwargs)
+        kept = collection.get(ids=[new_id], include=["metadatas"])
+        if not kept["ids"] or (kept["metadatas"][0] or {}).get(MERGED_FROM) != token:
+            raise RuntimeError(f"{old_id} could not be written as {new_id}, so it was left as it is.")
         collection.delete(ids=[old_id])
     return len(update_ids) + len(renames)
+
+
+def profiles_to_merge(chroma_path: str, mapping: dict[str, str]) -> dict[str, list[str]]:
+    """{identity: the names under it whose profiles would become one}: its own,
+    where it has one already, and each old name's that is mapped to it. Of a
+    store that is there: survey_chroma has found something in it."""
+    import chromadb
+    whose = {old: new for old, new in mapping.items() if new != old}
+    whose.update({new: new for new in whose.values()})
+    if not whose:
+        return {}
+    collection = chromadb.PersistentClient(path=chroma_path).get_collection(CHROMA_COLLECTION)
+    refuse_stored_embedders(collection, f"the Chroma collection at {chroma_path}")
+    there = set(collection.get(ids=[f"profile_{name}" for name in whose], include=[])["ids"])
+    under: dict[str, list[str]] = {}
+    for name, new in whose.items():
+        if f"profile_{name}" in there:
+            under.setdefault(new, []).append(name)
+    return {new: sorted(names) for new, names in under.items() if len(names) > 1}
 
 
 # ---------------------------------------------------------------------------
@@ -477,6 +512,14 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         print(f"Reversing {len(mapping)} mapping(s) from {args.reverse}")
 
+    # Each name is renamed once, in no order: of A=B and B=C, A's things would
+    # end up partly B's and partly C's, and B's profile would be lost.
+    onward = sorted(old for old, new in mapping.items() if new != old and old in {t for o, t in mapping.items() if o != t})
+    if onward:
+        print(f"error: {', '.join(map(repr, onward))} is to be renamed, and another name is to become it. "
+              "Map each old name to where it is to end up.")
+        return 2
+
     if not os.path.exists(db_path):
         print(f"error: {db_path} does not exist")
         return 2
@@ -487,6 +530,12 @@ def main(argv: list[str] | None = None) -> int:
     sqlite_found = survey(db_path)
     chroma_found = {} if args.skip_chroma else survey_chroma(chroma_path)
     unmapped = _print_survey(sqlite_found, chroma_found, mapping)
+    merges = profiles_to_merge(chroma_path, mapping) if chroma_found else {}
+    if merges:
+        print("\nProfiles that become one, as they are of one person:")
+        for new, names in sorted(merges.items()):
+            print(f"  {new!r} <- {', '.join(map(repr, names))}")
+        print(f"--reverse can't take these apart again: copy {chroma_path} somewhere before --apply.")
 
     apply_changes = args.apply and not args.dry_run
     if not apply_changes:

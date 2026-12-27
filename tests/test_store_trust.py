@@ -326,6 +326,7 @@ class TestTheWiringIsThere(unittest.TestCase):
         ("document_engine.py", "initialize_vectorstore"),
         ("migrate_identity.py", "survey_chroma"),
         ("migrate_identity.py", "rewrite_chroma"),
+        ("migrate_identity.py", "profiles_to_merge"),
         ("merge_identity.py", "_collection"),
     ]
 
