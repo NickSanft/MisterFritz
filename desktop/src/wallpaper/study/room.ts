@@ -19,6 +19,7 @@ import { bake } from "./bake";
 import { UNASKED, fallOn, sheetOn, toSheet, type Fall, type Sheet } from "./camera";
 import { hourOf, lightLasts, weatherOf, type Hour } from "./hour";
 import { LIVES, PARTS, draw, flicker, lives, type Life } from "./life";
+import { LASTS, MOMENTS, PASSES, STEP, drawMoment, passed, passing, recall, remember, seasonAt, type Moment } from "./moments";
 import type { Point, Rgb } from "./pen";
 import { drawShadow, feetOf, grounded, reachOf } from "./shadow";
 import { Spot } from "./spot";
@@ -41,6 +42,13 @@ const FADING_MS = 100;
 
 /** How long the weather last heard still counts (ms). */
 const WEATHER_MS = 3 * 60 * 60 * 1000;
+/** How often the room looks whether a rare moment may pass, and at once as it
+ * comes out from under a window; how long after that it does, while the scene
+ * may still be looked at; and how late it may (ms). */
+const LOOK_MS = 5 * 60_000;
+const SOON_MS = [12_000, 48_000] as const;
+const LATE_MS = 60_000;
+
 /** He has to have moved this far, on the sheet, for the light to follow. */
 const ASIDE = 24;
 
@@ -54,6 +62,8 @@ export interface Told {
   lit: boolean;
   mood: Mood;
   accent: Dye;
+  /** The tree outside changes with the seasons. */
+  seasons: boolean;
   /** The grain that is drawn over it, whatever says it is another. */
   grain: string;
 }
@@ -71,6 +81,8 @@ export interface Page {
   pace(): number;
   /** What moves by itself is to move now. */
   lively(): boolean;
+  /** That one may pass by the window now, as far as the owner goes. */
+  may(name: Moment): boolean;
   /** Drawn over the whole of the picture, in CSS pixels. */
   over(ctx: CanvasRenderingContext2D): void;
   /** Something is to be drawn again. */
@@ -79,13 +91,17 @@ export interface Page {
   count(name: "light" | "life" | "shadow"): void;
 }
 
+/** On the south half of the earth. */
+const south = (place: ReturnType<typeof placeOf>): boolean => place !== null && place.latitude < 0;
+
 export class Room {
   readonly layers: readonly Layer[];
   private readonly ghost: HTMLCanvasElement;
   private readonly spots: Record<Life, Spot>;
+  private readonly rare: Record<Moment, Spot>;
   private readonly shade: Overlay<CanvasRenderingContext2D>;
   private sheet: Sheet | null = null;
-  private told: Told = { lit: false, mood: "dusk", accent: "brand", grain: "" };
+  private told: Told = { lit: false, mood: "dusk", accent: "brand", seasons: true, grain: "" };
   private weather: { payload: WeatherPayload; at: number } | null = null;
   private fall: Fall = UNASKED;
   /** Where he stood when the light was last put there. */
@@ -99,6 +115,10 @@ export class Room {
   /** What is to be drawn whatever the time is: the picture under it is
    * another. */
   private readonly old = new Set<Life>(LIVES);
+  /** What is to pass by the window, and when; `from`, since when it has, and
+   * when it was last drawn, by the page's clock (ms). */
+  private moment: { name: Moment; at: number; from: number | null; drawn: number } | null = null;
+  private looked = Number.NEGATIVE_INFINITY;
   private shadeAt = Number.NEGATIVE_INFINITY;
   private shadeOld = true;
   /** Him, as his shadow was last drawn. */
@@ -115,6 +135,8 @@ export class Room {
     this.ghost = canvas("ghost");
     // Lost, it was on its way out.
     this.ghost.addEventListener("contextlost", () => this.settle());
+    // Behind the rain, and all else that is on this side of the glass.
+    this.rare = Object.fromEntries(MOMENTS.map((name) => [name, new Spot(canvas(name), PASSES[name], () => undefined)])) as Record<Moment, Spot>;
     this.spots = Object.fromEntries(LIVES.map((name) => [name, new Spot(canvas(name), PARTS[name], () => {
       this.old.add(name);
       page.again();
@@ -127,7 +149,7 @@ export class Room {
       this.shadeOld = true;
       page.again();
     });
-    this.layers = [this.picture(), this.fade(), ...LIVES.map((name) => this.life(name)), this.shadow()];
+    this.layers = [this.picture(), this.fade(), this.passes(), ...LIVES.map((name) => this.life(name)), this.shadow()];
   }
 
   /** The page's size, in CSS pixels: all of it is to be drawn again. */
@@ -135,6 +157,8 @@ export class Room {
     this.sheet = sheetOn(width, height, dpr);
     this.settle();
     for (const name of LIVES) this.spots[name].fit(this.sheet);
+    this.gone();
+    for (const name of MOMENTS) this.rare[name].fit(this.sheet);
     this.shade.clear();
     // Given a size, the page's canvas is empty: there is no old picture.
     this.hour = null;
@@ -192,6 +216,7 @@ export class Room {
       this.spots[name].clear();
       this.old.add(name);
     }
+    this.gone();
     this.shade.clear();
     this.shadeOld = true;
     this.hour = null;
@@ -199,8 +224,8 @@ export class Room {
   }
 
   /** For the live checks. */
-  get state(): { hour: Hour | null; fall: Fall; parts: Life[] } {
-    return { hour: this.hour, fall: this.fall, parts: LIVES.filter((name) => this.spots[name].drawn) };
+  get state(): { hour: Hour | null; fall: Fall; parts: Life[]; passes: Moment | null } {
+    return { hour: this.hour, fall: this.fall, parts: LIVES.filter((name) => this.spots[name].drawn), passes: this.moment?.from == null ? null : this.moment.name };
   }
 
   /** What the window looks out on at the page's `now`. */
@@ -231,11 +256,13 @@ export class Room {
     if (!s) return;
     const now = performance.now();
     const { weather, place } = this.seen(now);
-    const sky = skyAt(Date.now(), place);
+    const ms = Date.now();
+    const sky = skyAt(ms, place);
     // Fades only over one that is there, and moving.
     if (this.hour && page.lively()) this.keepOld(now);
     else this.settle();
-    this.hour = hourOf(sky, weather, told.lit, place !== null && place.latitude < 0);
+    this.hour = hourOf(sky, weather, told.lit, south(place), told.seasons ? seasonAt(ms, south(place)) : null);
+
     const { ctx } = page;
     ctx.save();
     bake(ctx, {
@@ -294,6 +321,68 @@ export class Room {
         this.ghost.style.opacity = left.toFixed(3);
       },
     };
+  }
+
+  /** What passes by the window, while something does. */
+  private passes(): Layer {
+    return {
+      due: () => {
+        const m = this.moment;
+        if (!m) return this.hour && this.page.lively() ? this.looked + LOOK_MS : Number.POSITIVE_INFINITY;
+        if (!this.passable(m.name)) return Number.NEGATIVE_INFINITY;
+        return m.from === null ? m.at : m.drawn + STEP[m.name];
+      },
+      keeps: true,
+      box: () => (this.moment ? this.rare[this.moment.name].box : { left: 0, top: 0, right: 0, bottom: 0 }),
+      draw: () => {
+        const [m, h] = [this.moment, this.hour];
+        const now = performance.now();
+        if (!m) this.look(now);
+        if (!m || !h) return;
+        if (!this.passable(m.name) || (m.from === null && now > m.at + LATE_MS)) {
+          this.gone();
+          return;
+        }
+        const ms = Date.now();
+        if (m.from === null) {
+          m.from = now;
+          remember(passed(m.name, { ms, south: south(this.seen(now).place) }, recall()));
+        }
+        m.drawn = steady(m.drawn, STEP[m.name], now);
+        const t = (now - m.from) / 1000;
+        if (t >= LASTS[m.name]) {
+          this.gone();
+          return;
+        }
+        this.rare[m.name].draw((pen) => drawMoment(m.name, pen, h, t, Math.floor(ms / 864e5)));
+        this.page.count("life");
+      },
+    };
+  }
+
+  /** Whether one may pass by now, and which. */
+  private look(now: number): void {
+    this.looked = now;
+    const { weather, place } = this.seen(now);
+    const ms = Date.now();
+    const name = passing({ ms, sky: skyAt(ms, place), weather, south: south(place) }, recall(), (n) => this.passable(n));
+    const [soonest, latest] = SOON_MS;
+    this.moment = name && { name, at: now + soonest + Math.random() * (latest - soonest), from: null, drawn: now };
+  }
+
+  /** It has come out from under a window. */
+  uncovered(): void {
+    this.looked = Number.NEGATIVE_INFINITY;
+  }
+
+  private passable(name: Moment): boolean {
+    return this.page.lively() && this.page.may(name) && this.rare[name].there;
+  }
+
+  /** Nothing passes, nor is to. */
+  private gone(): void {
+    if (this.moment) this.rare[this.moment.name].clear();
+    this.moment = null;
   }
 
   /** How long a part just drawn holds, by the page's clock (ms). */

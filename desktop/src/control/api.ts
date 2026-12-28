@@ -10,7 +10,7 @@ import { parseCompanionStatus } from "../shared/link";
 import type { BannerAction, Gw2Action } from "../shared/protocol";
 import { TOUR, TOUR_STOPS, type TourStop } from "../shared/tour";
 import { spokenBy, type Spoken } from "../shared/spoken";
-import { SCENES, SETTINGS_EVENT, parseBrain, parseCards, parseTheme, type Brain, type Scene, type Cards, type Theme } from "../shared/settings";
+import { MOMENTS, SCENES, SETTINGS_EVENT, parseBrain, parseCards, parseTheme, type Brain, type Moments, type Scene, type Cards, type Theme } from "../shared/settings";
 import { parseSeen } from "../wallpaper/feed";
 import { WIDGETS, savedLayout, type Place, type WidgetName } from "../wallpaper/widgets/layout";
 import { parseClockFormat, type ClockFormat } from "../wallpaper/widgets/text";
@@ -198,7 +198,7 @@ export interface ControlSettings {
   theme: Theme;
   /** The study scene behind the icons: whether it is there, which of the two,
    * and whether the other is still to be offered (Offered.tsx). */
-  wallpaper: { on: boolean; scene: Scene; offer: boolean };
+  wallpaper: { on: boolean; scene: Scene; offer: boolean; moments: Moments; visitor: boolean };
   /** He keeps quiet while Windows says the owner is busy (R16). */
   quiet: { withWindows: boolean };
   /** The tour (plan 20): he says its lines, and the first run has offered
@@ -260,6 +260,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
   if (typeof diagnostics.foregroundLog !== "boolean") return null;
   if (typeof updates.look !== "boolean" || typeof updates.onQuit !== "boolean") return null;
   if (typeof wallpaper.on !== "boolean" || !SCENES.includes(wallpaper.scene as Scene) || typeof wallpaper.offer !== "boolean") return null;
+  if (!MOMENTS.includes(wallpaper.moments as Moments) || typeof wallpaper.visitor !== "boolean") return null;
   if (typeof quiet.withWindows !== "boolean") return null;
   if (typeof tour.spoken !== "boolean" || typeof tour.offered !== "boolean") return null;
   return {
@@ -276,7 +277,10 @@ export function parseSettings(v: unknown): ControlSettings | null {
     diagnostics: { foregroundLog: diagnostics.foregroundLog },
     updates: { look: updates.look, onQuit: updates.onQuit },
     theme,
-    wallpaper: { on: wallpaper.on, scene: wallpaper.scene as Scene, offer: wallpaper.offer },
+    wallpaper: {
+      on: wallpaper.on, scene: wallpaper.scene as Scene, offer: wallpaper.offer,
+      moments: wallpaper.moments as Moments, visitor: wallpaper.visitor,
+    },
     quiet: { withWindows: quiet.withWindows },
     tour: { spoken: tour.spoken, offered: tour.offered },
     widgetLayout: savedLayout(o),

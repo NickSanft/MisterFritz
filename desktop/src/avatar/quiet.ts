@@ -1,7 +1,8 @@
 /**
  * Whether he is to be quiet (plan 22, R16): the owner asked for it from his
  * menu or the tray, or Windows says they are busy (the shell's quiet.rs,
- * which alone knows why; the tray's tooltip says). Told to his window alone.
+ * which alone knows why; the tray's tooltip says). Told to his window, and to
+ * the study scene, where nothing passes by then (study/moments.ts).
  * Meanwhile his reminders wait, to be gathered once it is over
  * (reminders.ts); he has no habits and goes to no card, though he answers
  * what he is asked; and a sign over his head says so.

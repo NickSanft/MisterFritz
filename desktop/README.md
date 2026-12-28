@@ -1350,6 +1350,22 @@ switch, has both (plan 28, F3):
   are light, and dark enough at the left at any hour for the white names of
   your icons (7:1 or more against its palest book). It shows no word of yours
   but the cards. A new installation has this one.
+
+  Outside, the elm turns with the seasons, at the equinoxes and solstices
+  (F6): bare in winter, then buds, leaves, and copper. And on a few days of the
+  year something passes the window
+  ([`moments.ts`](src/wallpaper/study/moments.ts)), in fifteen seconds at the
+  most: a shooting star on the three best nights for them, when it is clear and
+  no bright moon is up; a fox, once a winter when it snows; and the
+  *visitor*, on the night of a new moon. The days are worked out from the sun
+  and the moon, so no list of them runs out. One passes in a day at most and
+  none for two days after, some seconds after the scene has come out from
+  under your windows, on your main screen, and only while the scene moves: not
+  on battery, at Functional, or while he is quiet. Nothing says that one did.
+  The page keeps the day of the last and the winter of the fox, two numbers, in
+  its own storage. *Rare moments*, in Appearance, has *All*, *Still only* (the
+  elm alone) and *None* (a bare elm all year), and the visitor has a switch of
+  its own (`wallpaper.moments`, `wallpaper.visitor`).
 - *Quiet* (`quiet`): your colour mood's `--bg` and surfaces as one soft light
   that drifts too slowly to see it move, with a circle round him (below). It
   is what there was until version 1.0. A settings file that names no scene is

@@ -4,11 +4,11 @@
  * shell tells every window, the tray included, so this section shows what
  * the settings say rather than what was clicked.
  */
-import type { JSX } from "solid-js";
+import { Show, type JSX } from "solid-js";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Toggle } from "../../divora/components/Toggle";
 import { MOTION_LEVELS, motionLevel, type MotionLevel } from "../../divora/theme";
-import { TEXT_SIZES, wornTheme, type Scene, type TextSize, type Theme, type WordsStay } from "../../shared/settings";
+import { TEXT_SIZES, wornTheme, type Moments, type Scene, type TextSize, type Theme, type WordsStay } from "../../shared/settings";
 import { Row, Section } from "../layout";
 import type { Wearing } from "../looks";
 import { pickedFrom } from "../moving";
@@ -105,6 +105,20 @@ export const sceneLine = (scene: Scene | null): string =>
     ? "A library, dim on either theme. Its window has the sky over the town his weather is for, and the weather there; its candles go out while he is without his brain."
     : "A soft light in your colour mood, and a circle round him, its threads lit while his cards are up to date.";
 
+const MOMENT_NAMES: { value: Moments; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "still", label: "Still only" },
+  { value: "none", label: "None" },
+];
+
+/** What of them there is, as things are now. */
+export const momentsLine = (moments: Moments | null): string =>
+  moments === "none"
+    ? "Nothing passes his window, and the tree outside is bare all year."
+    : moments === "still"
+      ? "The tree outside turns with the seasons, and nothing passes."
+      : "The tree outside turns with the seasons, and on a few days a year something passes, for some seconds. Never while he is quiet, or on battery.";
+
 export interface AppearanceProps {
   /** null until the settings have loaded: every control waits. */
   theme: Theme | null;
@@ -112,6 +126,9 @@ export interface AppearanceProps {
   wallpaper: boolean | null;
   /** Which of the two it is. */
   scene: Scene | null;
+  /** The study's rare moments, and whether the visitor is one. */
+  moments: Moments | null;
+  visitor: boolean;
   /** Windows is asking apps for less motion (its Animation effects off). */
   lessMotion: boolean;
   /** Windows has its apps light (its Personalisation › Colours). */
@@ -256,6 +273,22 @@ export function Appearance(props: AppearanceProps): JSX.Element {
           onChange={(v) => props.set("wallpaper.scene", v)}
         />
       </Row>
+      <Show when={props.wallpaper && props.scene === "study"}>
+        <Row title="Rare moments" desc={momentsLine(props.moments)} act="wallpaper.moments">
+          <Segmented
+            ariaLabel="Rare moments"
+            options={MOMENT_NAMES}
+            value={props.moments ?? "all"}
+            disabled={props.moments === null}
+            onChange={(v) => props.set("wallpaper.moments", v)}
+          />
+        </Row>
+        <Show when={props.moments === "all"}>
+          <Row title="The visitor" desc="One of them: on a night with no moon, about once a month, something very large goes by outside." act="wallpaper.visitor">
+            <Toggle ariaLabel="The visitor" on={props.visitor} onChange={(on) => props.set("wallpaper.visitor", on)} />
+          </Row>
+        </Show>
+      </Show>
       <Row title="Parchment grain" desc="A paper texture on this window, beneath its panels, and on the study scene; never over him." act="theme.grain">
         <Toggle
           ariaLabel="Parchment grain"

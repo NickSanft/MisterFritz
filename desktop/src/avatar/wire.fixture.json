@@ -1124,6 +1124,7 @@
   "wordsStay": ["briefly", "longer", "untilCleared"],
   "textSizes": ["100", "115", "130"],
   "scenes": ["study", "quiet"],
+  "moments": ["all", "still", "none"],
   "motionLevels": {
     "functional": 0,
     "ambient": 0.6,

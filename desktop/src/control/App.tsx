@@ -1177,6 +1177,8 @@ function Page(props: { failures: Failures }): JSX.Element {
               theme={settings()?.theme ?? null}
               wallpaper={settings()?.wallpaper.on ?? null}
               scene={settings()?.wallpaper.scene ?? null}
+              moments={settings()?.wallpaper.moments ?? null}
+              visitor={settings()?.wallpaper.visitor ?? false}
               lessMotion={lessMotion()}
               windowsLight={isLight()}
               set={(path, value) => void set(path, value)}

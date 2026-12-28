@@ -34,12 +34,13 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { Adrift } from "../avatar/adrift";
 import { EASY_EVENT, fetchEasy, parseEasy } from "../avatar/easy";
+import { QUIET_EVENT, fetchQuiet, parseQuiet } from "../avatar/quiet";
 import { POWER_EVENT, afterAsking, fetchDisplayOn, parseDisplay } from "../avatar/run";
 import { watchTheme } from "../divora/theme";
 import { HOTKEYS_BOUND_CMD, HOTKEYS_BOUND_EVENT, promptKeyOf } from "../shared/keys";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
 import { isWidgetPayload, type WeatherPayload } from "../shared/protocol";
-import { CARDS_AT_FIRST, GET_SETTINGS_CMD, SETTINGS_EVENT, cardsOf, sceneOf, textScale, type Cards, type Scene } from "../shared/settings";
+import { CARDS_AT_FIRST, GET_SETTINGS_CMD, SETTINGS_EVENT, cardsOf, momentsOf, sceneOf, textScale, type Cards, type Scene } from "../shared/settings";
 import { skyOf, type SkySigil } from "../shared/weather";
 import { glowAt, paint, rampOf, untilLight, type Ramp } from "./backdrop";
 import {
@@ -121,6 +122,12 @@ let covered = false;
 let displayOn = true;
 /** The scene is to go easy on the PC. */
 let easy = false;
+/** Which rare moments the owner has the study have (study/moments.ts); that he
+ * is to be quiet, when none passes; and whether this is the main screen, the
+ * only one they pass on. */
+let rare = momentsOf(null);
+let hushed = false;
+let main = false;
 let online = false;
 /** Ten seconds without his brain: the cards say so then, not at once, so a
  * link that drops and mends in a moment changes none of them (the threads
@@ -251,6 +258,7 @@ const room = ctx && new Room({
   time: () => run.time,
   pace: () => run.pace,
   lively,
+  may: (name) => main && !hushed && rare.moments === "all" && (name !== "visitor" || rare.visitor),
   over: grainOver,
   again: () => redrawSoon(),
   count: (name) => (drawn[name] += 1),
@@ -639,6 +647,8 @@ async function boot(): Promise<void> {
     cards = cardsOf(settings);
     widgets.setCards(cards);
     widgets.setSaved(savedLayout(settings));
+    rare = momentsOf(settings);
+    if (room?.tell({ seasons: rare.moments !== "none" }) && scene === "study") redrawSoon();
   };
   await listen<unknown>(SETTINGS_EVENT, (e) => {
     settingsEvents += 1;
@@ -699,6 +709,18 @@ async function boot(): Promise<void> {
   const heardEasy = easyEvents;
   goEasy(afterAsking(await fetchEasy(), heardEasy, easyEvents, easy));
 
+  // Whether he is to be quiet.
+  let quietEvents = 0;
+  await me.listen<unknown>(QUIET_EVENT, (e) => {
+    const on = parseQuiet(e.payload);
+    if (on === null) return;
+    quietEvents += 1;
+    hushed = on;
+    if (run.now === "loop") loop.wake();
+  });
+  const heardQuiet = quietEvents;
+  hushed = afterAsking(await fetchQuiet(), heardQuiet, quietEvents, hushed);
+
   let coveredEvents = 0;
   await me.listen<unknown>(COVERED_EVENT, (e) => {
     if (typeof e.payload !== "boolean") return;
@@ -707,6 +729,7 @@ async function boot(): Promise<void> {
     // is: the frame kept under a cover, and the first after it.
     if (covered !== e.payload) snapNext = true;
     covered = e.payload;
+    if (!covered) room?.uncovered();
     run.setCovered(covered);
   });
   const wasCovered = await asked(COVERED_CMD, () => coveredEvents, (v) => v === true);
@@ -833,10 +856,14 @@ async function boot(): Promise<void> {
     const s = parseScreen(e.payload);
     if (s === undefined) return;
     screenEvents += 1;
+    main = s?.primary === true;
     widgets.setScreen(s);
   });
   const screen = await asked(SCREEN_CMD, () => screenEvents, parseScreen);
-  if (screen !== undefined) widgets.setScreen(screen);
+  if (screen !== undefined) {
+    main = screen?.primary === true;
+    widgets.setScreen(screen);
+  }
 }
 
 void boot().finally(() => {

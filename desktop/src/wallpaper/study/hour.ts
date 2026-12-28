@@ -11,6 +11,7 @@
 import type { WeatherPayload } from "../../shared/protocol";
 import type { Sky } from "../../shared/sky";
 import { EYE_Y, WINDOW_X } from "./camera";
+import type { Season } from "./moments";
 import { between, clamp, css, lit as dimmed, mix, smooth, type Point, type Rgb } from "./pen";
 
 export type Weather = "fair" | "broken" | "grey" | "fog" | "rain" | "snow" | "storm";
@@ -86,6 +87,8 @@ export interface Moon {
 
 export interface Hour {
   weather: Weather;
+  /** What the elm outside is dressed for; null, bare the year round. */
+  season: Season | null;
   /** No sky shows through the cloud. */
   over: boolean;
   cover: number;
@@ -127,7 +130,7 @@ const west = ({ azimuth, altitude }: { azimuth: number; altitude: number }): num
 /** `south`: the house is on the south half of the earth. The window looks to
  * where the sun and the moon go by, south or, there, north: they go from its
  * left to its right, or the other way. */
-export function hourOf(sky: Sky, weather: Weather, lit: boolean, south = false): Hour {
+export function hourOf(sky: Sky, weather: Weather, lit: boolean, south = false, season: Season | null = null): Hour {
   const { cover, beam, gloom } = WEATHERS[weather];
   const over = cover >= 1;
   const sun = sky.sun.altitude;
@@ -155,6 +158,7 @@ export function hourOf(sky: Sky, weather: Weather, lit: boolean, south = false):
   const beamed = over ? mix(MOONLIGHT, mix(colours.low, WHITE, 0.3), smooth(-10, 0, sun)) : mix(MOONLIGHT, mix(SUNLIGHT[0], SUNLIGHT[1], smooth(2, 26, sun)), smooth(-6, 0, sun));
   return {
     weather,
+    season,
     over,
     cover,
     colours,

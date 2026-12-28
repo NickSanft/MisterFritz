@@ -366,7 +366,16 @@ pub struct Wallpaper {
     /// Settings shows them the study, until they choose either (`with_value`).
     #[serde(default = "offered")]
     pub offer: bool,
+    /// The rare moments of the study (plan 28, F6): one of [`MOMENTS`].
+    pub moments: String,
+    /// And, of all of them, the visitor on a moonless night.
+    pub visitor: bool,
 }
+
+/// What `wallpaper.moments` may be (settings.ts `MOMENTS`): what passes by
+/// the window on a few days of the year and the tree outside with the
+/// seasons, the tree alone, or neither.
+pub const MOMENTS: [&str; 3] = ["all", "still", "none"];
 
 /// What is behind the icons, `wallpaper.scene` (settings.ts `SCENES`): his
 /// study as a room, or the circle round him on the mood's own light.
@@ -374,7 +383,7 @@ pub const SCENES: [&str; 2] = ["study", "quiet"];
 
 impl Default for Wallpaper {
     fn default() -> Self {
-        Self { on: true, scene: SCENES[0].to_owned(), offer: false }
+        Self { on: true, scene: SCENES[0].to_owned(), offer: false, moments: MOMENTS[0].to_owned(), visitor: true }
     }
 }
 
@@ -742,6 +751,7 @@ pub fn repair(s: &mut Settings) -> Vec<String> {
         ("theme.wordsStay", &mut s.theme.words_stay, &WORDS_STAY[..], &d.theme.words_stay),
         ("theme.textSize", &mut s.theme.text_size, &TEXT_SIZES[..], &d.theme.text_size),
         ("wallpaper.scene", &mut s.wallpaper.scene, &SCENES[..], &d.wallpaper.scene),
+        ("wallpaper.moments", &mut s.wallpaper.moments, &MOMENTS[..], &d.wallpaper.moments),
     ] {
         if !ok.contains(&value.as_str()) {
             fixed.push(format!("{field} is {value:?}, not one of {ok:?}"));
@@ -1420,8 +1430,18 @@ mod tests {
         assert!(with_value(&turned, "wallpaper.scene", Value::from("attic")).is_err());
         let mut odd = Settings::default();
         odd.wallpaper.scene = "attic".to_owned();
-        assert!(repair(&mut odd).iter().any(|f| f.contains("wallpaper.scene")));
+        odd.wallpaper.moments = "some".to_owned();
+        let fixed = repair(&mut odd);
+        assert!(["wallpaper.scene", "wallpaper.moments"].iter().all(|name| fixed.iter().any(|f| f.contains(name))), "{fixed:?}");
         assert_eq!(odd.wallpaper.scene, "study");
+        assert_eq!((odd.wallpaper.moments.as_str(), odd.wallpaper.visitor), ("all", true));
+        // A file from before there were any has them all.
+        assert_eq!((old.wallpaper.moments.as_str(), old.wallpaper.visitor), ("all", true));
+        for moments in MOMENTS {
+            assert_eq!(with_value(&turned, "wallpaper.moments", Value::from(moments)).unwrap().wallpaper.moments, moments);
+        }
+        assert!(with_value(&turned, "wallpaper.moments", Value::from("some")).is_err());
+        assert!(!with_value(&turned, "wallpaper.visitor", Value::Bool(false)).unwrap().wallpaper.visitor);
     }
 
     /// Settings › Layout places a widget, and puts it back: checked, saved,
@@ -1584,6 +1604,7 @@ mod tests {
         assert_eq!(fixture["wordsStay"], json!(WORDS_STAY));
         assert_eq!(fixture["textSizes"], json!(TEXT_SIZES));
         assert_eq!(fixture["scenes"], json!(SCENES));
+        assert_eq!(fixture["moments"], json!(MOMENTS));
     }
 
     /// The tray snaps `theme.motion` as the pages do: the fixture's rows,

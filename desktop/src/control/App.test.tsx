@@ -34,7 +34,7 @@ const SETTINGS = {
   firstRun: { at: null as string | null, later: false },
   diagnostics: { foregroundLog: false },
   updates: { look: true, onQuit: true },
-  wallpaper: { on: true, scene: "study", offer: false },
+  wallpaper: { on: true, scene: "study", offer: false, moments: "all", visitor: true },
   quiet: { asked: false, until: null, withWindows: true },
   tour: { spoken: true, offered: false },
   widgetLayout: {},
@@ -1521,7 +1521,7 @@ describe("the first run in the control window", () => {
   });
 
   describe("his room, offered to an owner who had the quiet scene (plan 28, F3)", () => {
-    const had = { on: true, scene: "quiet", offer: true };
+    const had = { on: true, scene: "quiet", offer: true, moments: "all", visitor: true };
     const offered = (view: View) => view.queryByRole("group", { name: OFFER_TITLE });
 
     it("shows both as they look, above everything else, until either is chosen", async () => {
@@ -1529,7 +1529,7 @@ describe("the first run in the control window", () => {
         calls.length = 0;
         let kept = { ...SETTINGS, wallpaper: { ...had } };
         answers.get_settings = () => kept;
-        answers.set_setting = (a) => (kept = { ...kept, wallpaper: { on: true, scene: a.value as string, offer: false } });
+        answers.set_setting = (a) => (kept = { ...kept, wallpaper: { on: true, scene: a.value as string, offer: false, moments: "all", visitor: true } });
         const view = render(() => <App />);
         await waitFor(() => expect(offered(view)).not.toBeNull());
         const panel = offered(view)!;
@@ -1567,7 +1567,7 @@ describe("the first run in the control window", () => {
 
   it("says what the study's cards want of a brain the owner runs, without rows it hasn't here", async () => {
     // Read while Fritz ran it, before the owner took it over.
-    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true, scene: "study", offer: false } });
+    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true, scene: "study", offer: false, moments: "all", visitor: true } });
     const all = ["clock", "weather", "desk", "agenda", "inbox"];
     answers.widget_states = () => ({ fed: all, heard: [] });
     answers.brain_host_status = () => fixture.brainHostSamples.running;
@@ -1581,7 +1581,7 @@ describe("the first run in the control window", () => {
   });
 
   it("asks how the study's cards stand, and hears it as that changes", async () => {
-    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true, scene: "study", offer: false } });
+    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true, scene: "study", offer: false, moments: "all", visitor: true } });
     answers.brain_host_status = () => fixture.brainHostSamples.running;
     const view = render(() => <App />);
     const said = (card: string) => rowOf(view, card).querySelector(".row-desc")!.textContent;
@@ -1621,7 +1621,7 @@ describe("the first run in the control window", () => {
       disconnect() {}
       unobserve() {}
     });
-    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true, scene: "study", offer: false } });
+    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true, scene: "study", offer: false, moments: "all", visitor: true } });
     answers.wallpaper_clock = () => ({ locale: "en-US", hour12: false, hourDigits: 2 });
     const says = (now: string) => [
       { name: "clock", ttlS: 0, ageMs: 0, payload: { now, zone: "America/Chicago" } },
@@ -2678,8 +2678,10 @@ describe("the first run in the control window", () => {
         "theme.wordsStay": ["His words stay", "Longer"],
         "updates.look": ["Look for one once a day"],
         "updates.onQuit": ["Put it in when you quit"],
+        "wallpaper.moments": ["Rare moments", "None"],
         "wallpaper.on": ["Study scene behind the icons"],
         "wallpaper.scene": ["Which scene", "Quiet"],
+        "wallpaper.visitor": ["The visitor"],
       };
       const view = render(() => <App />);
       await waitFor(() => expect(view.getByRole("switch", { name: "Parchment grain" })).toBeEnabled());

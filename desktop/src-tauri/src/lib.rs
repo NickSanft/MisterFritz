@@ -1677,11 +1677,13 @@ async fn avatar_away(webview: tauri::Webview) -> Result<bool, String> {
     Ok(cover::away())
 }
 
-/// Whether he is to be quiet (quiet.rs): for his page as it starts, after
-/// the last `avatar:quiet`. His alone.
+/// Whether he is to be quiet (quiet.rs): for his page or a study scene's as it
+/// starts, after the last `avatar:quiet`. Theirs alone.
 #[tauri::command]
 async fn avatar_quiet(webview: tauri::Webview) -> Result<bool, String> {
-    from_the_avatar(webview.label())?;
+    if !easy::may_ask(webview.label()) {
+        return Err("only Fritz's page and the study scene ask that".to_owned());
+    }
     Ok(quiet::on())
 }
 
@@ -1958,11 +1960,14 @@ pub fn tell_away(app: &AppHandle, away: bool) {
     }
 }
 
-/// Whether he is to be quiet, to his page alone: his reminders wait, and he
-/// keeps still (plan 22, R16). Not why: the tray's tooltip says that.
+/// Whether he is to be quiet, to his page, where his reminders wait and he
+/// keeps still (plan 22, R16), and to the study scenes, where nothing passes
+/// by the window (plan 28, F6). Not why: the tray's tooltip says that.
 pub fn tell_quiet(app: &AppHandle, quiet: bool) {
-    if let Err(e) = app.emit_to(OVERLAY_LABEL, QUIET_EVENT, quiet) {
-        tracing::warn!(error = %e, "couldn't tell his page whether he is to be quiet");
+    for label in std::iter::once(OVERLAY_LABEL.to_owned()).chain(wallpaper::labels()) {
+        if let Err(e) = app.emit_to(label.as_str(), QUIET_EVENT, quiet) {
+            tracing::warn!(error = %e, "couldn't tell a page whether he is to be quiet");
+        }
     }
 }
 
@@ -4725,7 +4730,6 @@ mod tests {
             ("avatar_announce", "from_the_avatar"),
             ("avatar_tipped", "from_the_avatar"),
             ("avatar_away", "from_the_avatar"),
-            ("avatar_quiet", "from_the_avatar"),
             ("sharing_refused", "from_the_control"),
             ("settings_kept", "from_the_control"),
             ("first_day", "from_the_control"),
@@ -5022,7 +5026,10 @@ mod tests {
         assert!(asked.find("from_the_prompt(webview.label())?;").unwrap() < asked.find("crate::tell_never_mind(&app);").unwrap());
         assert!(body("pub fn tell_never_mind(").contains("app.emit_to(OVERLAY_LABEL, NEVER_MIND_EVENT, ())"));
         assert!(body("pub fn tell_away(").contains("app.emit_to(OVERLAY_LABEL, AWAY_EVENT, away)"), "to his window alone");
-        assert!(body("pub fn tell_quiet(").contains("app.emit_to(OVERLAY_LABEL, QUIET_EVENT, quiet)"), "and his quiet");
+        let quiet = body("pub fn tell_quiet(");
+        assert!(quiet.contains("for label in std::iter::once(OVERLAY_LABEL.to_owned()).chain(wallpaper::labels()) {"), "and his quiet, to the study's as well");
+        assert!(quiet.contains("app.emit_to(label.as_str(), QUIET_EVENT, quiet)"));
+        assert!(body("async fn avatar_quiet(").trim_start().contains("if !easy::may_ask(webview.label()) {\n        return Err("));
         let code = &all[..all.find("#[cfg(test)]\nmod tests").unwrap()];
         assert_eq!(code.matches("tell_never_mind(").count(), 2, "its definition and the command's call (the tray's is in tray.rs)");
     }

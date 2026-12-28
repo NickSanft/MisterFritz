@@ -15,7 +15,8 @@
 //! chooses. What Windows asks for counts once two looks have found it, so
 //! that a window passing through fullscreen, or out of it, does nothing; and
 //! while the PC is locked it stays as it was, the lock screen being a
-//! fullscreen window too, and the owner then away rather than busy. His page is told only whether he is quiet (`avatar:quiet`).
+//! fullscreen window too, and the owner then away rather than busy. His page and the
+//! study scene's are told only whether he is quiet (`avatar:quiet`).
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -169,7 +170,7 @@ pub fn ticks() -> (bool, bool) {
     ticked(settings::peek(|s| asked(&s.quiet, now_ms())))
 }
 
-/// Whether he is quiet, for his page as it starts (`avatar_quiet`).
+/// Whether he is quiet, for a page as it starts (`avatar_quiet`).
 pub fn on() -> bool {
     hold(&WHY).is_some()
 }

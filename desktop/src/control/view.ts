@@ -306,8 +306,10 @@ export const CHANGES = {
   "tour.spoken": "whether he speaks his lines",
   "updates.look": "whether he looks for a newer version",
   "updates.onQuit": "whether a newer version goes in as you quit",
+  "wallpaper.moments": "the rare moments outside his window",
   "wallpaper.on": "whether his study is behind your icons",
   "wallpaper.scene": "which scene is behind your icons",
+  "wallpaper.visitor": "whether the visitor comes",
 } as const;
 export type Change = keyof typeof CHANGES;
 

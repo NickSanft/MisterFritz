@@ -331,6 +331,10 @@ soft, because a long answer mustn't pull your eye for minutes. Do this last in
 the scene, and only if the still room feels empty. *Touches:* plan 24's "not
 taken" no. 9.
 
+> **Not built** (looked at with H11, 2026-12-28). With its flames, its dust, the
+> clock, the cards and now F6 the room isn't empty, and he shows what he is doing
+> himself, right beside it. Easy to add later should it feel so on the real desk.
+
 **F6 ◐ The house almanac: rare moments** (M). One table of moments, shared by
 the desk and Discord, with one switch: *All*, *Still only*, *None*.
 
@@ -354,6 +358,17 @@ the desk and Discord, with one switch: *All*, *Still only*, *None*.
 
 *Cost:* seconds of motion on a few days a year, on small patches, and no
 requests. *Still:* the tree changes and nothing moves.
+
+> **Built 2026-12-28**, on the desk
+> ([`moments.ts`](../desktop/src/wallpaper/study/moments.ts)); Discord's share is
+> F25's status. Where it differs from the text: the nights are worked out from
+> the sun's place and not kept in a table, so no year is missing. The first
+> snow is a fox that crosses the hill, once a winter. The visitor comes on the
+> night of the new moon, about a dozen a year, less those next to a shooting
+> star or another moment, and has its own switch, on. One comes some seconds
+> after the scene is uncovered, on the main screen, as that is when it is
+> looked at. *None* leaves the elm bare all year, as it was. A legendary's gold
+> mark is left out, as advised above.
 
 **F7 ◐ The accent reaches the scene** (S; this is S2). Under Abyssal or Ember
 the threads, glows and card edges stay violet today. Do this before the mood
@@ -1132,7 +1147,7 @@ and can be swapped freely, as long as H2 comes before anything drawn on Discord.
 9. **H9 The 22 old cards** (F39, F35): five cards, your eye, then the rest.
 10. **H10 The board and the table** (F34, F36), and covers (F37).
 11. **H11 The almanac and the rest** (F6, F5, F14), and perhaps the orrery as a
-    second scene.
+    second scene. *Built but for F5; the orrery stays a mockup.*
 
 Never needed, however pleasant: F5, F21, F37, F40, and the last two games of
 F36. F40 stands alone and fits in anywhere.

@@ -102,7 +102,7 @@ async function cost(seconds: number): Promise<{ frames: number; megapixels: numb
   return { frames: frames.length / seconds, megapixels: frames.reduce((n, f) => n + f.pixels, 0) / 1e6 / seconds, ids };
 }
 
-const settings = (motion: number, scene?: string, theme: object = {}, cards: object = {}) => ({ cards: { ...wire.cardsDefaults, ...cards }, theme: { ...wire.themeDefaults, theme: "dark", motion, ...theme }, ...(scene && { wallpaper: { on: true, scene, offer: false } }) });
+const settings = (motion: number, scene?: string, theme: object = {}, cards: object = {}, rare: object = {}) => ({ cards: { ...wire.cardsDefaults, ...cards }, theme: { ...wire.themeDefaults, theme: "dark", motion, ...theme }, ...(scene && { wallpaper: { on: true, scene, offer: false, moments: "all", visitor: true, ...rare } }) });
 
 /** The page, started, with his widgets fresh and him on it unless `him` is
  * null. */
@@ -830,12 +830,107 @@ describe("his study", () => {
     await over(12_000);
     expect(state()).toMatchObject({ scene: "quiet", room: null });
     expect(showing()).toEqual(["backdrop", "circle", "spark"]);
-    expect([...document.querySelectorAll<HTMLCanvasElement>("#study canvas")].map((c) => c.width)).toEqual(Array(9).fill(0));
+    expect([...document.querySelectorAll<HTMLCanvasElement>("#study canvas")].map((c) => c.width)).toEqual(Array(12).fill(0));
     expect([...(await cost(60)).ids.keys()].sort()).toEqual(["backdrop", "circle", "spark"]);
     say("settings:changed", settings(1, "study"));
     await over(3000);
     expect(showing()).toEqual(["backdrop", ...LIFE, "study-shadow"].sort());
     expect([...(await cost(60)).ids.keys()].some((id) => /circle|spark/.test(id))).toBe(false);
+  });
+
+  /** Plan 28, F6: a new moon's evening, on the main screen (study/moments.ts). */
+  describe("on a night something may pass", () => {
+    const VISITOR = "study-visitor";
+    const passes = async (minutes: number): Promise<{ at: number; ids: string[] }[]> => (await over(minutes * 60_000)).filter((f) => f.ids.includes(VISITOR));
+    const store = new Map<string, string>();
+    beforeEach(() => {
+      vi.setSystemTime(new Date("2026-10-10T23:30:00Z"));
+      store.clear();
+      vi.stubGlobal("localStorage", { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) });
+      answers.set("wallpaper_screen", wire.wallpaperScreenSample);
+      answers.set("avatar_quiet", false);
+      const here = weather(3) as { payload: object };
+      answers.set("widgets_now", [{ ...here, payload: { ...here.payload, latitude: 36, longitude: 0 } }]);
+    });
+
+    it("has it pass once, for its fifteen seconds, and leaves nothing of it", async () => {
+      await open(1, HIM, "study");
+      expect(await passes(0.18)).toEqual([]);
+      const seen = await passes(1);
+      const [from, to] = [seen[0]!.at, seen.at(-1)!.at];
+      expect((to - from) / 1000).toBeGreaterThan(14.5);
+      expect((to - from) / 1000).toBeLessThan(15.1);
+      expect(seen.length).toBeGreaterThan(230);
+      expect(seen.length).toBeLessThan(310);
+      expect([canvasOf(VISITOR).width, canvasOf(VISITOR).style.visibility]).toEqual([0, "hidden"]);
+      expect(await passes(180)).toEqual([]);
+      // Nor for a page opened anew, that evening or the next two.
+      expect(store.size).toBe(1);
+    });
+
+    it("has none once one has passed, on a desk started again", async () => {
+      store.set("fritz.moments", JSON.stringify({ day: Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 864e5) - 1, winter: null }));
+      await open(1, HIM, "study");
+      expect(await passes(30)).toEqual([]);
+    });
+
+    it.each([
+      ["with the still ones only", () => answers.set("get_settings", settings(1, "study", {}, {}, { moments: "still" }))],
+      ["with none", () => answers.set("get_settings", settings(1, "study", {}, {}, { moments: "none" }))],
+      ["without the visitor", () => answers.set("get_settings", settings(1, "study", {}, {}, { visitor: false }))],
+      ["while he is quiet", () => answers.set("avatar_quiet", true)],
+      ["on battery", () => answers.set("power_easy", true)],
+      ["on another screen", () => answers.set("wallpaper_screen", { ...wire.wallpaperScreenSample, primary: false })],
+      ["under a cover", () => answers.set("wallpaper_covered", true)],
+    ] as const)("has nothing pass %s", async (_how, set) => {
+      answers.set("get_settings", settings(1, "study"));
+      set();
+      answers.set("wallpaper_fritz", HIM);
+      await import("./main");
+      expect(await passes(20)).toEqual([]);
+      expect(store.size).toBe(0);
+    });
+
+    it.each([
+      ["he is to be quiet", () => say("avatar:quiet", true), () => say("avatar:quiet", false)],
+      ["the scene goes easy", () => say("power:easy", true), () => say("power:easy", false)],
+      ["it is covered", () => say("wallpaper:covered", true), () => say("wallpaper:covered", false)],
+      ["the owner wants none", () => say("settings:changed", settings(1, "study", {}, {}, { moments: "none" })), () => say("settings:changed", settings(1, "study"))],
+    ] as const)("breaks off at once when %s, and doesn't begin again", async (_when, stop, go) => {
+      await open(1, HIM, "study");
+      let began = false;
+      for (let i = 0; i < 120 && !began; i++) began = (await over(500)).some((f) => f.ids.includes(VISITOR));
+      expect(began).toBe(true);
+      await over(4000);
+      expect(canvasOf(VISITOR).width).toBeGreaterThan(0);
+      stop();
+      await over(700);
+      expect([canvasOf(VISITOR).width, canvasOf(VISITOR).style.visibility]).toEqual([0, "hidden"]);
+      go();
+      expect(await passes(20)).toEqual([]);
+    });
+
+    it.each([1, 3, 6, 9])("comes soon after the scene is uncovered, when it may be looked at, were that %d minutes later", async (later) => {
+      vi.setSystemTime(new Date("2026-10-10T18:20:00Z"));
+      await open(1, HIM, "study");
+      await over(60_000);
+      say("wallpaper:covered", true);
+      // Meanwhile it has grown dark.
+      await over((70 + later) * 60_000);
+      say("wallpaper:covered", false);
+      expect((await passes(1.1)).length).toBeGreaterThan(200);
+    });
+  });
+
+  it("has the tree outside by the season, unless the owner wants none of it", async () => {
+    await open(1, HIM, "study");
+    const season = (): unknown => (state().room!.hour as unknown as { season: unknown }).season;
+    expect(season()).toBe("winter");
+    for (const [moments, is] of [["none", null], ["still", "winter"], ["all", "winter"]] as const) {
+      say("settings:changed", settings(1, "study", {}, {}, { moments }));
+      await over(1000);
+      expect(season(), moments).toBe(is);
+    }
   });
 
   it("flares the summoning ring in it as well", async () => {

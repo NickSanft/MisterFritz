@@ -6,6 +6,7 @@
  */
 import { EYE_Y } from "./camera";
 import type { Hour, Moon } from "./hour";
+import type { Season } from "./moments";
 import { TAU, clamp, css, disc, mix, numbers, shape, smooth, type Pen, type Rgb } from "./pen";
 import { PANE, WINDOW } from "./tracery";
 
@@ -159,6 +160,20 @@ function drawMoon(pen: Pen, moon: Moon, r: number, h: Hour): void {
   pen.restore();
 }
 
+/** The top of a fold of land. */
+const fold = (y: number, high: number, long: number, along: number) => (x: number): number => y - high * (Math.sin(x * long + along) + 0.45 * Math.sin(x * long * 2.3 + along * 2));
+const folds = [fold(646, 9, 0.011, 1.2), fold(684, 12, 0.0085, 3.6), fold(758, 16, 0.0062, 0.4)] as const;
+/** The nearest one's. */
+export const hill = folds[2];
+
+/** The elm's leaves by the season: how many of its twigs have any, how large
+ * they are, and their colours by day. In winter it has none. */
+const LEAVES: Record<Exclude<Season, "winter">, { share: number; size: number; colours: readonly Rgb[] }> = {
+  spring: { share: 0.5, size: 3.1, colours: [[176, 190, 140], [206, 206, 168], [226, 196, 214]] },
+  summer: { share: 1, size: 7, colours: [[70, 88, 74], [88, 108, 84], [58, 74, 68]] },
+  autumn: { share: 0.6, size: 4.2, colours: [[176, 98, 48], [204, 136, 62], [140, 64, 48]] },
+};
+
 /** Three folds of land, each nearer and darker than the last, or paler under
  * snow; with fog, each less of itself. */
 function land(pen: Pen, h: Hour, next: () => number): void {
@@ -168,8 +183,6 @@ function land(pen: Pen, h: Hour, next: () => number): void {
   const fog = h.weather === "fog" ? 0.75 : h.over ? 0.2 : 0;
   const near = snowy ? mix([70, 62, 104], [188, 182, 210], day) : mix([15, 12, 28], [64, 56, 74], day);
   const far = (k: number): Rgb => mix(mix(horizon, near, k), horizon, fog * (1 - k * 0.5));
-  const fold = (y: number, high: number, long: number, along: number) => (x: number): number => y - high * (Math.sin(x * long + along) + 0.45 * Math.sin(x * long * 2.3 + along * 2));
-  const folds = [fold(646, 9, 0.011, 1.2), fold(684, 12, 0.0085, 3.6), fold(758, 16, 0.0062, 0.4)] as const;
   const end = PANE.x + PANE.width;
   const fill = (top: (x: number) => number, colour: Rgb): void => {
     pen.beginPath();
@@ -225,8 +238,36 @@ function land(pen: Pen, h: Hour, next: () => number): void {
   const trees = elms();
   branches(pen, trees.far, css(mix(bark, horizon, 0.3)));
   branches(pen, trees.near, css(bark));
+  if (h.season && h.season !== "winter") {
+    // As dark as the hour has the tree, and as far off in a fog.
+    const seen = (c: Rgb): Rgb => mix(mix(mix(near, c, 0.16), c, day), horizon, fog * 0.6);
+    leaves(pen, trees.far, h.season, (c) => mix(seen(c), horizon, 0.3), 0.6);
+    leaves(pen, trees.near, h.season, seen, 1);
+  }
   // Snow lies along what is thick and level enough.
   if (snowy) branches(pen, trees.near.filter((b) => b[0] > 1.2 && Math.abs(b[5] - b[1]) > Math.abs(b[6] - b[2]) * 0.5), css(mix([150, 140, 190], [250, 248, 255], day), 0.85), -1.6, 0.5);
+}
+
+/** On the thinnest of its twigs. */
+function leaves(pen: Pen, all: readonly Branch[], season: Exclude<Season, "winter">, seen: (c: Rgb) => Rgb, scale: number): void {
+  const { share, size, colours } = LEAVES[season];
+  const next = numbers(233);
+  const clumps = colours.map(() => new Path2D());
+  for (const [w, , , x1, y1, x2, y2] of all) {
+    const [has, which, wide, turn] = [next(), next(), next(), next()];
+    if (w > 1.7 || has > share) continue;
+    const p = clumps[Math.floor(which * clumps.length)]!;
+    for (const [x, y, k] of [[x2, y2, 1], [x1, y1, 0.7]] as const) {
+      const r = size * scale * k * (0.6 + 0.8 * wide);
+      const a = turn * TAU;
+      p.moveTo(x + r * Math.cos(a), y + r * Math.sin(a));
+      p.ellipse(x, y, r, r * 0.62, a, 0, TAU);
+    }
+  }
+  clumps.forEach((p, i) => {
+    pen.fillStyle = css(seen(colours[i]!), season === "summer" ? 0.92 : 0.86);
+    pen.fill(p);
+  });
 }
 
 function village(pen: Pen, ground: (x: number) => number, colour: string, dusk: number): void {

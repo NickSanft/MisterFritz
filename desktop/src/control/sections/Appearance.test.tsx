@@ -2,18 +2,18 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
-import { THEMES, parseTheme, wornTheme, type Scene, type Theme } from "../../shared/settings";
+import { THEMES, parseTheme, wornTheme, type Moments, type Scene, type Theme } from "../../shared/settings";
 import { wearTheme } from "../wear";
 import { HOLD_MAX_MS, HOLD_MS, LONGER } from "../../shared/motion";
 import * as looks from "../looks";
-import { Appearance, ZOOM_WAIT_MS, motionLine, sceneLine, themeLine, wordsLine } from "./Appearance";
+import { Appearance, ZOOM_WAIT_MS, momentsLine, motionLine, sceneLine, themeLine, wordsLine } from "./Appearance";
 
 const DEFAULTS: Theme = parseTheme(fixture.themeDefaults)!;
 const theme = (more: Partial<Theme> = {}): Theme => ({ ...DEFAULTS, ...more });
 
-function mount(t: Theme | null, lessMotion = false, wallpaper: boolean | null = t ? true : null, windowsLight = false, scene: Scene = "study") {
+function mount(t: Theme | null, lessMotion = false, wallpaper: boolean | null = t ? true : null, windowsLight = false, scene: Scene = "study", moments: Moments = "all") {
   const set = vi.fn();
-  const view = render(() => <Appearance theme={t} wallpaper={wallpaper} scene={wallpaper === null ? null : scene} lessMotion={lessMotion} windowsLight={windowsLight} set={set} />);
+  const view = render(() => <Appearance theme={t} wallpaper={wallpaper} scene={wallpaper === null ? null : scene} moments={wallpaper === null ? null : moments} visitor lessMotion={lessMotion} windowsLight={windowsLight} set={set} />);
   return { view, set };
 }
 
@@ -97,6 +97,30 @@ describe("Settings › Appearance", () => {
     expect(w).toBeDisabled();
     fireEvent.click(w);
     expect(waiting.set).not.toHaveBeenCalled();
+  });
+
+  it("has the study's rare moments, with the visitor's own switch, while the study is the scene", () => {
+    const asked = (view: ReturnType<typeof render>) => [view.queryByRole("radiogroup", { name: "Rare moments" }), view.queryByRole("switch", { name: "The visitor" })].map((e) => e !== null);
+    for (const [moments, label, press] of [["all", "All", "Still only"], ["still", "Still only", "None"], ["none", "None", "All"]] as const) {
+      const { view, set } = mount(DEFAULTS, false, true, false, "study", moments);
+      expect(picked(view, "Rare moments")).toBe(label);
+      expect(view.getByRole("radiogroup", { name: "Rare moments" }).closest(".row")).toHaveTextContent(momentsLine(moments));
+      expect(asked(view), moments).toEqual([true, moments === "all"]);
+      fireEvent.click(view.getByRole("radio", { name: press }));
+      expect(set.mock.calls).toEqual([["wallpaper.moments", press === "Still only" ? "still" : press.toLowerCase()]]);
+      view.unmount();
+    }
+    const { view, set } = mount(DEFAULTS);
+    const visitor = view.getByRole("switch", { name: "The visitor" });
+    expect(visitor.closest(".row")).toHaveTextContent("on a night with no moon, about once a month");
+    fireEvent.click(visitor);
+    expect(set.mock.calls).toEqual([["wallpaper.visitor", false]]);
+    view.unmount();
+    // They are outside the study's window, and nowhere else.
+    for (const off of [mount(DEFAULTS, false, true, false, "quiet"), mount(DEFAULTS, false, false), mount(null)]) {
+      expect(asked(off.view)).toEqual([false, false]);
+      off.view.unmount();
+    }
   });
 
   it("shows and sets which of the two scenes it is, and says what that one is", () => {
@@ -227,7 +251,7 @@ describe("Settings › Appearance", () => {
   it("shows what the settings say, not what was clicked", () => {
     const set = vi.fn();
     const [t, setT] = createSignal<Theme>(DEFAULTS);
-    const view = render(() => <Appearance theme={t()} wallpaper={true} scene="study" lessMotion={false} windowsLight={false} set={set} />);
+    const view = render(() => <Appearance theme={t()} wallpaper={true} scene="study" moments="all" visitor={false} lessMotion={false} windowsLight={false} set={set} />);
     fireEvent.click(view.getByRole("radio", { name: "Midnight" }));
     expect(set).toHaveBeenCalledWith("theme.mood", "midnight");
     expect(picked(view, "Colour mood")).toBe("Ink + candle");

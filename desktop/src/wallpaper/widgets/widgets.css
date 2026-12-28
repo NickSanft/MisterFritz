@@ -562,9 +562,13 @@
 }
 
 .widget.large[data-widget="omen"] {
+  font-size: var(--t-sm);
+}
+
+/* Room for its picture, while it has one. */
+.widget.large[data-widget="omen"]:has(.omen-picture) {
   min-height: 128px;
   padding: 14px 16px 12px 90px;
-  font-size: var(--t-sm);
 }
 
 .omen-picture {

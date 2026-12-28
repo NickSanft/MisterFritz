@@ -141,7 +141,12 @@ export function throughLights(pen: Pen): void {
   above.rect(x + EDGE, 400, width - 2 * EDGE, sill - EDGE - 400);
   pen.clip(above);
   const panes = new Path2D();
-  for (let i = 0; i < 4; i++) panes.rect(x + (i * width) / 4 + 6, 400, width / 4 - 12, 500);
+  // Up to the stone between them, which is widest in the middle.
+  const [thin, thick] = [LIGHT / 2, PAIR / 2];
+  for (let i = 0; i < 4; i++) {
+    const [left, right] = [i === 2 ? thick : thin, i === 1 ? thick : thin];
+    panes.rect(x + (i * width) / 4 + left, 400, width / 4 - left - right, 500);
+  }
   pen.clip(panes);
   pen.clip(tracery().open);
 }

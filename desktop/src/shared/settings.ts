@@ -165,6 +165,20 @@ export function cardsOf(settings: unknown): Cards {
 export type Scene = "study" | "quiet";
 export const SCENES: readonly Scene[] = ["study", "quiet"];
 
+/** Which of the study's rare moments there are, `settings.wallpaper.moments`
+ * (plan 28, F6): all of them; the tree outside with the seasons and nothing
+ * that passes; or neither. The shell's `MOMENTS`. */
+export type Moments = "all" | "still" | "none";
+export const MOMENTS: readonly Moments[] = ["all", "still", "none"];
+
+/** Those in a settings payload, and whether the visitor may come; none while
+ * it can't be told. */
+export function momentsOf(settings: unknown): { moments: Moments; visitor: boolean } {
+  const wallpaper = obj(obj(settings)?.wallpaper);
+  const moments = MOMENTS.includes(wallpaper?.moments as Moments) ? (wallpaper!.moments as Moments) : "none";
+  return { moments, visitor: moments === "all" && wallpaper?.visitor === true };
+}
+
 /** The scene in a settings payload; the plainer one while it can't be told. */
 export function sceneOf(settings: unknown): Scene {
   const wallpaper = typeof settings === "object" && settings !== null ? (settings as Record<string, unknown>).wallpaper : null;

@@ -658,7 +658,7 @@ describe("the control window's wire", () => {
     firstRun: { at: "discord", later: true },
     diagnostics: { foregroundLog: false },
     updates: { look: true, onQuit: true },
-    wallpaper: { on: true, scene: "study", offer: false },
+    wallpaper: { on: true, scene: "study", offer: false, moments: "all", visitor: true },
     quiet: { asked: true, until: 1_700_000_000_000, withWindows: true },
     tour: { spoken: true, offered: false },
     widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25, vertical: false } },
@@ -676,7 +676,7 @@ describe("the control window's wire", () => {
       diagnostics: { foregroundLog: false },
       updates: { look: true, onQuit: true },
       theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly", textSize: "100" },
-      wallpaper: { on: true, scene: "study", offer: false },
+      wallpaper: { on: true, scene: "study", offer: false, moments: "all", visitor: true },
       quiet: { withWindows: true },
       tour: { spoken: true, offered: false },
       widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25 } },
@@ -710,15 +710,15 @@ describe("the control window's wire", () => {
     expect(parseSettings({ ...settings, avatar: { ...settings.avatar, vrmPath: 3 } })).toBeNull();
     expect(parseSettings({ ...settings, hotkeys: { ...settings.hotkeys, park: null } })).toBeNull();
     expect(parseSettings({ ...settings, diagnostics: {} })).toBeNull();
-    expect(parseSettings({ ...settings, wallpaper: { on: false, scene: "quiet", offer: true } })?.wallpaper).toEqual({ on: false, scene: "quiet", offer: true });
-    for (const wallpaper of [{}, { on: true }, { on: true, scene: "attic", offer: false }, { on: true, scene: "study" }, { on: true, scene: "study", offer: 1 }]) {
-      expect(parseSettings({ ...settings, wallpaper }), JSON.stringify(wallpaper)).toBeNull();
+    const other = { on: false, scene: "quiet", offer: true, moments: "still", visitor: false };
+    expect(parseSettings({ ...settings, wallpaper: other })?.wallpaper).toEqual(other);
+    for (const [name, bads] of Object.entries({ on: ["yes"], scene: ["attic"], offer: [1], moments: ["some", true], visitor: ["no"] })) {
+      for (const bad of [undefined, ...bads]) expect(parseSettings({ ...settings, wallpaper: { ...other, [name]: bad } }), `${name}: ${bad}`).toBeNull();
     }
     expect(parseSettings({ ...settings, quiet: { withWindows: false } })?.quiet).toEqual({ withWindows: false });
     for (const quiet of [undefined, {}, { withWindows: "yes" }]) expect(parseSettings({ ...settings, quiet })).toBeNull();
     expect(parseSettings({ ...settings, updates: { look: false, onQuit: false } })?.updates).toEqual({ look: false, onQuit: false });
     for (const updates of [undefined, {}, { look: true }, { onQuit: true }, { look: "yes", onQuit: true }, { look: true, onQuit: 1 }]) expect(parseSettings({ ...settings, updates })).toBeNull();
-    expect(parseSettings({ ...settings, wallpaper: { on: "yes", scene: "study", offer: false } })).toBeNull();
     const { wallpaper: _w, ...noWallpaper } = settings;
     expect(parseSettings(noWallpaper)).toBeNull();
     // The widgets' places: as the scene reads them, a bad one left out.
