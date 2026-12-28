@@ -13,7 +13,7 @@ import { connectionLines } from "../shared/link";
 import { standing } from "./view";
 
 /** What his name bar's button does. */
-export type Fitting = "ask" | "show" | "try" | "start" | "code" | "why";
+export type Fitting = "ask" | "show" | "try" | "start" | "code" | "why" | "models";
 
 export const FITTING: Record<Fitting, string> = {
   ask: "Ask him…",
@@ -22,6 +22,7 @@ export const FITTING: Record<Fitting, string> = {
   start: "Start it now",
   code: "Enter it",
   why: "See why",
+  models: "See to it",
 };
 
 export interface Bearing {
@@ -32,7 +33,8 @@ export interface Bearing {
   fits: Fitting | null;
 }
 
-export function bearing(link: LinkStatus | null, avatar: AvatarStatus | null, tokenPresent: boolean | null, muted: boolean): Bearing {
+/** `mindless`: the brain Fritz runs is known to have no models to think with. */
+export function bearing(link: LinkStatus | null, avatar: AvatarStatus | null, tokenPresent: boolean | null, muted: boolean, mindless = false): Bearing {
   const { title, tone } = connectionLines(link, avatar, tokenPresent, "");
   const hidden = avatar !== null && standing(avatar).offerShow;
   const face = (ring: Stands["ring"]): Stands => ({ ring, hidden, muted });
@@ -48,6 +50,8 @@ export function bearing(link: LinkStatus | null, avatar: AvatarStatus | null, to
   // His window is closed, or he is hidden: that is no trouble, and one press
   // brings him back.
   if (tone === "ok") {
+    // Connected, as the tray says, but he can answer nothing.
+    if (mindless) return { face: face("whole"), line: avatar.error ?? "He has no models yet", loud: false, fits: "models" };
     const duty = link.local ? "On duty, on this PC" : "On duty";
     const line = avatar.error ?? (hidden ? "On duty, out of sight" : muted ? `${duty}, microphone off` : duty);
     return { face: face("whole"), line, loud: false, fits: show ?? "ask" };

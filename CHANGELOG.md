@@ -44,6 +44,7 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - **He reads a server's own emoji by its name.** What you wrote with one reached him as `<:name:123…>`, number and all. Now he has `:name:`.
 
 ### Fixed
+- **Reading a Word or Excel document tells nobody.** The library he reads them with sent a line to its makers each time it was loaded: its version, your system and whether you have an NVIDIA card. Nothing of the document was in it, but it was something leaving your PC that nobody had said. It is off now, with no way for a setting to turn it on.
 - **`/draw`: three Jokers are no longer "No failures, phew."** Where a deck ran out in the middle of a draw and the next was begun, three or four Jokers could come, and he counted none of them.
 - **Your deck of cards outlives a restart.** Everybody had a new one each time he was started, in the middle of a game too. It is kept in `fritz.db` now, for 40 days after you last drew from it. `/forget all` throws it away, and `/export` says how much of it is left, though not which card comes next.
 

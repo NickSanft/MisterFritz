@@ -362,7 +362,8 @@ moves.
 
 At the top is his name bar (`NameBar.tsx`, `bearing.ts`, plan 28's F18): his
 face, his name, how he stands and the one thing worth doing about it (*Ask him…*,
-*Show him*, *Try now*, *Start it now*, *Enter it*, *See why*). His face says it as
+*Show him*, *Try now*, *Start it now*, *Enter it*, *See why*, and *See to it*
+while the brain he runs has no models). His face says it as
 the tray's icon does: the ring whole and the tie lit while he has his brain,
 dotted while it is on its way, broken with an amber dot while it can't be reached,
 no tie while he is hidden, a stroke through it while the microphone is off.

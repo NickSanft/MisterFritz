@@ -112,7 +112,7 @@ describe("what he promises on the first run's last page", () => {
 
   it("is that his mind is on this PC, where it is known to be", () => {
     expect(thinksHere(true, mind, here)).toBe(true);
-    expect(promises(true).map((p) => p.title)).toEqual(
+    expect(promises(true, true).map((p) => p.title)).toEqual(
       ["His mind runs on this PC", "He never takes your keyboard", "He is quiet when you are busy"],
     );
   });
@@ -125,9 +125,16 @@ describe("what he promises on the first run's last page", () => {
     expect(thinksHere(true, { ...mind, mind: null, own: "somebody/theirs:120b" }, here), "with models of theirs").toBe(false);
     expect(thinksHere(true, { ...mind, eyes: "qwen3-vl:235b-cloud" }, here), "with eyes on Ollama's own servers").toBe(false);
     expect(thinksHere(true, { ...mind, eyes: "llava:latest" }, here)).toBe(true);
-    const [first, ...rest] = promises(false);
+    const [first, ...rest] = promises(false, true);
     expect(`${first.title} ${first.text}`).not.toMatch(/this PC/);
-    expect(rest).toEqual(promises(true).slice(1));
+    expect(rest).toEqual(promises(true, true).slice(1));
+  });
+
+  it("aren't, by himself, quiet when the owner is busy once that is turned off", () => {
+    const [mindful, keys, quiet] = promises(true, false);
+    expect([mindful, keys]).toEqual(promises(true, true).slice(0, 2));
+    expect(quiet.title).toBe("He is quiet when you say so");
+    expect(quiet.text).toMatch(/turned off, in Settings › Fritz\.$/);
   });
 });
 

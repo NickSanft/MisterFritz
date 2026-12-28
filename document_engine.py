@@ -58,6 +58,10 @@ from observability import init_logging, METRICS
 # unstructured to tell a file's kind with `filetype`.
 if sys.platform == "win32":
     sys.modules.setdefault("magic", None)
+# Loaded, unstructured tells its makers its version, this PC's system and
+# whether it has an NVIDIA card (`scarf_analytics`), again in each reader:
+# nothing of his leaves this PC that Settings doesn't list (leaves.json).
+os.environ["SCARF_NO_ANALYTICS"] = "true"
 
 # Define supported file extensions
 SUPPORTED_EXTENSIONS = ('.docx', '.pdf', '.xlsx', '.csv', '.txt', '.md')

@@ -14,7 +14,7 @@
       "id": "search",
       "title": "Web searches",
       "short": "web searches",
-      "text": "The words of a search, which he chooses, go to Wikipedia and Grokipedia, and to one or more of Brave, DuckDuckGo, Google, Mojeek, Yahoo and Yandex, picked at random.",
+      "text": "The words of a search, which he picks from what you asked and what he has read for it, go to Wikipedia and Grokipedia, and to one or more of Brave, DuckDuckGo, Google, Mojeek, Yahoo and Yandex, picked at random.",
       "tools": ["search_web"],
       "hosts": [],
       "libraries": ["ddgs"]
@@ -23,7 +23,7 @@
       "id": "pages",
       "title": "Pages he reads",
       "short": "pages he reads",
-      "text": "A page he opens for an answer is asked for from the site it is on. In one answer he reads the web or your own mail, files and calendar, never both.",
+      "text": "A page he opens for an answer is asked for from the site it is on. In one answer he reads the web or what you have at Google, never both.",
       "tools": ["scrape_web"],
       "hosts": [],
       "libraries": ["httpcore", "httpx"]
@@ -74,7 +74,7 @@
       "text": "What you have him fetch comes from where it is kept: his models from Ollama, his voice from GitHub, his hearing from Hugging Face, and the parts they and Google need from PyPI.",
       "tools": [],
       "hosts": ["files.pythonhosted.org", "github.com", "huggingface.co"],
-      "libraries": ["ollama", "langchain_ollama"]
+      "libraries": ["ollama"]
     },
     {
       "id": "commands",
@@ -86,10 +86,19 @@
       "libraries": []
     },
     {
+      "id": "mind",
+      "title": "His models, if they are elsewhere",
+      "short": "his models if you have them elsewhere",
+      "text": "He thinks with Ollama on this PC. If his settings name an Ollama on another PC, or a model Ollama runs in its cloud, all he is asked goes there, with what he reads and remembers for it.",
+      "tools": [],
+      "hosts": [],
+      "libraries": ["langchain_ollama"]
+    },
+    {
       "id": "own",
       "title": "A brain you run yourself",
       "short": "what a brain of your own is set to",
-      "text": "What you ask him goes to wherever that brain runs. Its settings can add Telegram, and models on another PC or in Ollama's cloud. Painting, a second voice, reading scans and Google each fetch what they need the first time, from those who made it.",
+      "text": "What you ask him goes to wherever that brain runs. Its settings can add Telegram. Painting, a second voice, reading scans, Word and Excel files, and Google each fetch what they need the first time, from those who made it.",
       "tools": [],
       "hosts": [],
       "libraries": ["TTS", "diffusers", "easyocr", "faster_whisper", "telegram", "unstructured"]

@@ -112,6 +112,7 @@ describe("the window changing its colours", () => {
     expect(change).toHaveBeenCalledTimes(1);
     pickedFrom(button);
     spread(() => {});
+    begun[0]!.change();
     spread(change);
     expect(change, "one pick is one change").toHaveBeenCalledTimes(2);
     pickedFrom(button);
@@ -119,6 +120,44 @@ describe("the window changing its colours", () => {
     spread(change);
     expect(change).toHaveBeenCalledTimes(3);
     expect(begun).toHaveLength(1);
+  });
+
+  it("waits for a change told twice, the second before the old colours are taken, and puts on the newest", () => {
+    let worn = "", chosen = "ember";
+    const change = vi.fn(() => void (worn = chosen));
+    pickedFrom(button);
+    spread(change);
+    chosen = "abyssal";
+    spread(change);
+    expect(worn, "or the new would be taken for the old").toBe("");
+    begun[0]!.change();
+    expect([worn, begun.length]).toEqual(["abyssal", 1]);
+    // They are taken: what comes now comes at once.
+    chosen = "brand";
+    spread(change);
+    expect(worn).toBe("brand");
+  });
+
+  it("doesn't wait for ever where the page draws nothing", () => {
+    const change = vi.fn();
+    pickedFrom(button);
+    spread(change);
+    vi.advanceTimersByTime(SOON_MS + 1);
+    spread(change);
+    expect(change).toHaveBeenCalledOnce();
+  });
+
+  it("lets another pick begin while one waits, whose end leaves the newer waiting", () => {
+    const change = vi.fn();
+    pickedFrom(button);
+    spread(change);
+    pickedFrom(button);
+    spread(change);
+    expect(begun).toHaveLength(2);
+    begun[0]!.change();
+    expect(change).toHaveBeenCalledTimes(1);
+    spread(change);
+    expect(change, "still waiting for the second").toHaveBeenCalledTimes(1);
   });
 
   it("comes at once for a key, at Functional, and where the page can't", () => {

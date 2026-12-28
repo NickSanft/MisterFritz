@@ -919,7 +919,7 @@ input {
   border-radius: var(--r-md);
 }
 
-.pictured .seg-btn:hover:not(:disabled) {
+.pictured .seg-btn:hover:not(:disabled, .is-on) {
   box-shadow: inset 0 0 0 1px var(--control-edge);
 }
 
@@ -927,6 +927,15 @@ input {
 .pictured .seg-btn.is-on {
   background: var(--surface-3);
   box-shadow: inset 0 0 0 2px var(--accent-ink);
+}
+
+/* Its name is in the theme's words for what is chosen (fritz.css), so what
+   is under it is the theme's too. */
+@media (forced-colors: active) {
+  .pictured .seg-btn.is-on {
+    background: Highlight;
+    box-shadow: none;
+  }
 }
 
 .look-name {

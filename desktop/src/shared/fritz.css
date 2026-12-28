@@ -30,6 +30,11 @@
   outline-offset: 2px;
 }
 
+/* The hand, on every page that has them. */
+.btn {
+  cursor: pointer;
+}
+
 /* ---------- The accent, and what is on it (R20) ---------- */
 /* In his inks (src/shared/inks.css), for the lifted white and --indigo. No
    brighter under the pointer, which took white on the house accent to

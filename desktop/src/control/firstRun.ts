@@ -76,8 +76,9 @@ export interface Promised {
 }
 
 /** What he promises on the first run's last page (plan 28, F20): three
- * things, each as it is. That his mind is on this PC only where it is. */
-export const promises = (onThisPc: boolean): readonly Promised[] => [
+ * things, each as it is. That his mind is on this PC only where it is, and
+ * that he is quiet by himself only while that is on (`quiet`). */
+export const promises = (onThisPc: boolean, quiet: boolean): readonly Promised[] => [
   onThisPc
     ? {
         sigil: "thinking",
@@ -94,11 +95,17 @@ export const promises = (onThisPc: boolean): readonly Promised[] => [
     title: "He never takes your keyboard",
     text: "Whatever he does by himself, you go on typing where you were. Only what you open yourself takes your keys.",
   },
-  {
-    sigil: "quiet",
-    title: "He is quiet when you are busy",
-    text: "While a fullscreen app is in front, you're presenting or a focus session is on, his reminders wait and he has no habits.",
-  },
+  quiet
+    ? {
+        sigil: "quiet",
+        title: "He is quiet when you are busy",
+        text: "While a fullscreen app is in front, you're presenting or a focus session is on, his reminders wait and he has no habits.",
+      }
+    : {
+        sigil: "quiet",
+        title: "He is quiet when you say so",
+        text: "Choose Quiet from his menu or the tray. Being quiet by himself when you're busy is turned off, in Settings › Fritz.",
+      },
 ];
 
 export interface ReadyLine {

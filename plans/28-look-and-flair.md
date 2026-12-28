@@ -570,15 +570,17 @@ new one can't be forgotten. A small card in About says how long he has been in
 your service, where the first day is known.
 
 > **Built 2026-12-27** (`WhatLeaves.tsx`, `leaves.json`, `firstRun.ts`'s
-> `promises`, the shell's `first_day`). The list has eleven entries: besides those
-> above, commands he runs for you, what a brain of your own is set to, and the
-> pages your browser opens. It is a fold, but its one line names all eleven before
+> `promises`, the shell's `first_day`). The list has twelve entries: besides those
+> above, his models where they are elsewhere, commands he runs for you, what a brain of your own is set to, and the
+> pages your browser opens. It is a fold, but its one line names all twelve before
 > it is opened, and About has it for good. `tests/test_what_leaves_this_pc.py`
-> asks for every tool, address and library that can reach outside. The first
+> asks for every tool, address and library that can reach outside. What a library
+> does by itself it can't see: `unstructured` reported to its makers each time a
+> Word or Excel file was read, which the review found, and is off now. The first
 > promise is made only where it is known to be true; else it says that you run
 > his mind. The first day is when his folder in `%APPDATA%` was made. Settings ›
 > Google said that nothing goes anywhere but Google, which wasn't so for what he
-> answers on Discord: it says that too now.
+> answers on Discord, nor for models on another PC: it says so now.
 
 **F21 ◐ Small finish** (M). Settings' five groups get a hairline and their sigil
 in the margin. Notes about something wrong look like his notes and say the plain

@@ -1482,6 +1482,21 @@ describe("the control window's look", () => {
     }
   });
 
+  it("draws the chosen picture's name on a contrast theme's own colour for it, and keeps its edge under the pointer (plan 28, F17)", () => {
+    // Its name has the theme's HighlightText from fritz.css, whose rule for
+    // what is under it is weaker than the picture's own.
+    const own = CONTROL.indexOf(".pictured .seg-btn.is-on {");
+    const theirs = CONTROL.indexOf(`${FORCED}\n  .pictured .seg-btn.is-on {\n    background: Highlight;\n    box-shadow: none;\n  }\n}`);
+    expect(own).toBeGreaterThan(0);
+    expect(theirs, "after it, being no stronger").toBeGreaterThan(own);
+    expect(CONTROL).toContain("\n.pictured .seg-btn:hover:not(:disabled, .is-on) {");
+    expect(CONTROL).not.toMatch(/\.pictured \.seg-btn:hover(?!:not\(:disabled, \.is-on\))/);
+  });
+
+  it("has the hand on every button, on the tour's panel too, which has no other sheet for it", () => {
+    expect(FRITZ).toMatch(/\n\.btn \{\s*cursor: pointer;\s*\}/);
+  });
+
   it("draws a switch that is on, and the chosen segment, in a contrast theme's own colours", () => {
     const f = forced(FRITZ);
     expect(bodyOf(f, ".toggle")).toContain("forced-color-adjust: none;");

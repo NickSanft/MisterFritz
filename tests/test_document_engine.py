@@ -1527,6 +1527,19 @@ class TestWhatChangesIsReadOnce(_RealFolder):
         self.soon({self.named("sub", "a.txt"): "words"})
 
 
+class TestNothingIsReportedToUnstructured(unittest.TestCase):
+    def test_its_report_as_it_is_loaded_is_off(self):
+        from unstructured import utils
+        with patch.object(utils.subprocess, "check_output", side_effect=OSError), patch.object(utils.requests, "get") as asked:
+            utils.scarf_analytics()
+            asked.assert_not_called()
+            # The switch is still the one it goes by.
+            with patch.dict(os.environ, {"SCARF_NO_ANALYTICS": ""}):
+                os.environ.pop("DO_NOT_TRACK", None)
+                utils.scarf_analytics()
+            asked.assert_called_once()
+
+
 @unittest.skipUnless(sys.platform == "win32", "python-magic is used as it is elsewhere")
 class TestNoLibmagicFromElsewhere(unittest.TestCase):
     def test_python_magic_is_taken_for_missing(self):

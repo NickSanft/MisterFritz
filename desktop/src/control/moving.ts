@@ -36,13 +36,22 @@ export function spread(change: () => void, root: HTMLElement = document.document
   picked = null;
   const doc = root.ownerDocument;
   const still = root.getAttribute("data-motion") === "functional";
+  // The shell says a change twice, so it comes again before the page has taken
+  // its old colours: put on now, the new would be taken for them, and nothing
+  // be seen to spread. What waits puts on the newest.
+  if (!from && begun !== null && performance.now() - begun.at < SOON_MS) return;
   if (!from || performance.now() - from.at > SOON_MS || byKeys(root) || still || !doc.startViewTransition) return change();
   const far = Math.hypot(Math.max(from.x, window.innerWidth - from.x), Math.max(from.y, window.innerHeight - from.y));
   root.style.setProperty("--from-x", `${from.x}px`);
   root.style.setProperty("--from-y", `${from.y}px`);
   root.style.setProperty("--spread-to", `${Math.ceil(far)}px`);
   root.classList.add(SPREADING);
-  const mine = doc.startViewTransition(change);
+  const its = { at: performance.now() };
+  begun = its;
+  const mine = doc.startViewTransition(() => {
+    if (begun === its) begun = null;
+    change();
+  });
   latest = mine;
   const over = (): void => {
     if (latest !== mine) return;
@@ -55,6 +64,8 @@ export function spread(change: () => void, root: HTMLElement = document.document
   mine.ready.catch(() => {});
   mine.finished.then(over, over);
 }
+/** The one that has yet to take the old colours, and since when. */
+let begun: { at: number } | null = null;
 /** The one going on: an older one's end tidies nothing of a newer one's. */
 let latest: ViewTransition | null = null;
 

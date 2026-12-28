@@ -940,7 +940,7 @@ function Page(props: { failures: Failures }): JSX.Element {
       const s = await setParked(!on);
       if (s) setStatus(s);
     });
-  const his = createMemo(() => bearing(link(), status(), tokenPresent(), settings()?.audio.muted ?? false));
+  const his = createMemo(() => bearing(link(), status(), tokenPresent(), settings()?.audio.muted ?? false, setup.status() !== null && mindless()));
   // What his name bar couldn't do for how he stood then is old news as well.
   createEffect(on(createMemo(() => his().line), () => failures.clear("bar"), { defer: true }));
 
@@ -965,7 +965,8 @@ function Page(props: { failures: Failures }): JSX.Element {
               case "try": return void attempt("bar", "try his brain again", companionConnect);
               case "start": return void attempt("bar", "start his brain", restartBrain);
               case "code":
-              case "why": return going.go("brain");
+              case "why":
+              case "models": return going.go("brain");
             }
           }}
         />
@@ -1009,6 +1010,7 @@ function Page(props: { failures: Failures }): JSX.Element {
             modelInfo={model()}
             bound={bound()}
             clicks={settings()?.avatar.clicks ?? true}
+            quiet={settings()?.quiet.withWindows ?? true}
             tokenPresent={tokenPresent()}
             from={first() ? unfinished() : null}
             reached={reached}

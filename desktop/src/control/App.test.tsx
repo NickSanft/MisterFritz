@@ -216,6 +216,23 @@ describe("the control window", () => {
     await waitFor(() => expect(view.container.querySelector(".namebar .fmark-muted")).not.toBeNull());
   });
 
+  it("says on his name bar when the brain he runs has no models, and goes to where they are fetched", async () => {
+    answers.companion_status = () => ({ ...fixture.companionStatusSamples.online, local: true });
+    answers.brain_host_status = () => fixture.brainHostSamples.running;
+    let know!: (s: unknown) => void;
+    answers.setup_status = () => new Promise((r) => (know = r));
+    const shown = scrolls();
+    const view = render(() => <App />);
+    const line = () => view.container.querySelector(".namebar-line")?.textContent;
+    await waitFor(() => expect(asked("setup_status").length).toBeGreaterThan(0));
+    await waitFor(() => expect(line(), "nothing claimed before it is known").toBe("On duty, on this PC"));
+    know(fixture.setupSamples.fresh);
+    await waitFor(() => expect(line()).toBe("He has no models yet"));
+    fireEvent.click(view.getByRole("button", { name: "See to it" }));
+    expect(shown).toContain("brain");
+    expect(view.container.querySelector("#brain")).toHaveTextContent("His models");
+  });
+
   it("knows whether a key or the pointer was last used, for what may move (plan 28, F16)", () => {
     const keys = () => document.documentElement.hasAttribute("data-keys");
     const view = render(() => <App />);
@@ -850,9 +867,9 @@ describe("the control window", () => {
       // The tray's Appearance has Abyssal before this one's turn comes.
       emit("settings:changed", { ...SETTINGS, theme: { ...theme, accent: "abyssal" } });
       expect(begun).toHaveLength(1);
-      expect(root.dataset.accent).toBe("abyssal");
+      expect(root.dataset.accent, "nor before then by another word of it").toBeUndefined();
       begun[0]!();
-      expect(root.dataset.accent, "an older one doesn't undo it").toBe("abyssal");
+      expect(root.dataset.accent, "the newest").toBe("abyssal");
       // Light or dark is picked by words, and spreads as well.
       fireEvent.click(view.getByRole("radio", { name: "Light" }));
       await waitFor(() => expect(begun).toHaveLength(2));
@@ -861,6 +878,7 @@ describe("the control window", () => {
       fireEvent.click(view.getByRole("radio", { name: "Midnight" }));
       await waitFor(() => expect(root.dataset.mood).toBe("midnight"));
       expect(begun).toHaveLength(2);
+      begun[1]!();
     } finally {
       Reflect.deleteProperty(document, "startViewTransition");
       root.className = "";
@@ -1892,6 +1910,15 @@ describe("the first run in the control window", () => {
       fireEvent.click(view.getByRole("button", { name: "Continue" }));
       await waitFor(() => expect(heading(view)).toBe("Choose his look"));
       await waitFor(() => expect(kept.firstRun.at).toBe("look"));
+    });
+
+    it("promises to be quiet by himself only while that is on", async () => {
+      kept.firstRun.at = "ready";
+      kept.quiet = { ...kept.quiet, withWindows: false };
+      const view = render(() => <App />);
+      await waitFor(() => expect(view.container.querySelector(".promises")).toHaveTextContent("He is quiet when you say so"));
+      emit("settings:changed", { ...kept, quiet: { ...kept.quiet, withWindows: true } });
+      await waitFor(() => expect(view.container.querySelector(".promises")).toHaveTextContent("He is quiet when you are busy"));
     });
 
     /** Plan 22, R1. */

@@ -99,6 +99,8 @@ export interface WizardProps {
   bound: HotkeysBound | null;
   /** Clicks on him are his (Settings › Fritz). */
   clicks: boolean;
+  /** He is quiet by himself when the owner is busy (Settings › Fritz). */
+  quiet: boolean;
   tokenPresent: boolean | null;
   /** The step it was left at, to go on from there. */
   from?: string | null;
@@ -481,7 +483,7 @@ export function Wizard(props: WizardProps): JSX.Element {
                 </Index>
                 <h3>What he promises</h3>
                 <ul class="promises">
-                  <Index each={promises(thinksHere(here(), props.setup.status(), props.setup.ollama()))}>
+                  <Index each={promises(thinksHere(here(), props.setup.status(), props.setup.ollama()), props.quiet)}>
                     {(p) => (
                       <li>
                         <Sigil name={p().sigil} size={18} />

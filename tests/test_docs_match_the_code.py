@@ -66,7 +66,8 @@ def _settings_the_code_reads() -> dict:
                 first = node.args[0]
                 if isinstance(first, ast.Constant) and isinstance(first.value, str):
                     name = first.value
-            elif isinstance(node, ast.Subscript) and isinstance(node.slice, ast.Constant) \
+            # One he sets himself for what he uses is no setting of the owner's.
+            elif isinstance(node, ast.Subscript) and isinstance(node.ctx, ast.Load) and isinstance(node.slice, ast.Constant) \
                     and isinstance(node.slice.value, str) \
                     and "environ" in ast.unparse(node.value):
                 name = node.slice.value

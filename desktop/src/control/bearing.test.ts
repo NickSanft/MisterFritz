@@ -30,6 +30,15 @@ describe("how he stands, on his name bar", () => {
     });
   });
 
+  it("has nothing to be asked while he has no models, which is where the button goes", () => {
+    const none = bearing(link(), HERE, true, false, true);
+    expect(none).toEqual({ face: { ring: "whole", hidden: false, muted: false }, line: "He has no models yet", loud: false, fits: "models" });
+    expect(FITTING.models).toBe("See to it");
+    expect(bearing(link(), AWAY, true, false, true)).toMatchObject({ face: { hidden: true }, line: "He has no models yet", fits: "models" });
+    // Trouble with his brain comes first.
+    expect(bearing(link({ link: "offline", reason: "unreachable" }), HERE, true, false, true)).toMatchObject({ line: "Can't reach his brain", fits: "try" });
+  });
+
   it("says what the shell says of him, when that is wrong", () => {
     expect(bearing(link(), { ...HERE, error: "Fritz stopped responding." }, true, false)).toMatchObject({ line: "Fritz stopped responding.", fits: "ask" });
   });

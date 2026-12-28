@@ -45,6 +45,7 @@ function mount(more: Partial<WizardProps> = {}) {
     modelInfo: null,
     bound: { ...HOTKEY_DEFAULTS },
     clicks: true,
+    quiet: true,
     tokenPresent: true,
     keeps: true,
     later: vi.fn(async () => {}),
@@ -1013,6 +1014,8 @@ describe("the first run", () => {
     expect([...page.querySelectorAll(".promises strong")].map((p) => p.textContent)).toEqual(
       ["His mind is one you run", "He never takes your keyboard", "He is quiet when you are busy"],
     );
+    const replayed = mount({ from: "ready", quiet: false }).view;
+    expect(replayed.container.querySelector(".promises")).toHaveTextContent("He is quiet when you say so");
   });
 
   it("Esc does nothing here: Brain's field still has its own Esc", () => {
