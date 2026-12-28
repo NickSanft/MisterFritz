@@ -146,6 +146,16 @@ describe("the light", () => {
     expect(aura.layer.due()).toBe(Infinity);
   });
 
+  it("takes ten steps over it however often the page looks", () => {
+    aura.set("speaking");
+    for (let i = 0; i < 200; i++) {
+      if (aura.layer.due() <= performance.now()) aura.layer.draw();
+      vi.advanceTimersByTime(7);
+    }
+    expect(paints.length).toBeGreaterThan(5);
+    expect(paints.length).toBeLessThanOrEqual(CHANGE_MS / 100 + 1);
+  });
+
   it("goes the same way, and gives its canvas back", () => {
     aura.set("thinking");
     run(2000);
@@ -195,6 +205,23 @@ describe("the light", () => {
     paints = [];
     run(60_000);
     expect(paints).toEqual([]);
+  });
+
+  it("keeps up with him where he is moved at once, as in his room", () => {
+    him.close = true;
+    aura.set("speaking");
+    run(2000);
+    paints = [];
+    for (let i = 1; i <= 30; i++) {
+      him.set({ x: 900 + 20 * i, y: 700, size: 460, shown: true });
+      him.step(1 / 30, false);
+      run(1000 / 30);
+    }
+    expect(paints.length).toBeGreaterThan(25);
+    paints = [];
+    run(60_000);
+    expect(paints.length).toBeLessThan(2);
+    expect(aura.layer.due()).toBe(Infinity);
   });
 
   it("isn't there while the scene is held still", () => {

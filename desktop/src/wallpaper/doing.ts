@@ -96,8 +96,8 @@ const FLAT = 0.24;
 const ON_BOARDS = 1.5;
 
 /** In a room: in a pool on the floor round his feet, and none of it in the
- * air, which would be a fog before the window; but as far as he isn't on the
- * floor (`grounded`), softly behind him. */
+ * air, which would be a fog before the window. Where he isn't on the floor at
+ * all (`grounded`), softly behind him. */
 export function inRoom(him: { x: number; y: number; size: number }, grounded: number): Shape {
   const feet = feetOf(him);
   const [halo, pool] = [feet.tall * 0.5, feet.tall * 0.72];
@@ -129,8 +129,9 @@ export class Aura {
    * page's clock (ms). */
   private since = Number.NEGATIVE_INFINITY;
   private at = Number.NEGATIVE_INFINITY;
-  /** Him, and it, as it was last drawn. */
+  /** Him, and it, as it was last drawn, and where he was then. */
   private drawn = "";
+  private there = { x: Number.NaN, y: Number.NaN, size: Number.NaN };
 
   constructor(private readonly page: Page) {
     this.layer = {
@@ -173,6 +174,14 @@ export class Aura {
     return { tint: { ...tint, strength }, as: `${him.x} ${him.y} ${him.size} ${strength.toFixed(3)} ${tint.colour.map(Math.round).join()}` };
   }
 
+  /** How soon after the last step the next is: he is moved in steps of his
+   * own (follow.ts), which it is to keep up with. */
+  private step(): number {
+    const { him } = this.page;
+    const { x, y, size } = this.there;
+    return him.travelling || him.x !== x || him.y !== y || him.size !== size ? MOVING_MS : STEP_MS;
+  }
+
   private due(): number {
     const now = performance.now();
     const seen = this.seen(now);
@@ -183,13 +192,14 @@ export class Aura {
       return coming && now - this.since < CHANGE_MS ? this.at + STEP_MS : Number.POSITIVE_INFINITY;
     }
     if (seen.as === this.drawn) return now - this.since < CHANGE_MS || this.page.him.moving ? this.at + STEP_MS : Number.POSITIVE_INFINITY;
-    return this.at + (this.page.him.travelling ? MOVING_MS : STEP_MS);
+    return this.at + this.step();
   }
 
   private draw(): void {
     const { overlay, him, shape, dpr } = this.page;
     const now = performance.now();
-    this.at = steady(this.at, him.travelling ? MOVING_MS : STEP_MS, now);
+    this.at = steady(this.at, this.step(), now);
+    this.there = { x: him.x, y: him.y, size: him.size };
     const seen = this.seen(now);
     this.drawn = seen?.as ?? "";
     if (!seen) {
