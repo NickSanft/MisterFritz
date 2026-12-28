@@ -14,6 +14,7 @@ import {
   NEVER_MIND_EVENT,
   STOPPABLE_CMD,
   Stoppable,
+  TellDoing,
   stoppableArgs,
   CONFIG_CMD,
   answeringArgs,
@@ -555,6 +556,21 @@ describe("the companion link's wire", () => {
     );
     expect(main).toContain("window.setInterval(() => stoppable.now(canStop()), 250);");
     expect(main).toContain("void listen<unknown>(NEVER_MIND_EVENT, () => neverMind());");
+  });
+
+  /** What he is doing (plan 28, F5), told the same way. */
+  it("tells the shell what he is doing, once for each change", async () => {
+    const call = vi.fn(async (): Promise<unknown> => null);
+    const doing = new TellDoing(call);
+    for (const d of ["nothing", "listening", "listening", "thinking", "speaking", "speaking", "nothing"] as const) doing.now(d);
+    expect(call.mock.calls).toEqual(["nothing", "listening", "thinking", "speaking", "nothing"].map((d) => ["avatar_doing", { doing: d }]));
+    call.mockRejectedValueOnce("the shell is busy");
+    doing.now("thinking");
+    await new Promise((r) => setTimeout(r, 0));
+    doing.now("thinking");
+    expect(call).toHaveBeenCalledTimes(7);
+    const main = readFileSync(fileURLToPath(new URL("./main.ts", import.meta.url)), "utf8");
+    expect(main).toContain("window.setInterval(() => doing.now(doingOf(turn, speech.busy)), 250);");
   });
 
   /** What Never mind does: his voice stopped, the brain's turn cancelled

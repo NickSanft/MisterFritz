@@ -17,6 +17,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import type { CompanionClient, CompanionConfig, LinkStatus } from "../shared/companion";
+import { TELL_DOING_CMD, doingArgs, type Doing } from "../shared/doing";
 import { SETTINGS_EVENT, parseBrain } from "../shared/settings";
 import { oneAtATime as newestOnly } from "../shared/oneAtATime";
 import { HEARD, type Heard } from "./hearing";
@@ -51,36 +52,45 @@ export const NEVER_MIND_EVENT = "avatar:never-mind";
 
 type Call = (cmd: string, args: Record<string, unknown>) => Promise<unknown>;
 
-/** Tells the shell a yes or no of the page's: the first time it is asked
- * to, and then each change. One that didn't arrive is told again. */
-class Telling {
-  private told: boolean | null = null;
+/** Tells the shell something of the page's, a yes or no mostly: the first
+ * time it is asked to, and then each change. One that didn't arrive is told
+ * again. */
+class Telling<T extends boolean | string> {
+  private told: T | null = null;
 
   constructor(
     private readonly cmd: string,
+    private readonly args: (v: T) => Record<string, unknown>,
     private readonly call: Call,
   ) {}
 
-  now(on: boolean): void {
-    if (on === this.told) return;
-    this.told = on;
-    this.call(this.cmd, { on }).catch(() => {
+  now(v: T): void {
+    if (v === this.told) return;
+    this.told = v;
+    this.call(this.cmd, this.args(v)).catch(() => {
       this.told = null;
     });
   }
 }
 
 /** Tells the shell whether he is listening, thinking or speaking. */
-export class Answering extends Telling {
+export class Answering extends Telling<boolean> {
   constructor(call: Call = invoke) {
-    super(ANSWERING_CMD, call);
+    super(ANSWERING_CMD, answeringArgs, call);
   }
 }
 
 /** Tells the shell whether Never mind has anything to stop. */
-export class Stoppable extends Telling {
+export class Stoppable extends Telling<boolean> {
   constructor(call: Call = invoke) {
-    super(STOPPABLE_CMD, call);
+    super(STOPPABLE_CMD, stoppableArgs, call);
+  }
+}
+
+/** Tells the shell what he is doing, for the study scenes. */
+export class TellDoing extends Telling<Doing> {
+  constructor(call: Call = invoke) {
+    super(TELL_DOING_CMD, doingArgs, call);
   }
 }
 

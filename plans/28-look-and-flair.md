@@ -331,9 +331,14 @@ soft, because a long answer mustn't pull your eye for minutes. Do this last in
 the scene, and only if the still room feels empty. *Touches:* plan 24's "not
 taken" no. 9.
 
-> **Not built** (looked at with H11, 2026-12-28). With its flames, its dust, the
-> clock, the cards and now F6 the room isn't empty, and he shows what he is doing
-> himself, right beside it. Easy to add later should it feel so on the real desk.
+> **Built after H11, 2026-12-28**, on the owner's word. The study's light at his
+> feet takes a colour: moonlight while he listens, his accent while he thinks,
+> candlelight while he speaks, and the candles' flames lean his way meanwhile. In
+> Quiet it is at his core. It takes 0.9 seconds to change and draws nothing in
+> between, however long he talks. There is none with motion at functional or on
+> battery, and it has no switch of its own. His page tells the shell one of four
+> words (`avatar_doing`), and the shell the scenes (`wallpaper:doing`): never what
+> was asked.
 
 **F6 ◐ The house almanac: rare moments** (M). One table of moments, shared by
 the desk and Discord, with one switch: *All*, *Still only*, *None*.

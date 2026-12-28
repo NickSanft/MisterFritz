@@ -40,16 +40,21 @@ import { watchTheme } from "../divora/theme";
 import { HOTKEYS_BOUND_CMD, HOTKEYS_BOUND_EVENT, promptKeyOf } from "../shared/keys";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
 import { isWidgetPayload, type WeatherPayload } from "../shared/protocol";
-import { CARDS_AT_FIRST, GET_SETTINGS_CMD, SETTINGS_EVENT, cardsOf, momentsOf, sceneOf, textScale, type Cards, type Scene } from "../shared/settings";
+import { DOING_CMD, DOING_EVENT, parseDoing } from "../shared/doing";
+import {
+  CARDS_AT_FIRST, GET_SETTINGS_CMD, SETTINGS_EVENT, cardsOf, momentsOf, sceneOf, textScale, type Accent, type Cards, type Scene,
+} from "../shared/settings";
 import { skyOf, type SkySigil } from "../shared/weather";
 import { glowAt, paint, rampOf, untilLight, type Ramp } from "./backdrop";
 import {
   NODES, SPIN_S, circleReach, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, spinWait, threadLong,
   threadOf, type CircleFrame, type Ink,
 } from "./circle";
-import { DueList, DueLoop, steady, type Layer } from "./due";
+import { Aura, atCore, inRoom, tintOf } from "./doing";
+import { DueList, DueLoop, steady, type Box, type Layer } from "./due";
 import { Freshness, GONE_EVENT, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseGone, parseSeen } from "./feed";
 import { FRITZ_CMD, FRITZ_EVENT, Follow, parsePlace } from "./follow";
+import { Ghost } from "./ghost";
 import { TILE, grainOf, noiseTile, type Grain } from "./grain";
 import { Overlay } from "./overlay";
 import { PORTAL_EVENT, Portal, RING_REACH, SPOTLIGHT_EVENT, drawPortal, parsePortal } from "./portal";
@@ -88,11 +93,14 @@ const MINUTE_MS = 60_000;
 
 const canvas = document.getElementById("backdrop") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d", { alpha: false });
-/** The circle's, its spark's and the ring's own small canvases, over the
- * backdrop's. */
+/** The light's round him, the circle's, its spark's and the ring's own small
+ * canvases, over the backdrop's; and the last picture's, as large as that. */
+const auraCanvas = document.getElementById("aura") as HTMLCanvasElement;
+const ghostCanvas = document.getElementById("ghost") as HTMLCanvasElement;
 const circleCanvas = document.getElementById("circle") as HTMLCanvasElement;
 const sparkCanvas = document.getElementById("spark") as HTMLCanvasElement;
 const ringCanvas = document.getElementById("ring") as HTMLCanvasElement;
+const lit = new Overlay(auraCanvas, auraCanvas.getContext("2d"));
 const circle = new Overlay(circleCanvas, circleCanvas.getContext("2d"));
 const streak = new Overlay(sparkCanvas, sparkCanvas.getContext("2d"));
 const flare = new Overlay(ringCanvas, ringCanvas.getContext("2d"));
@@ -106,6 +114,8 @@ let cards: Cards = CARDS_AT_FIRST;
 let briefed = false;
 let ramp: Ramp | null = null;
 let ink: Ink | null = null;
+/** The owner's accent, and whether the page is a light one. */
+let wears: { accent: Accent; light: boolean } = { accent: "brand", light: false };
 let grain: Grain | null = null;
 let grainOn = false;
 let pattern: CanvasPattern | null = null;
@@ -165,12 +175,15 @@ let circled: CircleFrame | null = null;
  * comes so much later by the other. */
 let ticked = 0;
 
+/** All of the page. */
+const whole = (): Box => ({ left: 0, top: 0, right: size.width, bottom: size.height });
+
 /** The light over all of the page, as the minute turns. */
 const light: Layer = {
   due: () => lightDue,
   early: LIGHT_EARLY_MS,
   keeps: true,
-  box: () => ({ left: 0, top: 0, right: size.width, bottom: size.height }),
+  box: whole,
   draw: () => {
     if (!ctx || !ramp) return;
     drawBackdrop(ctx, ramp);
@@ -249,23 +262,36 @@ const summons: Layer = {
 /** The scene moves by itself now: not held still, nor woken for a ring or
  * his way alone. */
 const lively = (): boolean => run.now === "loop" && !easy && run.pace > 0;
+/** The scene's last picture, while it goes. */
+const ghost = new Ghost(ghostCanvas, canvas, lively, whole);
+/** The light near him, by what he is doing: in the study, a dim room by day
+ * and on the light theme too, a lamp's. */
+const aura = new Aura({
+  overlay: lit,
+  him: follow,
+  dpr: () => dpr,
+  lively,
+  tint: (doing) => tintOf(doing, wears.accent, wears.light && scene === "quiet"),
+  shape: () => (scene === "study" ? inRoom(follow, room?.stood ?? 0) : atCore(follow, radiusFor(follow.size) * 0.88)),
+});
 /** The study itself, while that is the scene. */
-const room = ctx && new Room({
-  canvas,
+const room: Room | null = ctx && new Room({
   ctx,
+  ghost,
   host: document.getElementById("study") as HTMLElement,
   him: follow,
   time: () => run.time,
   pace: () => run.pace,
   lively,
+  busy: () => aura.level(performance.now()),
   may: (name) => main && !hushed && rare.moments === "all" && (name !== "visitor" || rare.visitor),
   over: grainOver,
   again: () => redrawSoon(),
   count: (name) => (drawn[name] += 1),
 });
 
-const quiet = new DueList([light, circling, sparks, summons]);
-const study = new DueList([...(room?.layers ?? []), summons]);
+const quiet = new DueList([light, aura.layer, circling, sparks, summons]);
+const study = new DueList([...(room?.layers ?? []), aura.layer, summons]);
 const layers = (): DueList => (scene === "study" ? study : quiet);
 
 /** Whether there is anything to draw with, and on, and what. */
@@ -491,7 +517,7 @@ function watchStale(): void {
   away: adrift.at(performance.now()),
   width: canvas.width,
   height: canvas.height,
-  small: { circle: circle.side, spark: streak.side, ring: flare.side },
+  small: { aura: lit.side, circle: circle.side, spark: streak.side, ring: flare.side },
   circle: { x: follow.x, y: follow.y, size: follow.size, presence: follow.presence },
   room: scene === "study" ? room?.state : null,
   portal: portal.ring(performance.now()),
@@ -633,7 +659,7 @@ async function boot(): Promise<void> {
     fit();
   });
   // The small ones, each by itself: drawn again once it has its own back.
-  for (const [small, on] of [[circleCanvas, circle], [sparkCanvas, streak], [ringCanvas, flare]] as const) {
+  for (const [small, on] of [[auraCanvas, lit], [circleCanvas, circle], [sparkCanvas, streak], [ringCanvas, flare]] as const) {
     small.addEventListener("contextlost", () => on.setLost(true));
     small.addEventListener("contextrestored", () => {
       on.setLost(false);
@@ -664,6 +690,7 @@ async function boot(): Promise<void> {
     const style = getComputedStyle(document.documentElement);
     ramp = rampOf(style, t.theme === "light");
     ink = inkOf(style);
+    wears = { accent: t.accent, light: t.theme === "light" };
     grain = grainOf(style);
     grainOn = t.grain;
     lightDue = Number.NEGATIVE_INFINITY;
@@ -760,6 +787,16 @@ async function boot(): Promise<void> {
     room?.aim();
     drawAgain();
   }
+  // What he is doing: the light near him goes by it.
+  let doingEvents = 0;
+  await me.listen<unknown>(DOING_EVENT, (e) => {
+    const doing = parseDoing(e.payload);
+    if (doing === undefined) return;
+    doingEvents += 1;
+    if (aura.set(doing)) loop.wake();
+  });
+  const doing = await asked(DOING_CMD, () => doingEvents, parseDoing);
+  if (doing !== undefined && aura.set(doing)) loop.wake();
   // Where he is going, to a card this page draws.
   await me.listen<unknown>(PORTAL_EVENT, (e) => {
     const at = parsePortal(e.payload);

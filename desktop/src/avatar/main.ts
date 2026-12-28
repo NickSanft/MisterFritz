@@ -86,6 +86,7 @@ import { Hop } from "./hop";
 import { MAGENTA, RENDER_GLOBAL, Rehearsal, loopedWork, parseRender, rendererLine, speakingMouth } from "./render";
 import { ACCENT, tintFor } from "./tint";
 import { Wisps } from "./wisps";
+import { doingOf } from "../shared/doing";
 import type { MoodName } from "../shared/protocol";
 import { VrmActor, isGlyph } from "./VrmActor";
 import { watchTheme } from "../divora/theme";
@@ -144,6 +145,7 @@ import {
   NEVER_MIND_EVENT,
   Stoppable,
   SUPERSEDED,
+  TellDoing,
   startCompanion,
   takeClip,
   takeSay,
@@ -350,6 +352,10 @@ window.setInterval(() => answering.now(!turn.ended || speech.busy || tour.active
 const canStop = (): boolean => !listening() && !tour.active && (cancelFirst(turn) !== null || speech.busy || bubbleClock.standing);
 const stoppable = new Stoppable();
 window.setInterval(() => stoppable.now(canStop()), 250);
+/** What he is doing, told to the shell the same way: the study scenes' light
+ * goes by it (plan 28, F5). */
+const doing = new TellDoing();
+window.setInterval(() => doing.now(doingOf(turn, speech.busy)), 250);
 /** What he said's entries, sent to the shell in order (R3). */
 const said = new SaidSender();
 /** What stopped turns had done, to be told. */

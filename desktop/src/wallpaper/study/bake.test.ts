@@ -95,7 +95,8 @@ describe("what moves in the study", () => {
           if (!lives(name, h)) continue;
           for (const t of [0, 0.5, 7.3, 1234.56, 86_400.9]) {
             const { pen, seen } = testPen();
-            draw(name, pen, h, t, at + t * 1000);
+            // The flames, drawn as far to either side as they are.
+            draw(name, pen, h, t, at + t * 1000, name === "flames" ? [-1, 0, 1][Math.round(t) % 3] : 0);
             const { x, y, width, height } = PARTS[name];
             // What falls is cut to the window's lights as it is drawn.
             if (name !== "fall" && seen.marks) {
@@ -105,6 +106,29 @@ describe("what moves in the study", () => {
           }
         }
       }
+    }
+  });
+
+  it("draws the flames to the side he is on, and up a little, by no more than their own width", () => {
+    const h = hourOf(skyAt(AT[0]!, PLACE), "fair", true);
+    const tips = (...lean: number[]): [number, number][] => {
+      const found: [number, number][] = [];
+      const { pen } = testPen();
+      const watched = new Proxy(pen, {
+        get: (own, k) => (k === "bezierCurveTo" ? (...a: number[]) => void found.push([a[4]!, a[5]!]) : Reflect.get(own, k)),
+        set: (own, k, v) => Reflect.set(own, k, v),
+      });
+      draw("flames", watched, h, 3, 0, ...lean);
+      // Each is an outer and an inner one, up one side and down the other.
+      return found.filter((_, i) => i % 4 === 0);
+    };
+    const still = tips();
+    expect(still).toHaveLength(3);
+    expect(tips(0)).toEqual(still);
+    for (const side of [-1, 1]) for (const [i, [x, y]] of tips(side).entries()) {
+      expect((x - still[i]![0]) * side).toBeGreaterThan(4);
+      expect((x - still[i]![0]) * side).toBeLessThan(12.6);
+      expect(still[i]![1] - y).toBeGreaterThan(1);
     }
   });
 

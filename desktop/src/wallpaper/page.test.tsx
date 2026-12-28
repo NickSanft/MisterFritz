@@ -50,7 +50,7 @@ interface Box {
 let work: { at: number; id: string; box: Box }[] = [];
 
 const boxOf = (c: HTMLCanvasElement): Box => {
-  if (c.id === "backdrop" || c.id === "study-ghost") return { left: 0, top: 0, right: WIDE, bottom: HIGH };
+  if (c.id === "backdrop" || c.id === "ghost") return { left: 0, top: 0, right: WIDE, bottom: HIGH };
   const [, left = "0", top = "0"] = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(c.style.transform) ?? [];
   return { left: +left, top: +top, right: +left + c.width / DPR, bottom: +top + c.height / DPR };
 };
@@ -121,7 +121,7 @@ beforeEach(() => {
   answers.clear();
   work = [];
   swung = [];
-  document.body.innerHTML = '<canvas id="backdrop"></canvas><div id="study"></div>' + ["circle", "spark", "ring"].map((id) => `<canvas id="${id}" width="0" height="0"></canvas>`).join("") + '<div id="widgets"></div>';
+  document.body.innerHTML = '<canvas id="backdrop"></canvas>' + ["ghost", "aura"].map((id) => `<canvas id="${id}" width="0" height="0"></canvas>`).join("") + '<div id="study"></div>' + ["circle", "spark", "ring"].map((id) => `<canvas id="${id}" width="0" height="0"></canvas>`).join("") + '<div id="widgets"></div>';
   Object.assign(window, { innerWidth: WIDE, innerHeight: HIGH, devicePixelRatio: DPR });
   const add = window.addEventListener.bind(window);
   vi.spyOn(window, "addEventListener").mockImplementation((event: string, cb: unknown) => {
@@ -524,6 +524,81 @@ describe("what moves on the scene", () => {
   });
 });
 
+/** Plan 28, F5: the light near him goes by what he is doing (doing.ts). */
+describe("what he is doing", () => {
+  const aura = (): HTMLCanvasElement => canvasOf("aura");
+  const there = (): boolean => aura().style.visibility === "visible" && aura().width > 0;
+  const does = (doing: string): void => say("wallpaper:doing", doing);
+
+  it.each(["quiet", "study"])("lights the place he stands on for as long as he is at it, and draws nothing for that: %s", async (scene) => {
+    await open(1, HIM, scene);
+    await over(5000);
+    expect(there()).toBe(false);
+    const before = await cost(60);
+    does("speaking");
+    const coming = (await over(2000)).filter((f) => f.ids.includes("aura"));
+    expect(coming.length).toBeGreaterThan(5);
+    expect(coming.length).toBeLessThan(12);
+    expect(there()).toBe(true);
+    // About him: his core in the one, his feet in the other.
+    const [, left, top] = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(aura().style.transform)!;
+    const middle = [+left! + aura().width / DPR / 2, +top! + aura().height / DPR / 2];
+    expect(Math.abs(middle[0]! - 1650)).toBeLessThan(2);
+    if (scene === "quiet") expect(Math.abs(middle[1]! - 860)).toBeLessThan(2);
+    else expect(middle[1]! - 860).toBeGreaterThan(100);
+    // A long answer: no frame more than there were, and none of the light's own.
+    const during = await cost(60);
+    expect(during.ids.get("aura") ?? 0).toBe(0);
+    expect(during.megapixels).toBeLessThan(before.megapixels * 1.05);
+    does("nothing");
+    await over(2000);
+    expect([there(), aura().width]).toEqual([false, 0]);
+  });
+
+  it("is what the shell says as the page starts, and no word of its own it doesn't know changes it", async () => {
+    answers.set("wallpaper_doing", "thinking");
+    await open(1);
+    await over(2000);
+    expect(there()).toBe(true);
+    for (const odd of ["idle", null, { doing: "nothing" }, true]) does(odd as string);
+    sayElsewhere("wallpaper:doing", "nothing");
+    await over(3000);
+    expect(there()).toBe(true);
+  });
+
+  it.each([
+    ["held still, for the battery", () => say("power:easy", true)],
+    ["with motion at functional", () => say("settings:changed", settings(0))],
+    ["as he is hidden", () => say("wallpaper:fritz", place(1650, 860, false))],
+    ["as he goes to another monitor", () => say("wallpaper:fritz", null)],
+  ])("isn't there: %s", async (_, then) => {
+    await open(1);
+    does("speaking");
+    await over(3000);
+    expect(there()).toBe(true);
+    then();
+    await over(4000);
+    expect(there()).toBe(false);
+    does("thinking");
+    await over(3000);
+    expect(there()).toBe(false);
+  });
+
+  it("isn't in the frame a covered page keeps: he may have done long before the cover goes", async () => {
+    await open(1);
+    does("speaking");
+    await over(3000);
+    say("wallpaper:covered", true);
+    await over(1000);
+    expect(there()).toBe(false);
+    does("nothing");
+    await over(60_000);
+    say("wallpaper:covered", false);
+    await over(3000);
+    expect(there()).toBe(false);
+  });
+});
+
 /** Plan 28, F3 and F4: the other scene, his study (study/room.ts). */
 describe("his study", () => {
   const LIFE = ["embers", "flames", "glow", "hands", "motes", "pendulum"].map((name) => `study-${name}`);
@@ -580,7 +655,7 @@ describe("his study", () => {
 
   it("fades from one picture to the next, in most of a second", async () => {
     await open(1, HIM, "study");
-    const ghost = canvasOf("study-ghost");
+    const ghost = canvasOf("ghost");
     await over(5000);
     expect(ghost.style.visibility).not.toBe("visible");
     say("widget:seen", weather(3));
@@ -651,7 +726,7 @@ describe("his study", () => {
     await over(5000);
     say("widget:seen", weather(3));
     expect(pictures(await over(200))).toBe(1);
-    expect(showing()).not.toContain("study-ghost");
+    expect(showing()).not.toContain("ghost");
     await over(5000);
     say("wallpaper:portal", { x: 200 * DPR, y: 200 * DPR, size: 300 * DPR });
     const flare = await over(3000);
@@ -745,7 +820,7 @@ describe("his study", () => {
     const quietLights = state().drawn.light!;
     say("settings:changed", settings(1, "study"));
     await over(20);
-    expect(showing()).not.toContain("study-ghost");
+    expect(showing()).not.toContain("ghost");
     await over(5000);
     expect(state().drawn.light).toBe(1 + quietLights);
     for (const covered of [false, true]) {
@@ -773,9 +848,9 @@ describe("his study", () => {
       work = [];
       change();
       expect(framesOf(work)[0]!.ids).toContain("backdrop");
-      expect(showing()).not.toContain("study-ghost");
+      expect(showing()).not.toContain("ghost");
       await over(200);
-      expect(showing()).not.toContain("study-ghost");
+      expect(showing()).not.toContain("ghost");
     }
   });
 
@@ -830,7 +905,8 @@ describe("his study", () => {
     await over(12_000);
     expect(state()).toMatchObject({ scene: "quiet", room: null });
     expect(showing()).toEqual(["backdrop", "circle", "spark"]);
-    expect([...document.querySelectorAll<HTMLCanvasElement>("#study canvas")].map((c) => c.width)).toEqual(Array(12).fill(0));
+    expect([...document.querySelectorAll<HTMLCanvasElement>("#study canvas")].map((c) => c.width)).toEqual(Array(11).fill(0));
+    expect(canvasOf("ghost").width).toBe(0);
     expect([...(await cost(60)).ids.keys()].sort()).toEqual(["backdrop", "circle", "spark"]);
     say("settings:changed", settings(1, "study"));
     await over(3000);

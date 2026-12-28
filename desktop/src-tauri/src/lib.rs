@@ -84,7 +84,7 @@ mod workerw;
 
 use std::fs::File;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -1271,6 +1271,46 @@ async fn avatar_stoppable(app: AppHandle, webview: tauri::Webview, on: bool) -> 
     from_the_avatar(webview.label())?;
     tray::stoppable(&app, on);
     Ok(())
+}
+
+/// What he can be doing, in a word (src/shared/doing.ts, `DOINGS`): never
+/// what he was asked, nor what he says.
+const DOINGS: [&str; 4] = ["nothing", "listening", "thinking", "speaking"];
+/// Which of them he is, as his page last said.
+static DOING: AtomicUsize = AtomicUsize::new(0);
+/// Sent to each study scene as he comes to do another: the light round him
+/// goes by it (plan 28, F5).
+const DOING_EVENT: &str = "wallpaper:doing";
+
+/// The avatar's page says what he is doing, when it changes and as it opens.
+#[tauri::command]
+async fn avatar_doing(app: AppHandle, webview: tauri::Webview, doing: String) -> Result<(), String> {
+    from_the_avatar(webview.label())?;
+    let now = DOINGS.iter().position(|d| *d == doing).ok_or_else(|| "he does no such thing".to_owned())?;
+    tell_doing(&app, now);
+    Ok(())
+}
+
+/// The study scenes told that he is doing `DOINGS[now]`, if he wasn't.
+fn tell_doing(app: &AppHandle, now: usize) {
+    if DOING.swap(now, Ordering::SeqCst) == now {
+        return;
+    }
+    for label in wallpaper::labels() {
+        if let Err(e) = app.emit_to(label.as_str(), DOING_EVENT, DOINGS[now]) {
+            tracing::warn!(error = %e, "couldn't tell a study scene what he is doing");
+        }
+    }
+}
+
+/// What he is doing: for a study scene that starts after the last
+/// `wallpaper:doing`. Only a wallpaper window is answered.
+#[tauri::command]
+async fn wallpaper_doing(webview: tauri::Webview) -> Result<&'static str, String> {
+    if !wallpaper::is_wallpaper(webview.label()) {
+        return Err("only the study scene asks that".to_owned());
+    }
+    Ok(DOINGS[DOING.load(Ordering::SeqCst)])
 }
 
 /// Settings › Brain: whether there is a brain for Fritz to run, whether he
@@ -2609,9 +2649,10 @@ fn companion_page_gone(app: &AppHandle) {
     companion::forget();
     audio_in::forget_for_page();
     // Nor is he in the middle of anything, which an update would wait for,
-    // or Never mind would stop.
+    // or Never mind would stop, or the study's light would go by.
     ANSWERING.store(false, Ordering::SeqCst);
     tray::stoppable(app, false);
+    tell_doing(app, 0);
     tell_link(app);
 }
 
@@ -3300,6 +3341,7 @@ pub fn run() {
             avatar_pictures,
             wallpaper_covered,
             wallpaper_fritz,
+            wallpaper_doing,
             wallpaper_screen,
             wallpaper_clock,
             companion_widget,
@@ -3368,6 +3410,7 @@ pub fn run() {
             update_fritz,
             avatar_answering,
             avatar_stoppable,
+            avatar_doing,
             brain_host_status,
             set_brain_hosted,
             restart_brain,
@@ -3684,6 +3727,8 @@ mod tests {
         assert_eq!(events["micLevel"], super::MIC_LEVEL_EVENT);
         assert_eq!(events["wallpaperCovered"], crate::wallpaper::COVERED_EVENT);
         assert_eq!(events["wallpaperFritz"], crate::wallpaper::FRITZ_EVENT);
+        assert_eq!(events["wallpaperDoing"], super::DOING_EVENT);
+        assert_eq!(fixture["doings"], serde_json::json!(super::DOINGS));
         assert_eq!(events["wallpaperPortal"], crate::wallpaper::PORTAL_EVENT);
         assert_eq!(events["wallpaperSpotlight"], crate::wallpaper::SPOTLIGHT_EVENT);
         assert_eq!(events["widgetSeen"], crate::widget_feed::SEEN_EVENT);
@@ -3705,7 +3750,7 @@ mod tests {
         assert_eq!(events["controlShown"], super::CONTROL_SHOWN_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 60, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 61, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -4692,6 +4737,7 @@ mod tests {
             ("stop_update", "from_the_control"),
             ("update_fritz", "from_the_control"),
             ("avatar_answering", "from_the_avatar"),
+            ("avatar_doing", "from_the_avatar"),
             ("model_bytes", "looks_at_him"),
             ("choose_model", "from_the_control"),
             ("brain_host_status", "from_the_control"),
@@ -5008,6 +5054,27 @@ mod tests {
         // Unless he is quitting, when that has it put in.
         assert!(all.contains("        || !ANSWERING.load(Ordering::SeqCst) && !quitting(),\n"));
         assert!(gone.contains("tray::stoppable(app, false);"), "nor has Never mind anything to stop");
+        assert!(gone.contains("tell_doing(app, 0);"), "nor does the study's light stay as it was for him");
+        assert_eq!(super::DOINGS[0], "nothing");
+    }
+
+    /// What he is doing (plan 28, F5): his page alone says it, one of four
+    /// words and no other, and the study scenes alone are told, and answered.
+    #[test]
+    fn what_he_is_doing_goes_to_the_study_scenes_alone() {
+        let all = include_str!("lib.rs").replace("\r\n", "\n");
+        let body = |sig: &str| {
+            let at = all.find(sig).unwrap_or_else(|| panic!("no {sig}"));
+            all[at..at + all[at..].find("\n}\n").unwrap()].to_string()
+        };
+        let told = body("async fn avatar_doing(");
+        let known = told.find("DOINGS.iter().position(|d| *d == doing).ok_or_else(").unwrap();
+        assert!(known < told.find("tell_doing(&app, now);").unwrap());
+        let tell = body("fn tell_doing(");
+        assert!(tell.find("if DOING.swap(now, Ordering::SeqCst) == now {\n        return;").unwrap() < tell.find("for label in wallpaper::labels() {").unwrap(), "once for each change");
+        assert!(tell.contains("app.emit_to(label.as_str(), DOING_EVENT, DOINGS[now])"));
+        assert_eq!(all[..all.find("#[cfg(test)]\nmod tests").unwrap()].matches("DOING_EVENT").count(), 2, "told nowhere else");
+        assert!(body("async fn wallpaper_doing(").contains("if !wallpaper::is_wallpaper(webview.label()) {\n        return Err("));
     }
 
     /// Never mind (plan 22, R15): his page alone says whether there is

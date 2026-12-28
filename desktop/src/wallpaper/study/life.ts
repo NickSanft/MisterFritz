@@ -47,8 +47,9 @@ export function lives(name: Life, h: Hour): boolean {
 }
 
 /** Draw one of them as it is at `t` seconds; the hands, by the clock, at
- * `now` (`Date.now()`). `pen` is in the sheet's units, and clear. */
-export function draw(name: Life, pen: Pen, h: Hour, t: number, now: number): void {
+ * `now` (`Date.now()`); the flames, drawn to a side by `lean`, -1 to 1. `pen`
+ * is in the sheet's units, and clear. */
+export function draw(name: Life, pen: Pen, h: Hour, t: number, now: number, lean = 0): void {
   switch (name) {
     case "fall":
       return fall(pen, h, t);
@@ -63,7 +64,7 @@ export function draw(name: Life, pen: Pen, h: Hour, t: number, now: number): voi
     case "pendulum":
       return pendulum(pen, h, t);
     case "flames":
-      return flames(pen, h, t);
+      return flames(pen, h, t, lean);
   }
 }
 
@@ -87,12 +88,16 @@ function round(pen: Pen, part: Part, x: number, y: number, r: number, colour: Rg
   pen.fillRect(part.x, part.y, part.width, part.height);
 }
 
-function flames(pen: Pen, h: Hour, t: number): void {
+/** How far to a side a flame's tip is drawn at the most. */
+const LEAN = 7;
+
+function flames(pen: Pen, h: Hour, t: number, drawn: number): void {
   if (h.candles <= 0) return;
   CANDLES.flames.forEach(([dx, dy], i) => {
     const [x, y] = [CANDLES.x + dx, CANDLES.y + dy + 3];
-    const lean = Math.sin(t * 1.7 + i * 2.1) * 1.3 + Math.sin(t * 3.1 + i) * 0.5;
-    const high = 21 + 2.2 * flicker(t + i * 3, 0.9);
+    const lean = Math.sin(t * 1.7 + i * 2.1) * 1.3 + Math.sin(t * 3.1 + i) * 0.5 + drawn * LEAN;
+    // They draw themselves up a little too.
+    const high = 21 + 2.2 * flicker(t + i * 3, 0.9) + 2.5 * Math.abs(drawn);
     for (const [k, colour] of [[1, "rgba(255,168,72,.95)"], [0.66, "rgba(255,232,170,1)"]] as const) {
       pen.beginPath();
       pen.moveTo(x, y);

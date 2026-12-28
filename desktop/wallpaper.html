@@ -27,6 +27,8 @@
       }
       /* Small clear ones over it, put where they are drawn, and hidden while
          nothing is on them (overlay.ts). */
+      #ghost,
+      #aura,
       #study canvas,
       #circle,
       #spark,
@@ -37,8 +39,8 @@
         visibility: hidden;
         pointer-events: none;
       }
-      /* The study's last picture, while it goes (study/room.ts). */
-      #study #study-ghost {
+      /* The scene's last picture, while it goes (ghost.ts). */
+      #ghost {
         width: 100%;
         height: 100%;
       }
@@ -46,6 +48,8 @@
   </head>
   <body>
     <canvas id="backdrop"></canvas>
+    <canvas id="ghost" width="0" height="0"></canvas>
+    <canvas id="aura" width="0" height="0"></canvas>
     <div id="study"></div>
     <canvas id="circle" width="0" height="0"></canvas>
     <canvas id="spark" width="0" height="0"></canvas>

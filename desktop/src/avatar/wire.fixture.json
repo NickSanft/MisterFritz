@@ -33,6 +33,7 @@
     "micLevel": "mic:level",
     "wallpaperCovered": "wallpaper:covered",
     "wallpaperFritz": "wallpaper:fritz",
+    "wallpaperDoing": "wallpaper:doing",
     "wallpaperPortal": "wallpaper:portal",
     "wallpaperSpotlight": "wallpaper:spotlight",
     "tourStep": "tour:step",
@@ -621,6 +622,14 @@
       "name": "avatar_stoppable",
       "args": ["on"]
     },
+    "avatarDoing": {
+      "name": "avatar_doing",
+      "args": ["doing"]
+    },
+    "wallpaperDoing": {
+      "name": "wallpaper_doing",
+      "args": []
+    },
     "brainHostStatus": {
       "name": "brain_host_status",
       "args": []
@@ -1124,6 +1133,7 @@
   "wordsStay": ["briefly", "longer", "untilCleared"],
   "textSizes": ["100", "115", "130"],
   "scenes": ["study", "quiet"],
+  "doings": ["nothing", "listening", "thinking", "speaking"],
   "moments": ["all", "still", "none"],
   "motionLevels": {
     "functional": 0,

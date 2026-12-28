@@ -6,21 +6,22 @@
  *
  * The picture is painted anew every few minutes for the hour, and whenever
  * what is in it changes: the weather, the link to his brain, his place on the
- * floor, the colours. While the scene moves the old one fades into it, for
- * most of a second; held still, it is simply there.
+ * floor, the colours. While the scene moves the old one fades into it
+ * (ghost.ts); held still, it is simply there.
  */
 import type { Accent as Dye, Mood } from "../../shared/settings";
 import type { WeatherPayload } from "../../shared/protocol";
 import { placeOf, skyAt } from "../../shared/sky";
 import { steady, type Box, type Layer } from "../due";
 import type { Follow } from "../follow";
+import type { Ghost } from "../ghost";
 import { Overlay } from "../overlay";
 import { bake } from "./bake";
 import { UNASKED, fallOn, sheetOn, toSheet, type Fall, type Sheet } from "./camera";
-import { hourOf, lightLasts, weatherOf, type Hour } from "./hour";
+import { CANDLES, hourOf, lightLasts, weatherOf, type Hour } from "./hour";
 import { LIVES, PARTS, draw, flicker, lives, type Life } from "./life";
 import { LASTS, MOMENTS, PASSES, STEP, drawMoment, passed, passing, recall, remember, seasonAt, type Moment } from "./moments";
-import type { Point, Rgb } from "./pen";
+import { clamp, type Point, type Rgb } from "./pen";
 import { drawShadow, feetOf, grounded, reachOf } from "./shadow";
 import { Spot } from "./spot";
 
@@ -30,10 +31,6 @@ import { Spot } from "./spot";
 const EACH: Record<Exclude<Life, "hands" | "pendulum">, number> = { fall: 250, flames: 260, motes: 500, glow: 2000, embers: 2000 };
 const SWING_MS = 500;
 const MINUTE_MS = 60_000;
-
-/** How long an old picture takes to go, and between two steps of that (ms). */
-const FADE_MS = 800;
-const FADE_STEP_MS = 100;
 
 /** Between two frames of his shadow while he is on his way, and while it only
  * comes or goes (ms). */
@@ -71,9 +68,10 @@ export interface Told {
 
 /** The page round the room (main.ts). */
 export interface Page {
-  /** The backdrop's canvas, and its context, scaled to CSS pixels. */
-  canvas: HTMLCanvasElement;
+  /** The backdrop's context, scaled to CSS pixels. */
   ctx: CanvasRenderingContext2D;
+  /** Its last picture, while that goes. */
+  ghost: Ghost;
   /** Where the room's own canvases are put, over the backdrop. */
   host: HTMLElement;
   him: Follow;
@@ -82,6 +80,9 @@ export interface Page {
   pace(): number;
   /** What moves by itself is to move now. */
   lively(): boolean;
+  /** How much he is doing, listening, thinking or speaking: 0 to 1, as the
+   * light near him has it (doing.ts). */
+  busy(): number;
   /** That one may pass by the window now, as far as the owner goes. */
   may(name: Moment): boolean;
   /** Drawn over the whole of the picture, in CSS pixels. */
@@ -97,7 +98,6 @@ const south = (place: ReturnType<typeof placeOf>): boolean => place !== null && 
 
 export class Room {
   readonly layers: readonly Layer[];
-  private readonly ghost: HTMLCanvasElement;
   private readonly spots: Record<Life, Spot>;
   private readonly rare: Record<Moment, Spot>;
   private readonly shade: Overlay<CanvasRenderingContext2D>;
@@ -109,10 +109,8 @@ export class Room {
   private aimed: Point | null = null;
 
   private hour: Hour | null = null;
-  /** When the picture is next to be painted, and since when the old one has
-   * been going, by the page's clock (ms); null while there is none. */
+  /** When the picture is next to be painted, by the page's clock (ms). */
   private due = Number.NEGATIVE_INFINITY;
-  private fading: { from: number; at: number } | null = null;
   /** What is to be drawn whatever the time is: the picture under it is
    * another. */
   private readonly old = new Set<Life>(LIVES);
@@ -133,9 +131,6 @@ export class Room {
       page.host.append(c);
       return c;
     };
-    this.ghost = canvas("ghost");
-    // Lost, it was on its way out.
-    this.ghost.addEventListener("contextlost", () => this.settle());
     // Behind the rain, and all else that is on this side of the glass.
     this.rare = Object.fromEntries(MOMENTS.map((name) => [name, new Spot(canvas(name), PASSES[name], () => undefined)])) as Record<Moment, Spot>;
     this.spots = Object.fromEntries(LIVES.map((name) => [name, new Spot(canvas(name), PARTS[name], () => {
@@ -150,13 +145,13 @@ export class Room {
       this.shadeOld = true;
       page.again();
     });
-    this.layers = [this.picture(), this.fade(), this.passes(), ...LIVES.map((name) => this.life(name)), this.shadow()];
+    this.layers = [this.picture(), page.ghost.layer, this.passes(), ...LIVES.map((name) => this.life(name)), this.shadow()];
   }
 
   /** The page's size, in CSS pixels: all of it is to be drawn again. */
   fit(width: number, height: number, dpr: number): void {
     this.sheet = sheetOn(width, height, dpr);
-    this.settle();
+    this.page.ghost.settle();
     for (const name of LIVES) this.spots[name].fit(this.sheet);
     this.gone();
     for (const name of MOMENTS) this.rare[name].fit(this.sheet);
@@ -210,9 +205,14 @@ export class Room {
     return true;
   }
 
+  /** How much he stands on its floor, and not against the wall: 0 to 1. */
+  get stood(): number {
+    return this.sheet ? grounded(this.sheet, feetOf(this.page.him)) : 0;
+  }
+
   /** Nothing of it is on the page any more. */
   clear(): void {
-    this.settle();
+    this.page.ghost.settle();
     for (const name of LIVES) {
       this.spots[name].clear();
       this.old.add(name);
@@ -260,8 +260,8 @@ export class Room {
     const ms = Date.now();
     const sky = skyAt(ms, place);
     // Fades only over one that is there, and moving.
-    if (this.hour && page.lively()) this.keepOld(now);
-    else this.settle();
+    if (this.hour && page.lively()) page.ghost.keep();
+    else page.ghost.settle();
     this.hour = hourOf(sky, weather, told.lit, south(place), told.seasons ? seasonAt(ms, south(place)) : null);
 
     const { ctx } = page;
@@ -282,46 +282,6 @@ export class Room {
     this.due = now + lightLasts(sky.sun.altitude);
     for (const name of LIVES) this.old.add(name);
     this.shadeOld = true;
-  }
-
-  /** What is on the page now, over what is about to be. */
-  private keepOld(now: number): void {
-    const { ghost, page } = this;
-    const pen = ghost.getContext("2d", { alpha: false });
-    if (!pen) return;
-    ghost.width = page.canvas.width;
-    ghost.height = page.canvas.height;
-    pen.drawImage(page.canvas, 0, 0);
-    ghost.style.opacity = "1";
-    ghost.style.visibility = "visible";
-    this.fading = { from: now, at: now };
-  }
-
-  /** The old picture is gone. */
-  private settle(): void {
-    if (this.fading === null) return;
-    this.fading = null;
-    this.ghost.style.visibility = "hidden";
-    this.ghost.width = this.ghost.height = 0;
-  }
-
-  private fade(): Layer {
-    return {
-      due: () => (this.fading ? this.fading.at + FADE_STEP_MS : Number.POSITIVE_INFINITY),
-      box: () => this.whole(),
-      draw: () => {
-        const f = this.fading;
-        if (!f) return;
-        const now = performance.now();
-        const left = 1 - (now - f.from) / FADE_MS;
-        if (left <= 0 || !this.page.lively()) {
-          this.settle();
-          return;
-        }
-        f.at = now;
-        this.ghost.style.opacity = left.toFixed(3);
-      },
-    };
   }
 
   /** What passes by the window, while something does. */
@@ -425,7 +385,7 @@ export class Room {
         // A glow's canvas is the same all hour long: only how much of it shows
         // changes.
         if (!wavers || anew) {
-          spot.draw((pen) => draw(name, pen, h, name === "pendulum" ? swung : t, Date.now()));
+          spot.draw((pen) => draw(name, pen, h, name === "pendulum" ? swung : t, Date.now(), name === "flames" ? this.lean() : 0));
           this.page.count("life");
         }
         if (wavers) spot.dim(name === "glow" ? flicker(t, 1.3) : flicker(t + 40, 2.1));
@@ -433,6 +393,15 @@ export class Room {
         next = name === "hands" || name === "pendulum" ? now + wait : steady(next - wait, wait, now) + wait;
       },
     };
+  }
+
+  /** How far the flames lean his way while he is at something: -1, all to
+   * the left, to 1. */
+  private lean(): number {
+    const { sheet: s, page } = this;
+    if (!s || !page.lively()) return 0;
+    const off = toSheet(s, page.him.x, page.him.y)[0] - CANDLES.x;
+    return clamp(off / 240, -1, 1) * page.busy() * page.him.presence;
   }
 
   private shadow(): Layer {
