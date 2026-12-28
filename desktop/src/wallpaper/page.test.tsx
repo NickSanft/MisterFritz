@@ -863,10 +863,16 @@ describe("his study", () => {
       expect(seen.length).toBeGreaterThan(230);
       expect(seen.length).toBeLessThan(310);
       expect([canvasOf(VISITOR).width, canvasOf(VISITOR).style.visibility]).toEqual([0, "hidden"]);
-      expect(await passes(180)).toEqual([]);
       // Nor for a page opened anew, that evening or the next two.
       expect(store.size).toBe(1);
     });
+
+    it("has it pass no second time, in the three hours after", async () => {
+      await open(1, HIM, "study");
+      expect((await passes(1.2)).length).toBeGreaterThan(230);
+      for (let i = 0; i < 12; i++) expect(await passes(15)).toEqual([]);
+      expect(store.size).toBe(1);
+    }, 30_000);
 
     it("has the fox come as it first snows, by day too", async () => {
       vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));

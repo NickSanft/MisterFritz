@@ -134,7 +134,10 @@ describe("the study's hour", () => {
   });
 
   it("is as light at any hour as white words on the icons' side can be read over: 7:1", () => {
-    let palest = 0;
+    // The palest there is, and where: one look at the end, not one at each point,
+    // of which there are over a hundred thousand.
+    let least = Infinity;
+    let where = "";
     for (const s of HOURS) {
       for (const w of WEATHERS) {
         for (const lit of [true, false]) {
@@ -145,15 +148,17 @@ describe("the study's hour", () => {
               const thing = k.map((v, i) => (v * PALEST[i]!) / 255) as unknown as Rgb;
               const c = css(thing).replace("rgba", "rgb").replace(/,1\)$/, ")");
               const read = contrast("#ffffff", hex(c));
-              palest = Math.max(palest, 1 / read);
-              expect(read, `${x}, ${y}, ${w}, the sun at ${Math.round(s.sun.altitude)}`).toBeGreaterThanOrEqual(7);
+              if (read >= least) continue;
+              least = read;
+              where = `${x}, ${y}, ${w}, the sun at ${Math.round(s.sun.altitude)}`;
             }
           }
         }
       }
     }
+    expect(least, where).toBeGreaterThanOrEqual(7);
     // It isn't black, either.
-    expect(1 / palest).toBeLessThan(15);
+    expect(least, where).toBeLessThan(15);
   });
 });
 
