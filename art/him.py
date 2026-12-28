@@ -13,6 +13,7 @@ it, and nothing hangs: his coat's tails are as they are in the T-pose. So do
 the marks round his face: this small they are specks, and one of them is an
 arrow whose crossbar would be the first thing to go (build.py's SIX).
 """
+import functools
 import io
 import json
 import math
@@ -22,7 +23,11 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-MODEL = Path(__file__).resolve().parents[1] / "desktop" / "public" / "fritz.vrm"
+ROOT = Path(__file__).resolve().parents[1]
+MODEL = ROOT / "desktop" / "public" / "fritz.vrm"
+# What he wears, each told by its own colour (his cuffs have his shirt's).
+WORN = {name: tones[0] for name, tones in json.loads(
+    (ROOT / "desktop" / "model" / "design" / "palette.json").read_text(encoding="utf-8"))["swatches"].items()}
 PARTS = ("Body", "GlyphCore", "GlyphDots")
 
 _KINDS = {5121: "u1", 5123: "<u2", 5125: "<u4", 5126: "<f4"}
@@ -89,7 +94,8 @@ class Model:
 
     def posed(self, pose):
         """His parts in that pose, each as what it is made of and the places,
-        ways, places in its picture and triangles of its corners."""
+        ways, places in its picture and triangles of its corners, and the bone
+        that moves each corner most."""
         turned = {self.bones[bone]: _turn(angles) for bone, angles in pose.items()}
         turned |= {n: _half(turned[of]) for n, of in self.helps.items() if of in turned}
         went = {}
@@ -115,9 +121,11 @@ class Model:
                 has = {name: self._read(n) for name, n in part["attributes"].items()}
                 at, way = has["POSITION"].astype(float), has["NORMAL"].astype(float)
                 places, ways = np.zeros_like(at), np.zeros_like(way)
+                most, by = np.zeros(len(at)), np.full(len(at), -1)
                 for j, n in enumerate(skin["joints"]):
                     much = ((has["JOINTS_0"] == j) * has["WEIGHTS_0"].astype(float)).sum(1)
                     held = much > 0
+                    by[much > most], most = n, np.maximum(much, most)
                     if held.any():
                         turn, place = goes(n)
                         stood = self._stands(n) @ bound[j]
@@ -125,7 +133,11 @@ class Model:
                         places[held] += much[held, None] * (off @ turn.T + place)
                         ways[held] += much[held, None] * (way[held] @ stood[:3, :3].T @ turn.T)
                 yield (self.said["materials"][part["material"]], places, ways, has["TEXCOORD_0"].astype(float),
-                       self._read(part["indices"]).reshape(-1, 3).astype(int))
+                       self._read(part["indices"]).reshape(-1, 3).astype(int), np.array([*self._called, ""])[by])
+
+    @functools.cached_property
+    def _called(self):
+        return [node.get("name", "") for node in self.nodes]
 
 
 def _seen(parts, size, scale, middle, top):
@@ -156,27 +168,44 @@ def _seen(parts, size, scale, middle, top):
     return which, near, ways / np.maximum(np.linalg.norm(ways, axis=2, keepdims=True), 1e-9), spots
 
 
-def _painted(model, parts, which, ways, spots):
+def _hex(colours):
+    return np.round(colours * 255).astype(int) @ [65536, 256, 1]
+
+
+def _off(picture, spots):
+    """The colours at those places of one of the model's pictures."""
+    x, y = (spots % 1).T
+    return picture[np.minimum((y * picture.shape[0]).astype(int), picture.shape[0] - 1),
+                   np.minimum((x * picture.shape[1]).astype(int), picture.shape[1] - 1)]
+
+
+def _cloth(model, made):
+    return model._picture(made["pbrMetallicRoughness"]["baseColorTexture"]["index"])
+
+
+def _worn(names):
+    return [int(WORN[name][1:], 16) for name in names]
+
+
+def _painted(model, parts, which, ways, spots, dyed):
     """Each pixel's colour, lit in two tones, and a number for what has it, by
     which one part of him is told from another. The marks of his face shine,
-    and are nobody's edge (-2)."""
+    and are nobody's edge (-2). `dyed`: other colours for some of what he
+    wears, each lit and in shade."""
     paint, what = np.zeros((*which.shape, 3)), np.full(which.shape, -1)
     for n, (made, *_) in enumerate(parts):
         here = which == n
-        x, y = (spots[here] % 1).T
-
-        def off(picture):
-            return picture[np.minimum((y * picture.shape[0]).astype(int), picture.shape[0] - 1),
-                           np.minimum((x * picture.shape[1]).astype(int), picture.shape[1] - 1)]
-
         if made["name"].startswith("Glyph"):
-            paint[here], what[here] = off(model._picture(made["emissiveTexture"]["index"])) * [0.73, 0.66, 1.0], -2
+            paint[here], what[here] = _off(model._picture(made["emissiveTexture"]["index"]), spots[here]) * [0.73, 0.66, 1.0], -2
             continue
-        colours = off(model._picture(made["pbrMetallicRoughness"]["baseColorTexture"]["index"]))
-        shades = off(model._picture(made["extensions"]["VRMC_materials_mtoon"]["shadeMultiplyTexture"]["index"]))
+        colours = _off(_cloth(model, made), spots[here])
+        shades = _off(model._picture(made["extensions"]["VRMC_materials_mtoon"]["shadeMultiplyTexture"]["index"]), spots[here])
+        what[here] = worn = _hex(colours)
+        for name, tones in dyed.items():
+            for tone, hexed in zip((colours, shades), tones):
+                tone[np.isin(worn, _worn([name]))] = [int(hexed[i:i + 2], 16) / 255 for i in (1, 3, 5)]
         lit = np.clip((ways[here] @ _LIGHT + 0.1) / 0.1, 0, 1)[:, None]
         paint[here] = shades * (1 - lit) + colours * lit
-        what[here] = (np.round(colours * 255) @ [65536, 256, 1]).astype(int)
     return paint, what
 
 
@@ -198,16 +227,40 @@ def _lines(which, near, ways, what, wide):
     return grown
 
 
-def drawn(pose, size, scale, middle, top, turned=0.0, line="#e9b14c", wide=1.4, fine=3):
-    """Him in that pose, `turned` that far to one side, as colour and how much
-    of each pixel he covers. `size`, `scale` and `wide` are in pixels; he is
-    drawn `fine` times as large and brought down."""
-    model, (w, h) = Model(), size
-    c, s = math.cos(turned), math.sin(turned)
-    way = np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
-    parts = [(made, places @ way.T, ways @ way.T, spots, corners) for made, places, ways, spots, corners in model.posed(pose)]
+@functools.cache
+def _model():
+    return Model()
+
+
+def bones():
+    return [name for name in _model()._called if name]
+
+
+def stands(bone):
+    """Where a bone's joint is in the T-pose."""
+    return _model()._stands(_model().bones[bone])[:3, 3]
+
+
+def drawn(pose, size, scale, middle, top, turned=0.0, line="#e9b14c", wide=1.4, fine=3, worn=None, bones=None, dyed=None):
+    """Him in that pose, `turned` that far to one side (or about x, y and z),
+    as colour and how much of each pixel he covers. `size`, `scale` and `wide`
+    are in pixels; he is drawn `fine` times as large and brought down. `worn`
+    and `bones` leave only that of him: his gloves, say, or what one arm
+    moves."""
+    model, (w, h) = _model(), size
+    way = _matrix(_turn(turned if isinstance(turned, (tuple, list)) else (0, turned, 0)))
+    parts = []
+    for made, places, ways, spots, corners, by in model.posed(pose):
+        if worn is not None:
+            if made["name"].startswith("Glyph"):
+                continue
+            corners = corners[np.isin(_hex(_off(_cloth(model, made), spots[corners].mean(1))), _worn(worn))]
+        if bones is not None:
+            corners = corners[np.isin(by[corners], list(bones)).all(1)]
+        if len(corners):
+            parts.append((made, places @ way.T, ways @ way.T, spots, corners))
     which, near, ways, spots = _seen(parts, (w * fine, h * fine), scale * fine, middle, top)
-    paint, what = _painted(model, parts, which, ways, spots)
+    paint, what = _painted(model, parts, which, ways, spots, dyed or {})
     lines = _lines(which, near, ways, what, wide * fine)
     paint[lines] = [int(line[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     cover = ((which >= 0) | lines).astype(float)

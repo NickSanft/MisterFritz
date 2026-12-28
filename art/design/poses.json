@@ -3,13 +3,31 @@
   "holds the moon up": {
     "turned": -0.22,
     "bones": {
-      "neck": [0.02, -0.08, 0.02], "head": [0.03, -0.1, 0.05],
-      "rightUpperArm": [0, 0.2, 1.12], "rightLowerArm": [2.3, -0.2, 1.45], "rightHand": [0.25, 0, -0.3],
-      "rightIndexProximal": [0, 0, 0.12], "rightIndexIntermediate": [0, 0, 0.2], "rightIndexDistal": [0, 0, 0.12],
-      "rightMiddleProximal": [0, 0, 0.12], "rightMiddleIntermediate": [0, 0, 0.2], "rightMiddleDistal": [0, 0, 0.12],
-      "rightRingProximal": [0, 0, 0.12], "rightRingIntermediate": [0, 0, 0.2], "rightRingDistal": [0, 0, 0.12],
-      "rightLittleProximal": [0, 0, 0.12], "rightLittleIntermediate": [0, 0, 0.2], "rightLittleDistal": [0, 0, 0.12],
-      "leftUpperArm": [0.0457, 0, -1.4825], "leftLowerArm": [0, -0.1554, -0.029]
+      "neck": [0.02, -0.08, 0.02], "head": [0.03, -0.1, 0.05], "rightUpperArm": [0, 0.2, 1.12],
+      "rightLowerArm": [2.3, -0.2, 1.45], "rightHand": [0.25, 0, -0.3], "rightIndexProximal": [0, 0, 0.12],
+      "rightIndexIntermediate": [0, 0, 0.2], "rightIndexDistal": [0, 0, 0.12], "rightMiddleProximal": [0, 0, 0.12],
+      "rightMiddleIntermediate": [0, 0, 0.2], "rightMiddleDistal": [0, 0, 0.12], "rightRingProximal": [0, 0, 0.12],
+      "rightRingIntermediate": [0, 0, 0.2], "rightRingDistal": [0, 0, 0.12], "rightLittleProximal": [0, 0, 0.12],
+      "rightLittleIntermediate": [0, 0, 0.2], "rightLittleDistal": [0, 0, 0.12], "leftUpperArm": [0.0457, 0, -1.4825],
+      "leftLowerArm": [0, -0.1554, -0.029]
+    }
+  },
+  "lifts the lid": {
+    "turned": 0.0,
+    "bones": {
+      "head": [0.02, 0.16, 0.06], "neck": [0, 0.06, 0.02], "rightUpperArm": [0.3352, 0.6414, -0.942],
+      "rightLowerArm": [1.4026, -0.8474, 0.2881], "rightHand": [-2.6923, 0.748, -3.104], "rightIndexProximal": [0, 0, 0.5],
+      "rightIndexIntermediate": [0, 0, 0.7], "rightIndexDistal": [0, 0, 0.4], "rightMiddleProximal": [0, 0, 0.5],
+      "rightMiddleIntermediate": [0, 0, 0.7], "rightMiddleDistal": [0, 0, 0.4], "rightRingProximal": [0, 0, 0.5],
+      "rightRingIntermediate": [0, 0, 0.7], "rightRingDistal": [0, 0, 0.4], "rightLittleProximal": [0, 0, 0.5],
+      "rightLittleIntermediate": [0, 0, 0.7], "rightLittleDistal": [0, 0, 0.4], "rightThumbMetacarpal": [0, 0.3, 0],
+      "rightThumbProximal": [0, 0.3, 0], "rightThumbDistal": [0, 0.2, 0], "leftUpperArm": [-0.0253, -0.045, -1.0224],
+      "leftLowerArm": [-1.9103, -0.4533, -1.9751], "leftHand": [-0.2226, -0.7276, 0.7739], "leftIndexProximal": [0, 0, -0.0],
+      "leftIndexIntermediate": [0, 0, -0.1], "leftIndexDistal": [0, 0, -0.1], "leftMiddleProximal": [0, 0, -0.12],
+      "leftMiddleIntermediate": [0, 0, -0.2], "leftMiddleDistal": [0, 0, -0.1], "leftRingProximal": [0, 0, -0.2],
+      "leftRingIntermediate": [0, 0, -0.25], "leftRingDistal": [0, 0, -0.15], "leftLittleProximal": [0, 0, -0.25],
+      "leftLittleIntermediate": [0, 0, -0.3], "leftLittleDistal": [0, 0, -0.2], "leftThumbMetacarpal": [0, -0.1, 0],
+      "leftThumbProximal": [0, -0.1, 0], "leftThumbDistal": [0, -0.1, 0]
     }
   }
 }

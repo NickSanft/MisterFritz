@@ -80,7 +80,7 @@ def _dashed(line, dash, gap):
         yield piece
 
 
-def _curve(points):
+def curve(points):
     """Along a Bézier curve of any degree, its first point left out."""
     def at(t):
         some = points
@@ -134,7 +134,7 @@ def _path(d):
                 if kind in "ST":
                     points.insert(0, (2 * x - bend[0], 2 * y - bend[1]) if bend else (x, y))
                 if kind in "CSQT":
-                    handles, points = points, _curve([(x, y), *points])
+                    handles, points = points, curve([(x, y), *points])
             lines[-1] += points
             bend = handles[-2] if handles else None
             x, y = points[-1]

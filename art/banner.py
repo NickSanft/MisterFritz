@@ -36,10 +36,10 @@ _SEAS = (
 )
 
 
-def moon(n, size):
+def moon(n, size, dusk=0.16):
     """The moon at the `n`th eighth of its way: its colour, and how much of
     each pixel it covers. Lit on the right as it grows, as it is seen from
-    the north of the earth."""
+    the north of the earth. `dusk`: how wide the light takes to go."""
     along = (np.arange(size) + 0.5) / size * 2 - 1
     x, y = along[None, :] * 1.02, -along[:, None] * 1.02
     far = np.hypot(x, y)
@@ -51,7 +51,7 @@ def moon(n, size):
         dark = np.maximum(dark, np.clip((wide * 1.2 - apart) / (wide * 0.5), 0, 1))
     dark = dark * dark * (3 - 2 * dark)
     turn = 2 * math.pi * n / EIGHTHS
-    lit = np.clip((x * math.sin(turn) - z * math.cos(turn)) / 0.16, 0, 1)[..., None]
+    lit = np.clip((x * math.sin(turn) - z * math.cos(turn)) / dusk, 0, 1)[..., None]
     if n == 0:
         lit = lit * 0
     ground = ink.colour(MOON) * (1 - dark[..., None]) + ink.colour(SEA) * dark[..., None]

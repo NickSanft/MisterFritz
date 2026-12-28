@@ -157,8 +157,13 @@ class Sheet:
     def draw(self, mark, paint):
         """A mark in this picture's own pixels (`placed`)."""
         f = self.fine
-        self.lay(covered(self.full, [{**s, "points": [(x * f, y * f) for x, y in s["points"]], "width": s["width"] * f}
-                                     for s in mark]), paint)
+        mark = [{**s, "points": [(x * f, y * f) for x, y in s["points"]], "width": s["width"] * f} for s in mark]
+        if not mark:
+            return
+        rows, columns = _window([p for s in mark for p in s["points"]], max(s["width"] for s in mark) / 2 + 1, *self.full)
+        near = [{**s, "points": [(x - columns.start, y - rows.start) for x, y in s["points"]]} for s in mark]
+        self.lay(covered((columns.stop - columns.start, rows.stop - rows.start), near),
+                 paint if isinstance(paint, str) else paint[rows, columns], columns.start, rows.start)
 
     def picture(self):
         (w, h), f = self.size, self.fine
