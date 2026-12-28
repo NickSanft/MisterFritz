@@ -384,7 +384,7 @@ and 150% scaling. *Touches:* PR 13's quiet cards and plan 24's question 5.
 > **Built 2026-12-27** (`widgets.css`, `measure.ts`'s `largeOnes`,
 > `--gold` and `--gold-line` in `inks.css`). Which size is worked out card by
 > card, from where it is and what is round it, so no card is drawn over another
-> for being large; each screen 700 px tall or more has first places with room
+> for being large; each screen 709 px tall or more has first places with room
 > for all five. The gold on light is `#7C5306`, a shade darker than proposed,
 > which holds 4.5:1 with a black scene behind the plate. A sixth switch in
 > Layout, *Drawings on the cards*, keeps them all small. S6's fill and edge are
@@ -413,7 +413,7 @@ a code it doesn't know.
 > **Built 2026-12-27** (`widgets.py`'s `parse_hours`, `forecast.ts`,
 > `shared/weather.ts`). The brain sends fourteen hours; the page says and draws
 > twelve, by the clock's time, so both hold between its quarter hours. "Rain
-> from about nine" from 50%, "A chance of rain about nine" from 25% or where
+> from about nine" from 50%, "Perhaps rain about nine" from 25% or where
 > the forecast's own code has some, "Rain until about four" while it falls.
 > Snow, thunder and freezing rain are said as such. On a large card the town
 > has the head to itself, or a long name was cut. Needs a brain with this in it;
@@ -438,6 +438,11 @@ wax, and with nothing unread there is no seal. His note comes first on his desk,
 as a calling card: a dark plate with a gold edge, and parchment only on the
 light theme. The gallery shows parchment, but on a dark desktop pale paper would
 be the brightest thing there all day. The words always stay beside the ornament.
+
+> **Built 2026-12-27** (`Seal` in `Widgets.tsx`, `--wax` and `--note-paper` in
+> `inks.css`). On large cards; a small one has the words alone. No seal once the
+> count isn't fresh, either. Parchment is a shade darker than the light card it
+> lies on, so it isn't the brightest thing there.
 
 **F13 ◐ Ink that dries** (S). A new fact has a mark beside it in the accent
 colour, which fades in two steps over six seconds. Nothing slides. It says "this

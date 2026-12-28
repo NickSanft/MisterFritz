@@ -117,7 +117,8 @@ describe("what the copy draws of the study (plan 22, R27)", () => {
     const words = { clock: { payload: CLOCK, at: 0, ttlS: 0 }, inbox: { payload: INBOX, at: 0, ttlS: 0 } };
     const t = cards({ words, cards: { clock: false, inboxSubjects: false } });
     expect(t.card("clock")).toBeNull();
-    expect(t.card("inbox")!.textContent).toBe(`Inbox${INBOX.unread} unread`);
+    // The figure in the seal, and the words.
+    expect(t.card("inbox")!.textContent).toBe(`${INBOX.unread}Inbox${INBOX.unread} unread`);
   });
 
   it("draws a card large or small by where the cards were left, not by where one is on its way to (plan 28, F8)", () => {

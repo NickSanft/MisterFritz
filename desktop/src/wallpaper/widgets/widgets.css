@@ -272,9 +272,12 @@
   color: var(--text-hi);
 }
 
-/* What the next hours have falling, over their drawing. */
+/* What the next hours have falling, over their drawing: one line. */
 .weather-outlook {
   margin-top: 7px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* A drawing on a large card, across its words' width: lines in his gold,
@@ -352,6 +355,15 @@
   color: var(--text-mid);
 }
 
+/* On a large card, his note is a calling card laid on it (plan 28, F12). */
+.widget.large .desk-note {
+  margin-bottom: 9px;
+  padding: 7px 11px 8px;
+  border: 1px solid var(--gold-line);
+  border-radius: 2px;
+  background: var(--note-paper);
+}
+
 /* The note he left himself, over the exchange and in larger words
    than it: its 80 characters take a little over two lines at 14 pixels, so
    three leave room for wide letters and the words' wrapping. What was said
@@ -406,13 +418,17 @@
   display: flex;
   align-items: baseline;
   justify-content: space-between;
+  gap: 8px;
   margin: 6px 0 4px;
+  white-space: nowrap;
   font-size: 20px;
   line-height: 1.2;
   letter-spacing: -0.04em;
 }
 
 .agenda-soon .widget-small {
+  overflow: hidden;
+  text-overflow: ellipsis;
   letter-spacing: 0;
 }
 
@@ -446,6 +462,40 @@
 /* With when it was last heard at the head's right, the count sits by the
    title. */
 .inbox-count:has(+ .widget-as-of) {
+  margin-left: 0;
+}
+
+/* How many, in wax, over a large inbox's top edge. */
+.seal {
+  position: absolute;
+  top: -10px;
+  right: 30px;
+  width: 38px;
+  height: 38px;
+}
+
+.seal-wax {
+  fill: var(--wax);
+}
+
+.seal-face {
+  fill: var(--wax-face);
+  stroke: var(--wax-rim);
+}
+
+.seal-figure {
+  fill: var(--wax-figure);
+  font-family: var(--font-mono);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.seal-figure.long {
+  font-size: 11px;
+}
+
+/* The count goes by the title, out of the seal's way. */
+.seal ~ .widget-head .inbox-count {
   margin-left: 0;
 }
 

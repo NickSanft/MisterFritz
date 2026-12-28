@@ -1381,7 +1381,7 @@ describe("the first run in the control window", () => {
     // through place_widget, and the settings after it are taken.
     fireEvent.keyDown(chip(), { key: "ArrowRight" });
     await waitFor(() => expect(asked("place_widget")).toHaveLength(1));
-    expect(asked("place_widget")[0]!.args).toEqual({ name: "desk", x: 5.5, y: 56.3, scale: 1 });
+    expect(asked("place_widget")[0]!.args).toEqual({ name: "desk", x: 5.5, y: 59.6, scale: 1 });
     await waitFor(() => expect(waits(view.getByRole("button", { name: /^Put back / }))).toBe(false));
     expect(chip().style.getPropertyValue("--x")).toBe("5.5%");
     // Put back, through unplace_widget.

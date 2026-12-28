@@ -233,6 +233,25 @@ describe("the widgets on the scene", () => {
     expect(drawn({ cards: { ...ALL_CARDS, agendaTitles: false } })).toMatchObject({ events: 2, soon: ten.soon });
   });
 
+  it("have the count in wax on a large inbox, beside the words, while it holds and there is one (plan 28, F12)", () => {
+    const inbox = (more: Partial<WidgetsProps>, payload: object = INBOX) => {
+      const { container, unmount } = render(() => <Widgets {...props({ heard: { clock: { payload: MORNING, at: 0 }, inbox: { payload, at: 0 } }, lit: { inbox: true }, cards: ALL_CARDS, ...more })} />);
+      const c = card(container, "inbox")!;
+      const out = [c.querySelector("svg.seal[aria-hidden=true] .seal-figure")?.textContent ?? null, c.querySelector(".inbox-count")?.textContent ?? null, c.querySelector(".widget-as-of")?.textContent ?? null];
+      const long = c.querySelector(".seal-figure")?.classList.contains("long") ?? null;
+      unmount();
+      return [...out, long];
+    };
+    expect(inbox({})).toEqual(["4", "4 unread", null, false]);
+    expect(inbox({}, { ...INBOX, unread: 25, more: true })).toEqual(["25+", "25+ unread", null, true]);
+    // Nothing unread, a small card, one not heard for a while.
+    expect(inbox({}, { unread: 0, more: false, subjects: [] })).toEqual([null, null, null, null]);
+    expect(inbox({ cards: SMALL })).toEqual([null, "4 unread", null, null]);
+    expect(inbox({ lit: {} })).toEqual([null, "4 unread", "as of 10:00 AM", null]);
+    // By the count alone, it still has its seal.
+    expect(inbox({ cards: { ...ALL_CARDS, inboxSubjects: false } })[0]).toBe("4");
+  });
+
   it("are plates: a second edge with its corners cut back, and a mark in each (plan 28, F8)", () => {
     const { container } = render(() => <Widgets {...props({ heard: everything() })} />);
     for (const n of WIDGETS) {

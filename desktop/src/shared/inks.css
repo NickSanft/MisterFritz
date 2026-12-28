@@ -36,6 +36,18 @@
   /* A hairline in it: 3:1 or more. */
   --gold-line: rgba(217, 180, 106, 0.62);
 
+  /* The crimson wax his seals are in (his inbox's; plan 28, F12), its pressed
+     face, the light on the face's rim, and what is pressed into it: 4.5:1 or
+     more on the face. The same on either theme, as wax is. */
+  --wax: #7A2140;
+  --wax-face: #8F2A4C;
+  --wax-rim: rgba(255, 205, 215, 0.32);
+  --wax-figure: #FBE9EE;
+
+  /* His calling card, on his desk: a darker plate than the card it lies on,
+     since pale paper would be the brightest thing there all day. */
+  --note-paper: var(--surface-0);
+
   /* The outer edge of a card on the study scene: his gold with the house
      accent, as the hairline inside it is with every one. */
   --card-edge: var(--gold-line);
@@ -78,6 +90,8 @@
   --warning: #855A08;
   --danger: #AE2046;
   --gold: #7C5306;
+  /* Parchment, where paper is what there is. */
+  --note-paper: #EDE0C4;
   --gold-line: rgba(124, 83, 6, 0.73);
 }
 

@@ -138,11 +138,11 @@ export const USUAL_PX: Readonly<Record<WidgetName, { width: number; height: numb
  * and its drawing: what it needs to be drawn large (`largeOnes`). As a
  * browser lays them out, in his fonts, and a pixel or two over. */
 export const LARGE_PX: Readonly<Record<WidgetName, { width: number; height: number }>> = {
-  clock: { width: 300, height: 156 },
-  weather: { width: 300, height: 200 },
-  desk: { width: 300, height: 275 },
-  agenda: { width: 300, height: 222 },
-  inbox: { width: 300, height: 122 },
+  clock: { width: 300, height: 158 },
+  weather: { width: 300, height: 226 },
+  desk: { width: 300, height: 273 },
+  agenda: { width: 300, height: 230 },
+  inbox: { width: 300, height: 129 },
 };
 
 /** Which of the `drawn` cards are drawn large (plan 28, F8): each in turn

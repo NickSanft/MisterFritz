@@ -61,13 +61,13 @@ export const DEFAULTS: Readonly<Record<WidgetName, Place>> = {
 export const LARGE_DEFAULTS: Readonly<Record<WidgetName, Place>> = {
   clock: { x: 3, y: 3, scale: 1 },
   weather: { x: 3, y: 26.5, scale: 1 },
-  desk: { x: 3, y: 56.3, scale: 1 },
+  desk: { x: 3, y: 59.6, scale: 1 },
   agenda: { x: 30, y: 3, scale: 1 },
   inbox: { x: 30, y: 38, scale: 1 },
 };
 /** How tall a work area is, at the least, that they are for: in the pixels of
  * a card at scale 1. */
-export const LARGE_FROM = 700;
+export const LARGE_FROM = 709;
 
 /** The first column's cards and the second's. */
 const FIRST: readonly WidgetName[] = ["clock", "weather", "desk"];

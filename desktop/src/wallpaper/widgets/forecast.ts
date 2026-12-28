@@ -68,7 +68,7 @@ const freezing = (t: number, unit: "F" | "C"): boolean => t <= (unit === "F" ? 3
 const first = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** One sentence of the next twelve hours: "Rain from about nine", "Rain until
- * about four", "A chance of snow about noon", "No rain likely" (never that
+ * about four", "Perhaps snow about noon", "No rain likely" (never that
  * there will be none: a forecast can't promise it). Null with no hours to go
  * by, as from an older brain. */
 export function outlookText(p: WeatherPayload, now: number | null, fmt: ClockFormat = {}, zone?: string): string | null {
@@ -86,7 +86,7 @@ export function outlookText(p: WeatherPayload, now: number | null, fmt: ClockFor
   const likely = ahead.findIndex((h) => (h.chance === null ? fallingBy(h.code) !== null : h.chance >= LIKELY));
   if (likely >= 0) return `${first(kindOf(ahead[likely]!, p.unit))} ${from(ahead[likely]!, likely, "from about")}`;
   const maybe = ahead.findIndex((h) => fallingBy(h.code) !== null || (h.chance ?? 0) >= POSSIBLE);
-  if (maybe >= 0) return `A chance of ${kindOf(ahead[maybe]!, p.unit)} ${from(ahead[maybe]!, maybe, "about")}`;
+  if (maybe >= 0) return `Perhaps ${kindOf(ahead[maybe]!, p.unit)} ${from(ahead[maybe]!, maybe, "about")}`;
   return ahead.every((h) => freezing(h.temperature, p.unit)) ? "No snow likely" : "No rain likely";
 }
 

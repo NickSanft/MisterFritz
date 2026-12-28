@@ -399,9 +399,9 @@ describe("the agenda's words", () => {
 describe("the inbox's words", () => {
   it("are how many are unread, and the newest three subjects", () => {
     const p: InboxPayload = { unread: 4, more: false, subjects: ["Tea at four", "Invoice 1042", "Re: the boiler", "Older"] };
-    expect(inboxText(p)).toEqual({ count: "4 unread", subjects: ["Tea at four", "Invoice 1042", "Re: the boiler"], empty: null });
-    expect(inboxText({ unread: 25, more: true, subjects: ["a"] }).count).toBe("25+ unread");
-    expect(inboxText({ unread: 0, more: false, subjects: [] })).toEqual({ count: null, subjects: [], empty: "Nothing unread." });
+    expect(inboxText(p)).toEqual({ count: "4 unread", figure: "4", subjects: ["Tea at four", "Invoice 1042", "Re: the boiler"], empty: null });
+    expect(inboxText({ unread: 25, more: true, subjects: ["a"] })).toMatchObject({ count: "25+ unread", figure: "25+" });
+    expect(inboxText({ unread: 0, more: false, subjects: [] })).toEqual({ count: null, figure: null, subjects: [], empty: "Nothing unread." });
   });
 });
 

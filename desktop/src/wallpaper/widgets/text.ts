@@ -353,6 +353,8 @@ export function agendaText(p: AgendaPayload, now: number | null, fmt: ClockForma
 export interface InboxText {
   /** How many are unread ("3 unread", "25+ unread"); null for none. */
   count: string | null;
+  /** The figure alone, for the seal ("3", "25+"). */
+  figure: string | null;
   /** The newest few's subjects, newest first; none where they aren't said. */
   subjects: string[];
   /** What the card says when nothing is unread; null otherwise. */
@@ -363,6 +365,7 @@ export interface InboxText {
  * to 25, and says when there are as many or more), and the newest three
  * `subjects`, unless those aren't to be said. */
 export function inboxText(p: InboxPayload, subjects = true): InboxText {
-  if (!(p.unread > 0)) return { count: null, subjects: [], empty: "Nothing unread." };
-  return { count: `${p.unread}${p.more ? "+" : ""} unread`, subjects: subjects ? p.subjects.slice(0, 3) : [], empty: null };
+  if (!(p.unread > 0)) return { count: null, figure: null, subjects: [], empty: "Nothing unread." };
+  const figure = `${p.unread}${p.more ? "+" : ""}`;
+  return { count: `${figure} unread`, figure, subjects: subjects ? p.subjects.slice(0, 3) : [], empty: null };
 }

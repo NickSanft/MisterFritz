@@ -35,11 +35,11 @@ describe("what the next twelve hours have falling (plan 28, F10)", () => {
   });
 
   it("may be, where it is less than likely, and never promises none", () => {
-    expect(say(weather({ 7: { chance: 49 } }))).toBe("A chance of rain about nine");
-    expect(say(weather({ 1: { chance: 25 } }))).toBe("A chance of rain within the hour");
+    expect(say(weather({ 7: { chance: 49 } }))).toBe("Perhaps rain about nine");
+    expect(say(weather({ 1: { chance: 25 } }))).toBe("Perhaps rain within the hour");
     expect(say(weather({ 7: { chance: 24 } }))).toBe("No rain likely");
     // Its code has some, though few of the runs do.
-    expect(say(weather({ 7: { chance: 5, code: 61 } }))).toBe("A chance of rain about nine");
+    expect(say(weather({ 7: { chance: 5, code: 61 } }))).toBe("Perhaps rain about nine");
     // A likely one is what is said, over a possible one before it.
     expect(say(weather({ 3: { chance: 30 }, 7: { chance: 70 } }))).toBe("Rain from about nine");
     // No chance told: by the code.
@@ -67,7 +67,7 @@ describe("what the next twelve hours have falling (plan 28, F10)", () => {
     expect(say(weather({}, { code: 75 }))).toBe("Snow until about four");
     // By how cold it is, where its code has nothing falling.
     expect(say(weather({ 7: { chance: 60, t: 30 } }))).toBe("Snow from about nine");
-    expect(say(weather({ 7: { chance: 30, t: 33 } }))).toBe("A chance of rain about nine");
+    expect(say(weather({ 7: { chance: 30, t: 33 } }))).toBe("Perhaps rain about nine");
     const cold = (t: number) => Object.fromEntries(Array.from({ length: 14 }, (_, i) => [i, { t }]));
     expect(say(weather(cold(20)))).toBe("No snow likely");
     expect(say(weather({ ...cold(20), 5: { t: 40 } }))).toBe("No rain likely");

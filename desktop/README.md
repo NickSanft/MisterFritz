@@ -1430,7 +1430,7 @@ with the same facts. So a card you put close to another isn't drawn over it.
 A large weather card has the next twelve hours (plan 28, F10;
 [`forecast.ts`](src/wallpaper/widgets/forecast.ts)), by the clock card's time.
 One sentence, made by rule and by no model: *Rain from about nine* from a chance
-of 50%, *A chance of rain about nine* from 25%, *Rain until about four* while it
+of 50%, *Perhaps rain about nine* from 25%, *Rain until about four* while it
 falls, else *No rain likely*, never that there will be none; snow, thunder and
 freezing rain by their names. Open-Meteo's chance is of the hour before its
 time, so rain by its figure for ten o'clock is rain from nine. Under it, how
@@ -1454,6 +1454,11 @@ midnight with each event at its length and a gold mark at now, *in 40 min* (or,
 while the last of them is under way, *until 4:30 PM*), and how many are left at a
 time of day; an event of the whole day is on its line alone.
 
+On a large inbox, how many are unread is pressed into wax over its edge too
+(plan 28, F12), none with nothing unread, nor once the count isn't fresh. On a
+large desk his note is a calling card: a darker plate with a gold edge, and
+parchment on the light theme.
+
 A card shows once its widget has said something, and explains
 itself in words, never by fading (plan 22, R25): the agenda and the inbox
 say *as of 10:20 PM*, when his brain read them, while they aren't fresh;
@@ -1468,7 +1473,7 @@ card (the threads go dark at once). Until something is asked at a desk of
 yours after his brain starts (it keeps the last exchange in memory only),
 his desk says how: *Nothing asked of him here yet. Press Ctrl+Alt+F.*, by
 the key the shell holds for it. They sit in two columns at
-the left of the screen until you move them, on a work area 700 pixels tall or
+the left of the screen until you move them, on a work area 709 pixels tall or
 more, by the size of a card's own text, with room for each to be large (the clock, the weather and his
 desk down the first, your agenda and inbox down the second, apart and
 clear of him and his circle at his first spot on a landscape main screen

@@ -404,6 +404,21 @@ function Agenda(props: { widgets: CardProps }): JSX.Element {
   );
 }
 
+/** How many are unread, pressed into wax over the card's edge. The words by
+ * the title say it too. */
+const Seal = (props: { figure: string }): JSX.Element => (
+  <svg class="seal" viewBox="0 0 42 42" aria-hidden="true">
+    <path
+      class="seal-wax"
+      d="M21 2.5c4 0 5 2.2 8.4 3.1s5 3.5 6.5 7 3.6 4.7 3.1 8.600-2.5 5-3.7 8.500-3.8 4.600-7 6.300-4.400 3.400-8.100 3-5.200-2.200-8.600-3.700-4.700-3.300-6.200-6.700S2.300 24 2.600 20.300s2.700-4.800 4.300-8 3.300-4.900 6.600-6.400S17.200 2.500 21 2.500Z"
+    />
+    <circle class="seal-face" cx="21" cy="21" r="12.5" />
+    <text class="seal-figure" classList={{ long: props.figure.length > 2 }} x="21" y="21" text-anchor="middle" dominant-baseline="central">
+      {props.figure}
+    </text>
+  </svg>
+);
+
 function Inbox(props: { widgets: CardProps }): JSX.Element {
   const text = () => {
     const p = payloadOf(props.widgets, "inbox");
@@ -413,6 +428,8 @@ function Inbox(props: { widgets: CardProps }): JSX.Element {
     <Show when={text()}>
       {(t) => (
         <Card name="inbox" widgets={props.widgets}>
+          {/* On a large card, and by a count that holds: wax is not taken back. */}
+          <Show when={props.widgets.large.has("inbox") && asOf(props.widgets, "inbox") === null && t().figure}>{(figure) => <Seal figure={figure()} />}</Show>
           <div class="widget-head">
             <Sigil name="inbox" size={16} />
             <span class="widget-title">Inbox</span>

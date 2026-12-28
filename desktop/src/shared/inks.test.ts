@@ -160,6 +160,21 @@ describe("his inks", () => {
     }
   });
 
+  it("read on his seal's wax and on his calling card, at 4.5:1 or more (plan 28, F12)", () => {
+    const css = sheet("wallpaper/widgets/widgets.css");
+    expect(css).toMatch(/\n\.widget\.large \.desk-note \{[^}]*border: 1px solid var\(--gold-line\);[^}]*background: var\(--note-paper\);/);
+    expect(css).toMatch(/\n\.seal-figure \{\s*fill: var\(--wax-figure\);/);
+    const lum = (c: string): number => contrast(c, "#000000");
+    for (const [name, look] of Object.entries(LOOKS)) {
+      expect(contrast(token("--wax-figure", look), token("--wax-face", look)), name).toBeGreaterThanOrEqual(4.5);
+      const paper = token("--note-paper", look);
+      for (const ink of ["--text-hi", "--text-mid"]) expect(contrast(token(ink, look), paper), `${ink}, ${name}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(over(token("--gold-line", look), paper), paper), `its edge, ${name}`).toBeGreaterThanOrEqual(3);
+      // Never the brightest thing there: darker than the card it lies on.
+      for (const s of ["--surface-1", "--surface-2"]) expect(lum(paper), name).toBeLessThan(lum(token(s, look)));
+    }
+  });
+
   it("are the only place that writes the house violet out, but for the lifted files", () => {
     const violet = /124,\s*92,\s*246|#7c5cf6|#6d5bf0/i;
     expect(sheets.filter((s) => violet.test(s.css)).map((s) => s.name).sort()).toEqual(["divora/components.css", "divora/tokens.css", "shared/inks.css"]);
