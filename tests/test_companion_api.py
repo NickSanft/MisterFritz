@@ -1505,7 +1505,7 @@ WEATHER_ANSWER = {
 WEATHER = {"temperature": 51.3, "feels_like": 47.9, "high": 58.1, "low": 39.2, "unit": "F", "code": 2,
            "summary": "Partly cloudy", "wind": 7.4, "wind_unit": "mph", "is_day": True,
            "observed_at": "2026-11-26T15:15-06:00", "place": "Murfreesboro, Tennessee", "latitude": 36, "longitude": -86,
-           "cloud": 41}
+           "cloud": 41, "hours": None}
 
 
 class TestWidgets(CompanionTest):
