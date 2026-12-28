@@ -502,6 +502,15 @@ summoning) at most 900 ms; and nothing animates for a keyboard press. One trap
 found: the *Functional* setting doesn't reach view transitions
 (`src/divora/components.css:272`), so that rule must name them.
 
+> **Built 2026-12-27** (`src/control/motion.css`, `moving.ts`,
+> `tests/motion.test.ts`). All that moves in the window is in that sheet and that
+> module, and the test reads every other sheet and module the page loads. Of what
+> goes on by itself only key capture is there: nothing that loads moves. The
+> lifted `components.css` is left without its transitions, so other pages may
+> have it (plan 24's S12). Whether it was a key is told by an attribute on the
+> page, set as one is pressed and gone once the pointer moves. The gate for the
+> pages over the desktop refuses a view transition too now.
+
 **F17 ◐ Pictures where today there are words** (M). Scene, mood and accent are
 chosen from small pictures of the real thing, drawn by the same code as the
 scene. Picking one spreads the new light from that picture across the window in

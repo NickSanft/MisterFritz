@@ -348,6 +348,7 @@ describe("the paced-loop gate", () => {
       "requestAnimationFrame(tick)",
       "renderer.setAnimationLoop(draw)",
       "el.animate([{ opacity: 0 }], 300)",
+      "document.startViewTransition(() => wear(t));",
       "el.style.transition = 'opacity 1s'",
       "el.style.animationName = 'x'",
       "const s = { transitionDuration: '1s' }",

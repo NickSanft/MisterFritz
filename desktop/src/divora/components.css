@@ -2,16 +2,17 @@
  * src/styles.css at 62ed6a5: .eyebrow (lines 375-381, from Tailwind's
  * utilities layer), the buttons and the toggle switch (496-672) and the
  * segmented control (1079-1121, from its components layer), the grain
- * (1319-1329, adapted below), the functional-motion switch (267-281), the
+ * (1319-1329, adapted below), the
  * titlebar's LOCAL mark (1161-1169) and .mono (367-369, from its utilities
  * layer); and the text field, from the inline
  * style src/screens/SettingsScreen.tsx gives its fields (3298-3306), as a
  * class; and the hotkey capture (980-1011) and its keycaps (.kbd, 776-791),
- * from its components layer, with two changes marked there, and its
- * shimmer's keyframes (447-457, in no layer). See
- * desktop/LICENSES/DivoraVoiceMod.txt. The control window
- * only: the avatar page and the prompt draw nothing with CSS animation or
- * transitions. */
+ * from its components layer, with two changes marked there. See
+ * desktop/LICENSES/DivoraVoiceMod.txt.
+ *
+ * How they look, and nothing that moves, so any page may have them: the
+ * transitions they were lifted with, and the switch that stops them, are
+ * the control window's alone (src/control/motion.css; plan 28, F16). */
 
 .eyebrow {
   font-family: var(--font-mono);
@@ -32,7 +33,6 @@
   padding: 0 14px;
   height: 36px;
   white-space: nowrap;
-  transition: all 0.14s ease;
   user-select: none;
   border: 1px solid transparent;
   position: relative;
@@ -137,7 +137,6 @@
   height: 34px;
   border-radius: var(--r-md);
   color: var(--text-mid);
-  transition: all 0.14s ease;
   border: 1px solid transparent;
 }
 
@@ -159,7 +158,6 @@
   border-radius: 999px;
   background: var(--surface-4);
   position: relative;
-  transition: all 0.18s ease;
   flex: none;
   border: 1px solid var(--line);
 }
@@ -172,7 +170,6 @@
   height: 17px;
   border-radius: 999px;
   background: var(--text-mid);
-  transition: all 0.2s cubic-bezier(0.5, 1.4, 0.5, 1);
   box-shadow: var(--shadow-1);
 }
 
@@ -215,7 +212,6 @@
   padding: 5px 11px;
   border-radius: 7px;
   color: var(--text-mid);
-  transition: all 0.14s;
 }
 
 .seg-btn:hover {
@@ -257,25 +253,6 @@ body.grain::after {
   opacity: var(--grain-opacity);
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.5'/%3E%3C/svg%3E");
   mix-blend-mode: var(--grain-blend);
-}
-
-/* ---------- Motion: functional ---------- */
-/* styles.css 267-281, verbatim: at the functional level (Settings or
-   Windows asking for less motion) the window's transitions go instant. */
-/* Phase 11.1: make Motion = functional actually quiet the whole app
-   (not just the Spell Circle). Decorative animations + most
-   transitions go effectively-instant. Spell-circle JS still has its
-   own `motion > 0` gating that prevents the orbit / particles from
-   doing any work at all; this rule covers things like the cast
-   reveal, hotkey-capture shimmer, and component hover transitions
-   that previously kept playing in functional mode. */
-:root[data-motion="functional"] *,
-:root[data-motion="functional"] *::before,
-:root[data-motion="functional"] *::after {
-  animation-duration: 0.001ms !important;
-  animation-delay: 0ms !important;
-  animation-iteration-count: 1 !important;
-  transition-duration: 0.001ms !important;
 }
 
 .mono {
@@ -333,7 +310,6 @@ body.grain::after {
   background: var(--surface-2);
   border: 1px dashed var(--line-strong);
   cursor: pointer;
-  transition: all 0.14s;
 }
 
 .hotkey-capture:hover {
@@ -347,23 +323,10 @@ body.grain::after {
   /* Changed: DivoraVoice's ring is violet whatever the accent
      (rgba(124, 92, 246, 0.2)); this one is the accent's. */
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--indigo) 20%, transparent);
-  animation: shimmer 1.1s infinite;
 }
 
 .hotkey-capture-hint {
   font-size: var(--t-xs);
   /* Changed: --text-lo at 11 px is below AA on --surface-2. */
   color: var(--text-mid);
-}
-
-@keyframes shimmer {
-  0% {
-    opacity: 0.3;
-  }
-  50% {
-    opacity: 0.9;
-  }
-  100% {
-    opacity: 0.3;
-  }
 }

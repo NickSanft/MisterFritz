@@ -80,8 +80,9 @@ describe("his inks", () => {
     }
     expect(his(".icon-btn.is-active")).toContain("color: var(--accent-ink);");
     // Not faded as it listens: the ring round it is what moves.
-    expect(his(".hotkey-capture.is-capturing")).toContain("animation-name: listening;");
-    const moves = FRITZ.slice(FRITZ.indexOf("@keyframes listening {"), FRITZ.indexOf("\n}\n", FRITZ.indexOf("@keyframes listening {")));
+    const motion = sheet("control/motion.css");
+    expect(motion).toMatch(/\n\.hotkey-capture\.is-capturing \{\s*animation: listening /);
+    const moves = motion.slice(motion.indexOf("@keyframes listening {"), motion.indexOf("\n}\n", motion.indexOf("@keyframes listening {")));
     expect(moves.match(/[\w-]+(?=:)/g)).toEqual(["box-shadow", "box-shadow"]);
     // The step the tour is at is told by its shape, not its colour alone.
     expect(sheet("tour/panel.css")).toMatch(/\.tour-dot\.now::before \{\s*width: 18px;/);

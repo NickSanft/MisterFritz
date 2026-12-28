@@ -1418,7 +1418,7 @@ describe("the control window's look", () => {
 
   it("is a layer of his own after the lifted one, which stays as it was lifted", () => {
     const main = read("./main.tsx");
-    const order = ['"../divora/tokens.css"', '"../divora/components.css"', '"./fritz.css"', '"./control.css"'].map((f) => main.indexOf(f));
+    const order = ['"../divora/tokens.css"', '"../divora/components.css"', '"./fritz.css"', '"./control.css"', '"./motion.css"'].map((f) => main.indexOf(f));
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // What it overrides is still there, as lifted: the buttons' glow, the

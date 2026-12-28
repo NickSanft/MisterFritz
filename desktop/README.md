@@ -361,8 +361,13 @@ hotkey box no longer fades as it waits for a key: only the ring round it
 moves.
 
 The control window's look is DivoraVoice's lifted components
-(`src/divora/components.css`, left as lifted) with Fritz's own layer over
-them (`src/control/fritz.css`, plan 22's U1.6). Every control shows a focus
+(`src/divora/components.css`, left as lifted but for what moved) with Fritz's
+own layer over them (`src/control/fritz.css`, plan 22's U1.6). All that moves in
+it is in one sheet, `src/control/motion.css`, and one module, `moving.ts` (plan
+28, F16): nothing moves by itself but the ring of the hotkey box while it
+listens for a key; a change takes at most 300 ms, and a ceremony 900; none
+is left at *Functional*, and none is made for a key pressed.
+`tests/motion.test.ts` holds every sheet and module of the window to that. Every control shows a focus
 ring in the text's own colour, an outline, which Windows' contrast themes
 keep; in a contrast theme a switch that is on, the chosen segment and the
 section being read are drawn in the theme's own colours. Fields, switches, the chosen segment and

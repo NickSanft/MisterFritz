@@ -1,0 +1,96 @@
+/* Everything that moves in the control window, Settings and the first run:
+ * one place for it all (plan 28, F16), last of its sheets. The other pages
+ * have none of this: they draw nothing with CSS animation or transitions
+ * (scripts/check-no-css-animation.mjs). The rule, which motion.test.ts holds
+ * this file, every other sheet and every module of the window to:
+ *
+ * - Nothing moves at rest. What goes on by itself is the hotkey box's ring
+ *   while it listens for a key, and nothing else.
+ * - A change (under the pointer, pressed, on or off) takes at most 300 ms, and
+ *   names what changes: colours, an edge's glow, how solid it is; never `all`.
+ * - A ceremony takes at most 900 ms: his circle being drawn as the first run
+ *   opens, the window changing its colours, and his being summoned.
+ * - Every time given here, but that ring's, is multiplied by his motion
+ *   (--motion: 0, 0.6 or 1), so none is left at Functional.
+ * - Nothing moves for a key pressed: whoever works by the keyboard goes
+ *   faster than any flourish (moving.ts says which hand it was).
+ *
+ * The rule that stops it all at Functional is lifted from DivoraVoiceMod (MIT,
+ * Copyright (c) 2026 Divora Contributors), src/styles.css 267-281 at 62ed6a5;
+ * see desktop/LICENSES/DivoraVoiceMod.txt. The rest is Fritz's own. */
+
+/* ---------- Changes ---------- */
+/* The times are DivoraVoice's, whose components these are
+   (src/divora/components.css): `transition: all` there. */
+.btn,
+.icon-btn,
+.seg-btn,
+.hotkey-capture {
+  transition:
+    background-color calc(140ms * var(--motion)) ease,
+    border-color calc(140ms * var(--motion)) ease,
+    color calc(140ms * var(--motion)) ease,
+    box-shadow calc(140ms * var(--motion)) ease,
+    opacity calc(140ms * var(--motion)) ease;
+}
+
+.toggle {
+  transition:
+    background-color calc(180ms * var(--motion)) ease,
+    border-color calc(180ms * var(--motion)) ease,
+    opacity calc(180ms * var(--motion)) ease;
+}
+
+/* The one that travels, a little past its place and back. */
+.toggle-knob {
+  transition:
+    left calc(200ms * var(--motion)) cubic-bezier(0.5, 1.4, 0.5, 1),
+    background-color calc(200ms * var(--motion)) ease;
+}
+
+/* ---------- While it lasts ---------- */
+/* DivoraVoice's shimmer fades the whole box as it listens, its words with it,
+   to 1.5:1: here its ring alone breathes. */
+.hotkey-capture.is-capturing {
+  animation: listening 1.1s infinite;
+}
+
+@keyframes listening {
+  0%,
+  100% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-ink) 10%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-ink) 45%, transparent);
+  }
+}
+
+/* ---------- No motion ---------- */
+/* DivoraVoice's: at Functional (Settings, or Windows asking for less motion)
+   whatever is left goes in an instant, the hotkey box's ring with it. */
+:root[data-motion="functional"] *,
+:root[data-motion="functional"] *::before,
+:root[data-motion="functional"] *::after {
+  animation-duration: 0.001ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+/* What a change of colours is drawn in hangs off the page's root itself, not
+   off anything in it, so `*` never reaches it: by name, and in a rule of its
+   own, since a name an engine doesn't know spoils the whole rule. */
+:root[data-motion="functional"]::view-transition-group(*),
+:root[data-motion="functional"]::view-transition-image-pair(*),
+:root[data-motion="functional"]::view-transition-old(*),
+:root[data-motion="functional"]::view-transition-new(*) {
+  animation-duration: 0.001ms !important;
+  animation-delay: 0ms !important;
+}
+
+/* A key was the last thing pressed (moving.ts): no change takes any time. */
+:root[data-keys] *,
+:root[data-keys] *::before,
+:root[data-keys] *::after {
+  transition-duration: 0s !important;
+}

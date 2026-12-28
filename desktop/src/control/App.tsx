@@ -62,6 +62,7 @@ import { hereLines, leftAt, stepIn, stepsWith, type WizardStep } from "./firstRu
 import { Wizard, type TourOffer, type WizardProps } from "./Wizard";
 import { wornTheme, type Theme } from "../shared/settings";
 import { hideSecrets } from "./Secret";
+import { watchHand } from "./moving";
 import { wearTheme } from "./wear";
 import { ONLY_HIS } from "./places";
 import { createGoing, Sections } from "./Rail";
@@ -464,6 +465,7 @@ function Page(props: { failures: Failures }): JSX.Element {
    * a newer one. */
   let linkEvents = 0;
 
+  onCleanup(watchHand());
   const reduced = reducedMotion();
   const [lessMotion, setLessMotion] = createSignal(reduced.now());
   const light = windowsLight();

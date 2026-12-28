@@ -26,6 +26,7 @@ export const FORBIDDEN = [
   [/\brequestAnimationFrame\b/, "requestAnimationFrame"],
   [/\bsetAnimationLoop\b/, "setAnimationLoop (rAF underneath)"],
   [/\.animate\s*\(/, "the Web Animations API"],
+  [/\bstartViewTransition\b/, "a view transition"],
   [/@keyframes\b/, "a CSS @keyframes animation"],
   // In a stylesheet string, or a style object's key: quoted or not, prefixed or not.
   [/(^|[;{\s"'`])(-[a-z]+-)?animation(-[a-z-]+)?["'`]?\s*:/, "a CSS animation property"],

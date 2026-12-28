@@ -175,6 +175,18 @@ describe("the control window", () => {
     await waitFor(() => expect(mark()).toBe("NO ACCOUNT"));
   });
 
+  it("knows whether a key or the pointer was last used, for what may move (plan 28, F16)", () => {
+    const keys = () => document.documentElement.hasAttribute("data-keys");
+    const view = render(() => <App />);
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    expect(keys()).toBe(true);
+    fireEvent.pointerDown(document.body);
+    expect(keys()).toBe(false);
+    fireEvent.keyDown(document.body, { key: "Tab" });
+    view.unmount();
+    expect(keys(), "gone with the page").toBe(false);
+  });
+
   it("turns clicks on him off and on, and never his eyes", async () => {
     answers.set_setting = (a) => ({ ...SETTINGS, avatar: { ...SETTINGS.avatar, clicks: a.value } });
     const view = render(() => <App />);
