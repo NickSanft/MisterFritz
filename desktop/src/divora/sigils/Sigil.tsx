@@ -35,7 +35,7 @@ export type SigilName =
   | "shield" | "ab" | "bolt" | "wave" | "eye" | "keyboard" | "refresh"
   | "pencil"
   // Fritz's own.
-  | "butler" | "desk" | "calendar" | "inbox" | "weather" | "listening" | "thinking" | "speaking" | "unlinked" | "quiet" | "badge" | "chat" | "unseen";
+  | "butler" | "desk" | "calendar" | "inbox" | "weather" | "listening" | "thinking" | "speaking" | "unlinked" | "quiet" | "badge" | "chat" | "unseen" | "clock";
 
 const SIGILS: Record<SigilName, () => JSX.Element> = {
   // ---------- EFFECTS ----------
@@ -421,6 +421,13 @@ const SIGILS: Record<SigilName, () => JSX.Element> = {
       <path d="M3.5 13.5 H20.5 M6 13.5 V20 M18 13.5 V20" />
       <rect x="13.5" y="8.5" width="3" height="5" rx="0.6" />
       <path d="M15 3.5 C16.3 5 16.3 6.3 15 7 C13.7 6.3 13.7 5 15 3.5 Z" fill="currentColor" stroke="none" />
+    </g>
+  ),
+  // clock: a dial with its hands, as his circle has it (circle.ts).
+  clock: () => (
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="12" cy="12" r="8" />
+      <path d="M12 7.5 V12 L15 14" />
     </g>
   ),
   // calendar: a page with its rings and today marked.

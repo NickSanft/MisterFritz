@@ -381,6 +381,15 @@ ones show round corners. Gold needs a token of its own for each mood and theme,
 since today it is only the ink mood's line colour. The corners look right at 125
 and 150% scaling. *Touches:* PR 13's quiet cards and plan 24's question 5.
 
+> **Built 2026-12-27** (`widgets.css`, `measure.ts`'s `largeOnes`,
+> `--gold` and `--gold-line` in `inks.css`). Which size is worked out card by
+> card, from where it is and what is round it, so no card is drawn over another
+> for being large; each screen 700 px tall or more has first places with room
+> for all five. The gold on light is `#7C5306`, a shade darker than proposed,
+> which holds 4.5:1 with a black scene behind the plate. A sixth switch in
+> Layout, *Drawings on the cards*, keeps them all small. S6's fill and edge are
+> done with it, S16's heads on the cards, and a clock among S19's sigils.
+
 **F9 ✔ Show or hide each card first** (M; this is R12, planned and not built).
 New cards and larger ones aren't fair until any of them can be turned off, and
 until the agenda and inbox can show times and counts only.

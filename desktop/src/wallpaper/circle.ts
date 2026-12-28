@@ -349,10 +349,9 @@ export function drawCircle(ctx: CirclePainter, f: CircleFrame, ink: Ink, glyphs:
 }
 
 /** The nodes' sigils as SVG path data, in the 24-unit box of
- * src/divora/sigils/Sigil.tsx: its own `calendar` (the agenda's), `inbox`,
- * `weather` and `desk`, every path as it is there (its circles and its
- * rounded rectangles written as paths), and a clock of the scene's own,
- * since the set has none. Stroked as the set
+ * src/divora/sigils/Sigil.tsx: its own `clock`, `calendar` (the agenda's),
+ * `inbox`, `weather` and `desk`, every path as it is there (its circles and
+ * its rounded rectangles written as paths). Stroked as the set
  * strokes them, 1.5 wide with round ends and corners. */
 export const GLYPH_PATHS: Readonly<Record<NodeName, { stroke: string[]; fill: string[] }>> = {
   clock: {

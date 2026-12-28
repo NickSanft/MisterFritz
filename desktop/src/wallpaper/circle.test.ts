@@ -267,9 +267,9 @@ describe("drawing the circle", () => {
 });
 
 describe("the sigils", () => {
-  it("are Sigil.tsx's own calendar, inbox, weather and desk, path for path", () => {
+  it("are Sigil.tsx's own clock, calendar, inbox, weather and desk, path for path", () => {
     const sigils = readFileSync(path.join(here, "..", "divora", "sigils", "Sigil.tsx"), "utf8");
-    for (const d of [GLYPH_PATHS.weather.stroke[1]!, GLYPH_PATHS.weather.stroke[2]!, GLYPH_PATHS.desk.stroke[0]!,
+    for (const d of [GLYPH_PATHS.clock.stroke[1]!, GLYPH_PATHS.weather.stroke[1]!, GLYPH_PATHS.weather.stroke[2]!, GLYPH_PATHS.desk.stroke[0]!,
                      GLYPH_PATHS.desk.fill[0]!, GLYPH_PATHS.agenda.stroke[1]!, ...GLYPH_PATHS.inbox.stroke]) {
       expect(sigils).toContain(`d="${d}"`);
     }
@@ -281,6 +281,8 @@ describe("the sigils", () => {
     expect(GLYPH_PATHS.agenda.fill).toEqual(["M13.4 15 A1.4 1.4 0 1 1 10.6 15 A1.4 1.4 0 1 1 13.4 15 Z"]);
     // Its circle and rectangle, written as paths.
     expect(sigils).toContain('<circle cx="7.5" cy="7.5" r="2.6" />');
+    expect(sigils).toContain('<circle cx="12" cy="12" r="8" />');
+    expect(GLYPH_PATHS.clock.stroke[0]).toBe("M20 12 A8 8 0 1 1 4 12 A8 8 0 1 1 20 12 Z");
     expect(sigils).toContain('<rect x="13.5" y="8.5" width="3" height="5" rx="0.6" />');
     expect(GLYPH_PATHS.desk.stroke[1]).toContain("A0.6 0.6");
     expect(sigils).toContain('stroke-linecap="round" stroke-linejoin="round"');

@@ -62,13 +62,13 @@ describe("what the copy draws of the study (plan 22, R27)", () => {
     expect(r.container.childElementCount).toBe(0);
   });
 
-  function cards(init: { view?: LayoutView; words?: CardWords; places?: Partial<Record<WidgetName, Place>>; cards?: Partial<Cards>; online?: boolean | null } = {}) {
+  function cards(init: { view?: LayoutView; words?: CardWords; places?: Partial<Record<WidgetName, Place>>; settled?: Partial<Record<WidgetName, Place>>; cards?: Partial<Cards>; online?: boolean | null } = {}) {
     const [online, setOnline] = createSignal<boolean | null>(init.online === undefined ? true : init.online);
     const [tick, setTick] = createSignal(performance.now());
     const [words, setWords] = createSignal<CardWords>(init.words ?? {});
     const r = render(() => (
       <CardsOnCopy
-        view={init.view ?? VIEW} by={0.25} layer={3} places={init.places ?? {}} cards={{ ...ALL_CARDS, ...init.cards }} words={words()} online={online()} askKey="Ctrl+Alt+F"
+        view={init.view ?? VIEW} by={0.25} layer={3} places={init.places ?? {}} settled={init.settled ?? {}} cards={{ ...ALL_CARDS, ...init.cards }} words={words()} online={online()} askKey="Ctrl+Alt+F"
         format={{ locale: "en-US", hour12: true, hourDigits: 1 }} tick={tick()}
       />
     ));
@@ -118,6 +118,15 @@ describe("what the copy draws of the study (plan 22, R27)", () => {
     const t = cards({ words, cards: { clock: false, inboxSubjects: false } });
     expect(t.card("clock")).toBeNull();
     expect(t.card("inbox")!.textContent).toBe(`Inbox${INBOX.unread} unread`);
+  });
+
+  it("draws a card large or small by where the cards were left, not by where one is on its way to (plan 28, F8)", () => {
+    const words = { clock: { payload: CLOCK, at: 0, ttlS: 0 }, inbox: { payload: INBOX, at: 0, ttlS: 0 } };
+    const on = { clock: { x: 3, y: 3, scale: 1 } };
+    const large = (init: Parameters<typeof cards>[0]) => [...cards({ words, ...init }).container.querySelectorAll<HTMLElement>(".widget.large")].map((e) => e.dataset.widget);
+    expect(large({ settled: on, places: { ...on, inbox: on.clock } })).toEqual(["clock", "inbox"]);
+    expect(large({ settled: { ...on, inbox: on.clock }, places: on })).toEqual([]);
+    expect(large({ settled: on, places: on, cards: { drawings: false } })).toEqual([]);
   });
 
   it("keeps the time, from the clock's newest word", () => {

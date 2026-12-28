@@ -1158,7 +1158,8 @@
     "inbox": true,
     "deskWords": true,
     "agendaTitles": true,
-    "inboxSubjects": true
+    "inboxSubjects": true,
+    "drawings": true
   },
   "widgetLayout": {
     "widgets": [

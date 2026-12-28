@@ -114,7 +114,7 @@ export function sameSizes(a: Sizes, b: Sizes): boolean {
   });
 }
 
-/** Each card's usual size at scale 1 in CSS pixels, until the scene has
+/** Each small card's usual size at scale 1 in CSS pixels, until the scene has
  * measured it, and the least it is kept on the screen by: widgets.css's
  * cards at their largest with their usual words (their heights are
  * layout.test.ts's). The clock at a 12-hour "10:00 PM" (eight Space Mono
@@ -133,6 +133,43 @@ export const USUAL_PX: Readonly<Record<WidgetName, { width: number; height: numb
   agenda: { width: 300, height: 159 },
   inbox: { width: 300, height: 105 },
 };
+
+/** Each large card's size at scale 1 in CSS pixels, with the most it says
+ * and its drawing: what it needs to be drawn large (`largeOnes`). As a
+ * browser lays them out, in his fonts, and a pixel or two over. */
+export const LARGE_PX: Readonly<Record<WidgetName, { width: number; height: number }>> = {
+  clock: { width: 300, height: 156 },
+  weather: { width: 300, height: 200 },
+  desk: { width: 300, height: 275 },
+  agenda: { width: 300, height: 222 },
+  inbox: { width: 300, height: 122 },
+};
+
+/** Which of the `drawn` cards are drawn large (plan 28, F8): each in turn
+ * that would then be wholly on the screen and over no other, as large as
+ * those are by then. So a card the owner put close to another, or low on a
+ * short screen, is as it was, and none is ever over another for being large.
+ * `places` are the cards', on that work area and page. Pure. */
+export function largeOnes(
+  drawn: readonly WidgetName[], places: Readonly<Record<WidgetName, Place>>, work: Area, dpr: number, pageHeight: number, text: number,
+): ReadonlySet<WidgetName> {
+  const out = new Set<WidgetName>();
+  const boxOf = (name: WidgetName, large: boolean) => {
+    const size = sizeOf((large ? LARGE_PX : USUAL_PX)[name], work, dpr, pageHeight, text);
+    const at = held(name, places[name], work, dpr, pageHeight, text);
+    return size && { l: at.x, t: at.y, r: at.x + size.w * at.scale, b: at.y + size.h * at.scale };
+  };
+  for (const name of drawn) {
+    const a = boxOf(name, true);
+    if (!a || a.r > 100 || a.b > 100) continue;
+    const clear = drawn.every((n) => {
+      const b = n === name ? null : boxOf(n, out.has(n));
+      return !b || a.l >= b.r || b.l >= a.r || a.t >= b.b || b.t >= a.b;
+    });
+    if (clear) out.add(name);
+  }
+  return out;
+}
 
 /** The furthest across and down a card at `p` can be put, its size at
  * scale 1 being `size`, and still be wholly on the screen: to a tenth of a

@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { createSignal } from "solid-js";
 import { fireEvent, render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
-import { DEFAULTS, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
+import { DEFAULTS, LARGE_DEFAULTS, WIDGETS, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
 import { ALL_CARDS, type Cards } from "../../shared/settings";
 import type { CardStates, CardWords, LayoutView } from "../api";
 import { sizeAt } from "../layoutEdit";
@@ -13,6 +13,9 @@ import { DRAG_AFTER_PX, Layout, PLACE_STEP, RUN_MS, SAVE_AFTER_MS, SCALE_STEP, S
 import { waits } from "../waits";
 
 type Saved = Partial<Record<WidgetName, Place>> | null;
+
+/** Every card, small: their first places are `DEFAULTS`. */
+const SMALL: Cards = { ...ALL_CARDS, drawings: false };
 
 /** A save the test answers when it likes. */
 interface Asked {
@@ -26,7 +29,7 @@ function setup(init: {
   saved?: Saved; view?: LayoutView | null; sceneOn?: boolean | null; circled?: boolean; states?: CardStates | null; online?: boolean | null;
   words?: CardWords; cards?: Partial<Cards> | null;
 } = {}) {
-  const [cards, setCards] = createSignal<Cards | null>(init.cards === null ? null : { ...ALL_CARDS, ...init.cards });
+  const [cards, setCards] = createSignal<Cards | null>(init.cards === null ? null : { ...SMALL, ...init.cards });
   const set = vi.fn();
   const [states, setStates] = createSignal<CardStates | null>(init.states ?? null);
   const [online, setOnline] = createSignal<boolean | null>(init.online === undefined ? true : init.online);
@@ -66,7 +69,7 @@ function setup(init: {
     Object.defineProperty(copy, k, { value: v, configurable: true });
   }
   const chip = (name: WidgetName) => r.container.querySelector<HTMLButtonElement>(`.layout-chip[data-widget="${name}"]`)!;
-  return { ...r, copy, chip, asked, setSaved, setView, setSceneOn, setStates, setOnline, setWords, setCards: (c: Partial<Cards>) => setCards({ ...ALL_CARDS, ...c }), set, peek };
+  return { ...r, copy, chip, asked, setSaved, setView, setSceneOn, setStates, setOnline, setWords, setCards: (c: Partial<Cards>) => setCards({ ...SMALL, ...c }), set, peek };
 }
 
 /** A pointer event as Chromium sends one (jsdom has no PointerEvent), with
@@ -794,9 +797,10 @@ describe("Settings › Layout", () => {
       const switches = t.getAllByRole("switch");
       expect(switches.map((s) => [s.getAttribute("aria-label"), s.getAttribute("aria-checked")])).toEqual([
         ["Show the clock", "true"], ["Show the weather", "true"], ["Show his desk", "true"], ["Show your agenda", "true"], ["Show your inbox", "false"],
+        ["Drawings on the cards", "false"],
       ]);
       for (const s of switches) fireEvent.click(s);
-      expect(t.set.mock.calls).toEqual([["cards.clock", false], ["cards.weather", false], ["cards.desk", false], ["cards.agenda", false], ["cards.inbox", true]]);
+      expect(t.set.mock.calls).toEqual([["cards.clock", false], ["cards.weather", false], ["cards.desk", false], ["cards.agenda", false], ["cards.inbox", true], ["cards.drawings", true]]);
       // As the settings say, not as it was pressed.
       expect(toggle(t, "Show the clock").getAttribute("aria-checked")).toBe("true");
       t.setCards({ clock: false });
@@ -813,6 +817,14 @@ describe("Settings › Layout", () => {
       expect(chosen()).toEqual(["Titles"]);
       t.setCards({ deskWords: false });
       expect(chosen(), "kept while it was hidden").toEqual(["His note only", "Titles", "Subjects"]);
+    });
+
+    it("has their drawings, and the first places that leave room for them (plan 28, F8)", () => {
+      const t = setup();
+      const tops = () => WIDGETS.map((n) => at(t.chip(n)).top);
+      expect(tops()).toEqual(WIDGETS.map((n) => `${DEFAULTS[n].y}%`));
+      t.setCards({ drawings: true });
+      expect(tops()).toEqual(WIDGETS.map((n) => `${LARGE_DEFAULTS[n].y}%`));
     });
 
     it("waits for the settings", () => {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../../avatar/wire.fixture.json";
-import { MAX_SCALE, MIN_SCALE, PLACE_MAX, WIDGETS } from "./layout";
-import { SIZES_CMD, USUAL_PX, held, measuredOn, reach, rectOf, sameRects, sameScreen, sameSizes, sizeOf, sizesArgs } from "./measure";
+import { MAX_SCALE, MIN_SCALE, PLACE_MAX, WIDGETS, type Place, type WidgetName } from "./layout";
+import { LARGE_PX, SIZES_CMD, USUAL_PX, held, largeOnes, measuredOn, reach, rectOf, sameRects, sameScreen, sameSizes, sizeOf, sizesArgs } from "./measure";
 
 const WORK = { x: 0, y: 0, width: 1920, height: 1032 };
 
@@ -98,6 +98,39 @@ describe("the cards measured for Settings › Layout", () => {
     expect(held("desk", { x: 60, y: 0, scale: 2 }, WORK, 1, 1080, 1.3).x).toBe(54.3);
     // Larger than the screen: at its corner.
     expect(held("desk", { x: 50, y: 50, scale: 2.5 }, { ...WORK, width: 600, height: 400 }, 1, 1080, 1.3)).toEqual({ x: 0, y: 0, scale: 2.5 });
+  });
+
+  it("are large where that leaves them on the screen and over no other, each in its turn (plan 28, F8)", () => {
+    const work = { x: 0, y: 0, width: 1920, height: 912 };
+    // A work area of 912 of the cards' own pixels, 19.2 of them to a percent
+    // across and 9.12 down.
+    const ones = (places: Partial<Record<WidgetName, Partial<Place>>>, text = 1) => {
+      const at = Object.fromEntries(Object.entries(places).map(([n, p]) => [n, { x: 3, y: 3, scale: 1, ...p }])) as Record<WidgetName, Place>;
+      return [...largeOnes(WIDGETS.filter((n) => n in places), at, work, 1, 960, text)];
+    };
+    expect(ones({ clock: {} })).toEqual(["clock"]);
+    const foot = (n: WidgetName, large = true) => 100 - ((large ? LARGE_PX : USUAL_PX)[n].height / 9.12);
+    // Right against the foot of the screen, and a hair lower.
+    expect(ones({ desk: { y: foot("desk") - 0.01 } })).toEqual(["desk"]);
+    expect(ones({ desk: { y: foot("desk") + 0.1 } })).toEqual([]);
+    expect(ones({ clock: { x: 100 - 300 / 19.2 + 0.1 } })).toEqual([]);
+    // Sized up, it needs the more room.
+    expect(ones({ desk: { y: foot("desk") - 0.01, scale: 1.1 } })).toEqual([]);
+    // One close under it as they were: neither covers the other. The first
+    // has the room where only one can.
+    const under = 3 + (USUAL_PX.clock.height + 8) / 9.12;
+    expect(ones({ clock: {}, weather: { y: under } })).toEqual(["weather"]);
+    expect(ones({ clock: {}, inbox: { x: 3 + (USUAL_PX.clock.width + 8) / 19.2 } })).toEqual(["inbox"]);
+    expect(ones({ clock: {}, inbox: { x: 3 + 308 / 19.2 } })).toEqual(["clock", "inbox"]);
+    // Where the owner has laid one over another, they stay as they were.
+    expect(ones({ clock: {}, weather: {} })).toEqual([]);
+    // Larger text wants more of it; and a page with no size, none.
+    expect(ones({ desk: { y: foot("desk") - 0.01 } }, 1.3)).toEqual([]);
+    expect([...largeOnes(["clock"], { clock: { x: 3, y: 3, scale: 1 } } as Record<WidgetName, Place>, work, 1, 960, 0)]).toEqual([]);
+    for (const n of WIDGETS) {
+      expect(LARGE_PX[n].width, n).toBeGreaterThanOrEqual(USUAL_PX[n].width);
+      expect(LARGE_PX[n].height, n).toBeGreaterThan(USUAL_PX[n].height);
+    }
   });
 
   it("say the screen they were measured on", () => {

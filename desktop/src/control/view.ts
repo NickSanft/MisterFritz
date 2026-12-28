@@ -275,6 +275,7 @@ export const CHANGES = {
   "cards.deskWords": "how much his desk says",
   "cards.inbox": "whether your inbox shows",
   "cards.inboxSubjects": "how much your inbox says",
+  "cards.drawings": "the drawings on the cards",
   "cards.weather": "whether the weather shows",
   "diagnostics.foregroundLog": "whether he records which app has the keyboard",
   "quiet.withWindows": "whether he's quiet when you're busy",

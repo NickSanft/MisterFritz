@@ -296,7 +296,7 @@ export function Layout(props: LayoutProps): JSX.Element {
    * which a place saved by hand may not be), else its first. */
   const placeNow = (name: WidgetName): Place => {
     const e = edits()[name];
-    const first = firstOn(props.view);
+    const first = firstOn(props.view, props.cards?.drawings !== false);
     return drawnAt(name, e ? (e.place ?? first[name]) : kept(placeOf(name, props.saved ?? {}, first)), props.view);
   };
   /** The place of its own a card has now, as it is saved (its change not yet
@@ -724,6 +724,7 @@ export function Layout(props: LayoutProps): JSX.Element {
                 by={small()}
                 layer={1 + WIDGETS.filter(undrawn).length}
                 places={places()}
+                settled={props.saved ?? {}}
                 cards={props.cards ?? ALL_CARDS}
                 words={props.words}
                 online={props.online}
@@ -842,6 +843,13 @@ export function Layout(props: LayoutProps): JSX.Element {
           </>
         )}
       </For>
+      <Row
+        title="Drawings on the cards"
+        desc="With them, a card is larger and its figures bigger. One with no room for that, near another card or on a short screen, stays small."
+        act="cards.drawings"
+      >
+        <Toggle ariaLabel="Drawings on the cards" on={props.cards?.drawings ?? true} disabled={!props.cards} onChange={(on) => props.set("cards.drawings", on)} />
+      </Row>
       <Row title={`Where ${THE[chosen()]} sits`} desc="Its top-left corner, across and down your screen less the taskbar." act="layout.place">
         <div class="layout-sliders">
           <Slider

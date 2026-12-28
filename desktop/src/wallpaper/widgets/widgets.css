@@ -1,5 +1,5 @@
-/* The study scene's widgets (Widgets.tsx): quiet cards over the scene's
-   canvas. Still: no CSS animation or transition anywhere
+/* The study scene's widgets (Widgets.tsx): engraved plates over the scene's
+   canvas (plan 28, F8). Still: no CSS animation or transition anywhere
    (scripts/check-no-css-animation.mjs), and nothing here is ever clicked
    (the desktop's icons are above the whole scene). A card is never faded:
    one that isn't fresh says so in words (plan 22, R25). */
@@ -21,8 +21,13 @@
   max-width: 300px;
   padding: 12px 14px;
   border: 1px solid var(--card-edge);
-  border-radius: var(--r-lg);
-  background: color-mix(in srgb, var(--surface-1) 70%, transparent);
+  border-radius: 3px;
+  background: linear-gradient(
+    160deg,
+    color-mix(in srgb, var(--surface-2) var(--card-fill), transparent),
+    color-mix(in srgb, var(--surface-1) var(--card-fill), transparent)
+  );
+  box-shadow: var(--shadow-1);
   color: var(--text-hi);
   font-family: var(--font-ui);
   font-size: var(--t-sm);
@@ -31,12 +36,56 @@
      (11 pixels), read from across a desk through the card's glass, and in
      --text-mid (--text-lo is under 4.5:1 there). */
   --card-small: 12px;
+  /* How much of the scene it hides: nearly all, a room with lines of its own
+     among them (wallpaper/study/). */
+  --card-fill: 92%;
+  /* How far in the second hairline is, and how far its corners are cut
+     back. */
+  --plate-in: 4px;
+  --plate-cut: 9px;
 }
 
-/* Over the study, a room with lines of its own (wallpaper/study/), its glass
-   is nearly shut. */
-:root[data-scene="study"] .widget {
-  background: color-mix(in srgb, var(--surface-1) 90%, transparent);
+@media (prefers-reduced-transparency: reduce) {
+  .widget {
+    --card-fill: 100%;
+  }
+}
+
+/* The second hairline, its corners cut back to the marks in them; round ones
+   in a WebView2 from before `corner-shape` (Chromium 139). */
+.widget::before {
+  content: "";
+  position: absolute;
+  inset: var(--plate-in);
+  border: 1px solid var(--gold-line);
+  border-radius: var(--plate-cut);
+  corner-shape: scoop;
+}
+
+/* A mark in each corner, where the cut leaves room: its middle as far from
+   both edges. */
+.plate-marks {
+  --mark-in: calc(var(--plate-in) + 3px);
+  position: absolute;
+  inset: var(--mark-in);
+  width: calc(100% - 2 * var(--mark-in));
+  height: calc(100% - 2 * var(--mark-in));
+  overflow: visible;
+  fill: var(--gold);
+}
+
+/* A large one, where there is room for it: 300 across, its words bigger, its
+   main figure bigger still. */
+.widget.large {
+  --plate-in: 5px;
+  --plate-cut: 13px;
+  width: 300px;
+  padding: 16px 18px 15px;
+  font-size: var(--t-body);
+}
+
+.widget.large .plate-marks {
+  --mark-in: calc(var(--plate-in) + 4.5px);
 }
 
 .widget .mono {
@@ -49,12 +98,20 @@
   align-items: center;
   gap: 8px;
   margin-bottom: 6px;
-  color: var(--text-mid);
+  color: var(--gold);
+}
+
+/* A large one's head has a rule under it, fading as it goes. */
+.widget.large .widget-head {
+  margin-bottom: 9px;
+  padding-bottom: 8px;
+  background: linear-gradient(90deg, var(--gold-line), transparent) 0 100% / 100% 1px no-repeat;
 }
 
 .widget-title {
   font-family: var(--font-display);
   font-size: var(--t-h3);
+  font-weight: 400;
   color: var(--text-hi);
 }
 
@@ -75,12 +132,42 @@
 }
 
 .clock-time {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35em;
   font-size: var(--t-display);
   line-height: 1.1;
 }
 
+/* "AM" or "PM", apart from the figures. */
+.clock-half {
+  font-size: 0.45em;
+  color: var(--gold);
+}
+
 .clock-date {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   color: var(--text-mid);
+}
+
+.clock-date .sigil {
+  color: var(--gold);
+}
+
+.widget.large .clock-time {
+  font-size: 44px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.widget.large .clock-half {
+  letter-spacing: 0;
+}
+
+.widget.large .clock-date {
+  margin-top: 5px;
 }
 
 /* "Weather · Paris": a long town's name is cut, not wrapped. */
@@ -104,6 +191,7 @@
 
 .weather-at {
   margin-left: auto;
+  white-space: nowrap;
 }
 
 .weather-now {
@@ -115,12 +203,40 @@
   margin-bottom: 4px;
 }
 
+/* A large one's reading, and what it is beside it. */
+.widget.large .weather-row {
+  align-items: center;
+  gap: 14px;
+  min-height: 40px;
+  margin-bottom: 5px;
+}
+
+.widget.large .weather-now {
+  font-size: 40px;
+  line-height: 1;
+  letter-spacing: -0.04em;
+}
+
+.weather-unit {
+  margin-left: 2px;
+  font-size: 18px;
+  letter-spacing: 0;
+  vertical-align: 12px;
+  color: var(--gold);
+}
+
+.widget.large .weather-summary {
+  margin-bottom: 0;
+  color: var(--text-hi);
+}
+
 .widget[data-widget="desk"] {
   width: 300px;
 }
 
 .desk-at {
   margin-left: auto;
+  white-space: nowrap;
 }
 
 .desk-asked,
@@ -137,7 +253,6 @@
 .desk-asked {
   -webkit-line-clamp: 2;
   color: var(--text-mid);
-  font-style: italic;
   margin-bottom: 4px;
 }
 

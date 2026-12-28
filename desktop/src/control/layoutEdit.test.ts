@@ -29,8 +29,11 @@ describe("Settings › Layout's arithmetic", () => {
     expect(larger.w).toBeCloseTo(17.32 * 1.3, 1);
     // And a card not placed yet goes where the scene puts it at that size.
     const icons = { ...big, icons: 152, him: null, page: { ...big.page, text: 1.3 } };
-    expect(firstOn(icons)).toEqual(firstPlaces(3840, 152, 2, 1200, 1.3));
-    expect(firstOn(icons)).not.toEqual(firstOn({ ...icons, page: big.page }));
+    for (const large of [true, false]) {
+      expect(firstOn(icons, large)).toEqual(firstPlaces(icons.work!, 152, 2, 1200, 1.3, large));
+      expect(firstOn(icons, large)).not.toEqual(firstOn({ ...icons, page: big.page }, large));
+    }
+    expect(firstOn(big, true)).not.toEqual(firstOn(big, false));
     // No monitor known: as on a 16:10 screen 960 CSS pixels tall.
     const none = sizeAt("desk", { work: null, page: null, icons: 0, him: null, sizes: {} });
     expect(none.w).toBeCloseTo((USUAL_PX.desk.width / 960 / USUAL_ASPECT) * 100, 9);
@@ -91,6 +94,7 @@ describe("Settings › Layout's arithmetic", () => {
     expect(rule(".widget-head")).toMatch(/margin-bottom: 6px;/);
     expect(rule(".widget-title")).toMatch(/font-size: var\(--t-h3\);/);
     expect(rule(".desk-asked")).toMatch(/-webkit-line-clamp: 2;[\s\S]*margin-bottom: 4px;/);
+    expect(css, "none slanted: no such face is shipped").not.toContain("italic");
     expect(rule(".desk-answered")).toMatch(/-webkit-line-clamp: 4;/);
     // A long word breaks rather than running wide, so the clamps hold.
     for (const sel of [".desk-asked", ".desk-answered", ".desk-note-text"]) {

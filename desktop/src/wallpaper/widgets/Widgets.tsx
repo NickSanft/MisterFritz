@@ -2,9 +2,11 @@
  * The widgets on the primary monitor's study scene (plan 14, PR 13): the
  * brain's clock, weather and his desk, and (PR 17) the owner's agenda and
  * inbox, which the brain feeds only to the owner's desks with Google on;
- * each a quiet card (the owner's call): a faint panel in the mood's
- * surface, a title in the display face (used nowhere else), times and
- * figures in the data monospace. Still: nothing here animates or takes
+ * each a card like an engraved plate (plan 28, F8; the owner's call): a panel
+ * in the mood's surface with a double edge in his gold, its corners cut back
+ * and a mark in each, a title in the display face (used nowhere else), times
+ * and figures in the data monospace. Each is drawn large where it has the
+ * room, else small, with the same facts (measure.ts's `largeOnes`). Still: nothing here animates or takes
  * input (the icons above it get every click); a card's words change when
  * the brain's do, and once a minute with the time: the clock's, the
  * agenda's (an event left off once it has ended), and how old the others
@@ -16,13 +18,13 @@
  * brain one card, his desk's, says so. The owner may hide any of them, and
  * have the three that hold their own words say less (plan 28, F9).
  */
-import { For, Show, onCleanup, type JSX } from "solid-js";
+import { For, Show, createMemo, mergeProps, onCleanup, type JSX } from "solid-js";
 import { isWidgetPayload, type WidgetPayloads } from "../../shared/protocol";
 import { Sigil } from "../../divora/sigils/Sigil";
 import type { Cards } from "../../shared/settings";
 import type { Screen } from "../screen";
 import { WIDGETS, cssPlace, firstPlaces, placeOf, type Place, type WidgetName } from "./layout";
-import { held } from "./measure";
+import { held, largeOnes } from "./measure";
 import {
   agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, weatherText, type ClockFormat,
 } from "./text";
@@ -56,9 +58,17 @@ export interface WidgetsProps {
   height: number;
   /** How the owner writes the time. */
   format: ClockFormat;
+  /** The places the cards' sizes go by, large or small, where those aren't
+   * `saved`: Settings' copy, with a card on its way. */
+  settled?: Partial<Record<WidgetName, Place>>;
   /** Told of each card as it is drawn, and with null as it goes, so its
    * size can be measured for Settings › Layout. */
   cardAt?: (name: WidgetName, card: HTMLElement | null) => void;
+}
+
+/** What a card goes by: the page's, and whether it is drawn large. */
+interface CardProps extends WidgetsProps {
+  large: ReadonlySet<WidgetName>;
 }
 
 /** `name`'s payload, when it has one the protocol says is its. */
@@ -114,46 +124,85 @@ function awayOn(w: WidgetsProps, name: WidgetName): string | null {
   return awayText(brainAt(w, last), brainNow(w), w.format, zoneOf(w));
 }
 
-function Card(props: { name: WidgetName; widgets: WidgetsProps; children: JSX.Element }): JSX.Element {
+/** Where each card sits on the screen, those of `saved` where they were
+ * put. */
+function placesOf(w: WidgetsProps, saved: WidgetsProps["saved"]): Record<WidgetName, Place> {
+  const { work, icons } = w.screen!;
+  const first = firstPlaces(work, icons, w.dpr, w.height, w.text, w.cards.drawings);
+  return Object.fromEntries(WIDGETS.map((n) => [n, placeOf(n, saved, first)])) as Record<WidgetName, Place>;
+}
+
+const same = <T,>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean => a.size === b.size && [...a].every((x) => b.has(x));
+const NONE: ReadonlySet<WidgetName> = new Set();
+
+/** The marks in a card's corners: a small lozenge in each. */
+const CORNERS = [["0", "0"], ["100%", "0"], ["0", "100%"], ["100%", "100%"]] as const;
+const Marks = (): JSX.Element => (
+  <svg class="plate-marks" aria-hidden="true">
+    <For each={CORNERS}>
+      {([x, y]) => (
+        <svg x={x} y={y} overflow="visible">
+          <path d="M0 -3 L3 0 L0 3 L-3 0 Z" />
+        </svg>
+      )}
+    </For>
+  </svg>
+);
+
+function Card(props: { name: WidgetName; widgets: CardProps; children: JSX.Element }): JSX.Element {
   const at = () => {
     const w = props.widgets;
-    const { work, icons } = w.screen!;
-    const place = placeOf(props.name, w.saved, firstPlaces(work.width, icons, w.dpr, w.height, w.text));
-    return cssPlace(held(props.name, place, work, w.dpr, w.height, w.text), work, w.dpr, w.height, w.text);
+    const { work } = w.screen!;
+    return cssPlace(held(props.name, placesOf(w, w.saved)[props.name], work, w.dpr, w.height, w.text), work, w.dpr, w.height, w.text);
   };
   onCleanup(() => props.widgets.cardAt?.(props.name, null));
   return (
     <div
       ref={(card) => props.widgets.cardAt?.(props.name, card)}
       class="widget"
+      classList={{ large: props.widgets.large.has(props.name) }}
       data-widget={props.name}
       style={{ left: `${at().left}px`, top: `${at().top}px`, transform: `scale(${at().scale})` }}
     >
+      <Marks />
       {props.children}
       <Show when={awayOn(props.widgets, props.name)}>{(away) => <div class="widget-small widget-away">{away()}</div>}</Show>
     </div>
   );
 }
 
-function Clock(props: { widgets: WidgetsProps }): JSX.Element {
+function Clock(props: { widgets: CardProps }): JSX.Element {
   const text = () => {
     const p = payloadOf(props.widgets, "clock");
     const h = props.widgets.heard.clock;
-    return p && h ? clockText(p, props.widgets.tick - h.at, props.widgets.format) : null;
+    return p && h ? clockText(p, props.widgets.tick - h.at, props.widgets.format, props.widgets.large.has("clock")) : null;
   };
   return (
     <Show when={text()}>
       {(t) => (
         <Card name="clock" widgets={props.widgets}>
-          <div class="clock-time mono">{t().time}</div>
-          <div class="clock-date">{t().date}</div>
+          <div class="clock-time mono">
+            <For each={t().face}>
+              {(f, i) => (
+                <>
+                  {i() > 0 && " "}
+                  <span classList={{ "clock-half": f.small }}>{f.text}</span>
+                </>
+              )}
+            </For>
+          </div>
+          <div class="clock-date">
+            <Sigil name="clock" size={16} />
+            {t().date}
+          </div>
         </Card>
       )}
     </Show>
   );
 }
 
-function Weather(props: { widgets: WidgetsProps }): JSX.Element {
+function Weather(props: { widgets: CardProps }): JSX.Element {
+  const large = () => props.widgets.large.has("weather");
   const text = () => {
     const p = payloadOf(props.widgets, "weather");
     return p ? weatherText(p, props.widgets.format, zoneOf(props.widgets), brainNow(props.widgets)) : null;
@@ -168,12 +217,28 @@ function Weather(props: { widgets: WidgetsProps }): JSX.Element {
               Weather
               <Show when={t().town}>{(town) => <span class="weather-town"> · {town()}</span>}</Show>
             </span>
+            <Show when={large() && t().at}>{(at) => <span class="widget-small mono weather-at">{at()}</span>}</Show>
           </div>
-          <div class="weather-row">
-            <span class="weather-now mono">{t().now}</span>
-            <Show when={t().asOf}>{(asOf) => <span class="widget-small mono weather-at">{asOf()}</span>}</Show>
-          </div>
-          <div class="weather-summary">{t().summary}</div>
+          <Show
+            when={large()}
+            fallback={
+              <>
+                <div class="weather-row">
+                  <span class="weather-now mono">{t().now}</span>
+                  <Show when={t().asOf}>{(asOf) => <span class="widget-small mono weather-at">{asOf()}</span>}</Show>
+                </div>
+                <div class="weather-summary">{t().summary}</div>
+              </>
+            }
+          >
+            <div class="weather-row">
+              <span class="weather-now mono">
+                {t().degrees}
+                <span class="weather-unit">{t().unit}</span>
+              </span>
+              <span class="weather-summary">{t().summary}</span>
+            </div>
+          </Show>
           <div class="widget-small mono">
             <span>{t().feels}</span> · <span>{t().range}</span> · <span>{t().wind}</span>
           </div>
@@ -183,7 +248,7 @@ function Weather(props: { widgets: WidgetsProps }): JSX.Element {
   );
 }
 
-function Desk(props: { widgets: WidgetsProps }): JSX.Element {
+function Desk(props: { widgets: CardProps }): JSX.Element {
   const desk = () => payloadOf(props.widgets, "desk");
   const words = () => props.widgets.cards.deskWords;
   const text = () => {
@@ -214,7 +279,7 @@ function Desk(props: { widgets: WidgetsProps }): JSX.Element {
         <Show when={text()} fallback={<Show when={words() || !note()}><div class="desk-empty">{words() ? deskEmptyText(props.widgets.askKey) : "No note on it just now."}</div></Show>}>
           {(t) => (
             <>
-              <div class="desk-asked">{t().asked}</div>
+              <div class="desk-asked">“{t().asked}”</div>
               <div class="desk-answered">{t().answered}</div>
             </>
           )}
@@ -224,7 +289,7 @@ function Desk(props: { widgets: WidgetsProps }): JSX.Element {
   );
 }
 
-function Agenda(props: { widgets: WidgetsProps }): JSX.Element {
+function Agenda(props: { widgets: CardProps }): JSX.Element {
   const text = () => {
     const p = payloadOf(props.widgets, "agenda");
     return p ? agendaText(p, brainNow(props.widgets), props.widgets.format, zoneOf(props.widgets), props.widgets.cards.agendaTitles) : null;
@@ -260,7 +325,7 @@ function Agenda(props: { widgets: WidgetsProps }): JSX.Element {
   );
 }
 
-function Inbox(props: { widgets: WidgetsProps }): JSX.Element {
+function Inbox(props: { widgets: CardProps }): JSX.Element {
   const text = () => {
     const p = payloadOf(props.widgets, "inbox");
     return p ? inboxText(p, props.widgets.cards.inboxSubjects) : null;
@@ -283,7 +348,7 @@ function Inbox(props: { widgets: WidgetsProps }): JSX.Element {
   );
 }
 
-const CARDS: Record<WidgetName, (props: { widgets: WidgetsProps }) => JSX.Element> = {
+const CARDS: Record<WidgetName, (props: { widgets: CardProps }) => JSX.Element> = {
   clock: Clock,
   weather: Weather,
   desk: Desk,
@@ -293,9 +358,15 @@ const CARDS: Record<WidgetName, (props: { widgets: WidgetsProps }) => JSX.Elemen
 
 /** Every widget's card the owner has, on the primary monitor only. */
 export function Widgets(props: WidgetsProps): JSX.Element {
+  const drawn = createMemo((): ReadonlySet<WidgetName> => new Set(WIDGETS.filter((n) => props.cards[n] && payloadOf(props, n) !== null)), NONE, { equals: same });
+  const large = createMemo((): ReadonlySet<WidgetName> => {
+    if (!props.screen?.primary || !props.cards.drawings) return NONE;
+    return largeOnes([...drawn()], placesOf(props, props.settled ?? props.saved), props.screen.work, props.dpr, props.height, props.text);
+  }, NONE, { equals: same });
+  const widgets = mergeProps(props, { get large() { return large(); } });
   return (
     <Show when={props.screen?.primary}>
-      <For each={WIDGETS.filter((n) => props.cards[n])}>{(name) => CARDS[name]({ widgets: props })}</For>
+      <For each={WIDGETS.filter((n) => props.cards[n])}>{(name) => CARDS[name]({ widgets })}</For>
     </Show>
   );
 }

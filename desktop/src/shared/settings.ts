@@ -124,11 +124,15 @@ export interface Cards {
   agendaTitles: boolean;
   /** The newest subjects, not how many are unread alone. */
   inboxSubjects: boolean;
+  /** Those with the room are drawn large, with their drawings; else every
+   * one small. */
+  drawings: boolean;
 }
 
 /** Every card, and all of what it says. */
 export const ALL_CARDS: Readonly<Cards> = {
   clock: true, weather: true, desk: true, agenda: true, inbox: true, deskWords: true, agendaTitles: true, inboxSubjects: true,
+  drawings: true,
 };
 const CARD_KEYS = Object.keys(ALL_CARDS) as (keyof Cards)[];
 

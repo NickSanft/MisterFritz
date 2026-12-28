@@ -1381,7 +1381,7 @@ describe("the first run in the control window", () => {
     // through place_widget, and the settings after it are taken.
     fireEvent.keyDown(chip(), { key: "ArrowRight" });
     await waitFor(() => expect(asked("place_widget")).toHaveLength(1));
-    expect(asked("place_widget")[0]!.args).toEqual({ name: "desk", x: 5.5, y: 50, scale: 1 });
+    expect(asked("place_widget")[0]!.args).toEqual({ name: "desk", x: 5.5, y: 56.3, scale: 1 });
     await waitFor(() => expect(waits(view.getByRole("button", { name: /^Put back / }))).toBe(false));
     expect(chip().style.getPropertyValue("--x")).toBe("5.5%");
     // Put back, through unplace_widget.
@@ -2512,6 +2512,7 @@ describe("the first run in the control window", () => {
         "cards.deskWords": ["What his desk says", "His note only"],
         "cards.inbox": ["Inbox"],
         "cards.inboxSubjects": ["What your inbox says", "Count only"],
+        "cards.drawings": ["Drawings on the cards"],
         "cards.weather": ["Weather"],
         "diagnostics.foregroundLog": ["Record which app has the keyboard"],
         "quiet.withWindows": ["Quiet when you're busy"],

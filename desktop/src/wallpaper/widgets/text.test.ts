@@ -12,11 +12,21 @@ import {
 const CLOCK: ClockPayload = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
 
 describe("the clock's words", () => {
+  it("are a face with its half of the day apart, in the owner's order, and the date whole where there is room (plan 28, F8)", () => {
+    const at = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
+    const face = (locale: string, hour12?: boolean) => clockText(at, 0, { locale, hour12 })!.face;
+    expect(face("en-US")).toEqual([{ text: "9:41", small: false }, { text: "PM", small: true }]);
+    expect(face("en-US", false)).toEqual([{ text: "21:41", small: false }]);
+    expect(face("ko-KR", true)).toEqual([{ text: "오후", small: true }, { text: "9:41", small: false }]);
+    expect(clockText(at, 0, { locale: "en-US" }, true)!.date).toBe("Sunday, November 29");
+    expect(clockText(at, 0, { locale: "en-US" })!.date).toBe("Sun, Nov 29");
+  });
+
   it("are the brain's time in its zone, hours and minutes, in the owner's format", () => {
-    expect(clockText(CLOCK, 0, { locale: "en-US" })).toEqual({ time: "9:41 PM", date: "Sun, Nov 29" });
+    expect(clockText(CLOCK, 0, { locale: "en-US" })).toMatchObject({ time: "9:41 PM", date: "Sun, Nov 29" });
     expect(clockText(CLOCK, 0, { locale: "en-GB" })?.time).toBe("21:41");
     // The brain's zone, not this machine's: 03:41 UTC is 12:41 in Tokyo.
-    expect(clockText({ ...CLOCK, zone: "Asia/Tokyo" }, 0, { locale: "en-US" })).toEqual({ time: "12:41 PM", date: "Mon, Nov 30" });
+    expect(clockText({ ...CLOCK, zone: "Asia/Tokyo" }, 0, { locale: "en-US" })).toMatchObject({ time: "12:41 PM", date: "Mon, Nov 30" });
     expect(clockText({ ...CLOCK, zone: "UTC" }, 0, { locale: "en-GB" })?.time).toBe("3:41");
   });
 
@@ -69,7 +79,7 @@ describe("the clock's words", () => {
 
   it("keep time between its payloads", () => {
     expect(clockText(CLOCK, 60_000, { locale: "en-US" })?.time).toBe("9:42 PM");
-    expect(clockText(CLOCK, 3 * 3600_000, { locale: "en-US" })).toEqual({ time: "12:41 AM", date: "Mon, Nov 30" });
+    expect(clockText(CLOCK, 3 * 3600_000, { locale: "en-US" })).toMatchObject({ time: "12:41 AM", date: "Mon, Nov 30" });
     expect(clockText(CLOCK, -5, { locale: "en-US" })?.time).toBe("9:41 PM");
     expect(clockText(CLOCK, Number.NaN, { locale: "en-US" })?.time).toBe("9:41 PM");
   });
@@ -121,11 +131,11 @@ describe("the formatters the cards write with (plan 26)", () => {
   it("aren't taken for one another's: each zone, language and clock has its own", () => {
     const time = (zone: string, fmt: object) => clockText({ ...CLOCK, zone }, 0, fmt);
     for (let round = 0; round < 2; round++) {
-      expect(time("Asia/Tokyo", EN)).toEqual({ time: "12:41 PM", date: "Mon, Nov 30" });
-      expect(time("America/Chicago", EN)).toEqual({ time: "9:41 PM", date: "Sun, Nov 29" });
+      expect(time("Asia/Tokyo", EN)).toMatchObject({ time: "12:41 PM", date: "Mon, Nov 30" });
+      expect(time("America/Chicago", EN)).toMatchObject({ time: "9:41 PM", date: "Sun, Nov 29" });
       expect(time("America/Chicago", { ...EN, hour12: false })?.time).toBe("21:41");
       expect(time("America/Chicago", { ...EN, hour12: true })?.time).toBe("9:41 PM");
-      expect(time("America/Chicago", { locale: "en-GB" })).toEqual({ time: "21:41", date: "Sun 29 Nov" });
+      expect(time("America/Chicago", { locale: "en-GB" })).toMatchObject({ time: "21:41", date: "Sun 29 Nov" });
       expect(whenText(at, at + 48 * 3_600_000, EN, "Asia/Tokyo")).toBe("Nov 30");
       expect(whenText(at, at + 48 * 3_600_000, EN, "America/Chicago")).toBe("Nov 29");
       expect(agenda("America/Chicago").another).toBe(false);
@@ -215,7 +225,7 @@ describe("the weather's words", () => {
       wind: 7.4, wind_unit: "mph", is_day: true, observed_at: "2026-11-29T15:15-06:00",
     };
     expect(weatherText(p, { locale: "en-US" }, "America/Chicago")).toEqual({
-      town: null, asOf: "as of 3:15 PM", now: "51°F", summary: "Partly cloudy", feels: "feels 48°", range: "58° / 39°", wind: "7 mph",
+      town: null, asOf: "as of 3:15 PM", at: "3:15 PM", now: "51°F", degrees: "51°", unit: "F", summary: "Partly cloudy", feels: "feels 48°", range: "58° / 39°", wind: "7 mph",
     });
     // Never "-0".
     expect(weatherText({ ...p, unit: "C", wind_unit: "km/h", temperature: -0.4 }).now).toBe("0°C");

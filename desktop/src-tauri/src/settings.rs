@@ -465,6 +465,9 @@ pub struct Cards {
     pub agenda_titles: bool,
     /// The newest subjects on the inbox; else how many are unread alone.
     pub inbox_subjects: bool,
+    /// Those with the room are drawn large, with their drawings; else every
+    /// one small.
+    pub drawings: bool,
 }
 
 impl Default for Cards {
@@ -478,6 +481,7 @@ impl Default for Cards {
             desk_words: true,
             agenda_titles: true,
             inbox_subjects: true,
+            drawings: true,
         }
     }
 }
@@ -1439,7 +1443,8 @@ mod tests {
             let shown: Vec<&str> = WIDGETS.into_iter().filter(|n| next.cards.shows(n)).collect();
             assert_eq!(shown, WIDGETS.into_iter().filter(|n| *n != name).collect::<Vec<_>>());
         }
-        for (path, on) in [("cards.deskWords", "deskWords"), ("cards.agendaTitles", "agendaTitles"), ("cards.inboxSubjects", "inboxSubjects")] {
+        for (path, on) in [("cards.deskWords", "deskWords"), ("cards.agendaTitles", "agendaTitles"), ("cards.inboxSubjects", "inboxSubjects"),
+                           ("cards.drawings", "drawings")] {
             let next = with_value(&Settings::default(), path, Value::Bool(false)).unwrap();
             assert_eq!(serde_json::to_value(&next.cards).unwrap()[on], json!(false), "{path}");
         }

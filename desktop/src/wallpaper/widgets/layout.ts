@@ -11,7 +11,12 @@
  * taller than 960 CSS pixels a widget is the same share of it as on one of
  * 960, up to 2.2 times its size (2112 pixels); on a shorter one it keeps
  * its size, and the defaults leave room for each card down a column to a
- * 480-pixel work area. On a landscape screen 1280 CSS pixels wide or more
+ * 480-pixel work area.
+ *
+ * A card is drawn in one of two sizes (plan 28, F8): small, as they all were
+ * once, or large, with its figures bigger and its drawing on it, where it has
+ * the room (measure.ts's `largeOnes`). On a work area `LARGE_FROM` tall or
+ * more, in a card's own pixels, the defaults leave each room to be large. On a landscape screen 1280 CSS pixels wide or more
  * they keep every card apart, on the screen, and clear of Fritz at his
  * first spot and of his circle's nodes. On a narrower one (1920x1080 at
  * 175%, 1366x768 at 125%) there is no room for two columns, him and his
@@ -40,10 +45,10 @@ export interface Place {
   scale: number;
 }
 
-/** Where each sits until the owner moves it, on a desktop with no icons
+/** Where each sits until the owner moves it, on a short screen with no icons
  * (`firstPlaces` moves them across to clear those): far enough apart that
- * the cards don't meet on a short screen, and clear of him and his circle
- * on a landscape one 1280 CSS pixels wide (layout.test.ts). */
+ * the small cards don't meet, and clear of him and his circle on a landscape
+ * one 1280 CSS pixels wide (layout.test.ts). */
 export const DEFAULTS: Readonly<Record<WidgetName, Place>> = {
   clock: { x: 3, y: 3, scale: 1 },
   weather: { x: 3, y: 22, scale: 1 },
@@ -51,6 +56,18 @@ export const DEFAULTS: Readonly<Record<WidgetName, Place>> = {
   agenda: { x: 30, y: 3, scale: 1 },
   inbox: { x: 30, y: 38, scale: 1 },
 };
+
+/** The same on a screen with the room for the large ones. */
+export const LARGE_DEFAULTS: Readonly<Record<WidgetName, Place>> = {
+  clock: { x: 3, y: 3, scale: 1 },
+  weather: { x: 3, y: 26.5, scale: 1 },
+  desk: { x: 3, y: 56.3, scale: 1 },
+  agenda: { x: 30, y: 3, scale: 1 },
+  inbox: { x: 30, y: 38, scale: 1 },
+};
+/** How tall a work area is, at the least, that they are for: in the pixels of
+ * a card at scale 1. */
+export const LARGE_FROM = 700;
 
 /** The first column's cards and the second's. */
 const FIRST: readonly WidgetName[] = ["clock", "weather", "desk"];
@@ -64,16 +81,21 @@ export const GAP_PX = 8;
  * them), in CSS pixels at the monitor's scale, whatever the size of text. */
 const HIS_PX = 594;
 
-/** Where each sits until the owner moves it, on a work area `width` across
+/** Where each sits until the owner moves it, on the work area `work`, across
  * whose first `icons` the desktop's icons take (both in physical pixels),
  * with the page's `dpr` and height and its cards `text` times larger
- * (Text size): `DEFAULTS`, the first column moved
+ * (Text size), and `large` where there is room: `LARGE_DEFAULTS` or
+ * `DEFAULTS`, the first column moved
  * across past the icons and the second as far as that needs, but no nearer
  * him. More icons than that leaves room for are under the cards still, as
  * is a screen too narrow for the two columns and him. Pure. */
-export function firstPlaces(width: number, icons: number, dpr: number, pageHeight: number, text: number): Readonly<Record<WidgetName, Place>> {
-  if (!(width > 0) || !(icons > 0)) return DEFAULTS;
+export function firstPlaces(
+  work: Pick<Area, "width" | "height">, icons: number, dpr: number, pageHeight: number, text: number, large: boolean,
+): Readonly<Record<WidgetName, Place>> {
+  const { width } = work;
   const [px, his] = [text, 1].map((t) => cardScale(pageHeight, t) * (Number.isFinite(dpr) && dpr > 0 ? dpr : 1)) as [number, number];
+  const places = large && work.height / px >= LARGE_FROM ? LARGE_DEFAULTS : DEFAULTS;
+  if (!(width > 0) || !(icons > 0)) return places;
   const [one, two] = [DEFAULTS.clock.x, DEFAULTS.agenda.x];
   // In tenths of a percent, as the editor keeps a place: a card is put past
   // what it clears, and short of what it must leave.
@@ -84,7 +106,7 @@ export function firstPlaces(width: number, icons: number, dpr: number, pageHeigh
   const x1 = Math.max(one, Math.min(past(icons + GAP_PX * px), short((last * width) / 100 - column)));
   const x2 = Math.max(two, Math.min(last, past((x1 * width) / 100 + column)));
   return Object.fromEntries(
-    WIDGETS.map((n) => [n, { ...DEFAULTS[n], x: FIRST.includes(n) ? x1 : x2 }]),
+    WIDGETS.map((n) => [n, { ...places[n], x: FIRST.includes(n) ? x1 : x2 }]),
   ) as Record<WidgetName, Place>;
 }
 

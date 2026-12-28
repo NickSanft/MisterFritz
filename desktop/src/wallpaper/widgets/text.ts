@@ -73,12 +73,12 @@ function hourAs(v: string, digits?: 1 | 2): string {
   return v;
 }
 
-/** Hours and minutes at `when` in `fmt`, in `zone` (the page's own when
- * absent); null when the zone can't be read, or `when` is no time. The
+/** The parts of hours and minutes at `when` in `fmt`, in `zone` (the page's
+ * own when absent); null when the zone can't be read, or `when` is no time. The
  * clock's hours as an hourCycle, not hour12, which Chromium has written
  * midnight with as "24:05"; the hour's digits set by hand, since ICU
  * chooses them by locale ("3:41" in en-GB, "03:41" in en-US on 24 hours). */
-function hoursAndMinutes(when: Date, fmt: ClockFormat, zone?: string): string | null {
+function timeParts(when: Date, fmt: ClockFormat, zone?: string): Intl.DateTimeFormatPart[] | null {
   try {
     return formatter(fmt.locale, {
       hour: "numeric",
@@ -87,12 +87,15 @@ function hoursAndMinutes(when: Date, fmt: ClockFormat, zone?: string): string | 
       ...(fmt.hour12 === undefined ? {} : { hourCycle: fmt.hour12 ? "h12" : "h23" }),
     })
       .formatToParts(when)
-      .map((p) => (p.type === "hour" ? hourAs(p.value, fmt.hourDigits) : p.value))
-      .join("");
+      .map((p) => (p.type === "hour" ? { ...p, value: hourAs(p.value, fmt.hourDigits) } : p));
   } catch {
     return null;
   }
 }
+
+/** The same as one word: "3:41 PM". */
+const hoursAndMinutes = (when: Date, fmt: ClockFormat, zone?: string): string | null =>
+  timeParts(when, fmt, zone)?.map((p) => p.value).join("") ?? null;
 
 const DAY_MS = 24 * 60 * 60_000;
 
@@ -136,20 +139,34 @@ export function deskEmptyText(askKey: string | null): string {
 
 export interface ClockText {
   time: string;
+  /** The same for a clock's face, in the order it is written: the hours and
+   * minutes, and "AM" or "PM" apart, where the owner writes one. */
+  face: { text: string; small: boolean }[];
   date: string;
 }
 
 /** The brain's time `elapsedMs` after `p` came, in its zone, as `fmt`
- * writes it. Null when its time or zone can't be read. */
-export function clockText(p: ClockPayload, elapsedMs: number, fmt: ClockFormat = {}): ClockText | null {
+ * writes it, its days and months whole where there is room (`large`). Null
+ * when its time or zone can't be read. */
+export function clockText(p: ClockPayload, elapsedMs: number, fmt: ClockFormat = {}, large = false): ClockText | null {
   const at = Date.parse(p.now);
   if (!Number.isFinite(at)) return null;
   const when = new Date(at + (Number.isFinite(elapsedMs) && elapsedMs > 0 ? elapsedMs : 0));
-  const time = hoursAndMinutes(when, fmt, p.zone);
-  if (time === null) return null;
+  const parts = timeParts(when, fmt, p.zone);
+  if (parts === null) return null;
+  const face: ClockText["face"] = [];
+  for (const { type, value } of parts) {
+    const small = type === "dayPeriod";
+    const last = face[face.length - 1];
+    if (last && last.small === small) last.text += value;
+    else face.push({ text: value, small });
+  }
+  // Without the space between the two, which the card gives them itself.
+  const trimmed = face.map((f) => ({ ...f, text: f.text.trim() })).filter((f) => f.text !== "");
   try {
-    const date = formatter(fmt.locale, { weekday: "short", month: "short", day: "numeric", timeZone: p.zone }).format(when);
-    return { time, date };
+    const long = large ? "long" : "short";
+    const date = formatter(fmt.locale, { weekday: long, month: long, day: "numeric", timeZone: p.zone }).format(when);
+    return { time: parts.map((x) => x.value).join(""), face: trimmed, date };
   } catch {
     // A zone this browser doesn't know.
     return null;
@@ -171,10 +188,14 @@ export interface WeatherText {
    * Île-de-France, France"); null when the brain names none. */
   town: string | null;
   /** When Open-Meteo read it, "as of 3:15", as the owner writes the time
-   * (a day or more ago, its day: `whenText`); null when that can't be
-   * read. */
+   * (a day or more ago, its day: `whenText`), and the time alone; null when
+   * that can't be read. */
   asOf: string | null;
+  at: string | null;
   now: string;
+  /** The same without its unit, and the unit. */
+  degrees: string;
+  unit: string;
   summary: string;
   feels: string;
   range: string;
@@ -186,10 +207,14 @@ const deg = (n: number): string => `${Math.round(n)}°`;
 /** The weather, as the card says it at `now`, its time in `zone` as
  * deskText's (plan 22, R5: the card says where and when). */
 export function weatherText(p: WeatherPayload, fmt: ClockFormat = {}, zone?: string, now: number | null = null): WeatherText {
+  const read = Date.parse(p.observed_at);
   return {
     town: p.place?.split(",")[0]?.trim() || null,
-    asOf: asOfText(Date.parse(p.observed_at), now, fmt, zone),
+    asOf: asOfText(read, now, fmt, zone),
+    at: whenText(read, now, fmt, zone),
     now: `${deg(p.temperature)}${p.unit}`,
+    degrees: deg(p.temperature),
+    unit: p.unit,
     summary: p.summary,
     feels: `feels ${deg(p.feels_like)}`,
     range: `${deg(p.high)} / ${deg(p.low)}`,

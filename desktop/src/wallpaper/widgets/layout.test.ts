@@ -5,7 +5,8 @@ import { HEADROOM } from "../../avatar/framing";
 import { WIDGET_NAMES } from "../../shared/protocol";
 import { USUAL_PX } from "../../control/layoutEdit";
 import { NODES, NODE_R, nodeAngles, nodeAt, openArc, radiusFor } from "../circle";
-import { DEFAULTS, MAX_SCALE, MIN_SCALE, WIDGETS, cardScale, cssPlace, firstPlaces, placeOf, savedLayout, uiScale, type WidgetName } from "./layout";
+import { LARGE_PX, largeOnes } from "./measure";
+import { DEFAULTS, LARGE_DEFAULTS, LARGE_FROM, MAX_SCALE, MIN_SCALE, WIDGETS, cardScale, cssPlace, firstPlaces, placeOf, savedLayout, uiScale, type WidgetName } from "./layout";
 
 /** The default columns, top to bottom: the clock, the weather and his desk
  * down the first, the owner's agenda and inbox down the second. */
@@ -18,14 +19,16 @@ describe("the widgets laid out", () => {
 
   it("sit in two columns at the left by default, apart, away from his corner", () => {
     expect(COLUMNS.flat().sort()).toEqual([...WIDGETS].sort());
-    for (const column of COLUMNS) {
-      const ys = column.map((n) => DEFAULTS[n].y);
-      expect([...ys].sort((a, b) => a - b)).toEqual(ys);
-      for (const n of column) {
-        expect(DEFAULTS[n].x, n).toBe(DEFAULTS[column[0]!].x);
-        expect(DEFAULTS[n].scale, n).toBe(1);
+    for (const places of [DEFAULTS, LARGE_DEFAULTS]) {
+      for (const column of COLUMNS) {
+        const ys = column.map((n) => places[n].y);
+        expect([...ys].sort((a, b) => a - b)).toEqual(ys);
+        for (const n of column) {
+          expect(places[n].x, n).toBe(DEFAULTS[column[0]!].x);
+          expect(places[n].scale, n).toBe(1);
+        }
+        for (let i = 1; i < ys.length; i++) expect(ys[i]! - ys[i - 1]!).toBeGreaterThanOrEqual(10);
       }
-      for (let i = 1; i < ys.length; i++) expect(ys[i]! - ys[i - 1]!).toBeGreaterThanOrEqual(10);
     }
     expect(DEFAULTS.clock.x).toBeLessThan(20);
     expect(DEFAULTS.agenda.x).toBeLessThan(40);
@@ -51,14 +54,35 @@ describe("the widgets laid out", () => {
     }
   });
 
+  it("leave room for each to be large on a taller one (plan 28, F8)", () => {
+    for (const work of [LARGE_FROM, 720, 816, 917, 2000]) {
+      for (const column of COLUMNS) {
+        for (const [i, n] of column.entries()) {
+          const foot = (LARGE_DEFAULTS[n].y * work) / 100 + LARGE_PX[n].height;
+          const below = column[i + 1];
+          expect(foot, `the ${n} on ${work}`).toBeLessThanOrEqual(below ? (LARGE_DEFAULTS[below].y * work) / 100 - 8 : work - 8);
+        }
+      }
+    }
+    // Which are which: by the height of the work area in a card's pixels, and
+    // only where they may be large.
+    const first = (height: number, text: number, large: boolean) => firstPlaces({ width: 1920, height }, 0, 1, height + 48, text, large);
+    expect(first(LARGE_FROM, 1, true)).toBe(LARGE_DEFAULTS);
+    expect(first(LARGE_FROM - 1, 1, true)).toBe(DEFAULTS);
+    expect(first(1032, 1, true)).toBe(LARGE_DEFAULTS);
+    expect(first(1032, 1, false)).toBe(DEFAULTS);
+    expect(first(816, 1.15, true)).toBe(LARGE_DEFAULTS);
+    expect(first(816, 1.3, true)).toBe(DEFAULTS);
+  });
+
   // By how many columns of icons, 76 CSS pixels each (Windows' usual).
   it.each([0, 1, 2, 3, 9, 40])("keep every card apart, on the screen, and clear of him and his circle on a landscape one 1280 CSS pixels wide or more, with %i columns of icons", (columns) => {
     // Monitors as the page sees them, in CSS pixels, a 48-pixel taskbar at
     // their foot: 1920x1080 at 150%, 125% and 100%; 1920x1200 at 125% and
     // 100%; 1280x800; 1366x768; a 2736x1824 laptop at its 200%; 1440x900;
     // 1600x900; 2560x1440 at 125% and 100%; an ultrawide 3440x1440; and
-    // 3840x2160. Each card at its usual size (fixed for his desk, the
-    // agenda and the inbox) at the monitor's scale; Fritz at his first
+    // 3840x2160. Each card at its size, large where there is room, at the
+    // monitor's scale; Fritz at his first
     // spot (the shell's FIRST_SIZE at the work area's bottom right,
     // FIRST_MARGIN in), and his circle's five nodes where the scene puts
     // them (main.ts's drawStudyCircle, his core as the shell's core_of).
@@ -82,10 +106,13 @@ describe("the widgets laid out", () => {
       const on = `on ${width}x${height} at ${text}`;
       const work = height - 48;
       const scale = cardScale(height, text);
-      const first = firstPlaces(width, columns * 76, 1, height, text);
+      const first = firstPlaces({ width, height: work }, columns * 76, 1, height, text, true);
+      const large = largeOnes(WIDGETS, first, { x: 0, y: 0, width, height: work }, 1, height, text);
+      if (work / scale >= LARGE_FROM) expect([...large], on).toEqual([...WIDGETS]);
       const cards = WIDGETS.map((n): [WidgetName, Box] => {
         const [l, t] = [(first[n].x * width) / 100, (first[n].y * work) / 100];
-        return [n, { l, t, r: l + USUAL_PX[n].width * scale, b: t + USUAL_PX[n].height * scale }];
+        const px = (large.has(n) ? LARGE_PX : USUAL_PX)[n];
+        return [n, { l, t, r: l + px.width * scale, b: t + px.height * scale }];
       });
       const [w, h] = [Math.min(width0, width - 2 * m), Math.min(height0, work - 2 * m)];
       const him: Box = { l: width - m - w, t: work - m - h, r: width - m, b: work - m };
@@ -111,7 +138,7 @@ describe("the widgets laid out", () => {
 
   it("move across past the desktop's icons, no further, and no nearer him", () => {
     const x = (width: number, icons: number, dpr: number, height: number, text = 1) => {
-      const first = firstPlaces(width, icons, dpr, height, text);
+      const first = firstPlaces({ width, height: height * 0.96 }, icons, dpr, height, text, true);
       return [first.clock.x, first.agenda.x];
     };
     // The owner's own: 3840x2400 at 200%, a column of icons 152 across, the
@@ -120,9 +147,11 @@ describe("the widgets laid out", () => {
     // Four columns: the second column makes way too, by a card and a gap.
     expect(x(3840, 4 * 152, 2, 1200)).toEqual([16.4, 36.5]);
     // The whole of a column goes across, and nothing else changes.
-    const moved = firstPlaces(3840, 4 * 152, 2, 1200, 1);
-    for (const n of WIDGETS) {
-      expect(moved[n]).toEqual({ ...DEFAULTS[n], x: COLUMNS[0]!.includes(n) ? 16.4 : 36.5 });
+    for (const [large, places] of [[true, LARGE_DEFAULTS], [false, DEFAULTS]] as const) {
+      const moved = firstPlaces({ width: 3840, height: 2304 }, 4 * 152, 2, 1200, 1, large);
+      for (const n of WIDGETS) {
+        expect(moved[n]).toEqual({ ...places[n], x: COLUMNS[0]!.includes(n) ? 16.4 : 36.5 });
+      }
     }
     // A narrow icon column, already clear: as they were.
     expect(x(3840, 60, 2, 1200)).toEqual([3, 30]);
@@ -137,7 +166,7 @@ describe("the widgets laid out", () => {
     expect(x(1080, 76, 1, 1920)).toEqual([3, 30]);
     // No icons, or no screen.
     for (const none of [[1920, 0], [0, 76], [Number.NaN, 76], [1920, Number.NaN]] as const) {
-      expect(firstPlaces(none[0], none[1], 1, 1080, 1), String(none)).toBe(DEFAULTS);
+      expect(firstPlaces({ width: none[0], height: 1032 }, none[1], 1, 1080, 1, false), String(none)).toBe(DEFAULTS);
     }
     expect(x(1920, 76, 0, 1080)).toEqual(x(1920, 76, 1, 1080));
     // Larger cards need more room between the columns, and he no more.
@@ -158,7 +187,7 @@ describe("the widgets laid out", () => {
   it("place each at its saved place, kept on the work area, else its default", () => {
     expect(placeOf("weather", {})).toEqual(DEFAULTS.weather);
     expect(placeOf("weather", { weather: { x: 40, y: 60, scale: 2 } })).toEqual({ x: 40, y: 60, scale: 2 });
-    const first = firstPlaces(3840, 152, 2, 1200, 1);
+    const first = firstPlaces({ width: 3840, height: 2304 }, 152, 2, 1200, 1, true);
     expect(placeOf("weather", {}, first)).toEqual(first.weather);
     expect(placeOf("weather", { weather: { x: 1, y: 60, scale: 2 } }, first).x).toBe(1);
     expect(placeOf("clock", { clock: { x: -5, y: 120, scale: 9 } })).toEqual({ x: 0, y: 99, scale: 2.5 });

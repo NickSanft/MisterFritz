@@ -79,6 +79,9 @@ export interface CardsProps {
   layer: number;
   /** The cards' own places, those not saved yet too. */
   places: Partial<Record<WidgetName, Place>>;
+  /** Those saved, by which the study draws each large or small: one on its
+   * way here changes no card's size until it is there. */
+  settled: Partial<Record<WidgetName, Place>>;
   /** Which the owner has, and how much some say. */
   cards: Cards;
   words: CardWords;
@@ -124,6 +127,7 @@ export function CardsOnCopy(props: CardsProps): JSX.Element {
       <Widgets
         screen={{ primary: true, work: { x: 0, y: 0, ...work() }, icons: props.view.icons }}
         saved={props.places}
+        settled={props.settled}
         cards={props.cards}
         heard={props.words}
         lit={lit()}

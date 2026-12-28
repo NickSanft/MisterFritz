@@ -133,20 +133,29 @@ describe("his inks", () => {
       }
       // The house's own are as they were lifted.
       expect(token("--line-glow", house)).toBe(`rgba(124, 92, 246, 0.4${combo.endsWith("light") ? 5 : 0})`);
-      expect(token("--card-edge", house)).toBe(token("--line", house));
+      expect(token("--card-edge", house)).toBe(token("--gold-line", house));
     }
     expect(his(".btn-primary")).toContain("box-shadow: 0 2px 14px var(--btn-glow);");
     expect(his(".btn-primary:hover")).toContain("box-shadow: 0 4px 22px var(--btn-glow-over);");
     expect(sheet("wallpaper/widgets/widgets.css")).toContain("border: 1px solid var(--card-edge);");
   });
 
-  it("is read on a card over the study at 4.5:1, whatever of it is behind", () => {
-    const [, glass] = /:root\[data-scene="study"\] \.widget \{\s*background: color-mix\(in srgb, var\(--surface-1\) (\d+)%, transparent\);/.exec(sheet("wallpaper/widgets/widgets.css"))!;
+  it("is read on a card at 4.5:1, his gold too, whatever of the scene is behind it, and its edges seen at 3:1", () => {
+    const css = sheet("wallpaper/widgets/widgets.css");
+    const [, glass] = /--card-fill: (\d+)%;/.exec(css)!;
+    // From the one surface to the other, across the card.
+    expect(css).toMatch(/background: linear-gradient\(\s*160deg,\s*color-mix\(in srgb, var\(--surface-2\) var\(--card-fill\), transparent\),\s*color-mix\(in srgb, var\(--surface-1\) var\(--card-fill\), transparent\)\s*\);/);
+    expect(css).toMatch(/@media \(prefers-reduced-transparency: reduce\) \{\s*\.widget \{\s*--card-fill: 100%;/);
+    // What moves behind isn't blurred: that would be done again each time.
+    expect(css).not.toContain("backdrop-filter");
     for (const [name, look] of Object.entries(LOOKS)) {
-      const [r, g, b] = [1, 3, 5].map((i) => parseInt(token("--surface-1", look).slice(i, i + 2), 16));
-      for (const behind of ["#000000", "#ffffff"]) {
-        const card = over(`rgba(${r}, ${g}, ${b}, ${Number(glass) / 100})`, behind);
-        for (const ink of ["--text-hi", "--text-mid"]) expect(contrast(token(ink, look), card), `${ink}, ${behind} behind, ${name}`).toBeGreaterThanOrEqual(4.5);
+      for (const s of ["--surface-1", "--surface-2"]) {
+        const [r, g, b] = [1, 3, 5].map((i) => parseInt(token(s, look).slice(i, i + 2), 16));
+        for (const behind of ["#000000", "#ffffff"]) {
+          const card = over(`rgba(${r}, ${g}, ${b}, ${Number(glass) / 100})`, behind);
+          for (const ink of ["--text-hi", "--text-mid", "--gold"]) expect(contrast(token(ink, look), card), `${ink}, ${behind} behind, ${name}`).toBeGreaterThanOrEqual(4.5);
+        }
+        for (const edge of ["--gold-line", "--card-edge"]) expect(contrast(over(token(edge, look), token(s, look)), token(s, look)), `${edge} on ${s}, ${name}`).toBeGreaterThanOrEqual(3);
       }
     }
   });

@@ -383,6 +383,9 @@ drawn for him (`src/divora/sigils/Sigil.tsx:451-468`) and shown nowhere.
 core; report 2, 1.9 and 3.2). *Decision:* static CSS, a class set by the paced
 code, no CSS motion.
 
+> **S6 built 2026-12-27** with plan 28's F8, which goes further: an engraved
+> plate at 92%. Question 5 is answered by it.
+
 **S6 ◐ Study cards that stand off the scene** (S, medium). A card's fill is
 `color-mix(in srgb, var(--surface-1) 70%, transparent)` (`widgets.css:24`)
 over a scene painted from `--bg` through `--surface-1` to `--surface-2` at its

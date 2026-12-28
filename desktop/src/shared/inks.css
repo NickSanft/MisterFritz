@@ -30,9 +30,15 @@
   --btn-glow: rgba(124, 92, 246, 0.35);
   --btn-glow-over: rgba(124, 92, 246, 0.5);
 
-  /* The edge of a card on the study scene (widgets.css): the mood's own line
-     with the house accent. */
-  --card-edge: var(--line);
+  /* His gold, for ornament: the marks and drawings on his study's cards, and a
+     word or two there (widgets.css; plan 28, F8). 4.5:1 or more on a card. */
+  --gold: #D9B46A;
+  /* A hairline in it: 3:1 or more. */
+  --gold-line: rgba(217, 180, 106, 0.62);
+
+  /* The outer edge of a card on the study scene: his gold with the house
+     accent, as the hairline inside it is with every one. */
+  --card-edge: var(--gold-line);
 }
 
 /* Paler accents, under dark words: white is 1.75:1 at Abyssal's far end and
@@ -53,7 +59,7 @@
   --accent-bg: rgba(74, 189, 224, 0.10);
   --btn-glow: rgba(74, 189, 224, 0.28);
   --btn-glow-over: rgba(74, 189, 224, 0.4);
-  --card-edge: rgba(74, 189, 224, 0.13);
+  --card-edge: rgba(74, 189, 224, 0.68);
 }
 
 :root[data-accent="ember"] {
@@ -61,7 +67,7 @@
   --accent-bg: rgba(242, 168, 87, 0.10);
   --btn-glow: rgba(242, 168, 87, 0.26);
   --btn-glow-over: rgba(242, 168, 87, 0.38);
-  --card-edge: rgba(242, 168, 87, 0.12);
+  --card-edge: rgba(242, 168, 87, 0.64);
 }
 
 /* The light theme keeps the lifted semantic colours, made for the dark one:
@@ -71,6 +77,8 @@
   --success: #0B7350;
   --warning: #855A08;
   --danger: #AE2046;
+  --gold: #7C5306;
+  --gold-line: rgba(124, 83, 6, 0.73);
 }
 
 /* As the accents: 1.4-2:1 there. What glows with them is in the deeper ink
@@ -81,7 +89,7 @@
   --accent-bg: rgba(27, 106, 139, 0.13);
   --btn-glow: rgba(27, 106, 139, 0.31);
   --btn-glow-over: rgba(27, 106, 139, 0.44);
-  --card-edge: rgba(27, 106, 139, 0.18);
+  --card-edge: rgba(27, 106, 139, 0.8);
 }
 
 :root[data-theme="light"][data-accent="ember"] {
@@ -90,5 +98,5 @@
   --accent-bg: rgba(158, 84, 16, 0.13);
   --btn-glow: rgba(158, 84, 16, 0.32);
   --btn-glow-over: rgba(158, 84, 16, 0.45);
-  --card-edge: rgba(158, 84, 16, 0.18);
+  --card-edge: rgba(158, 84, 16, 0.8);
 }

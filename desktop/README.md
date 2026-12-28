@@ -1410,10 +1410,23 @@ and your inbox (how many are unread, *25+* at twenty-five or more, and
 the newest three subjects, each on its line). They go from a desk when
 the brain no longer sends them (Google turned off, or the desk linked to
 someone else, and the brain started again): it says so as the desk
-connects. Each is a
-quiet card: a faint panel in your mood's
-surface (nearly a shut one over the study, which has lines of its own), its title in the theme's display face, times and figures in its
-monospace. A card shows once its widget has said something, and explains
+connects.
+
+Each is an engraved plate (plan 28, F8;
+[`widgets.css`](src/wallpaper/widgets/widgets.css)): your mood's surface, 92%
+opaque so that its words hold over whatever of the scene is behind (wholly so
+with Windows' transparency effects off), a double hairline in his gold with its
+corners scooped out (round ones in a WebView2 without `corner-shape`), a gold
+lozenge in each, its title in the theme's display face and times and figures in
+its monospace. The outer edge is in your accent where that isn't the house's. A
+card is drawn in one of two sizes
+([`measure.ts`](src/wallpaper/widgets/measure.ts)'s `largeOnes`): **large**, 300
+pixels wide with its main figures at 40 to 44, where it would then be wholly on
+the screen and over no other card, else **small**, as it was before plan 28,
+with the same facts. So a card you put close to another isn't drawn over it.
+*Drawings on the cards* in Settings › Layout keeps them all small.
+
+A card shows once its widget has said something, and explains
 itself in words, never by fading (plan 22, R25): the agenda and the inbox
 say *as of 10:20 PM*, when his brain read them, while they aren't fresh;
 the weather and his desk always say when theirs is from; and the clock
@@ -1427,7 +1440,8 @@ card (the threads go dark at once). Until something is asked at a desk of
 yours after his brain starts (it keeps the last exchange in memory only),
 his desk says how: *Nothing asked of him here yet. Press Ctrl+Alt+F.*, by
 the key the shell holds for it. They sit in two columns at
-the left of the screen until you move them (the clock, the weather and his
+the left of the screen until you move them, on a work area 700 pixels tall or
+more, by the size of a card's own text, with room for each to be large (the clock, the weather and his
 desk down the first, your agenda and inbox down the second, apart and
 clear of him and his circle at his first spot on a landscape main screen
 1280 CSS pixels wide or more; on a narrower one, such as 1920x1080 at 175%
