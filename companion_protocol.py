@@ -518,13 +518,16 @@ class TyriaPayload(BaseModel):
     the `of` objectives the day's Wizard's Vault wants for its reward, and
     whether that is `claimed`; and when the day resets (UTC). `why`, where he
     can't look: there is no `key` he can use, it lacks the `permission`, or
-    ArenaNet has `refused` it lately. `read_at` is when he looked."""
+    ArenaNet has `refused` it lately. `read_at` is when he looked. `gold` is
+    what kind each legendary in the account's armory is ("greatsword", "ring"),
+    for its mark in the study; None while he doesn't know."""
     done: int
     of: int
     claimed: bool
     why: Literal["key", "permission", "refused"] | None
     resets_at: str
     read_at: str
+    gold: list[str] | None = None
 
 
 WIDGET_PAYLOADS: dict[str, type[BaseModel]] = {

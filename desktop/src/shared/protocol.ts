@@ -516,7 +516,9 @@ export interface OmenPayload {
  * the `of` objectives the day's Wizard's Vault wants for its reward, and
  * whether that is `claimed`; and when the day resets (UTC). `why`, where he
  * can't look: there is no `key` he can use, it lacks the `permission`, or
- * ArenaNet has `refused` it lately. `read_at` is when he looked.
+ * ArenaNet has `refused` it lately. `read_at` is when he looked. `gold` is
+ * what kind each legendary in the account's armory is ("greatsword", "ring"),
+ * for its mark in the study; None while he doesn't know.
  */
 export interface TyriaPayload {
   done: number;
@@ -525,6 +527,7 @@ export interface TyriaPayload {
   why: "key" | "permission" | "refused" | null;
   resets_at: string;
   read_at: string;
+  gold?: string[] | null;
 }
 
 /** Each widget's payload, by its name (a Widget frame's `name`). */
@@ -633,7 +636,7 @@ const PAYLOAD_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["inbox", shape({ unread: int, more: bool, subjects: listOf(str), read_at: orMissing(orNull(str)) })],
   ["bells", shape({ next: orNull(shape({ at: str, words: str, again: bool })), last: orNull(shape({ at: str, words: str, again: bool })) })],
   ["omen", shape({ day: str, number: str, name: str, reversed: bool, says: str, picture: str })],
-  ["tyria", shape({ done: int, of: int, claimed: bool, why: orNull(oneOf(["key", "permission", "refused"])), resets_at: str, read_at: str })],
+  ["tyria", shape({ done: int, of: int, claimed: bool, why: orNull(oneOf(["key", "permission", "refused"])), resets_at: str, read_at: str, gold: orMissing(orNull(listOf(str))) })],
 ]);
 
 /** Whether `payload` is widget `name`'s, every field there, of its type.

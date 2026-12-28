@@ -17,6 +17,7 @@ from tests.test_gw2_tools import AccountCase, _ACCOUNT_DATA, _KEY, _ok
 
 ME = "discord-1"
 DAILY = "/v2/account/wizardsvault/daily"
+ARMORY = "/v2/account/legendaryarmory"
 NOW = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
 SAVED = {**_ACCOUNT_DATA, "last_modified": "2026-12-09T11:20:00Z"}
 
@@ -31,6 +32,7 @@ class CardCase(AccountCase):
         super().setUp()
         self.clock = [1000.0]
         for p in (patch.dict(gw2_card._LOOKS, clear=True), patch.object(gw2_card, "_FAILING", set()),
+                  patch.dict(gw2_card._GOLD, clear=True), patch.dict(gw2_card._KINDS, clear=True),
                   patch.object(gw2_client, "_JOB_BUCKET", gw2_client.TokenBucket(10_000, 1000.0)),
                   patch.object(gw2_card, "_now", lambda: self.utc[0]),
                   patch.object(gw2_card, "time", SimpleNamespace(monotonic=lambda: self.clock[0]))):
@@ -56,7 +58,7 @@ class TestWhatItSays(CardCase):
         self.save(permissions=("account", "progression"))
         self.assertEqual(gw2_card.get(ME).model_dump(), {
             "done": 3, "of": 4, "claimed": False, "why": None,
-            "resets_at": "2026-12-10T00:00:00+00:00", "read_at": "2026-12-09T12:00:00+00:00"})
+            "resets_at": "2026-12-10T00:00:00+00:00", "read_at": "2026-12-09T12:00:00+00:00", "gold": None})
         self.assertEqual(self.keys_sent(), [f"Bearer {_KEY}"] * 2)
 
     def test_more_done_than_it_wants_is_all_of_it(self):
@@ -174,6 +176,114 @@ class TestHowSeldomHeLooks(CardCase):
         self.assertEqual(self.card(), (0, 0, False, "key"))
         self.save(permissions=("account", "progression"))
         self.assertEqual((self.card(), self.looks()), ((3, 4, False, None), 2))
+
+
+# What ArenaNet asks of a key that is to read the armory (plans/15-guild-wars-2.md).
+GOLD_NEEDS = ("inventories", "unlocks")
+
+
+class TestTheGoldMarks(CardCase):
+    """What kind each legendary in the armory is, for its mark in the study."""
+    ALL = ("account", "inventories", "progression", "unlocks")
+    THINGS = {30703: {"type": "Weapon", "details": {"type": "Greatsword"}}, 80384: {"type": "Armor", "details": {"type": "Helm"}},
+              91234: {"type": "Trinket", "details": {"type": "Ring"}}, 74155: {"type": "Back"}, 101582: {"type": "Relic"}}
+
+    def setUp(self):
+        super().setUp()
+        self.save(permissions=self.ALL)
+        self.holds(91234, 30703)
+        self.answer("/v2/items", self.items)
+
+    def items(self, request):
+        asked = [int(i) for i in request.url.params["ids"].split(",")]
+        known = [{"id": i, "name": "Sunrise", **self.THINGS[i]} for i in asked if i in self.THINGS]
+        return httpx.Response(200 if len(known) == len(asked) else 206 if known else 404, json=known or {"text": "all ids provided are invalid"})
+
+    def holds(self, *ids):
+        self.answer(ARMORY, _ok([{"id": i, "count": 1 + i % 2} for i in ids]))
+
+    def gold(self):
+        payload = gw2_card.get(ME)
+        return payload and payload.gold
+
+    def test_are_one_for_each_by_its_kind(self):
+        self.assertEqual(self.gold(), ["greatsword", "ring"])
+        self.holds(74155, 101582, 80384, 30703)
+        self.later(3600)
+        self.assertEqual(self.gold(), ["greatsword", "back", "helm", "relic"])
+        self.assertEqual([r.url.params["ids"] for r in self.sent_to("/v2/items")], ["30703,91234", "74155,80384,101582"], "no item twice")
+        self.assertTrue(all("Authorization" not in r.headers for r in self.sent_to("/v2/items")), "the key is no business of theirs")
+
+    def test_are_asked_for_behind_everything_people_ask_themselves(self):
+        behind = []
+        with patch.object(gw2_client, "_JOB_BUCKET", SimpleNamespace(take=lambda: behind.append(1))):
+            self.gold()
+        self.assertEqual((len(behind), len(self.requests)), (4, 4), "the save, the vault, the armory, the items")
+
+    def test_are_none_with_an_empty_armory_and_asked_after_no_item(self):
+        self.holds()
+        self.assertEqual((self.gold(), self.sent_to("/v2/items")), ([], []))
+
+    def test_say_so_of_one_whose_kind_nobody_knows(self):
+        self.holds(30703, 99999)
+        self.assertEqual(self.gold(), ["greatsword", "legendary"])
+        self.THINGS = {99999: {"type": "Weapon", "details": {"type": "A <b>new</b> one"}}}
+        gw2_card._KINDS.clear()
+        self.later(3600)
+        self.assertEqual(self.gold(), ["legendary", "weapon"])
+        self.assertEqual([gw2_card._kind(x) for x in ({}, {"details": []}, {"type": 3}, {"type": "Ünique"}, {"type": "x" * 21})], ["legendary"] * 5)
+
+    def test_leave_out_what_isnt_one(self):
+        self.answer(ARMORY, _ok([{"id": 30703, "count": 0}, {"id": "91234", "count": 1}, None, {"id": True, "count": 1}, {"id": 91234, "count": 2}]))
+        self.assertEqual(self.gold(), ["ring"])
+
+    def test_are_asked_for_once_an_hour_and_go_on_once_the_day_is_claimed(self):
+        self.answer(DAILY, vault(4, 4, True))
+        self.gold()
+        self.holds(91234, 30703, 80384)
+        for _ in range(3):
+            self.later(900)
+            self.assertEqual((self.gold(), len(self.sent_to(ARMORY))), (["greatsword", "ring"], 1))
+        self.later(900)
+        self.assertEqual((self.gold(), len(self.sent_to(ARMORY)), self.looks()), (["greatsword", "helm", "ring"], 2, 1))
+
+    def test_stand_while_arenanet_has_no_answer_and_are_asked_for_a_quarter_hour_on(self):
+        self.gold()
+        for answer in (httpx.Response(503, json={"text": "API not active"}), _ok({"text": "what?"})):
+            self.answer(ARMORY, answer)
+            self.later(3600)
+            before = len(self.sent_to(ARMORY))
+            self.assertEqual(self.gold(), ["greatsword", "ring"])
+            asked = len(self.sent_to(ARMORY)) - before
+            self.assertGreater(asked, 0)
+            self.later(899)
+            self.gold()
+            self.assertEqual(len(self.sent_to(ARMORY)) - before, asked)
+        self.holds(80384)
+        self.later(1)
+        self.assertEqual(self.gold(), ["helm"])
+
+    def test_arent_known_where_the_key_may_not_say_and_the_day_is_all_the_same(self):
+        for lacks in GOLD_NEEDS:
+            self.save(permissions=[p for p in self.ALL if p != lacks])
+            self.assertEqual((self.gold(), self.card(), self.sent_to(ARMORY)), (None, (3, 4, False, None), []), lacks)
+        self.save(permissions=("account", *GOLD_NEEDS))
+        self.assertEqual((self.gold(), self.card()), (["greatsword", "ring"], (0, 0, False, "permission")))
+
+    def test_are_known_still_of_a_key_that_is_refused_for_now_and_not_asked_for_by_it(self):
+        self.gold()
+        self.later(3600)
+        self.answer("/v2/account", httpx.Response(401, json={"text": "Invalid access token"}))
+        self.assertEqual((self.card()[3], self.gold()), ("refused", ["greatsword", "ring"]))
+        self.assertEqual(len(self.sent_to(ARMORY)), 1)
+
+    def test_go_with_the_key(self):
+        self.gold()
+        gw2_store.forget(ME)
+        self.assertEqual((self.card()[3], self.gold()), ("key", None))
+        self.holds()
+        self.save(permissions=self.ALL)
+        self.assertEqual(self.gold(), [])
 
 
 class TestWhoIsTold(CardCase):

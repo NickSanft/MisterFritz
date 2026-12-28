@@ -712,7 +712,8 @@ def _refused(status, text):
 
 class ArenaNetCase(StoreCase):
     """A store, and ArenaNet behind httpx.MockTransport: each path answers
-    from its own queue, the last answer repeating."""
+    from its own queue, the last answer repeating; one may be a function of
+    the request."""
 
     def setUp(self):
         super().setUp()
@@ -729,7 +730,7 @@ class ArenaNetCase(StoreCase):
             answer = queue.pop(0) if len(queue) > 1 else queue[0]
             if isinstance(answer, Exception):
                 raise answer
-            return answer
+            return answer(request) if callable(answer) else answer
 
         client = httpx.Client(base_url=gw2_client.BASE_URL, transport=httpx.MockTransport(handler),
                               follow_redirects=False)

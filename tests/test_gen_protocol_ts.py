@@ -123,7 +123,7 @@ class TestWhatIsGenerated(unittest.TestCase):
         self.assertEqual(gen.ADDED, {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place"),
                                      ("WeatherPayload", "latitude"), ("WeatherPayload", "longitude"), ("WeatherPayload", "cloud"),
                                      ("WeatherPayload", "hours"),
-                                     ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"),
+                                     ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"), ("TyriaPayload", "gold"),
                                      ("Reminder", "once"), ("Error", "silent"), ("Done", "by_then")},
                          "only these: each weakens the desk's check of its frame or payload")
         self.assertIn("  act?: string | null;", self.ts)

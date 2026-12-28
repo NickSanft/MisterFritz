@@ -30,8 +30,8 @@ subscribes, each made by plain Python, never the model.
 - bells, omen and tyria (plan 28, F14), which a desk asks for only once its
   owner has switched them on: what he will remind the identity of next, and the
   last that came (scheduler.next_bell, bells), sent as either changes; its card
-  of the day (oracle), sent anew at midnight; and its Guild Wars 2 day
-  (gw2_card), while he may look at the game at all.
+  of the day (oracle), sent anew at midnight; and its Guild Wars 2 day, with
+  what legendaries it has (gw2_card), while he may look at the game at all.
 
 companion_api runs the feed (next_in says when to offer a widget again);
 this module only says what each widget holds (widget).

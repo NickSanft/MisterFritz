@@ -67,7 +67,7 @@ ALIASES = {"Cap": cp.Cap, "TurnState": cp.TurnState, "ErrorCode": cp.ErrorCode,
 # for that it would be lost whole.
 ADDED = {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place"),
          *(("WeatherPayload", name) for name in ("latitude", "longitude", "cloud", "hours")),
-         ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"), ("Reminder", "once"),
+         ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"), ("TyriaPayload", "gold"), ("Reminder", "once"),
          ("Error", "silent"), ("Done", "by_then")}
 # A TypeScript name for a model whose own would shadow a global (Error) or be
 # taken for another module's type (settings.ts's Mood, the colours).
@@ -149,6 +149,7 @@ SAMPLE_BY_MODEL = {
     ("TyriaPayload", "why"): None,
     ("TyriaPayload", "resets_at"): "2026-11-28T00:00:00+00:00",
     ("TyriaPayload", "read_at"): "2026-11-27T03:12:00+00:00",
+    ("TyriaPayload", "gold"): ["greatsword", "ring"],
 }
 
 
