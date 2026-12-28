@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi, type Mock } from "vitest";
+import { afterEach, describe, expect, it, vi, type Mock, onTestFinished } from "vitest";
 import { createSignal } from "solid-js";
 import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
@@ -534,6 +534,41 @@ describe("the first run", () => {
     await settle();
     expect(summon).toHaveBeenCalledTimes(1);
     expect(button("Summon Fritz")).not.toHaveAttribute("aria-disabled");
+  });
+
+  /** Plan 28, F19. */
+  it("closes his ring before it summons him, by Show me too, and opens it again if it couldn't", async () => {
+    let end: () => void = () => {};
+    const asked = vi.fn(() => [{ animationName: "circle-closes", finished: new Promise<void>((r) => (end = r)) }]);
+    Object.assign(Element.prototype, { getAnimations: asked });
+    onTestFinished(() => void Reflect.deleteProperty(Element.prototype, "getAnimations"));
+    for (const press of ["Summon Fritz", "Show me"] as const) {
+      const summon = vi.fn(async () => {});
+      const m = mount({ summon });
+      const show = vi.spyOn(m.props.tour, "show").mockImplementation(async () => {});
+      const ring = () => m.view.container.querySelector(".step-ring")!;
+      const his = press === "Summon Fritz" ? summon : show;
+      // Not for a step, nor for leaving it.
+      for (let i = 0; i < 3; i += 1) fireEvent.click(m.button("Continue"));
+      await settle();
+      expect(asked).not.toHaveBeenCalled();
+      expect(ring().querySelectorAll(".ring-mark.is-lit")).toHaveLength(3);
+      fireEvent.click(m.button(press));
+      await settle();
+      expect(ring()).toHaveClass("is-closing");
+      expect(his).not.toHaveBeenCalled();
+      expect(m.button("Go to Settings")).toHaveAttribute("aria-disabled", "true");
+      end();
+      await settle();
+      expect(his, press).toHaveBeenCalledOnce();
+      expect(ring()).not.toHaveClass("is-closing");
+      expect(m.button("Go to Settings")).not.toHaveAttribute("aria-disabled");
+      asked.mockClear();
+      fireEvent.click(m.button("Go to Settings"));
+      await settle();
+      expect(asked).not.toHaveBeenCalled();
+      m.view.unmount();
+    }
   });
 
   /** Plan 20, T5. */

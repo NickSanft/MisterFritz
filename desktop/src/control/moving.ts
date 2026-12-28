@@ -58,6 +58,27 @@ export function spread(change: () => void, root: HTMLElement = document.document
 /** The one going on: an older one's end tidies nothing of a newer one's. */
 let latest: ViewTransition | null = null;
 
+/** Once the ceremony called `name` within `el` is over, or cut short by the
+ * next press or key; null where it doesn't play: nothing is to move, the
+ * window has no room for it, or a key began it. */
+export function played(el: Element | undefined, name: string, root: HTMLElement = document.documentElement): Promise<void> | null {
+  const parts = (el?.getAnimations?.({ subtree: true }) ?? []).filter((a) => (a as CSSAnimation).animationName === name);
+  if (byKeys(root) || parts.length === 0) return null;
+  return new Promise((done) => {
+    const over = (): void => {
+      clearTimeout(late);
+      for (const e of ["keydown", "pointerdown"]) window.removeEventListener(e, over, true);
+      done();
+    };
+    for (const e of ["keydown", "pointerdown"]) window.addEventListener(e, over, true);
+    // A window out of sight draws none of it, and so ends none.
+    const late = setTimeout(over, CEREMONY_MS);
+    void Promise.allSettled(parts.map((a) => a.finished)).then(over);
+  });
+}
+/** No ceremony takes longer (motion.css's rule). */
+export const CEREMONY_MS = 900;
+
 /** Keep `KEYS` on `doc`'s root as the owner goes from the pointer to the keys
  * and back. Heard before the page's own handlers, so what a press changes is
  * already told apart. Returns the way to stop. */

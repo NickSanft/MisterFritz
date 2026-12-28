@@ -369,6 +369,12 @@ no tie while he is hidden, a stroke through it while the microphone is off.
 *Ask him…* opens the prompt through the shell's `ask_him`, as his menu's *Ask
 Fritz…* does.
 
+The first run is his circle being drawn (`StepRing.tsx`, plan 28's F19): each step
+is a mark on the ring, lit once it is done with a thread to him, and as he is
+summoned the ring closes, in under a second, before the window goes; a key or a
+press cuts it short. It is to look at only: the list of steps under it is the
+control. It is left out where the window is under 600 px high or 721 px wide.
+
 Colour mood, Accent and *Which scene* are chosen from small pictures, in the
 first run too (`src/control/Pictured.tsx`, plan 28's F17). Each wears the look it
 stands for: its tokens are read off the page's own stylesheets as the browser

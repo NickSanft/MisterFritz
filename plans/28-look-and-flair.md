@@ -553,6 +553,14 @@ marks are worked out, not placed by hand. On a narrow window the rail is 56 px
 and the ring is left out. If someone kept their own wallpaper, the last line is
 one that is true for them too.
 
+> **Built 2026-12-27** (`StepRing.tsx`, the wizard's rail, `moving.ts`'s
+> `played`). The marks are the sections' own sigils from Settings. The ring draws
+> itself as the first run opens (700 ms) and closes in 800 at *Rich*; at
+> *Functional*, or for a key, there is nothing to wait for. The rail is 260 px
+> from a 900 px window up, 220 under it. A section's own heading is no longer
+> said again under its step's (S15). The last line needed no change: *Summon him,
+> and he appears on your desktop* is true whichever wallpaper there is.
+
 **F20 ◐ What he promises, on one page** (M). The first run's last step becomes a
 single document: what is ready, three true promises, and *What leaves this PC*.
 That list must be complete or not there at all: Discord, web searches and pages

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { KEYS, SOON_MS, SPREADING, byKeys, pickedFrom, spread, watchHand } from "./moving";
+import { CEREMONY_MS, KEYS, SOON_MS, SPREADING, byKeys, pickedFrom, played, spread, watchHand } from "./moving";
 
 /** The pointer, moved by `x` and `y` px. */
 function moved(x: number, y: number): Event {
@@ -150,5 +150,57 @@ describe("the window changing its colours", () => {
     begun[1]!.end();
     await vi.advanceTimersByTimeAsync(0);
     expect(root.classList.contains(SPREADING)).toBe(false);
+  });
+});
+
+describe("a ceremony, waited for", () => {
+  let ends: (() => void)[];
+  const el = document.createElement("div");
+  const part = (animationName: string) => ({ animationName, finished: new Promise<void>((r) => ends.push(r)) });
+  let playing: unknown[];
+  const over = vi.fn();
+  const settle = () => vi.advanceTimersByTimeAsync(0);
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    ends = [];
+    over.mockClear();
+    playing = [part("circle-closes"), part("circle-closes"), part("circle-drawn")];
+    el.getAnimations = (how) => (how?.subtree ? playing : []) as Animation[];
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    document.documentElement.removeAttribute(KEYS);
+  });
+
+  it("is over once every part of it is, whatever else moves", async () => {
+    void played(el, "circle-closes")!.then(over);
+    ends[0]!();
+    await settle();
+    expect(over).not.toHaveBeenCalled();
+    ends[1]!();
+    await settle();
+    expect(over).toHaveBeenCalledOnce();
+  });
+
+  it("is cut short by a key or a press, and by its time where nothing is drawn", async () => {
+    for (const cut of [() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "a" })), () => window.dispatchEvent(new Event("pointerdown")), () => vi.advanceTimersByTime(CEREMONY_MS)]) {
+      over.mockClear();
+      void played(el, "circle-closes")!.then(over);
+      vi.advanceTimersByTime(CEREMONY_MS - 1);
+      await settle();
+      expect(over).not.toHaveBeenCalled();
+      cut();
+      await settle();
+      expect(over).toHaveBeenCalledOnce();
+    }
+  });
+
+  it("isn't waited for where it doesn't play, or a key began it", () => {
+    expect(played(undefined, "circle-closes")).toBeNull();
+    expect(played(document.createElement("div"), "circle-closes"), "a page that can't say").toBeNull();
+    expect(played(el, "colours-spread")).toBeNull();
+    document.documentElement.setAttribute(KEYS, "");
+    expect(played(el, "circle-closes")).toBeNull();
   });
 });

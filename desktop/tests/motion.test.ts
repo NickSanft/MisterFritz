@@ -102,6 +102,10 @@ describe("what moves in the control window", () => {
     expect(names.filter((n) => n !== "listening" && !CEREMONIES.includes(n))).toEqual([]);
   });
 
+  it("waits no longer for a ceremony than one may take", () => {
+    expect(read(CODE)).toContain("export const CEREMONY_MS = 900;");
+  });
+
   it("has none left at Functional, a change of colours too, nor for a key pressed", () => {
     const body = (sel: string) => rules.filter((r) => r.sels.includes(sel)).map((r) => r.body).join("\n");
     const still = ':root[data-motion="functional"]';

@@ -1332,8 +1332,9 @@ describe("what Settings › Hotkeys says", () => {
     expect(rule(".secret .field")).toContain("min-width: 0;");
     expect(rule(".titlebar h1,\n  .titlebar .titlebar-local")).toMatch(/min-width: 0;\n\s+overflow: hidden;/);
     expect(rule(".titlebar-buttons")).toContain("flex: none;");
-    expect(rule(".wizard-rail")).toMatch(/width: 56px;[^}]*overflow-y: auto;/);
-    expect(rule(".wizard-brand span,\n  .wizard-name")).toContain("clip-path: inset(50%);");
+    expect(rule(".wizard-rail")).toContain("width: 56px;");
+    expect(css.slice(css.indexOf("\n.wizard-rail {"), css.indexOf("}", css.indexOf("\n.wizard-rail {")))).toContain("overflow-y: auto;");
+    expect(rule(".wizard-name")).toContain("clip-path: inset(50%);");
     expect(little, "read out still").not.toContain("display: none");
     expect(readFileSync(fileURLToPath(new URL("./Wizard.tsx", import.meta.url)), "utf8")).toContain('<span class="wizard-name">{STEP_TITLES[props.step]}</span>');
   });

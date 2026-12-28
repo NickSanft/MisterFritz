@@ -25,7 +25,8 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch, untrack, type JSX } from "solid-js";
 import { Segmented } from "../divora/components/Segmented";
 import { Sigil } from "../divora/sigils/Sigil";
-import { FMark } from "../shared/FMark";
+import { StepRing } from "./StepRing";
+import { played } from "./moving";
 import type { HotkeysBound, ModelInfo } from "./api";
 import type { LinkStatus } from "../shared/companion";
 import { StartWithWindows, type StartWithWindowsProps } from "./sections/Autostart";
@@ -166,11 +167,18 @@ export function Wizard(props: WizardProps): JSX.Element {
   /** He is being summoned, the tour after or not: nothing else here acts
    * meanwhile, which the summon would undo as it puts the first run away. */
   const [leaving, setLeaving] = createSignal(false);
-  const leave = async (how: () => Promise<unknown>): Promise<void> => {
+  /** Summoned, his ring closes first: whoever can't wait presses a key. */
+  const [closing, setClosing] = createSignal(false);
+  let ring: HTMLDivElement | undefined;
+  const leave = async (how: () => Promise<unknown>, summoned = false): Promise<void> => {
     setLeaving(true);
+    setClosing(summoned);
     try {
+      const closes = summoned && played(ring, "circle-closes");
+      if (closes) await closes;
       await how();
     } finally {
+      setClosing(false);
       setLeaving(false);
     }
   };
@@ -295,7 +303,7 @@ export function Wizard(props: WizardProps): JSX.Element {
       if (after) go(after);
       else {
         if (offer) answered();
-        await leave(() => props.summon());
+        await leave(() => props.summon(), true);
       }
     } finally {
       setBusy(false);
@@ -306,7 +314,7 @@ export function Wizard(props: WizardProps): JSX.Element {
     setBusy(true);
     try {
       answered();
-      await leave(() => props.tour.show());
+      await leave(() => props.tour.show(), true);
     } finally {
       setBusy(false);
     }
@@ -337,10 +345,7 @@ export function Wizard(props: WizardProps): JSX.Element {
   return (
     <div class="wizard" data-view="wizard">
       <nav class="wizard-rail" aria-label="First run">
-        <div class="wizard-brand">
-          <FMark size={26} as="disc" />
-          <span>Mister Fritz</span>
-        </div>
+        <StepRing steps={steps()} current={step()} done={done} closing={closing()} ref={(el) => (ring = el)} />
         <ol class="wizard-steps">
           <For each={steps()}>
             {(s, i) => (

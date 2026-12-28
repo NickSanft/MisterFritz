@@ -53,7 +53,53 @@
   transition: opacity calc(280ms * var(--motion)) ease;
 }
 
+/* A step done in the first run: its mark lights, and its thread to him. */
+.ring-arc,
+.ring-thread {
+  transition: opacity calc(280ms * var(--motion)) ease;
+}
+
+.ring-mark,
+.ring-mark > circle {
+  transition:
+    color calc(280ms * var(--motion)) ease,
+    fill calc(280ms * var(--motion)) ease,
+    stroke calc(280ms * var(--motion)) ease;
+}
+
 /* ---------- Ceremonies ---------- */
+/* The first run opens: his circle is drawn, and its marks come on it. */
+.ring-line {
+  animation: circle-drawn calc(700ms * var(--motion)) ease-in-out both;
+}
+
+.ring-mark {
+  animation: circle-drawn calc(400ms * var(--motion)) ease calc(450ms * var(--motion)) both;
+}
+
+@keyframes circle-drawn {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+}
+
+/* He is summoned: the ring closes, and glows as it does. */
+.is-closing .ring-arc.is-last {
+  animation: circle-closes calc(500ms * var(--motion)) ease-in-out both;
+}
+
+.is-closing .ring-halo {
+  animation: circle-closes calc(400ms * var(--motion)) ease calc(400ms * var(--motion)) both;
+}
+
+@keyframes circle-closes {
+  from {
+    stroke-dashoffset: 1;
+    opacity: 0;
+  }
+}
+
 /* The window changes its colours: the new ones spread over the old from the
    picture they were picked by (moving.ts's `spread`, which says from where,
    and how far the furthest corner is). What is under them can be pressed all

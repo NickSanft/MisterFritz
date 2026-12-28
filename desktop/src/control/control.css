@@ -253,6 +253,16 @@ input {
     justify-content: center;
     padding: 0;
   }
+
+  /* The first run keeps its circle, so what its rows hold goes beneath
+     their words where both don't fit. */
+  .wizard-content .row {
+    flex-wrap: wrap;
+  }
+
+  .wizard-content .row-text {
+    flex: 1 1 220px;
+  }
 }
 
 /* A short one: closer together, so the whole list still shows. */
@@ -957,7 +967,7 @@ input {
 /* ---------- The first run (Wizard.tsx) ---------- */
 /* In place of the sections: a rail of the steps, the step, and a footer of
    the way out, Back and Continue, after DivoraVoice's first-run layout.
-   Nothing in it moves. */
+   What moves in it is his circle (StepRing.tsx; motion.css). */
 .wizard {
   flex: 1;
   min-height: 0;
@@ -969,20 +979,125 @@ input {
   width: 220px;
   display: flex;
   flex-direction: column;
-  gap: var(--s6);
-  padding: var(--s6) var(--s5);
+  gap: var(--s5);
+  padding: var(--s5);
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-4) transparent;
   background: var(--surface-1);
   border-right: 1px solid var(--line);
 }
 
-.wizard-brand {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: var(--t-h3);
+/* His circle, where there is room for it above the list. */
+.step-ring {
+  display: none;
+  flex: none;
+  position: relative;
+}
+
+@media (min-width: 721px) and (min-height: 600px) {
+  .step-ring {
+    display: block;
+  }
+}
+
+@media (min-width: 900px) {
+  .wizard-rail {
+    width: 260px;
+  }
+}
+
+.step-ring svg {
+  display: block;
+  width: 100%;
+}
+
+.step-ring > .fmark {
+  position: absolute;
+  inset: 0;
+  width: 64px;
+  margin: auto;
+}
+
+.ring-glow {
+  stop-color: var(--accent-bg);
+}
+
+.ring-line,
+.ring-arc,
+.ring-thread,
+.ring-halo {
+  fill: none;
+}
+
+.ring-line {
+  stroke: var(--line-strong);
+  stroke-width: 1.2;
+  stroke-dasharray: 1;
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+
+.ring-line.is-inner {
+  stroke: var(--line);
+}
+
+.ring-arc,
+.ring-thread {
+  stroke: var(--accent-ink);
+  stroke-width: 1.6;
+  opacity: 0;
+}
+
+.ring-arc {
+  stroke-dasharray: 1;
+}
+
+.ring-arc.is-lit {
+  opacity: 1;
+}
+
+.ring-thread.is-lit {
+  opacity: 0.55;
+}
+
+.ring-halo {
+  stroke: var(--line-glow);
+  stroke-width: 9;
+  opacity: 0;
+}
+
+.is-closing .ring-halo {
+  opacity: 1;
+}
+
+.ring-mark {
+  color: var(--text-mid);
+}
+
+.ring-mark > circle {
+  fill: var(--surface-2);
+  stroke: var(--line-strong);
+  stroke-width: 1.2;
+}
+
+.ring-mark.is-current {
   color: var(--text-hi);
+}
+
+.ring-mark.is-current > circle {
+  stroke: var(--text-hi);
+  stroke-width: 1.8;
+}
+
+.ring-mark.is-lit {
+  color: var(--accent-ink);
+}
+
+.ring-mark.is-lit > circle {
+  fill: var(--surface-1);
+  stroke: var(--accent-ink);
+  stroke-width: 1.8;
 }
 
 .wizard-steps {
@@ -1070,7 +1185,14 @@ input {
 }
 
 .wizard-content .section {
-  margin-bottom: 0;
+  max-width: none;
+  margin: 0;
+}
+
+/* The step's own heading and line say what its section's would again. */
+.wizard-content .section-head,
+.wizard-content .section-desc {
+  display: none;
 }
 
 /* Where the run stands: the eyebrow's look, in a colour and size that
@@ -1575,13 +1697,9 @@ input.check:focus-visible,
   .wizard-rail {
     width: 56px;
     align-items: center;
-    overflow-y: auto;
-    scrollbar-width: thin;
-    scrollbar-color: var(--surface-4) transparent;
     padding: var(--s4) var(--s2);
   }
 
-  .wizard-brand span,
   .wizard-name {
     position: absolute;
     width: 1px;
