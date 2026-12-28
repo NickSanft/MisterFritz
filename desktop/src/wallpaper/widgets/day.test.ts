@@ -168,8 +168,8 @@ describe("what is left of today on the agenda (plan 28, F11)", () => {
   });
 
   it("ends at midnight on the nights the clocks change too", () => {
-    const on = (day: string, offset: string, now: string, start: string, end: string) => rulerOf(
-      { day, events: [{ title: "x", start: `${day}T${start}:00${offset}`, end: `${day}T${end}:00${offset}`, all_day: false }], more: false }, Date.parse(now), US, ZONE);
+    const on = (day: string, offset: string, now: string, start: string, end: string, zone = ZONE) => rulerOf(
+      { day, events: [{ title: "x", start: `${day}T${start}:00${offset}`, end: `${day}T${end}:00${offset}`, all_day: false }], more: false }, Date.parse(now), US, zone);
     // Twenty-five hours from midnight, by the change at two.
     const back = on("2026-11-01", "-06:00", "2026-11-01T00:30:00-05:00", "23:15", "23:45")!;
     expect(back.hours).toHaveLength(26);
@@ -178,6 +178,15 @@ describe("what is left of today on the agenda (plan 28, F11)", () => {
     const on_ = on("2026-03-08", "-05:00", "2026-03-08T00:30:00-06:00", "23:00", "23:59")!;
     expect(on_.hours).toHaveLength(24);
     expect(on_.events[0]!.x).toBeCloseTo((22 / 23) * RULER.width, 0);
+    // Where it is midnight itself that they skip.
+    const south = (now: string, start: string, end: string) => on("2026-09-05", "-04:00", `2026-09-05T${now}:00-04:00`, start, end, "America/Santiago")!;
+    const evening = south("20:20", "23:15", "23:45");
+    expect(evening).toMatchObject({ soon: "in 2 h 55 min", left: "1 left today" });
+    expect(evening.hours).toHaveLength(5);
+    expect(evening.events[0]!.x).toBeCloseTo((3.25 / 4) * RULER.width, 0);
+    const late = south("23:20", "22:00", "23:55");
+    expect(late).toMatchObject({ soon: "until 11:55 PM", hours: [0, RULER.width] });
+    expect(late.now).toBeCloseTo(RULER.width / 3, 0);
   });
 
   it("counts those left at a time of day, and says when there are more", () => {

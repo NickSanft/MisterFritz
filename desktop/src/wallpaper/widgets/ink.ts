@@ -66,7 +66,12 @@ function inboxNews(was: InboxPayload, is: InboxPayload): string[] {
   // The newest first: the fewest of them that must have come since.
   let fresh = 0;
   while (fresh < is.subjects.length && !leftOf(was, is, fresh)) fresh += 1;
-  return mailKeys(is.subjects).slice(0, fresh);
+  // Not one that was there, though, nor any under it: an older mail that is
+  // unread again is among them, and nobody told where.
+  const had = mailKeys(was.subjects);
+  const news = mailKeys(is.subjects).slice(0, fresh);
+  const there = news.findIndex((k) => had.includes(k));
+  return there < 0 ? news : news.slice(0, there);
 }
 
 /** What `is` has that `was`, the same widget's last word, had not; nothing by

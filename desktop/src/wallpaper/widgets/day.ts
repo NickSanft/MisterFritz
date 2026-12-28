@@ -165,11 +165,14 @@ export function inText(at: number, now: number): string {
 }
 
 /** Midnight in `zone`, `at` being when it is on a day of twenty-four hours:
- * an hour from there on the night the clocks change. */
+ * an hour from there on the night the clocks change; and `at` itself where
+ * they skip midnight, as in Santiago, the next day beginning at one. */
 function midnightAfter(at: number, zone: string): number {
   const [h, m] = hourIn(at, zone) ?? [0, 0];
   const past = h * 60 + m;
-  return at + (past > 12 * 60 ? 24 * 60 - past : -past) * MIN_MS;
+  if (past > 12 * 60) return at + (24 * 60 - past) * MIN_MS;
+  const back = at - past * MIN_MS;
+  return hourIn(back, zone)?.[0] === 0 ? back : at;
 }
 
 /** What is left of the agenda's day, from this hour to midnight: null while

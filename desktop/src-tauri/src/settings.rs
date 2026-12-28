@@ -481,7 +481,7 @@ pub struct Cards {
     /// Whether the cards the owner hasn't placed sit where each has the room
     /// to be large. Not so in a file from before there were large ones, with
     /// places in it that were chosen round where the rest sat then: they stay
-    /// there for as long as it has any (`Settings::spread_out`).
+    /// there until he starts with none in it (`Settings::spread_out`).
     pub spread: bool,
 }
 
@@ -1194,9 +1194,10 @@ pub fn unplace_widget(name: &str, announce: impl FnOnce(&Settings)) -> Result<Se
         return Err(no_widget(name));
     }
     let _saving = saving();
+    // The rest stay where they are for now, `cards.spread` or not: an Undo of
+    // the last put back is to find them there.
     let (_, after) = apply(|s| {
         s.widget_layout.remove(name);
-        s.spread_out();
     });
     announce(&after);
     Ok(after)
@@ -1471,7 +1472,13 @@ mod tests {
         assert!(!place_widget("clock", 1.0, 2.0, 1.0, |_| {}).unwrap().cards.spread);
         assert!(!unplace_widget("clock", |_| {}).unwrap().cards.spread);
         assert!(!unplace_widget("desk", |_| {}).unwrap().cards.spread);
-        assert!(unplace_widget("inbox", |_| {}).unwrap().cards.spread, "the last put back");
+        // The last put back and Undo pressed: all as it was. With none left,
+        // at his next start.
+        assert!(!unplace_widget("inbox", |_| {}).unwrap().cards.spread);
+        assert!(!place_widget("inbox", 3.0, 36.3, 1.0, |_| {}).unwrap().cards.spread);
+        assert!(!unplace_widget("inbox", |_| {}).unwrap().cards.spread);
+        load_from(&d);
+        assert!(get().cards.spread, "none left at a start");
         assert!(place_widget("clock", 1.0, 2.0, 1.0, |_| {}).unwrap().cards.spread);
         assert!(with_value(&get(), "cards.spread", Value::Bool(false)).is_err(), "not a window's to set");
         let _ = fs::remove_dir_all(&d);

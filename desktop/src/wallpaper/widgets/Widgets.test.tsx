@@ -405,13 +405,16 @@ describe("the widgets on the scene", () => {
   });
 
   it("have the seal under the inbox's edge where the screen ends at it (plan 28, F12)", () => {
-    const low = (y: number, scale = 1) => {
-      const { container, unmount } = render(() => <Widgets {...props({ heard: everything(), lit: { inbox: true }, cards: ALL_CARDS, saved: { inbox: { x: 60, y, scale } } })} />);
+    const low = (y: number, scale = 1, more: object = {}) => {
+      const { container, unmount } = render(() => <Widgets {...props({ heard: everything(), lit: { inbox: true }, cards: ALL_CARDS, saved: { inbox: { x: 60, y, scale } }, ...more })} />);
       const seal = card(container, "inbox")!.querySelector(".seal")!.classList.contains("low");
       unmount();
       return seal;
     };
     expect([low(0), low(0.9), low(1), low(1, 1.5), low(2, 1.5), low(40)]).toEqual([true, true, false, true, false, false]);
+    // Or at a taskbar up there.
+    const bar = { screen: { ...PRIMARY, work: { ...PRIMARY.work, y: 48 } } };
+    expect([low(0, 1, bar), low(1, 1, bar), low(0, 1, { ...bar, dpr: 1.5 }), low(2, 1, { ...bar, dpr: 1.5 })]).toEqual([true, false, true, false]);
   });
 
   it("are never faded, the clock least of all, and their small print can be read", () => {

@@ -454,8 +454,10 @@ const Seal = (props: { figure: string; low: boolean }): JSX.Element => (
 
 function Inbox(props: { widgets: CardProps }): JSX.Element {
   const low = () => {
-    const at = drawnAt(props.widgets, "inbox");
-    return at.top < SEAL_OVER_PX * at.scale;
+    const w = props.widgets;
+    const at = drawnAt(w, "inbox");
+    // From the work area's top: a taskbar may be up there.
+    return at.top - w.screen!.work.y / w.dpr < SEAL_OVER_PX * at.scale;
   };
   const text = () => {
     const p = payloadOf(props.widgets, "inbox");

@@ -1432,7 +1432,8 @@ A large weather card has the next twelve hours (plan 28, F10;
 One sentence, made by rule and by no model: *Rain from about nine* from a chance
 of 50%, *Perhaps rain about nine* from 25%, *Rain until about four* while it
 falls (or what it turns to, *Rain, then snow about ten*: a worse kind at once, a
-lesser once the last of the worse is over), else *No rain likely*, never that there will be none; snow, thunder and
+lesser once the last of the worse is over; to or from freezing rain, without the
+*then*, or it is wider than the card), else *No rain likely*, never that there will be none; snow, thunder and
 freezing rain by their names. Open-Meteo's chance is of the hour before its
 time, so rain by its figure for ten o'clock is rain from nine. Under it, how
 warm it will be in gold, the warmest and the coldest said, and a bar in your
@@ -1468,7 +1469,8 @@ three seconds, then an outline for three, then nothing (plan 28, F13;
 his note, an exchange, the weather when it is another. A card's first word has
 none, nor what only comes into view because the one above it has gone: with
 twenty-five or more unread, where nobody knows which of the two it is, only a
-mail on top of one that was there has a mark.
+mail on top of one that was there has a mark. An old mail marked unread again
+has none, nor have those it stands among.
 
 A card shows once its widget has said something, and explains
 itself in words, never by fading (plan 22, R25): the agenda and the inbox
@@ -1488,7 +1490,7 @@ the key the shell holds for it. They sit in two columns at
 the left of the screen until you move them, on a work area 709 pixels tall or
 more, by the size of a card's own text, and wide enough for the two, with room for
 each to be large; if you had placed one before there were large ones, the rest
-stay where they sat then, until you put yours back (the clock, the weather and his
+stay where they sat then, until you put yours back and he next starts (the clock, the weather and his
 desk down the first, your agenda and inbox down the second, apart and
 clear of him and his circle at his first spot on a landscape main screen
 1280 CSS pixels wide or more; on a narrower one, such as 1920x1080 at 175%

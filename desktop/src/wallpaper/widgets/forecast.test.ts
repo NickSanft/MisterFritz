@@ -81,7 +81,7 @@ describe("what the next twelve hours have falling (plan 28, F10)", () => {
     const all = (n: number, code: number) => Array.from({ length: n }, () => code);
     // Rain to five, snow from then on: its hour's end isn't the rain's.
     expect(then(61, 61, 61, ...all(11, 73))).toBe("Rain, then snow about five");
-    expect(then(61, 61, 61, ...all(5, 66))).toBe("Rain, then freezing rain about five");
+    expect(then(61, 61, 61, ...all(5, 66))).toBe("Rain, freezing rain about five");
     expect(then(95, 95, ...all(12, 61))).toBe("Thunder, then rain about four");
     expect(then(66, 66, ...all(12, 95))).toBe("Freezing rain, thunder about four");
     // An hour of thunder within the rain is said, one of rain within thunder isn't.
@@ -93,6 +93,12 @@ describe("what the next twelve hours have falling (plan 28, F10)", () => {
     expect(then(61, 73, 73)).toBe("Rain, then snow within the hour");
     // An hour that is likely wet and doesn't say with what: more of the same.
     expect(say(weather({ 1: { chance: 90, code: 73 }, 2: { chance: 60, code: 3 }, 3: { chance: 90, code: 73 } }, { code: 73 }))).toBe("Snow until about six");
+    // The same as the hour before it, not as now's.
+    const vague = (code: number, ...codes: number[]) =>
+      say(weather(Object.fromEntries(codes.map((c, i) => [i + 1, { chance: c === 3 ? 60 : 90, code: c }])), { code }));
+    expect(vague(73, 73, 61, 61, 61, 3)).toBe("Snow, then rain about four");
+    expect(vague(95, 95, 61, 3, 61)).toBe("Thunder, then rain about four");
+    expect(vague(61, 61, 3, 73)).toBe("Rain, then snow about five");
   });
 
   it("says the hour as the owner's clock would, in its zone", () => {

@@ -88,12 +88,13 @@ export function outlookText(p: WeatherPayload, now: number | null, fmt: ClockFor
   const falling = fallingNow(p, at, ahead);
   if (falling) {
     const dry = ahead.findIndex((h, i) => i > 0 && !fallingBy(h.code) && (h.chance ?? 0) < LIKELY);
-    // An hour likely wet that doesn't say with what has more of the same.
-    const spell = (dry < 0 ? ahead : ahead.slice(0, dry)).map((h) => fallingBy(h.code) ?? falling);
+    // An hour likely wet that doesn't say with what has more of the one before.
+    let same = falling;
+    const spell = (dry < 0 ? ahead : ahead.slice(0, dry)).map((h) => (same = fallingBy(h.code) ?? same));
     const worse = spell.findIndex((k) => KINDS.indexOf(k) > KINDS.indexOf(falling));
     const turn = worse >= 0 ? worse : spell.lastIndexOf(falling) + 1;
     // "Freezing rain, then thunder about midnight" is wider than the card.
-    const then = falling === "freezing rain" ? "," : ", then";
+    const then = falling === "freezing rain" || spell[turn] === "freezing rain" ? "," : ", then";
     if (turn < spell.length) return `${first(falling)}${then} ${spell[turn]!} ${from(ahead[turn]!, turn, "about")}`;
     return dry < 0 ? `${first(falling)} for hours yet` : `${first(falling)} until about ${said(ahead[dry - 1]!.at, fmt, zone)}`;
   }

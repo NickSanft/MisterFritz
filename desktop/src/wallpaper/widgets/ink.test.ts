@@ -71,6 +71,16 @@ describe("what is new on a card (plan 28, F13)", () => {
     expect(mails(inbox(4, ["Re: Lunch", "Re: Lunch", "b"]), inbox(3, ["Re: Lunch", "b", "a"]))).toBe(0);
   });
 
+  it("is none of those there were, with an old one unread again among them", () => {
+    expect(mails(inbox(4, ["c", "b", "a"]), inbox(5, ["c", "b", "a"]))).toBe(0);
+    expect(mails(inbox(2, ["c", "b"]), inbox(3, ["c", "b", "x"]))).toBe(0);
+    expect(mails(inbox(1, ["b"]), inbox(2, ["b", "x"]))).toBe(0);
+    expect(mails(inbox(3, ["c", "b", "a"]), inbox(4, ["c", "x", "b"]))).toBe(0);
+    expect(mails(inbox(25, ["c", "b", "a"], true), inbox(25, ["c", "x", "b"], true))).toBe(0);
+    // But one on top of them all the same.
+    expect(newsIn("inbox", inbox(4, ["c", "b", "a"]), inbox(6, ["d", "c", "b"]))).toEqual(["mail 0 d"]);
+  });
+
   it("is, past the brain's count, only one over those there were", () => {
     expect(mails(inbox(25, ["c", "b", "a"], true), inbox(25, ["d", "c", "b"], true))).toBe(1);
     // Three put away at once: those under them, or three that came. Nobody
