@@ -125,6 +125,13 @@ class TestWhatCameLast(BellsCase):
         await self._runs(sid, "Tell me the weather")
         self.assertIsNone(self.card()["last"], "removed while he was at it")
 
+    async def test_a_store_that_cant_be_read_costs_the_card_alone(self):
+        nowhere = os.path.join(tempfile.gettempdir(), "no such folder", "fritz.db")
+        with patch.object(scheduler, "SCHEDULE_DB", nowhere), self.assertLogs("scheduler", "WARNING") as logs:
+            await self._runs("sid", "Tell me the weather")
+        self.assertIn("for the desk's card", logs.output[-1])
+        self.assertIsNone(bells.last(ME))
+
     def test_it_goes_once_it_is_answered(self):
         bells.rang(ME, bells.Bell(ahead(), "The kettle,\nagain"))
         bells.answered(ME, "Another")

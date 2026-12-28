@@ -733,8 +733,7 @@ class ScheduleManager:
 
         # Those that were ready, and those that look again as they deliver.
         await self._post(schedule_id, goes, one)
-        if self._is_kept(schedule_id):
-            bells.rang(identity, bells.Bell(began, self._called(schedule_id) or prompt, again=True))
+        self._rang(schedule_id, identity, began, prompt)
 
     @staticmethod
     async def _who_can_take_it(schedule_id: str, identity: str, sinks) -> tuple[list, list]:
@@ -926,10 +925,17 @@ class ScheduleManager:
         return min(coming, key=lambda bell: bell.at, default=None)
 
     @staticmethod
-    def _called(schedule_id: str) -> str | None:
-        with sqlite3.connect(SCHEDULE_DB) as conn:
-            row = conn.execute("SELECT description FROM schedules WHERE id = ?", (schedule_id,)).fetchone()
-        return row[0] if row else None
+    def _rang(schedule_id: str, identity: str, began: datetime, prompt: str) -> None:
+        """A schedule has run, for the desk's card, by what it is called: not
+        one removed meanwhile, and never at the run's cost."""
+        try:
+            with sqlite3.connect(SCHEDULE_DB) as conn:
+                row = conn.execute("SELECT description FROM schedules WHERE id = ?", (schedule_id,)).fetchone()
+        except sqlite3.Error as e:
+            logger.warning("Schedule %s: what it is called can't be read, for the desk's card (%s)", schedule_id, e)
+            return
+        if row:
+            bells.rang(identity, bells.Bell(began, row[0] or prompt, again=True))
 
     def list_schedules(self, user_id: str) -> list[dict]:
         """Return all schedules belonging to user_id."""
