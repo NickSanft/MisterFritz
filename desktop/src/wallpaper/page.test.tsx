@@ -3,7 +3,7 @@
  * canvases that only note what is drawn on them: when it draws, and how much
  * of the screen that changes, which is what the scene costs (plan 28, F1).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import wire from "../avatar/wire.fixture.json";
 import protocol from "../shared/protocol.fixtures.json";
 import { radiusFor, spinWait } from "./circle";
@@ -64,7 +64,7 @@ function pretend(c: HTMLCanvasElement): CanvasRenderingContext2D {
   return new Proxy({ canvas: c } as Record<string, unknown>, {
     get: (own, k: string) => {
       if (k in own) return own[k];
-      if (k === "createRadialGradient" || k === "createLinearGradient") return () => ({ addColorStop() {} });
+      if (/^create(Radial|Linear|Conic)Gradient$/.test(k)) return () => ({ addColorStop() {} });
       if (k === "createPattern") return () => ({ setTransform() {} });
       return (...a: number[]) => {
         if (k === "lineTo" && c.id === "study-pendulum") swung.push(a[0]!);
@@ -121,7 +121,7 @@ beforeEach(() => {
   answers.clear();
   work = [];
   swung = [];
-  document.body.innerHTML = '<canvas id="backdrop"></canvas>' + ["ghost", "aura"].map((id) => `<canvas id="${id}" width="0" height="0"></canvas>`).join("") + '<div id="study"></div>' + ["circle", "spark", "ring"].map((id) => `<canvas id="${id}" width="0" height="0"></canvas>`).join("") + '<div id="widgets"></div>';
+  document.body.innerHTML = '<canvas id="backdrop"></canvas>' + ["ghost", "aura"].map((id) => `<canvas id="${id}" width="0" height="0"></canvas>`).join("") + '<div id="study"></div>' + ["circle", "bead", "spark", "ring"].map((id) => `<canvas id="${id}" width="0" height="0"></canvas>`).join("") + '<div id="widgets"></div>';
   Object.assign(window, { innerWidth: WIDE, innerHeight: HIGH, devicePixelRatio: DPR });
   const add = window.addEventListener.bind(window);
   vi.spyOn(window, "addEventListener").mockImplementation((event: string, cb: unknown) => {
@@ -599,7 +599,7 @@ describe("what he is doing", () => {
   });
 });
 
-/** Plan 28, F3 and F4: the other scene, his study (study/room.ts). */
+/** Plan 28, F3 and F4: another scene, his study (study/room.ts). */
 describe("his study", () => {
   const LIFE = ["embers", "flames", "glow", "hands", "motes", "pendulum"].map((name) => `study-${name}`);
   interface State {
@@ -1075,5 +1075,277 @@ describe("his study", () => {
   it("is the quiet scene for a settings file that names neither, or none it can read", async () => {
     await open(1, HIM, "attic");
     expect(state().scene).toBe("quiet");
+  });
+});
+
+/** Plan 28, F3: the third scene, the orrery (orrery/orrery.ts). */
+describe("the orrery", () => {
+  interface State {
+    scene: string;
+    room: unknown;
+    orrery: { dial: { x: number; y: number; r: number }; way: number; place: { latitude: number; longitude: number } | null; twelves: boolean } | null;
+    drawn: Record<string, number>;
+    small: Record<string, number>;
+  }
+  const state = (): State => (window as unknown as { __fritzScene(): State }).__fritzScene();
+  const dial = (): { x: number; y: number; r: number } => state().orrery!.dial;
+  const pictures = (seen: ReturnType<typeof framesOf>): number => seen.filter((f) => f.ids.includes("backdrop")).length;
+  const showing = (): string[] => [...document.querySelectorAll<HTMLCanvasElement>("canvas")].filter((c) => c.style.visibility === "visible").map((c) => c.id).sort();
+  /** How wide what is on the threads' canvas may be: the ring of his cards'
+   * marks, or the Sun alone. */
+  const wide = (): number => canvasOf("circle").width / DPR / dial().r;
+  const weather = (more: object): unknown => ({ name: "weather", payload: { ...(protocol.widgets.valid.find((w) => w.name === "weather")!.payload as object), ...more }, ttlS: 3600, ageMs: 0 });
+
+  it.each([1, 0.6] as const)("costs a tenth of what the first scene did, at motion %d: a bead, a spark, a picture every four minutes", async (motion) => {
+    await open(motion, HIM, "orrery");
+    await over(5000);
+    const now = await cost(300);
+    expect(now.megapixels).toBeLessThan(WAS.megapixels[motion] / 10);
+    expect(now.frames).toBeLessThan(WAS.frames / 2);
+    expect(now.ids.get("bead")).toBe(300);
+    expect(now.ids.get("spark")! / 300).toBeGreaterThan(0.8);
+    expect(now.ids.get("backdrop")).toBeGreaterThanOrEqual(1);
+    expect(now.ids.get("backdrop")).toBeLessThanOrEqual(2);
+    // The threads stand still.
+    expect(now.ids.get("circle") ?? 0).toBeLessThanOrEqual(2);
+  });
+
+  it("is one picture round him once all it asked for has come, with nothing of the others", async () => {
+    await open(1, HIM, "orrery");
+    // His threads come as gently as his circle does, and then stand still.
+    expect((await over(7000)).filter((f) => f.ids.includes("circle")).length).toBeGreaterThan(20);
+    expect((await over(2000)).some((f) => f.ids.includes("circle"))).toBe(false);
+    expect(state()).toMatchObject({ scene: "orrery", room: null, drawn: { light: 1 } });
+    expect(document.documentElement.dataset.scene).toBe("orrery");
+    expect(dial()).toMatchObject({ x: 1650, y: 860 });
+    expect(state().orrery!.place).toEqual({ latitude: expect.any(Number), longitude: expect.any(Number) });
+    expect((await over(12_000)).filter((f) => f.ids.includes("spark")).length).toBeGreaterThan(5);
+    expect(showing().filter((id) => id !== "spark")).toEqual(["backdrop", "bead", "circle"]);
+    expect(wide()).toBeGreaterThan(1.4);
+  });
+
+  it("comes round him once he has stood somewhere for two seconds, fading, with the Sun where he was meanwhile", async () => {
+    await open(1, HIM, "orrery");
+    await over(5000);
+    say("wallpaper:fritz", place(1000, 600));
+    await over(1500);
+    expect(dial()).toMatchObject({ x: 1650, y: 860 });
+    expect(wide(), "the Sun in his place").toBeLessThan(0.6);
+    expect(canvasOf("circle").style.visibility).toBe("visible");
+    const seen = await over(900);
+    expect(pictures(seen)).toBe(1);
+    expect(dial()).toMatchObject({ x: 1000, y: 600 });
+    expect(showing()).toContain("ghost");
+    await over(1500);
+    expect(showing()).not.toContain("ghost");
+    expect(wide()).toBeGreaterThan(1.4);
+    // Not for a hair's breadth.
+    say("wallpaper:fritz", place(1008, 604));
+    expect(pictures(await over(5000))).toBe(0);
+    expect(wide()).toBeGreaterThan(1.4);
+  });
+
+  it("stays where it is while he is hidden or at a card, with the Sun in his place", async () => {
+    await open(1, HIM, "orrery");
+    await over(5000);
+    say("wallpaper:fritz", place(400, 300, false));
+    expect(pictures(await over(6000))).toBe(0);
+    expect(dial()).toMatchObject({ x: 1650, y: 860 });
+    expect(wide()).toBeLessThan(0.6);
+    expect(canvasOf("spark").width).toBe(0);
+    // And with nothing of him to follow, only the bead goes on.
+    expect([...(await cost(60)).ids.keys()].sort()).toEqual(["bead"]);
+    say("wallpaper:fritz", place(1650, 860));
+    expect(pictures(await over(4000))).toBe(0);
+    expect(wide()).toBeGreaterThan(1.4);
+  });
+
+  it("has the Sun at its middle on a monitor he isn't on, towards the right", async () => {
+    await open(1, null, "orrery");
+    await over(3000);
+    expect(dial().x).toBeGreaterThan(WIDE / 2);
+    expect(showing()).toEqual(["backdrop", "bead", "circle"]);
+    expect(wide()).toBeLessThan(0.6);
+    say("wallpaper:fritz", place(1650, 860));
+    await over(4000);
+    expect(dial()).toMatchObject({ x: 1650, y: 860 });
+    expect(wide()).toBeGreaterThan(1.4);
+  });
+
+  it("at rest has no bead, and is one frame in four minutes", async () => {
+    await open(1, HIM, "orrery");
+    for (const rest of [() => say("power:easy", true), () => say("settings:changed", settings(0, "orrery"))]) {
+      await over(5000);
+      rest();
+      await over(3000);
+      expect(showing()).toEqual(["backdrop", "circle"]);
+      expect(canvasOf("bead").width).toBe(0);
+      const frames = await over(16 * 60_000);
+      expect(frames.length).toBeGreaterThanOrEqual(3);
+      expect(frames.length).toBeLessThanOrEqual(5);
+      expect(pictures(frames)).toBeGreaterThanOrEqual(3);
+      // No copy of the one before is so much as made.
+      for (const f of frames) expect(f.ids).not.toContain("ghost");
+      say("power:easy", false);
+      say("settings:changed", settings(1, "orrery"));
+      expect((await over(10_000)).filter((f) => f.ids.includes("bead")).length, "it goes on").toBeGreaterThan(7);
+    }
+  });
+
+  it("at rest is no older than that for having been drawn for something else meanwhile", async () => {
+    await open(1, HIM, "orrery");
+    await over(5000);
+    say("power:easy", true);
+    await over(5000);
+    // From one picture to the next, with a thread gone dark between.
+    while (pictures(await over(1000)) === 0);
+    await over(200_000);
+    say("companion:status", { ...wire.companionStatusSamples.hearing, link: "offline" });
+    const seen = await over(10_000);
+    expect([seen.some((f) => f.ids.includes("circle")), pictures(seen)]).toEqual([true, 0]);
+    expect(pictures(await over(32_000))).toBe(1);
+  });
+
+  it("has a thread go dark as what is on its card is too old", async () => {
+    await open(1, HIM, "orrery");
+    say("widget:seen", { ...(weather({}) as object), ttlS: 20 });
+    await over(12_000);
+    expect((await over(5000)).some((f) => f.ids.includes("circle"))).toBe(false);
+    expect((await over(6000)).some((f) => f.ids.includes("circle"))).toBe(true);
+  });
+
+  it("is painted for the hour as the display comes on, whatever the page's clock says", async () => {
+    await open(1, HIM, "orrery");
+    await over(30_000);
+    say("power:display", false);
+    await over(1000);
+    // Its own has stood while the PC slept: by that, the picture is new.
+    vi.setSystemTime(Date.now() + 6 * 3600e3);
+    work = [];
+    say("power:display", true);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(pictures(framesOf(work))).toBe(1);
+  });
+
+  it("goes by the place the weather is for, and not by the weather there", async () => {
+    await open(1, HIM, "orrery");
+    await over(5000);
+    say("widget:seen", weather({ latitude: 36, longitude: -86 }));
+    expect(pictures(await over(1000))).toBe(1);
+    expect(state().orrery!.place).toEqual({ latitude: 36, longitude: -86 });
+    say("widget:seen", weather({ latitude: 36, longitude: -86, code: 65, temperature: 12 }));
+    expect(pictures(await over(1000)), "rain there").toBe(0);
+    say("widget:gone", ["weather"]);
+    expect(pictures(await over(1000)), "no weather any more").toBe(1);
+    expect(state().orrery!.place).toBeNull();
+  });
+
+  it("writes its hours as the owner's clock does", async () => {
+    for (const [hour12, twelves] of [[false, false], [true, true]] as const) {
+      vi.resetModules();
+      answers.set("wallpaper_clock", { locale: "en-US", hour12 });
+      await open(1, HIM, "orrery");
+      expect(state().orrery!.twelves).toBe(twelves);
+      expect(state().drawn.light).toBe(1);
+      for (const [event, cb] of put.splice(0)) window.removeEventListener(event, cb);
+      heard.clear();
+    }
+  });
+
+  it("is drawn again once what it is written in has come", async () => {
+    let come = (): void => undefined;
+    Object.defineProperty(document, "fonts", { configurable: true, value: { load: () => new Promise<void>((done) => (come = done)) } });
+    onTestFinished(() => void Reflect.deleteProperty(document, "fonts"));
+    await open(1, HIM, "orrery");
+    await over(3000);
+    expect(state().drawn.light).toBe(1);
+    come();
+    expect(pictures(await over(500))).toBe(1);
+  });
+
+  it("is painted once for another mood or accent, and for no setting that isn't its own", async () => {
+    await open(1, HIM, "orrery");
+    await over(5000);
+    for (const [theme, n] of [[{ mood: "midnight" }, 1], [{ mood: "midnight", accent: "ember" }, 1], [{ mood: "midnight", accent: "ember", theme: "light" }, 0]] as const) {
+      work = [];
+      say("settings:changed", settings(1, "orrery", theme));
+      await vi.advanceTimersByTimeAsync(3000);
+      expect(pictures(framesOf(work)), JSON.stringify(theme)).toBe(n);
+    }
+    say("settings:changed", { ...settings(1, "orrery", { mood: "midnight", accent: "ember", theme: "light" }), audio: { muted: true } });
+    expect(pictures(await over(3000))).toBe(0);
+  });
+
+  it("has no thread for a card the owner has hidden, and one goes dark without his brain", async () => {
+    await open(1, HIM, "orrery");
+    await over(12_000);
+    expect(showing()).toContain("spark");
+    say("companion:status", { ...wire.companionStatusSamples.hearing, link: "offline" });
+    expect((await over(400)).some((f) => f.ids.includes("circle"))).toBe(true);
+    await over(2000);
+    expect(showing(), "no lit thread to run along").not.toContain("spark");
+  });
+
+  it("gives way to either of the others and comes back, and none leaves anything of itself", async () => {
+    await open(1, HIM, "orrery");
+    for (const other of ["quiet", "study"] as const) {
+      await over(5000);
+      say("settings:changed", settings(1, other));
+      await over(12_000);
+      expect(state()).toMatchObject({ scene: other, orrery: null, small: { bead: 0 } });
+      expect(showing()).not.toContain("bead");
+      if (other === "study") expect([canvasOf("circle").width, canvasOf("spark").width]).toEqual([0, 0]);
+      say("settings:changed", settings(1, "orrery"));
+      await over(20);
+      expect(showing()).not.toContain("ghost");
+      expect((await over(12_000)).filter((f) => f.ids.includes("spark")).length).toBeGreaterThan(5);
+      expect(showing().filter((id) => id !== "spark")).toEqual(["backdrop", "bead", "circle"]);
+      expect([...document.querySelectorAll<HTMLCanvasElement>("#study canvas")].every((c) => c.width === 0)).toBe(true);
+    }
+  });
+
+  it("is lighter near him while he speaks, and flares the summoning ring", async () => {
+    await open(1, HIM, "orrery");
+    await over(3000);
+    say("wallpaper:doing", "speaking");
+    await over(2000);
+    const [, left, top] = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(canvasOf("aura").style.transform)!;
+    const half = canvasOf("aura").width / DPR / 2;
+    expect(Math.hypot(+left! + half - 1650, +top! + half - 860)).toBeLessThan(3);
+    say("wallpaper:portal", { x: 200 * DPR, y: 200 * DPR, size: 300 * DPR });
+    expect((await over(3000)).filter((f) => f.ids.includes("ring")).length).toBeGreaterThan(20);
+  });
+
+  it("is drawn again after a size and a lost context, each of its canvases too, and is nothing with the display off", async () => {
+    await open(1, HIM, "orrery");
+    for (const change of [
+      () => window.dispatchEvent(new Event("resize")),
+      () => {
+        canvasOf("backdrop").dispatchEvent(new Event("contextlost"));
+        canvasOf("backdrop").dispatchEvent(new Event("contextrestored"));
+      },
+    ]) {
+      await over(5000);
+      change();
+      await over(200);
+      expect(dial()).toMatchObject({ x: 1650, y: 860 });
+      expect(showing()).toEqual(expect.arrayContaining(["backdrop", "bead", "circle"]));
+      expect(showing()).not.toContain("ghost");
+    }
+    for (const id of ["bead", "circle"]) {
+      canvasOf(id).dispatchEvent(new Event("contextlost"));
+      await over(3000);
+      expect(showing(), id).not.toContain(id);
+      canvasOf(id).dispatchEvent(new Event("contextrestored"));
+      await over(1200);
+      expect(showing(), id).toContain(id);
+    }
+    say("power:display", false);
+    expect(await over(3_600_000)).toEqual([]);
+    say("power:display", true);
+    expect(pictures(await over(1000))).toBe(1);
+    say("wallpaper:covered", true);
+    await over(1000);
+    expect((await over(3_600_000)).length).toBeLessThanOrEqual(6);
   });
 });

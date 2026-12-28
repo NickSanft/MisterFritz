@@ -19,7 +19,7 @@ const heard = (more: CardStates["heard"] = {}): CardStates["heard"] => ({
 /** What each row says of how its card stands, after what it is for. */
 const stands = (known: Partial<Known>) => {
   const k: Known = { states: null, online: true, his: HERE, ...known };
-  return Object.fromEntries(FIVE.map((n) => [n, cardLine(n, CARDS_AT_FIRST, k, NOW, false).slice(cardLine(n, CARDS_AT_FIRST, { ...k, states: null }, NOW, false).length).trim()]));
+  return Object.fromEntries(FIVE.map((n) => [n, cardLine(n, CARDS_AT_FIRST, k, NOW, "quiet").slice(cardLine(n, CARDS_AT_FIRST, { ...k, states: null }, NOW, "quiet").length).trim()]));
 };
 const chips = (known: Partial<Known>, cards = CARDS_AT_FIRST) =>
   Object.fromEntries(FIVE.map((n) => [n, absentFor(n, cards, { states: null, online: true, his: HERE, ...known })]).filter(([, why]) => why));
@@ -29,7 +29,7 @@ describe("how the study's cards stand, in Settings \u203a Layout (plan 22, R25)"
   it("is said on each one's row, after what it is for", () => {
     const states = { fed: ALL, heard: heard() };
     expect(stands({ states })).toEqual({ clock: FRESH, weather: FRESH, desk: FRESH, agenda: FRESH, inbox: FRESH });
-    expect(cardLine("clock", CARDS_AT_FIRST, { states, online: true, his: HERE }, NOW, true)).toBe("The time and the date. Up to date.");
+    expect(cardLine("clock", CARDS_AT_FIRST, { states, online: true, his: HERE }, NOW, "study")).toBe("The time and the date. Up to date.");
     expect(chips({ states })).toEqual({});
   });
 
@@ -90,25 +90,27 @@ describe("how the study's cards stand, in Settings \u203a Layout (plan 22, R25)"
   it("says a card is hidden before anything else of it (plan 28, F9)", () => {
     const none = { ...CARDS_AT_FIRST, clock: false, weather: false, desk: false, agenda: false, inbox: false };
     for (const known of [{ states: { fed: ALL, heard: heard() }, online: true, his: HERE }, { states: null, online: null, his: HERE }]) {
-      const said = Object.fromEntries(FIVE.map((n) => [n, cardLine(n, none, known, NOW, false)]));
+      const said = Object.fromEntries(FIVE.map((n) => [n, cardLine(n, none, known, NOW, "quiet")]));
       expect(said).toEqual({
         clock: "Hidden.", weather: "Hidden.", desk: "Hidden.",
         agenda: "Hidden: he doesn't look at your calendar for it.", inbox: "Hidden: he doesn't look at your mail for it.",
       });
       // His study's window has the weather all the same, where it is on.
-      expect(cardLine("weather", none, known, NOW, true)).toBe(known.states ? "Hidden. His study's window still shows the weather." : "Hidden.");
-      expect(cardLine("agenda", none, known, NOW, true)).toBe(said.agenda);
+      expect(cardLine("weather", none, known, NOW, "study")).toBe(known.states ? "Hidden. His study's window still shows the weather." : "Hidden.");
+      // And the orrery's sun is that town's.
+      expect(cardLine("weather", none, known, NOW, "orrery")).toBe(known.states ? "Hidden. His orrery still has the sun of the town it is for." : "Hidden.");
+      expect(cardLine("agenda", none, known, NOW, "study")).toBe(said.agenda);
       expect(chips(known, none)).toEqual({ clock: "hidden", weather: "hidden", desk: "hidden", agenda: "hidden", inbox: "hidden" });
     }
     expect(chips({ states: { fed: ALL, heard: heard() } }, { ...CARDS_AT_FIRST, inbox: false })).toEqual({ inbox: "hidden" });
     // Not where he sends none, with no town set.
-    const line = (fed: WidgetName[] | null) => cardLine("weather", none, { states: { fed, heard: {} }, online: true, his: HERE }, NOW, true);
+    const line = (fed: WidgetName[] | null) => cardLine("weather", none, { states: { fed, heard: {} }, online: true, his: HERE }, NOW, "study");
     expect([line(["clock"]), line(null)]).toEqual(["Hidden.", "Hidden. His study's window still shows the weather."]);
   });
 
   it("says what each of the three that aren't there at first is, before it is turned on, and what Tyria has him do (plan 28, F14)", () => {
     const known = (more: Partial<Known>): Known => ({ states: { fed: ALL, heard: heard() }, online: true, his: HERE, ...more });
-    const line = (n: WidgetName, on: boolean, more: Partial<Known> = {}) => cardLine(n, { ...CARDS_AT_FIRST, [n]: on }, known(more), NOW, false);
+    const line = (n: WidgetName, on: boolean, more: Partial<Known> = {}) => cardLine(n, { ...CARDS_AT_FIRST, [n]: on }, known(more), NOW, "quiet");
     expect([CARDS_AT_FIRST.bells, CARDS_AT_FIRST.omen, CARDS_AT_FIRST.tyria]).toEqual([false, false, false]);
     expect(line("bells", false)).toBe("Hidden. It has what he will remind you of next, and the last reminder that came.");
     expect(line("omen", false)).toBe("Hidden. It has your card of the day, out of his old deck.");

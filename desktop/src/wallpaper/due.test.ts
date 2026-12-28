@@ -305,10 +305,10 @@ describe("the scene's page", () => {
 
   it("gives what moves a canvas each, over the light and under the cards", () => {
     const small = (id: string): string => `<canvas id="${id}" width="0" height="0"></canvas>`;
-    const order = ['<canvas id="backdrop"></canvas>', ...["ghost", "aura"].map(small), '<div id="study"></div>', ...["circle", "spark", "ring"].map(small), '<div id="widgets"></div>'];
+    const order = ['<canvas id="backdrop"></canvas>', ...["ghost", "aura"].map(small), '<div id="study"></div>', ...["circle", "bead", "spark", "ring"].map(small), '<div id="widgets"></div>'];
     const at = order.map((s) => html.indexOf(s));
     for (const [i, s] of order.entries()) expect(at[i], s).toBeGreaterThan(i ? at[i - 1]! : -1);
-    expect(html).toMatch(/#ghost,\s*#aura,\s*#study canvas,\s*#circle,\s*#spark,\s*#ring \{[^}]*position: fixed;[^}]*visibility: hidden;[^}]*\}/);
+    expect(html).toMatch(/#ghost,\s*#aura,\s*#study canvas,\s*#circle,\s*#bead,\s*#spark,\s*#ring \{[^}]*position: fixed;[^}]*visibility: hidden;[^}]*\}/);
     // Clear ones: the large one alone is without an alpha.
     expect(main.match(/alpha: false/g)).toHaveLength(1);
     expect(main).toContain("const quiet = new DueList([light, aura.layer, circling, sparks, summons]);\nconst study = new DueList([...(room?.layers ?? []), aura.layer, summons]);");
@@ -317,7 +317,7 @@ describe("the scene's page", () => {
   });
 
   it("draws each canvas again once a GPU reset has given back its context", () => {
-    expect(main).toContain("for (const [small, on] of [[auraCanvas, lit], [circleCanvas, circle], [sparkCanvas, streak], [ringCanvas, flare]] as const) {");
+    expect(main).toContain("for (const [small, on] of [[auraCanvas, lit], [circleCanvas, circle], [beadCanvas, bead], [sparkCanvas, streak], [ringCanvas, flare]] as const) {");
     expect(main).toContain('small.addEventListener("contextlost", () => on.setLost(true));');
     expect(main).toContain('small.addEventListener("contextrestored", () => {\n      on.setLost(false);\n      drawAgain();\n    });');
     // Under a cover as well (a maximised window, mostly): the page keeps

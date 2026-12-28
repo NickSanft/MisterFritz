@@ -1331,8 +1331,8 @@ so ("His study sits behind your icons, in place of your wallpaper"), with
 or Settings › Appearance › *Study scene behind the icons*, turns it off, and
 your own wallpaper is back at once, as it is when Fritz quits.
 
-There are two of it (`wallpaper.scene`), and *Which scene*, under that
-switch, has both (plan 28, F3):
+There are three of it (`wallpaper.scene`), and *Which scene*, under that
+switch, has them all (plan 28, F3):
 
 - *His study* (`study`, [`src/wallpaper/study/`](src/wallpaper/study)): a
   dark library with a writing desk, a tall clock and a gothic window, drawn by
@@ -1369,9 +1369,33 @@ switch, has both (plan 28, F3):
 - *Quiet* (`quiet`): your colour mood's `--bg` and surfaces as one soft light
   that drifts too slowly to see it move, with a circle round him (below). It
   is what there was until version 1.0. A settings file that names no scene is
-  from then, and keeps it; Settings offers the other at its top, with a picture
+  from then, and keeps it; Settings offers the study at its top, with a picture
   of each (*He has a room now*), until you choose either, there or in
   Appearance (`wallpaper.offer`).
+- *Orrery* (`orrery`, [`src/wallpaper/orrery/`](src/wallpaper/orrery)): he
+  stands where the Sun would, on your colour mood's near-black, dark on the
+  light theme too. The dial round him is the **day**, all twenty-four hours of
+  it: noon over his head, midnight at his feet, brass while the sun is up over
+  the town the weather is for (with none, from six to six) and your accent
+  while it isn't, with the sun at the hour it is and the moon as far behind it
+  as in the sky, lit as it is that night. Beyond it are the six **planets** you
+  can see without a glass, each on its wheel where it stands round the Sun
+  today, seen from over its north ([`sky.ts`](src/shared/sky.ts)), the earth's
+  with its own moon. The outermost wheel is the **year**, and the earth's hand
+  points at today on it. The wheels are turned so that the earth and today are
+  on the screen and clear of your cards, where there is room. A bead goes round
+  him with the seconds, and threads run from him to a mark for each of the first
+  five cards, as on Quiet's circle below. Where he isn't, on your other monitors or while he is hidden,
+  the Sun itself is at the middle. It comes round him two seconds after he has
+  come to stand somewhere, and is one still picture otherwise, painted anew
+  every four minutes: it asks the least of the three. The left is all but
+  black, for your icons' names, unless he stands towards it himself: then the
+  wheels, or the dial, are under them, whose ground is dark enough to read on
+  (7:1), but not their lines, their figures, the sun, the moon and the planets.
+
+Whichever it is, there is a little more light near him while he listens,
+thinks or speaks ([`doing.ts`](src/wallpaper/doing.ts), F5): at his feet in
+the study, round him in the others.
 
 The study is one still picture ([`bake.ts`](src/wallpaper/study/bake.ts)),
 painted anew every five minutes, every two while the sun is low, and when its
@@ -1382,7 +1406,7 @@ second each like a drawing brought to life by hand
 ([`life.ts`](src/wallpaper/study/life.ts),
 [`room.ts`](src/wallpaper/study/room.ts)). Quiet's light
 stands where the hour has it and is drawn again as the minute turns, in which
-no pixel changes by more than one shade of 255. In both, each thing that moves
+no pixel changes by more than one shade of 255. In all three, each thing that moves
 is on a small canvas of its own over the rest
 ([`overlay.ts`](src/wallpaper/overlay.ts)) and says when it is next to be
 drawn; the page sleeps until the soonest, and draws one of them at a time
@@ -1402,12 +1426,12 @@ fullscreen one and the lock screen alone. The scene holds still as well while
 the PC is on battery or Windows' energy saver is on, and once nobody has
 touched the PC for five minutes, until the next key or move of the mouse. His
 circle still follows him then, and a ring still flares. Held still, or at
-Functional, it is drawn again every ten minutes, to be true to the hour, and
-the study's clock every minute. The scene takes no clicks or keys:
+Functional, it is drawn again every ten minutes, to be true to the hour, the
+study's clock every minute and the orrery every four. The scene takes no clicks or keys:
 the icons above it get them all, and `scripts/check-no-input.mjs` keeps input
 handlers out of its page.
 
-With *Quiet*, on the monitor Fritz stands on, his study circle is drawn around him
+With *Quiet*, on the monitor Fritz stands on, his circle is drawn around him
 ([`circle.ts`](src/wallpaper/circle.ts)), faint, like a watermark: a thin
 ring with small ticks that turns once in fifteen minutes, a pixel at a time
 (at Rich; slower at Ambient, still at Functional), his place as its core, and the brain's
@@ -1433,8 +1457,8 @@ The widgets come from the brain over the one connection his window holds
 ([`widgetLink.ts`](src/avatar/widgetLink.ts)): on each welcome from a brain
 that offers them, it asks while the study scene is on for those whose cards
 you have there, the first five until you say otherwise (Settings › Layout; the clock always, as the
-others go by its time and zone, and the weather while the study's window shows
-it), and for none while it is off (Settings › Appearance; turned on again, or a
+others go by its time and zone, and the weather while the study's window or the
+orrery's sun goes by it), and for none while it is off (Settings › Appearance; turned on again, or a
 card shown again, it asks again, and they come at once), and hands each that comes to the
 shell, which passes it on to the scene and keeps the newest of each for a
 page that starts later. The brain answers each ask with the widgets it
@@ -1610,7 +1634,7 @@ a screen with no room for more, and on a short one the omen goes under his
 desk. One you hide is
 nowhere on the desktop, its node goes from his circle, and he isn't asked for
 it (but for the clock, which the others go by, and the weather while the room's
-window shows it). Four can say less: his desk *His note only*, the agenda *Times only*
+window shows it or the orrery's sun goes by it). Four can say less: his desk *His note only*, the agenda *Times only*
 (each until when, and how many are all day), the inbox *Count only*, his bells *Times
 only*. The chip
 of a card that isn't on the desktop has a broken edge and says why, *hidden* or

@@ -1,5 +1,5 @@
 /**
- * A canvas for the study's tests: it draws nothing, but refuses what a real
+ * A canvas for the study's tests and the orrery's: it draws nothing, but refuses what a real
  * one would drop without a word (a number that isn't one, a circle smaller
  * than nothing, a colour that can't be read) and keeps how far what was drawn
  * went.
@@ -109,6 +109,8 @@ export function testPen(canvas: unknown = { width: 0, height: 0 }): { pen: Pen; 
     putImageData: () => void (seen.marks += 1),
     createLinearGradient: gradient,
     createRadialGradient: gradient,
+    createConicGradient: gradient,
+    fillText: (_: string, x: number, y: number) => mark([[x, y]]),
     createPattern: () => ({}),
   };
   const pen = new Proxy({} as Record<string, unknown>, {

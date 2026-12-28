@@ -1,15 +1,17 @@
 /**
  * The study scene (plan 14, PR 12): one of these pages per monitor, drawn
  * behind the desktop's icons (the shell's wallpaper.rs puts it there). The
- * owner has one of two (settings.wallpaper.scene):
+ * owner has one of three (settings.wallpaper.scene):
  *
  * - "study", his room (plan 28, F3): a library at the hour it is, its candles
  *   lit while he has his brain (study/room.ts);
  * - "quiet": the owner's mood as a slow radial light, and over that, on the
  *   monitor Fritz stands on, the study circle around him (circle.ts), its
- *   threads lit while the brain's widgets are fresh (feed.ts).
+ *   threads lit while the brain's widgets are fresh (feed.ts);
+ * - "orrery": the day's hours and the planets round him, as they stand, and
+ *   the same threads (orrery/orrery.ts).
  *
- * Either has the parchment grain while the owner's switch has it (grain.ts),
+ * Each has the parchment grain while the owner's switch has it (grain.ts),
  * his widgets' cards (widgets/), and, where he is going to a card, a
  * summoning ring (portal.ts). Each part is a layer that says when
  * it is next to be drawn, on a canvas of its own (due.ts, overlay.ts), and
@@ -24,7 +26,7 @@
  * battery, energy saver on, or nobody there), but for a ring and the
  * circle's way after him. A frame that rests is drawn again every ten
  * minutes, so it stays true to the hour; the study's every minute while it
- * can be seen, as it has a clock in it.
+ * can be seen, as it has a clock in it, and the orrery's every four.
  */
 import "../divora/tokens.css";
 import "../shared/inks.css";
@@ -47,7 +49,7 @@ import {
 import { skyOf, type SkySigil } from "../shared/weather";
 import { glowAt, paint, rampOf, untilLight, type Ramp } from "./backdrop";
 import {
-  NODES, SPIN_S, circleReach, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, spinWait, threadLong,
+  NODES, SPIN_S, circleReach, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, spinWait, threadLong, type Spread,
   threadOf, type CircleFrame, type Ink,
 } from "./circle";
 import { Aura, atCore, inRoom, tintOf } from "./doing";
@@ -56,12 +58,17 @@ import { Freshness, GONE_EVENT, NOW_CMD, SEEN_EVENT, STATUS_CMD, delayOf, parseG
 import { FRITZ_CMD, FRITZ_EVENT, Follow, parsePlace } from "./follow";
 import { Ghost } from "./ghost";
 import { TILE, grainOf, noiseTile, type Grain } from "./grain";
+import { MARKS, inPlace, marksFor } from "./orrery/dial";
+import { Orrery, PLATE_MS } from "./orrery/orrery";
+import { DYES, FACE, SUN_REACH, drawSun } from "./orrery/plate";
+import { drawThreads, threadsReach } from "./orrery/threads";
 import { Overlay } from "./overlay";
 import { PORTAL_EVENT, Portal, RING_REACH, SPOTLIGHT_EVENT, drawPortal, parsePortal } from "./portal";
 import { COVERED_CMD, COVERED_EVENT, SceneRun } from "./scene";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen } from "./screen";
 import { SPARK_REACH, Spark, drawSpark, sparkAt } from "./spark";
-import { Room } from "./study/room";
+import { css } from "./study/pen";
+import { DARKS, Room, type Told as RoomTold } from "./study/room";
 import { WIDGETS, savedLayout, type WidgetName } from "./widgets/layout";
 import { SIZES_CMD, sizesArgs } from "./widgets/measure";
 import { mountWidgets } from "./widgets/mount";
@@ -98,10 +105,12 @@ const ctx = canvas.getContext("2d", { alpha: false });
 const auraCanvas = document.getElementById("aura") as HTMLCanvasElement;
 const ghostCanvas = document.getElementById("ghost") as HTMLCanvasElement;
 const circleCanvas = document.getElementById("circle") as HTMLCanvasElement;
+const beadCanvas = document.getElementById("bead") as HTMLCanvasElement;
 const sparkCanvas = document.getElementById("spark") as HTMLCanvasElement;
 const ringCanvas = document.getElementById("ring") as HTMLCanvasElement;
 const lit = new Overlay(auraCanvas, auraCanvas.getContext("2d"));
 const circle = new Overlay(circleCanvas, circleCanvas.getContext("2d"));
+const bead = new Overlay(beadCanvas, beadCanvas.getContext("2d"));
 const streak = new Overlay(sparkCanvas, sparkCanvas.getContext("2d"));
 const flare = new Overlay(ringCanvas, ringCanvas.getContext("2d"));
 
@@ -109,8 +118,8 @@ const flare = new Overlay(ringCanvas, ringCanvas.getContext("2d"));
 let scene: Scene | null = null;
 /** Which cards the owner has: the circle has a node for each. */
 let cards: Cards = CARDS_AT_FIRST;
-/** Everything the page asks as it starts has been answered: the study is
- * drawn then, and not twice, its candles out and then lit. */
+/** Everything the page asks as it starts has been answered: the study and the
+ * orrery are drawn then, and not twice. */
 let briefed = false;
 let ramp: Ramp | null = null;
 let ink: Ink | null = null;
@@ -160,7 +169,10 @@ const fresh = new Freshness();
 // On the primary monitor, the cards' sizes go to Settings › Layout, and
 // the circle's nodes keep clear of the cards as they come and move.
 const widgets = mountWidgets(document.getElementById("widgets") as HTMLElement, (sizes, rects, on) =>
-  invoke(SIZES_CMD, sizesArgs(sizes, rects, on)), () => redrawSoon());
+  invoke(SIZES_CMD, sizesArgs(sizes, rects, on)), () => {
+    both({ orrery: (o) => o.turn() });
+    redrawSoon();
+  });
 
 /** When the light is next to be drawn, and when the circle and the ring last
  * were, by the page's clock (ms). */
@@ -222,13 +234,53 @@ function circleWait(): number {
   return follow.presence > 0 && run.pace > 0 ? (1000 * spinWait(radiusFor(follow.size))) / run.pace : Number.POSITIVE_INFINITY;
 }
 
+/** The orrery's threads, or the Sun, as far as he isn't in its place: again as
+ * one of them changes, and as he comes and goes. */
+let strung = Number.NaN;
+const there = (): number => (orrery ? follow.presence * inPlace(orrery.dial, follow) : 0);
+const strings: Layer = {
+  // While he is still on his way, though none of it shows yet: nothing else
+  // may have the scene go on.
+  due: () => circleAt + (circleOld ? SOON_MS : follow.moving || there() !== strung ? FADING_MS : Number.POSITIVE_INFINITY),
+  box: () => {
+    const { x, y, r } = orrery!.dial;
+    return circle.over(x, y, there() > 0 ? threadsReach(r * MARKS) : r * SUN_REACH);
+  },
+  draw: () => {
+    if (!orrery) return;
+    circleAt = steady(circleAt, circleOld ? SOON_MS : FADING_MS, performance.now());
+    circleOld = false;
+    strung = there();
+    drawn.circle += 1;
+    const { dial } = orrery;
+    if (strung > 0) {
+      const { x, y, r } = dial;
+      const cardsNow = widgets.boxes();
+      const nodes = nodesNow();
+      const spread: Spread = (n, on) => marksFor(dial, n, on, cardsNow);
+      const arc = nodeArc(x, y, r * MARKS, size.width, size.height, cardsNow, nodes.length, spread) ?? [-Math.PI, Math.PI];
+      const angles = spread(nodes.length, arc);
+      const frame: CircleFrame = { x, y, r: r * MARKS, presence: strung, spin: 0, nodes: nodes.map((n, i) => ({ ...n, angle: angles[i]! })) };
+      circled = frame;
+      circle.draw(x, y, threadsReach(frame.r), dpr, (c) => {
+        drawSun(c, dial, 1 - strung);
+        drawThreads(c, frame, wears.accent, glyphs);
+      });
+    } else {
+      circled = null;
+      circle.draw(dial.x, dial.y, dial.r * SUN_REACH, dpr, (c) => drawSun(c, dial, 1));
+    }
+    drawStreak();
+  },
+};
+
 /** The spark, step by step along its thread, and as the next sets out. */
 const sparks: Layer = {
   due: () => {
     if (!sparking() || !circled) return streak.side > 0 ? ticked : Number.POSITIVE_INFINITY;
     return ticked + (1000 * (spark.next(threadLong(circled.r)) - run.time)) / run.pace;
   },
-  box: () => circle.over(follow.x, follow.y, 0),
+  box: () => circle.over(circled?.x ?? follow.x, circled?.y ?? follow.y, 0),
   draw: drawStreak,
 };
 
@@ -272,7 +324,7 @@ const aura = new Aura({
   dpr: () => dpr,
   lively,
   tint: (doing) => tintOf(doing, wears.accent, wears.light && scene === "quiet"),
-  shape: () => (scene === "study" ? inRoom(follow, room?.stood ?? 0) : atCore(follow, radiusFor(follow.size) * 0.88)),
+  shape: () => (scene === "study" ? inRoom(follow, room?.stood ?? 0) : atCore(follow, radiusFor(follow.size) * 0.86)),
 });
 /** The study itself, while that is the scene. */
 const room: Room | null = ctx && new Room({
@@ -290,12 +342,32 @@ const room: Room | null = ctx && new Room({
   count: (name) => (drawn[name] += 1),
 });
 
+/** The orrery, while that is. */
+const orrery: Orrery | null = ctx && new Orrery({
+  ctx,
+  ghost,
+  bead,
+  him: follow,
+  darks: DARKS,
+  cards: () => widgets.boxes(),
+  lively,
+  over: grainOver,
+  count: (name) => (drawn[name] += 1),
+});
+
 const quiet = new DueList([light, aura.layer, circling, sparks, summons]);
 const study = new DueList([...(room?.layers ?? []), aura.layer, summons]);
-const layers = (): DueList => (scene === "study" ? study : quiet);
+const heavens = new DueList([...(orrery?.layers ?? []), aura.layer, strings, sparks, summons]);
+const layers = (): DueList => (scene === "study" ? study : scene === "orrery" ? heavens : quiet);
+/** What the study and the orrery are each told, whichever is on: whether that
+ * changes the one that is. */
+const both = (tell: { study?: (r: Room) => boolean; orrery?: (o: Orrery) => boolean }): boolean => {
+  const news = { study: !!room && !!tell.study?.(room), orrery: !!orrery && !!tell.orrery?.(orrery), quiet: false };
+  return scene !== null && news[scene];
+};
 
 /** Whether there is anything to draw with, and on, and what. */
-const ready = (): boolean => ctx !== null && ramp !== null && size.width > 0 && !lost && (scene === "quiet" || (scene === "study" && briefed));
+const ready = (): boolean => ctx !== null && ramp !== null && size.width > 0 && !lost && (scene === "quiet" || (scene !== null && briefed));
 /** What isn't left halfway when the scene is to rest. */
 const stirring = (): boolean => follow.moving || portal.ring(performance.now()) !== null;
 const loop = new DueLoop((dt) => run.tick(dt), () => (ready() ? layers().wait(performance.now()) : Number.POSITIVE_INFINITY));
@@ -383,9 +455,11 @@ function drawStreak(): void {
   }
   const thread = threadOf(c, node.angle);
   const { x, y } = sparkAt(thread, at.along);
-  const colour = ink.accent;
+  // On the orrery it is of the plate's own colours, and as bright as its
+  // threads.
+  const [colour, strength] = scene === "orrery" ? [css(DYES[wears.accent].pale), 0.9] : [ink.accent, undefined];
   drawn.spark += 1;
-  streak.draw(x, y, SPARK_REACH, dpr, (p) => drawSpark(p, thread, at.along, c.presence, colour));
+  streak.draw(x, y, SPARK_REACH, dpr, (p) => drawSpark(p, thread, at.along, c.presence, colour, strength));
 }
 
 /** The owner's scene, from the settings: the other's is taken off. */
@@ -395,26 +469,25 @@ function setScene(next: Scene): void {
   // The cards are less clear over a room than over a plain light
   // (widgets.css).
   document.documentElement.dataset.scene = next;
-  follow.close = next === "study";
-  if (next === "study") {
-    circled = null;
-    circle.clear();
-    streak.clear();
-  } else {
-    room?.clear();
-    lightDue = Number.NEGATIVE_INFINITY;
-  }
+  follow.close = next !== "quiet";
+  circled = null;
+  circle.clear();
+  streak.clear();
+  strung = Number.NaN;
+  if (next !== "study") room?.clear();
+  if (next !== "orrery") orrery?.clear();
+  lightDue = Number.NEGATIVE_INFINITY;
   drawAgain();
 }
 
 /** Once he has stood still for a while, the study's light falls where he
- * does. */
+ * does, and the orrery is round him. */
 let aiming: ReturnType<typeof setTimeout> | null = null;
 function aimSoon(): void {
   if (aiming !== null) clearTimeout(aiming);
   aiming = setTimeout(() => {
     aiming = null;
-    if (room?.aim() && scene === "study") redrawSoon();
+    if (both({ study: (r) => r.aim(), orrery: (o) => o.aim() })) redrawSoon();
   }, AIM_MS);
 }
 
@@ -482,6 +555,8 @@ let restedAt = 0;
 /** How long that one is still true, from `now`. */
 function trueFor(now: number): number {
   if (scene === "study" && !covered) return Math.min(MINUTE_MS - (Date.now() % MINUTE_MS), restedAt + MINUTE_MS - now);
+  // By its picture, which a frame for something else doesn't paint anew.
+  if (scene === "orrery" && !covered) return Math.min(orrery?.until ?? 0, restedAt + PLATE_MS) - now;
   return restedAt + STILL_MS - now;
 }
 function watchStale(): void {
@@ -517,9 +592,10 @@ function watchStale(): void {
   away: adrift.at(performance.now()),
   width: canvas.width,
   height: canvas.height,
-  small: { aura: lit.side, circle: circle.side, spark: streak.side, ring: flare.side },
+  small: { aura: lit.side, circle: circle.side, bead: bead.side, spark: streak.side, ring: flare.side },
   circle: { x: follow.x, y: follow.y, size: follow.size, presence: follow.presence },
   room: scene === "study" ? room?.state : null,
+  orrery: scene === "orrery" ? orrery?.state : null,
   portal: portal.ring(performance.now()),
   lit: NODES.filter((n) => fresh.lit(n, performance.now(), online)),
   grain: grainOn && grain !== null,
@@ -547,7 +623,9 @@ function refreshLit(): void {
   widgets.setLit(Object.fromEntries(WIDGETS.map((n) => [n, holds(n, now)])));
   widgets.setAway(adrift.at(now));
   // The study's candles are his link, and go out as late as he says it.
-  if (room?.tell({ lit: online || (met && !adrift.at(now)) }) && scene === "study") redrawSoon();
+  const changed = both({ study: (r) => r.tell({ lit: online || (met && !adrift.at(now)) }) });
+  // The orrery's threads stand still, so one that goes dark is to be told.
+  if (changed || nodesChanged()) redrawSoon();
   const left = Math.min(fresh.untilStale(now) ?? Number.POSITIVE_INFINITY, adrift.untilAdrift(now) ?? Number.POSITIVE_INFINITY);
   if (left < Number.POSITIVE_INFINITY) litTimer = setTimeout(refreshLit, delayOf(left + 50));
 }
@@ -575,7 +653,8 @@ function heard(name: string, payload: unknown, ageMs: number, now: number): void
   if (name !== "weather") return;
   // The newer kept, as the card keeps it.
   if (isWidgetPayload(name, payload) && now - ageMs >= skyAt) [sky, skyAt] = [skyOf(payload), now - ageMs];
-  if (room?.hear(payload as WeatherPayload, now - ageMs) && scene === "study") redrawSoon();
+  const of = payload as WeatherPayload;
+  if (both({ study: (r) => r.hear(of, now - ageMs), orrery: (o) => o.hear(of) })) redrawSoon();
 }
 
 /** The grain's noise as a pattern, one noise pixel to a device pixel. */
@@ -613,6 +692,7 @@ function fit(): void {
   // next drawn at all.
   lightDue = Number.NEGATIVE_INFINITY;
   room?.fit(width, height, dpr);
+  orrery?.fit(width, height, dpr);
   drawAgain();
 }
 
@@ -659,7 +739,7 @@ async function boot(): Promise<void> {
     fit();
   });
   // The small ones, each by itself: drawn again once it has its own back.
-  for (const [small, on] of [[auraCanvas, lit], [circleCanvas, circle], [sparkCanvas, streak], [ringCanvas, flare]] as const) {
+  for (const [small, on] of [[auraCanvas, lit], [circleCanvas, circle], [beadCanvas, bead], [sparkCanvas, streak], [ringCanvas, flare]] as const) {
     small.addEventListener("contextlost", () => on.setLost(true));
     small.addEventListener("contextrestored", () => {
       on.setLost(false);
@@ -674,7 +754,7 @@ async function boot(): Promise<void> {
     widgets.setCards(cards);
     widgets.setSaved(savedLayout(settings));
     rare = momentsOf(settings);
-    if (room?.tell({ seasons: rare.moments !== "none" }) && scene === "study") redrawSoon();
+    if (both({ study: (r) => r.tell({ seasons: rare.moments !== "none" }) })) redrawSoon();
   };
   await listen<unknown>(SETTINGS_EVENT, (e) => {
     settingsEvents += 1;
@@ -695,7 +775,9 @@ async function boot(): Promise<void> {
     grainOn = t.grain;
     lightDue = Number.NEGATIVE_INFINITY;
     // Any setting is told here, his colours or not.
-    room?.tell({ mood: t.mood, accent: t.accent, grain: `${grainOn} ${JSON.stringify(grain)}` });
+    const worn: Pick<RoomTold, "mood" | "accent" | "grain"> = { mood: t.mood, accent: t.accent, grain: `${grainOn} ${JSON.stringify(grain)}` };
+    room?.tell(worn);
+    orrery?.tell(worn);
     widgets.setText(textScale(t));
     run.setTheme(motion.factor);
   });
@@ -710,6 +792,7 @@ async function boot(): Promise<void> {
       // The page's clock may have stood while the PC slept.
       lightDue = Number.NEGATIVE_INFINITY;
       room?.stale();
+      orrery?.stale();
     }
     displayOn = on;
     run.setDisplay(on);
@@ -785,6 +868,7 @@ async function boot(): Promise<void> {
   if (place !== undefined) {
     follow.set(place);
     room?.aim();
+    orrery?.aim();
     drawAgain();
   }
   // What he is doing: the light near him goes by it.
@@ -841,7 +925,7 @@ async function boot(): Promise<void> {
     for (const name of names) {
       fresh.forget(name, now);
       if (isWidget(name)) widgets.forget(name, now);
-      if (name === "weather" && room?.hear(null, now) && scene === "study") redrawSoon();
+      if (name === "weather" && both({ study: (r) => r.hear(null, now), orrery: (o) => o.hear(null) })) redrawSoon();
     }
     refreshLit();
     redrawChanged();
@@ -886,7 +970,11 @@ async function boot(): Promise<void> {
   // as the scene starts; and this monitor: the cards are drawn on the primary
   // one only.
   const format = await asked(CLOCK_FORMAT_CMD, () => 0, parseClockFormat);
-  if (format !== undefined) widgets.setFormat(format);
+  if (format !== undefined) {
+    widgets.setFormat(format);
+    const twelves = format.hour12 ?? new Intl.DateTimeFormat(format.locale, { hour: "numeric" }).resolvedOptions().hour12 ?? true;
+    if (both({ orrery: (o) => o.tell({ twelves }) })) redrawSoon();
+  }
   let screenEvents = 0;
   await me.listen<unknown>(SCREEN_EVENT, (e) => {
     const s = parseScreen(e.payload);
@@ -901,6 +989,12 @@ async function boot(): Promise<void> {
     widgets.setScreen(screen);
   }
 }
+
+// What the orrery is written in, which a canvas doesn't wait for. Without it,
+// it is written in the PC's own.
+void document.fonts?.load(FACE).then(() => {
+  if (both({ orrery: (o) => o.tell({ face: true }) }) && briefed) redrawSoon();
+}, () => undefined);
 
 void boot().finally(() => {
   briefed = true;

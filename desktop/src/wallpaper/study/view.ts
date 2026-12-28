@@ -7,7 +7,7 @@
 import { EYE_Y } from "./camera";
 import type { Hour, Moon } from "./hour";
 import type { Season } from "./moments";
-import { TAU, clamp, css, disc, mix, numbers, shape, smooth, type Pen, type Rgb } from "./pen";
+import { TAU, clamp, css, disc, mix, moonFace, numbers, shape, smooth, type Pen, type Rgb } from "./pen";
 import { PANE, WINDOW } from "./tracery";
 
 /** Smooth noise, for cloud and for where trees stand: 256 numbers each way,
@@ -131,32 +131,12 @@ function stars(pen: Pen, h: Hour, clouds: number, next: () => number): void {
   }
 }
 
-/** The moon as it is lit that night, its lit side the way it points there,
- * with the seas it always has. */
+/** The moon as it is lit that night, its lit side the way it points there. */
 function drawMoon(pen: Pen, moon: Moon, r: number, h: Hour): void {
   const [x, y] = moon.at;
   pen.save();
   pen.globalAlpha = moon.clear;
-  pen.translate(x, y);
-  disc(pen, 0, 0, r, css(mix(h.colours.mid, h.colours.low, 0.55), 0.55));
-  pen.save();
-  // Drawn as lit from the right, and turned.
-  pen.rotate(((moon.tilt - 90) * Math.PI) / 180);
-  pen.beginPath();
-  pen.arc(0, 0, r, -Math.PI / 2, Math.PI / 2);
-  pen.ellipse(0, 0, Math.abs(1 - 2 * moon.lit) * r, r, 0, Math.PI / 2, -Math.PI / 2, moon.lit < 0.5);
-  pen.fillStyle = "#f1ebfb";
-  pen.fill();
-  pen.restore();
-  pen.beginPath();
-  pen.arc(0, 0, r, 0, TAU);
-  pen.clip();
-  for (const [dx, dy, a, b, alpha] of [[-0.32, -0.3, 0.34, 0.26, 0.2], [0.14, -0.2, 0.26, 0.2, 0.16], [-0.42, 0.2, 0.24, 0.34, 0.16], [0.2, 0.36, 0.2, 0.14, 0.14]] as const) {
-    pen.beginPath();
-    pen.ellipse(dx * r, dy * r, a * r, b * r, 0.5, 0, TAU);
-    pen.fillStyle = css([96, 80, 150], alpha);
-    pen.fill();
-  }
+  moonFace(pen, x, y, r, moon.lit, ((moon.tilt - 90) * Math.PI) / 180, css(mix(h.colours.mid, h.colours.low, 0.55), 0.55));
   pen.restore();
 }
 

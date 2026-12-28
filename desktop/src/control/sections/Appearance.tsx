@@ -97,13 +97,16 @@ export function motionLine(t: Theme | null, lessMotion: boolean): string {
 const SCENE_NAMES: { value: Scene; label: string }[] = [
   { value: "study", label: "His study" },
   { value: "quiet", label: "Quiet" },
+  { value: "orrery", label: "Orrery" },
 ];
 
 /** What the scene is, as things are now. */
 export const sceneLine = (scene: Scene | null): string =>
   scene === "study"
     ? "A library, dim on either theme. Its window has the sky over the town his weather is for, and the weather there; its candles go out while he is without his brain."
-    : "A soft light in your colour mood, and a circle round him, its threads lit while his cards are up to date.";
+    : scene === "orrery"
+      ? "He stands where the Sun would, with the day's hours round him, then the planets as they are today, and the year. Dark on either theme. Its threads are lit while his cards are up to date."
+      : "A soft light in your colour mood, and a circle round him, its threads lit while his cards are up to date.";
 
 const MOMENT_NAMES: { value: Moments; label: string }[] = [
   { value: "all", label: "All" },
@@ -124,7 +127,7 @@ export interface AppearanceProps {
   theme: Theme | null;
   /** The study scene behind the icons; null until the settings have loaded. */
   wallpaper: boolean | null;
-  /** Which of the two it is. */
+  /** Which it is. */
   scene: Scene | null;
   /** The study's rare moments, and whether the visitor is one. */
   moments: Moments | null;

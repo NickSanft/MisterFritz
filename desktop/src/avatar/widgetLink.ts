@@ -18,7 +18,7 @@
  * brain then reads neither the owner's Google nor the weather for this
  * desk; nor for a card the owner has hidden (`settings.cards`, Settings ›
  * Layout), but for the clock, whose time and zone the others go by, and the
- * weather while his study's window shows it. So he looks at the owner's
+ * weather while his study's window or the orrery's sun goes by it. So he looks at the owner's
  * Guild Wars 2 account by himself only while its card is on. Turned on again, it asks
  * again, and each comes at once (Google's from the brain's last look while
  * that is fresh). The brain answers each
@@ -58,8 +58,8 @@ export function wantedOf(settings: unknown): readonly string[] | null {
   if (on === null) return null;
   if (!on) return NONE;
   const cards = cardsOf(settings);
-  const window = sceneOf(settings) === "study";
-  return WIDGETS.filter((n) => cards[n] || n === "clock" || (n === "weather" && window));
+  const sky = sceneOf(settings) !== "quiet";
+  return WIDGETS.filter((n) => cards[n] || n === "clock" || (n === "weather" && sky));
 }
 
 /** A widget as the shell takes it. */

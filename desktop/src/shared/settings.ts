@@ -160,10 +160,10 @@ export function cardsOf(settings: unknown): Cards {
 }
 
 /** What is behind the icons, `settings.wallpaper.scene` (plan 28, F3): his
- * study, or the circle round him on the mood's own light. The shell's
- * `SCENES`. */
-export type Scene = "study" | "quiet";
-export const SCENES: readonly Scene[] = ["study", "quiet"];
+ * study, the circle round him on the mood's own light, or the orrery he
+ * stands in the middle of. The shell's `SCENES`. */
+export type Scene = "study" | "quiet" | "orrery";
+export const SCENES: readonly Scene[] = ["study", "quiet", "orrery"];
 
 /** Which of the study's rare moments there are, `settings.wallpaper.moments`
  * (plan 28, F6): all of them; the tree outside with the seasons and nothing

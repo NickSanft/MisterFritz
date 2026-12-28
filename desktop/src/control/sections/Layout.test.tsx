@@ -5,7 +5,7 @@ import { createSignal } from "solid-js";
 import { fireEvent, render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { DEFAULTS, LARGE_DEFAULTS, WIDGETS, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
-import { CARDS_AT_FIRST, type Cards } from "../../shared/settings";
+import { CARDS_AT_FIRST, type Cards, type Scene } from "../../shared/settings";
 import type { CardStates, CardWords, LayoutView } from "../api";
 import { sizeAt } from "../layoutEdit";
 import { CARD_NAMES } from "../cardStates";
@@ -26,7 +26,7 @@ interface Asked {
 }
 
 function setup(init: {
-  saved?: Saved; view?: LayoutView | null; sceneOn?: boolean | null; circled?: boolean; states?: CardStates | null; online?: boolean | null;
+  saved?: Saved; view?: LayoutView | null; sceneOn?: boolean | null; scene?: Scene; states?: CardStates | null; online?: boolean | null;
   words?: CardWords; cards?: Partial<Cards> | null;
 } = {}) {
   const [cards, setCards] = createSignal<Cards | null>(init.cards === null ? null : { ...SMALL, ...init.cards });
@@ -48,7 +48,7 @@ function setup(init: {
       set={set}
       view={view()}
       sceneOn={sceneOn()}
-      circled={init.circled ?? true}
+      scene={init.scene ?? "quiet"}
       states={states()}
       words={words()}
       askKey="Ctrl+Alt+F"
@@ -1039,9 +1039,14 @@ describe("Settings › Layout", () => {
       expect([t.copy.querySelector(".layout-him, .layout-ring"), said()]).toEqual([null, null]);
       t.unmount();
       // His study has no circle.
-      const room = setup({ circled: false });
+      const room = setup({ scene: "study" });
       expect([room.copy.querySelector(".layout-him") !== null, room.copy.querySelector(".layout-ring")]).toEqual([true, null]);
       expect(room.getByText("Fritz's window is outlined where he stands.")).toBeTruthy();
+      room.unmount();
+      // The orrery is as large round him.
+      const sky = setup({ scene: "orrery" });
+      expect(sky.copy.querySelector(".layout-ring")).not.toBeNull();
+      expect(sky.getByText("Fritz's window is outlined where he stands, with the orrery's day round him.")).toBeTruthy();
     });
 
     it("peeks once a press, by the mouse, the keys or a voice command, with the last change saved", () => {

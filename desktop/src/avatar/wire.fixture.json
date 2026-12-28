@@ -1132,7 +1132,7 @@
   "themes": ["dark", "light", "system"],
   "wordsStay": ["briefly", "longer", "untilCleared"],
   "textSizes": ["100", "115", "130"],
-  "scenes": ["study", "quiet"],
+  "scenes": ["study", "quiet", "orrery"],
   "doings": ["nothing", "listening", "thinking", "speaking"],
   "moments": ["all", "still", "none"],
   "motionLevels": {

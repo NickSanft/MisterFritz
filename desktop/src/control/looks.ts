@@ -10,6 +10,8 @@ import type { Scene, WornTheme } from "../shared/settings";
 import type { Sky } from "../shared/sky";
 import { paint, rampOf } from "../wallpaper/backdrop";
 import { drawCircle, inkOf, makeGlyphs, nodeAngles, type Glyphs, type NodeName } from "../wallpaper/circle";
+import { earthWay, type Dial } from "../wallpaper/orrery/dial";
+import { bake as bakeOrrery, drawSun } from "../wallpaper/orrery/plate";
 import { bake } from "../wallpaper/study/bake";
 import { UNASKED, sheetOn } from "../wallpaper/study/camera";
 import { hourOf } from "../wallpaper/study/hour";
@@ -53,6 +55,11 @@ const DUSK: Sky = {
   moon: { altitude: 16, azimuth: 165, at: 0.36, lit: 0.82, waxing: true, tilt: 62 },
 };
 
+/** The orrery's: an evening in June. */
+const EVENING = new Date(2026, 5, 11, 20, 20).getTime();
+/** It is drawn as on a page where it is this large, and then smaller. */
+const ORRERY_R = 104;
+
 const NODES: readonly NodeName[] = ["clock", "agenda", "weather", "desk"];
 let glyphs: Glyphs | null = null;
 
@@ -95,6 +102,18 @@ export function drawBehind(canvas: HTMLCanvasElement, what: Behind, look: Wearin
       dark: DARKS[look.mood],
       clouds: 0,
     });
+    return;
+  }
+  if (what === "orrery") {
+    const by = (height * 0.36) / ORRERY_R;
+    const [w, h] = [width / by, height / by];
+    const dial: Dial = { x: w * 0.6, y: h * 0.52, r: ORRERY_R };
+    bakeOrrery(pen, {
+      width: w, height: h, dpr: dpr * by, dial, way: earthWay(dial, w, h, []), ms: EVENING, place: null,
+      accent: look.accent, dark: DARKS[look.mood], twelves: true,
+    });
+    pen.setTransform(dpr * by, 0, 0, dpr * by, 0, 0);
+    drawSun(pen, dial, 1);
     return;
   }
   pen.setTransform(dpr, 0, 0, dpr, 0, 0);

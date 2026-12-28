@@ -6,7 +6,7 @@
  * keeps them (`widget_states`), never what one says. The cards themselves
  * say when theirs is from. Pure: the caller passes the clock.
  */
-import type { Cards } from "../shared/settings";
+import type { Cards, Scene } from "../shared/settings";
 import { WIDGETS, type WidgetName } from "../wallpaper/widgets/layout";
 import type { CardStates } from "./api";
 
@@ -104,13 +104,23 @@ export interface Known {
   his: HisBrain;
 }
 
+/** What of the weather a scene shows whatever its card does, where it is on and
+ * he sends any. */
+const STILL: Record<Scene, string | null> = {
+  study: "His study's window still shows the weather.",
+  quiet: null,
+  orrery: "His orrery still has the sun of the town it is for.",
+};
+
 /** What the row of `name`'s switch says at `now` (the page's clock, as the
  * states were read by): what the card is for, and that it is hidden, or how
  * it stands, as far as that is known; without his brain, `cardsLine` says it
- * of them all. `study` is whether the scene is his study, whose window has
- * the weather whatever the card does, where it is on and he sends any. */
-export function cardLine(name: WidgetName, cards: Cards | null, { states, online, his }: Known, now: number, study: boolean): string {
-  if (cards && !cards[name]) return name === "weather" && study && states && states.fed?.includes(name) !== false ? "Hidden. His study's window still shows the weather." : HIDDEN[name];
+ * of them all. */
+export function cardLine(name: WidgetName, cards: Cards | null, { states, online, his }: Known, now: number, scene: Scene): string {
+  if (cards && !cards[name]) {
+    const still = name === "weather" && states && states.fed?.includes(name) !== false ? STILL[scene] : null;
+    return still ? `Hidden. ${still}` : HIDDEN[name];
+  }
   if (!states?.fed || online !== true) return FOR[name];
   const h = states.heard[name];
   const how = !states.fed.includes(name) ? unfed(name, his)

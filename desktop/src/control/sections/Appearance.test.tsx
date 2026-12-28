@@ -2,7 +2,7 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
-import { THEMES, parseTheme, wornTheme, type Moments, type Scene, type Theme } from "../../shared/settings";
+import { SCENES, THEMES, parseTheme, wornTheme, type Moments, type Scene, type Theme } from "../../shared/settings";
 import { wearTheme } from "../wear";
 import { HOLD_MAX_MS, HOLD_MS, LONGER } from "../../shared/motion";
 import * as looks from "../looks";
@@ -123,13 +123,16 @@ describe("Settings › Appearance", () => {
     }
   });
 
-  it("shows and sets which of the two scenes it is, and says what that one is", () => {
-    for (const [scene, label, other] of [["study", "His study", "Quiet"], ["quiet", "Quiet", "His study"]] as const) {
+  it("shows and sets which of the scenes it is, and says what that one is", () => {
+    const names = { study: "His study", quiet: "Quiet", orrery: "Orrery" } as const;
+    expect(new Set(SCENES.map(sceneLine)).size).toBe(3);
+    for (const [scene, to] of [["study", "quiet"], ["quiet", "orrery"], ["orrery", "study"]] as const) {
+      const [label, other] = [names[scene], names[to]];
       const { view, set } = mount(DEFAULTS, false, true, false, scene);
       expect(picked(view, "Which scene")).toBe(label);
       expect(view.getByRole("radiogroup", { name: "Which scene" }).closest(".row")).toHaveTextContent(sceneLine(scene));
       fireEvent.click(view.getByRole("radio", { name: other }));
-      expect(set.mock.calls).toEqual([["wallpaper.scene", scene === "study" ? "quiet" : "study"]]);
+      expect(set.mock.calls).toEqual([["wallpaper.scene", to]]);
       view.unmount();
     }
     // The owner's wallpaper is there: neither is, to choose between.
@@ -170,7 +173,7 @@ describe("Settings › Appearance", () => {
       ["Abyssal", "circle", look({ accent: "abyssal" })],
       ["Ember", "circle", look({ accent: "ember" })],
     ]);
-    expect(drawn("Which scene")).toEqual([["His study", "study", look({})], ["Quiet", "quiet", look({})]]);
+    expect(drawn("Which scene")).toEqual([["His study", "study", look({})], ["Quiet", "quiet", look({})], ["Orrery", "orrery", look({})]]);
   });
 
   it("shows motion at the level the windows snap it to", () => {

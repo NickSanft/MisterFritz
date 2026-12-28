@@ -410,12 +410,13 @@ pub fn is_wallpaper(label: &str) -> bool {
 
 /// The mood's `--bg` (src/divora/tokens.css), which the scene is drawn on
 /// and its hosts and webviews show before the page paints: its dark one for
-/// the study, a dim room on either theme (study/room.ts `DARKS`).
+/// the study, a dim room on either theme, and for the orrery, a night sky
+/// (study/room.ts `DARKS`).
 /// `windows_light`: whether Windows has its apps light, asked only for a
 /// theme left to it. Pure.
 pub fn backdrop(theme: &Theme, scene: &str, windows_light: impl FnOnce() -> bool) -> (u8, u8, u8) {
     let worn = match theme.theme.as_str() {
-        _ if scene == "study" => "dark",
+        _ if scene != "quiet" => "dark",
         "system" if windows_light() => "light",
         "system" => "dark",
         chosen => chosen,
@@ -1524,9 +1525,11 @@ mod tests {
             // Left to Windows: the same, by what it says.
             let t = Theme { theme: "system".into(), ..t };
             assert_eq!(backdrop(&t, "quiet", || theme == "light"), bg_of(selector), "{theme} {mood}, as Windows has it");
-            // The study is dim on either.
+            // The study is dim on either, and the orrery a night sky.
             let dark = selector.replace("[data-theme=\"light\"]", "");
-            assert_eq!(backdrop(&t, "study", || theme == "light"), bg_of(&dark), "{theme} {mood}, the study");
+            for scene in ["study", "orrery"] {
+                assert_eq!(backdrop(&t, scene, || theme == "light"), bg_of(&dark), "{theme} {mood}, the {scene}");
+            }
         }
     }
 

@@ -1001,7 +1001,7 @@ describe("what the first run says of his study", () => {
       "His study sits behind your icons, in place of your wallpaper",
       "Your wallpaper stays behind your icons",
       "His study can sit behind your icons, in place of your wallpaper",
-      "On every monitor: a library at your own hour, or a quieter scene. Settings › Appearance has both, and can change it later.",
+      "On every monitor: a library at your own hour, a quieter scene, or an orrery. Settings › Appearance has all three, and can change it later.",
       "His study is off. Settings › Appearance can bring it back.",
     ]);
     expect([STUDY_CHOICE, STUDY_KEEP, STUDY_MINE]).toEqual(["His study or your wallpaper", "Keep his study", "Keep my wallpaper"]);

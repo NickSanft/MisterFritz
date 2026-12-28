@@ -131,13 +131,15 @@ export function nodeAngles(n: number, arc: [number, number], gap = 0.42): number
   return Array.from({ length: n }, (_, i) => mid - span / 2 + (span * i) / (n - 1));
 }
 
-/** Whether `n` nodes spread on `arc` as nodeAngles spreads them sit apart
- * on a ring of radius `r`: each no nearer the next than NODES_APART
- * between their edges. Pure. */
-export function nodesFit(n: number, arc: [number, number], r: number): boolean {
-  const a = nodeAngles(n, arc);
+/** How `n` nodes are spread on an arc. */
+export type Spread = (n: number, arc: [number, number]) => number[];
+
+/** Whether `n` nodes spread on `arc` sit apart on a ring of radius `r`: each
+ * no nearer the next than NODES_APART between their edges. Pure. */
+export function nodesFit(n: number, arc: [number, number], r: number, spread: Spread = nodeAngles): boolean {
+  const a = spread(n, arc);
   for (let i = 1; i < a.length; i++) {
-    if (2 * r * Math.sin((a[i]! - a[i - 1]!) / 2) < 2 * NODE_R + NODES_APART) return false;
+    if (2 * r * Math.sin(Math.abs(a[i]! - a[i - 1]!) / 2) < 2 * NODE_R + NODES_APART) return false;
   }
   return true;
 }
@@ -148,20 +150,20 @@ export function nodesFit(n: number, arc: [number, number], r: number): boolean {
  * else the longest stretch on the page and clear of every card, when `n`
  * nodes fit on it apart; else the page's again (on a small screen, cards
  * around him can leave no room for them, and a node under a card's glass
- * beats nodes heaped on each other). Null when none of the ring is on the
- * page. Pure. */
+ * beats nodes heaped on each other). They are where `spread` has them. Null
+ * when none of the ring is on the page. Pure. */
 export function nodeArc(
-  cx: number, cy: number, r: number, width: number, height: number, cards: readonly Box[], n: number,
+  cx: number, cy: number, r: number, width: number, height: number, cards: readonly Box[], n: number, spread: Spread = nodeAngles,
 ): [number, number] | null {
   const page = openArc(cx, cy, r, width, height);
   if (page === null) return null;
-  const clearOf = nodeAngles(n, page).every((a) => {
+  const clearOf = spread(n, page).every((a) => {
     const p = nodeAt({ x: cx, y: cy, r }, a);
     return !nearACard(p.x, p.y, cards);
   });
   if (clearOf) return page;
   const clear = openArc(cx, cy, r, width, height, NODE_MARGIN, cards);
-  return clear !== null && nodesFit(n, clear, r) ? clear : page;
+  return clear !== null && nodesFit(n, clear, r, spread) ? clear : page;
 }
 
 /** Seconds of scene time for one turn of the ring. */

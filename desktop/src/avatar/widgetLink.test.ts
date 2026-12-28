@@ -184,9 +184,10 @@ describe("the widgets, only while the scene is on", () => {
     const all = Object.fromEntries(WIDGETS.map((n) => [n, false]));
     expect(wantedOf(settings(true))).toEqual([...WANTED]);
     for (const n of ["desk", "agenda", "inbox"]) expect(wantedOf(settings(true, { [n]: false })), n).toEqual(WANTED.filter((w) => w !== n));
-    // The clock's time and zone are the others'; the weather is his window's.
+    // The clock's time and zone are the others'; the weather is his window's,
+    // and its place the orrery's sun's.
     expect(wantedOf(settings(true, all))).toEqual(["clock"]);
-    expect(wantedOf(settings(true, all, "study"))).toEqual(["clock", "weather"]);
+    for (const scene of ["study", "orrery"]) expect(wantedOf(settings(true, all, scene)), scene).toEqual(["clock", "weather"]);
     expect(wantedOf(settings(true, { weather: false }))).not.toContain("weather");
     // One that says less is asked for as ever.
     expect(wantedOf(settings(true, { deskWords: false, agendaTitles: false, inboxSubjects: false }))).toEqual([...WANTED]);

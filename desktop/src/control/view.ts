@@ -369,7 +369,7 @@ export const STUDY_ON = "His study sits behind your icons, in place of your wall
 export const STUDY_OFF = "Your wallpaper stays behind your icons";
 /** Before the settings are read: what it is, not whether it is on. */
 export const STUDY_ABOUT = "His study can sit behind your icons, in place of your wallpaper";
-export const STUDY_DESC = "On every monitor: a library at your own hour, or a quieter scene. Settings › Appearance has both, and can change it later.";
+export const STUDY_DESC = "On every monitor: a library at your own hour, a quieter scene, or an orrery. Settings › Appearance has all three, and can change it later.";
 export const STUDY_OFF_DESC = "His study is off. Settings › Appearance can bring it back.";
 export const STUDY_CHOICE = "His study or your wallpaper";
 export const STUDY_KEEP = "Keep his study";

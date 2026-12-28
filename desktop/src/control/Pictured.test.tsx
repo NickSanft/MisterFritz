@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WornTheme } from "../shared/settings";
 import { LOOKS, token } from "../shared/testContrast";
 import * as backdrop from "../wallpaper/backdrop";
+import { css } from "../wallpaper/study/pen";
+import { DARKS } from "../wallpaper/study/room";
 import { stubCanvases, testPen } from "../wallpaper/study/testPen";
 import { PictureChoice, Picture } from "./Pictured";
 import * as looks from "./looks";
@@ -108,7 +110,7 @@ describe("a picture", () => {
       const look = lookNamed(name);
       const tokens = tokensOf(look);
       const style = { getPropertyValue: (t: string) => (tokens[t] ?? "").replace(/^var\((--[\w-]+)\)$/, (_, other: string) => tokens[other]!) } as CSSStyleDeclaration;
-      for (const of of ["study", "quiet", "circle"] as const) {
+      for (const of of ["study", "quiet", "orrery", "circle"] as const) {
         const canvas = { width: 0, height: 0, getContext: () => pen };
         const fills: unknown[] = [];
         const { pen: real, seen } = testPen(canvas);
@@ -118,7 +120,10 @@ describe("a picture", () => {
         expect(seen.left, `${of}, ${name}`).toBeLessThanOrEqual(0);
         expect(seen.right, `${of}, ${name}`).toBeGreaterThanOrEqual(127);
         expect(seen.bottom, `${of}, ${name}`).toBeGreaterThanOrEqual(80);
-        if (of === "study") continue;
+        expect(seen.marks, `${of}, ${name}`).toBeGreaterThan(5);
+        // The study and the orrery are on their mood's dark whatever the theme.
+        if (of === "orrery") expect(fills[0], name).toBe(css(DARKS[look.mood]));
+        if (of === "study" || of === "orrery") continue;
         expect(fills[0], `${of}, ${name}`).toBe(token("--bg", selectors));
         expect(paint.mock.lastCall![3].core, `${of}, ${name}`).toBe(token(look.theme === "light" ? "--surface-0" : "--surface-2", selectors));
       }

@@ -8,7 +8,7 @@
  */
 import { EYE_X, EYE_Y, HIGH, REVEAL, WALL, at, swept, thrown, type Fall, type Sheet } from "./camera";
 import { CALM, CANDLES, ambient, falls, poolsOf, stops, type Hour } from "./hour";
-import { clamp, css, line, lit, mix, numbers, shape, smooth, type Pen, type Rgb } from "./pen";
+import { clamp, css, dither, line, lit, mix, shape, smooth, type Pen, type Rgb } from "./pen";
 import { coals, drawRoom } from "./plate";
 import { PANE, WINDOW, roses, stone, tracery, type Accent } from "./tracery";
 import { drawView, drops, frost } from "./view";
@@ -100,24 +100,7 @@ export function bake(pen: CanvasRenderingContext2D, p: Picture): void {
   g.addColorStop(1, css(p.dark, 0.62));
   pen.fillStyle = g;
   pen.fillRect(s.left, 0, s.right - s.left, HIGH);
-  pen.setTransform(1, 0, 0, 1, 0, 0);
-  pen.fillStyle = pen.createPattern(grain(), "repeat")!;
-  pen.fillRect(0, 0, Math.ceil(s.width * s.dpr), Math.ceil(s.height * s.dpr));
-}
-
-let tile: OffscreenCanvas | null = null;
-function grain(): OffscreenCanvas {
-  if (tile) return tile;
-  const side = 256;
-  tile = new OffscreenCanvas(side, side);
-  const dots = new ImageData(side, side);
-  const next = numbers(5);
-  for (let i = 0; i < dots.data.length; i += 4) {
-    dots.data.fill(next() < 0.5 ? 0 : 255, i, i + 3);
-    dots.data[i + 3] = 2 + next() * 6;
-  }
-  tile.getContext("2d")!.putImageData(dots, 0, 0);
-  return tile;
+  dither(pen, s.width * s.dpr, s.height * s.dpr);
 }
 
 /** The window's picture as its light throws it: the glass in the light's own

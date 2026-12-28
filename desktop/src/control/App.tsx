@@ -1190,7 +1190,7 @@ function Page(props: { failures: Failures }): JSX.Element {
               set={(path, value) => void set(path, value)}
               view={layoutView()}
               sceneOn={settings()?.wallpaper.on ?? null}
-              circled={settings()?.wallpaper.scene === "quiet"}
+              scene={settings()?.wallpaper.scene ?? "quiet"}
               states={cardStates()}
               words={cardWords()}
               askKey={bound()?.prompt ?? null}

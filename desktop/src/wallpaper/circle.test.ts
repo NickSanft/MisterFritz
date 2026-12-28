@@ -108,11 +108,14 @@ describe("the nodes", () => {
     expect(main).toContain("nodesShown((n) => fresh.known(n)).filter((n) => cards[n])\n    .map((name) => ({ name, lit: fresh.lit(name, performance.now(), online), sigil: name === \"weather\" ? sky : name }));");
     expect(draw).toContain("const nodes = nodesNow();");
     expect(draw).toContain("const angles = nodeAngles(nodes.length, arc);");
+    // The orrery's are asked for where they are to go themselves.
+    expect(main).toContain("nodeArc(x, y, r * MARKS, size.width, size.height, cardsNow, nodes.length, spread)");
+    expect(main).toContain("const angles = spread(nodes.length, arc);");
     expect(draw).toContain("nodes: nodes.map((n, i) => ({ ...n, angle: angles[i]! })),");
     // On a stretch clear of the cards drawn now, for as many as are shown,
     // and drawn again as the cards come and move.
     expect(draw).toContain("nodeArc(x, y, r, size.width, size.height, widgets.boxes(), nodes.length)");
-    expect(main).toMatch(/const widgets = mountWidgets\([^;]*, \(\) => redrawSoon\(\)\);/);
+    expect(main).toMatch(/const widgets = mountWidgets\([^;]*, \(\) => \{\n    both\([^;]*;\n    redrawSoon\(\);\n  \}\);/);
   });
 
   it("spread evenly, centred on the open stretch, at their gap when there is room", () => {

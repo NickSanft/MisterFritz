@@ -196,8 +196,8 @@ export interface ControlSettings {
   /** Look for a newer version once a day. */
   updates: { look: boolean; onQuit: boolean };
   theme: Theme;
-  /** The study scene behind the icons: whether it is there, which of the two,
-   * and whether the other is still to be offered (Offered.tsx). */
+  /** The study scene behind the icons: whether it is there, which it is, and
+   * whether the study is still to be offered (Offered.tsx). */
   wallpaper: { on: boolean; scene: Scene; offer: boolean; moments: Moments; visitor: boolean };
   /** He keeps quiet while Windows says the owner is busy (R16). */
   quiet: { withWindows: boolean };

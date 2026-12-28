@@ -53,7 +53,7 @@ import { clockText, type ClockFormat } from "../../wallpaper/widgets/text";
 import { MIN_SCALE, WIDGETS, placeOf, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Toggle } from "../../divora/components/Toggle";
-import { CARDS_AT_FIRST, type Cards } from "../../shared/settings";
+import { CARDS_AT_FIRST, type Cards, type Scene } from "../../shared/settings";
 import type { CardStates, CardWords, LayoutView } from "../api";
 import { CARD_NAMES, absentFor, cardLine, cardsLine, type HisBrain, type Known } from "../cardStates";
 import { Act, Row, Section } from "../layout";
@@ -90,6 +90,9 @@ export const UNDO_MAX = 100;
  * is below it. */
 const COPY_MAX_PX = 400;
 const COPY_MAX_VH = 58;
+
+/** What each scene has round him, in the words under the copy. */
+const ROUND_HIM: Record<Scene, string> = { study: "", quiet: ", with his circle's ring round him", orrery: ", with the orrery's day round him" };
 
 /** Each card in a sentence. */
 export const THE: Readonly<Record<WidgetName, string>> = {
@@ -167,8 +170,8 @@ export interface LayoutProps {
   /** The study scene's switch (Appearance); null until the settings have
    * loaded. */
   sceneOn: boolean | null;
-  /** It draws the circle round him: his study doesn't. */
-  circled: boolean;
+  /** Which scene it is. */
+  scene: Scene;
   /** How the cards stand; null until the shell has said. */
   states: CardStates | null;
   /** What the cards say, those heard. */
@@ -634,7 +637,7 @@ export function Layout(props: LayoutProps): JSX.Element {
   onCleanup(() => clearInterval(timeStates));
   const standing = (name: WidgetName): string => {
     clock();
-    return cardLine(name, props.cards, known(), performance.now(), !props.circled);
+    return cardLine(name, props.cards, known(), performance.now(), props.scene);
   };
 
   // The cards themselves, small, on a copy with the room to read them.
@@ -726,7 +729,7 @@ export function Layout(props: LayoutProps): JSX.Element {
           <Show when={iconsOn(props.view)}>
             {(wide) => <div class="layout-icons" aria-hidden="true" style={{ width: `${wide()}%` }} />}
           </Show>
-          <HimOnCopy view={props.view} ring={props.sceneOn === true && props.circled} />
+          <HimOnCopy view={props.view} ring={props.sceneOn === true && props.scene !== "study"} />
           <Show when={WIDGETS.some(real) && by()}>
             {(small) => (
               <CardsOnCopy
@@ -795,7 +798,7 @@ export function Layout(props: LayoutProps): JSX.Element {
           <p class="layout-hint">Your desktop's icons are usually in the faint band at the left, and draw over the cards.</p>
         </Show>
         <Show when={himOn(props.view)}>
-          <p class="layout-hint">Fritz's window is outlined where he stands{props.sceneOn === true && props.circled ? ", with his circle's ring round him" : ""}.</p>
+          <p class="layout-hint">Fritz's window is outlined where he stands{props.sceneOn === true ? ROUND_HIM[props.scene] : ""}.</p>
         </Show>
       </div>
       <Show when={props.sceneOn === false}>

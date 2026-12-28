@@ -1,6 +1,7 @@
 /**
- * What the study (plan 28, F3) is drawn with: colours as three numbers, mixed
- * and lit before they are written out, and a few strokes used all over it.
+ * What the study and the orrery (plan 28, F3) are drawn with: colours as three
+ * numbers, mixed and lit before they are written out, and a few strokes used
+ * all over them.
  */
 
 export type Rgb = readonly [number, number, number];
@@ -56,4 +57,54 @@ export function disc(pen: Pen, x: number, y: number, r: number, fill: string): v
   pen.arc(x, y, r, 0, TAU);
   pen.fillStyle = fill;
   pen.fill();
+}
+
+/** The moon's face, `r` across half of it, with its middle at (`x`, `y`):
+ * `lit` of it lit, its lit side turned `turn` from the right, over the `dark`
+ * rest of it; with the seas it always has. */
+export function moonFace(pen: Pen, x: number, y: number, r: number, lit: number, turn: number, dark: string): void {
+  pen.save();
+  pen.translate(x, y);
+  disc(pen, 0, 0, r, dark);
+  pen.save();
+  pen.rotate(turn);
+  pen.beginPath();
+  pen.arc(0, 0, r, -Math.PI / 2, Math.PI / 2);
+  pen.ellipse(0, 0, Math.abs(1 - 2 * lit) * r, r, 0, Math.PI / 2, -Math.PI / 2, lit < 0.5);
+  pen.fillStyle = "#f1ebfb";
+  pen.fill();
+  pen.restore();
+  pen.beginPath();
+  pen.arc(0, 0, r, 0, TAU);
+  pen.clip();
+  for (const [dx, dy, a, b, alpha] of [[-0.32, -0.3, 0.34, 0.26, 0.2], [0.14, -0.2, 0.26, 0.2, 0.16], [-0.42, 0.2, 0.24, 0.34, 0.16], [0.2, 0.36, 0.2, 0.14, 0.14]] as const) {
+    pen.beginPath();
+    pen.ellipse(dx * r, dy * r, a * r, b * r, 0.5, 0, TAU);
+    pen.fillStyle = css([96, 80, 150], alpha);
+    pen.fill();
+  }
+  pen.restore();
+}
+
+/** A fine grain over a whole canvas of `width` by `height` of its own pixels,
+ * which keeps the dark from banding. */
+export function dither(pen: Pen, width: number, height: number): void {
+  pen.setTransform(1, 0, 0, 1, 0, 0);
+  pen.fillStyle = pen.createPattern(grain(), "repeat")!;
+  pen.fillRect(0, 0, Math.ceil(width), Math.ceil(height));
+}
+
+let tile: OffscreenCanvas | null = null;
+function grain(): OffscreenCanvas {
+  if (tile) return tile;
+  const side = 256;
+  tile = new OffscreenCanvas(side, side);
+  const dots = new ImageData(side, side);
+  const next = numbers(5);
+  for (let i = 0; i < dots.data.length; i += 4) {
+    dots.data.fill(next() < 0.5 ? 0 : 255, i, i + 3);
+    dots.data[i + 3] = 2 + next() * 6;
+  }
+  tile.getContext("2d")!.putImageData(dots, 0, 0);
+  return tile;
 }

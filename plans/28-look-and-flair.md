@@ -253,6 +253,19 @@ second choice, since most of it is the sky code and the circle that already
 exist. The third's best idea, the shadow, can come into the study as a rare
 moment (F6).
 
+> **The orrery followed, 2026-12-28,** as a third choice under *Which scene*.
+> He is the Sun of it, so its planets are on their wheels as they stand round
+> the Sun, the earth's among them, and the sun of the day's dial is an hour's
+> hand and not a planet. Two things were added to the mockup. The outermost
+> wheel is the year, with the earth's hand at today; and the wheels are turned
+> so that the earth and today are on the screen and clear of the cards. It isn't
+> inverted on the light theme: like the study it is dark on either, since a
+> night sky on parchment would lose its lights. He leaves the Sun itself in his
+> place where he isn't. Its picture is painted every four minutes, and a bead, a
+> spark on a thread and his light are all that moves: 0.17% of the Intel chip,
+> measured as in the table above, where the built study takes 0.65% and Quiet
+> 1.1%. His light while he speaks (F5) adds nothing that can be measured.
+
 What the mockups don't settle:
 
 - *He moves, and he starts smaller.* He first stands about 460 px tall in the
@@ -267,7 +280,8 @@ What the mockups don't settle:
   and the shell notices the uncovering up to 0.6 seconds late. Any "arrival"
   must prepare that kept picture first, or it blinks.
 - *Light theme.* The study stays a dim room in both themes and only its cards
-  follow the theme. The orrery could invert to ink on parchment.
+  follow the theme. The orrery could invert to ink on parchment. *(It doesn't:
+  above.)*
 - *The other 17 looks.* Draw the study once under Abyssal and once under Ember,
   and the cards on the light theme, before building.
 - *Screen shares.* Windows can't keep the scene out of a shared screen
@@ -1152,7 +1166,7 @@ and can be swapped freely, as long as H2 comes before anything drawn on Discord.
 9. **H9 The 22 old cards** (F39, F35): five cards, your eye, then the rest.
 10. **H10 The board and the table** (F34, F36), and covers (F37).
 11. **H11 The almanac and the rest** (F6, F5, F14), and perhaps the orrery as a
-    second scene. *Built but for F5; the orrery stays a mockup.*
+    second scene. *Built, F5 and the orrery last.*
 
 Never needed, however pleasant: F5, F21, F37, F40, and the last two games of
 F36. F40 stands alone and fits in anywhere.

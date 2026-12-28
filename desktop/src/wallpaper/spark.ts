@@ -75,14 +75,15 @@ export type SparkPainter = Pick<
  * has, from the head back. */
 const TAIL = [0.7, 0.45, 0.2] as const;
 
-/** Draw it: faint, coming up and going out along its way. */
-export function drawSpark(ctx: SparkPainter, thread: { from: Point; to: Point }, along: number, presence: number, colour: string): void {
+/** Draw it: faint, as far as `strength` goes, coming up and going out along
+ * its way. */
+export function drawSpark(ctx: SparkPainter, thread: { from: Point; to: Point }, along: number, presence: number, colour: string, strength = 0.3): void {
   const { from, to } = thread;
   const at = sparkAt(thread, along);
   const long = Math.hypot(to.x - from.x, to.y - from.y) || 1;
   // One pixel back towards the core.
   const back = { x: (from.x - to.x) / long, y: (from.y - to.y) / long };
-  const alpha = 0.3 * Math.sin(Math.PI * along) * presence;
+  const alpha = strength * Math.sin(Math.PI * along) * presence;
   ctx.save();
   ctx.fillStyle = colour;
   ctx.strokeStyle = colour;

@@ -378,8 +378,9 @@ pub struct Wallpaper {
 pub const MOMENTS: [&str; 3] = ["all", "still", "none"];
 
 /// What is behind the icons, `wallpaper.scene` (settings.ts `SCENES`): his
-/// study as a room, or the circle round him on the mood's own light.
-pub const SCENES: [&str; 2] = ["study", "quiet"];
+/// study as a room, the circle round him on the mood's own light, or the
+/// orrery he stands in the middle of.
+pub const SCENES: [&str; 3] = ["study", "quiet", "orrery"];
 
 impl Default for Wallpaper {
     fn default() -> Self {
