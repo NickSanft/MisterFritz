@@ -10,7 +10,7 @@ _The room inside Discord was written out on 28 December 2026, at the owner's ask
 
 _The owner then asked whether an app of its own, which Fritz talks to and which serves a link straight to the members of a server, would be worth building, and named the biggest win: friends watching from Plex at the film's native quality, not at what Discord can show. It is written out as stage 3, [the cinema](#design-stage-3-the-cinema-an-app-of-its-own-at-a-link), with slices C17 to C25. The room inside Discord became stage 4._
 
-_The owner's line sends 460 Mbps, by their own word that day. That carries ten friends at the original for every kind of film but a 4K disc's own picture, so the cinema's door became a free choice: [What your line has to carry](#what-your-line-has-to-carry)._
+_The owner's line sends 460 Mbps, by their own word that day. That carries ten friends at the original for every kind of film but a 4K disc's own picture, so the cinema's door became a free choice: [What your line has to carry](#what-your-line-has-to-carry). Asked which door, the owner chose a forwarded port._
 
 ---
 
@@ -22,10 +22,10 @@ _The owner's line sends 460 Mbps, by their own word that day. That carries ten f
 - **So the plan has four stages.**
   - **Stage 1 (C0 to C5): Plex, with Fritz as finder and usher.** His setup installs Plex Media Server on this PC, signs it in and makes its library. Asked for a film in a server, he posts a card with a button that opens it in Plex. For friends elsewhere, from the first day: you share your screen in a voice channel, and he posts a button that takes people there the moment you start. Nothing on this PC is opened to the internet.
   - **Stage 2 (C6 to C9): a room at a link.** He makes a room at a watch-party site and posts its link to the people you named. Either your browser sends the film, which opens nothing on this PC, or each friend's browser fetches a copy he made beforehand, which is sharper. He makes that copy from the file your Plex server names. The door I'd take for it is a small rented server that holds it for the evening, so that this PC serves nothing. A trial by hand (C6) picks. A third source is kept in reserve (C16): the room plays Plex's own stream through him as the film runs, with no copy and no wait, while this PC serves for the evening. It wants your Plex Pass, and C0 tries it first. With the cinema planned, only the trial by hand is still on the main road.
-  - **Stage 3 (C17 to C25): the cinema, an app of our own at a link.** A program of its own beside Fritz. He tells it the film and who may come, and posts its link to the people you named. Each friend signs in with Discord once, in a browser, and gets the film itself: the picture as it is in your Plex file wherever their device can play it, 4K and HDR included, and a 1080p made from it where it can't. Everybody is in step. It holds none of Fritz's keys and none of Plex's. What limits the picture is your line, not Discord, and at 460 Mbps yours carries ten friends at the original for all but a 4K disc's own picture. A trial (C17) comes first, and it opens nothing.
+  - **Stage 3 (C17 to C25): the cinema, an app of our own at a link.** A program of its own beside Fritz. He tells it the film and who may come, and posts its link to the people you named. Each friend signs in with Discord once, in a browser, and gets the film itself: the picture as it is in your Plex file wherever their device can play it, 4K and HDR included, and a 1080p made from it where it can't. Everybody is in step. It holds none of Fritz's keys and none of Plex's. What limits the picture is your line, not Discord, and at 460 Mbps yours carries ten friends at the original for all but a 4K disc's own picture. Its door is one port forwarded on your router, by your choice, open only while an evening is. A trial (C17) comes first, and it opens nothing.
   - **Stage 4 (C10 to C15): the same room inside Discord.** A button under his card opens the film over the voice channel, for the people you named and nobody else. Only if that is still wanted after the cinema. With the cinema built it is a frame around the same page, and it begins with a trial that can end it.
 - **Access is by name, in each server.** You switch Plex on for a server and name who may ask there, about ten people in the larger one. A room's link goes into a private thread with those people.
-- **Money.** Stage 1 costs nothing. Stage 2 costs between nothing and about $6 a month. The cinema costs $4 to $12 a month for a small rented server in front of it, or nothing with a forwarded port. A Plex Pass ($6.99 a month, $69.99 a year) buys watching from outside the home in Plex's apps for everybody you share with, and the graphics card's help in converting video. A lifetime pass has cost $749.99 since July 2026.
+- **Money.** Stage 1 costs nothing. Stage 2 costs between nothing and about $6 a month. The cinema costs nothing each month with the forwarded port you chose. A rented server in front of it would be $4 to $12. A Plex Pass ($6.99 a month, $69.99 a year) buys watching from outside the home in Plex's apps for everybody you share with, and the graphics card's help in converting video. A lifetime pass has cost $749.99 since July 2026.
 - **One correction to what I told you while asking:** Plex's Remote Watch Pass is $2.99 a month, not $1.99. That was its launch price.
 
 ## Your answers
@@ -45,6 +45,7 @@ Asked and answered on 27 December 2026.
 | *(yours, later that day)* | Open to ways other than Plex's Watch Together | Stage 2 became the smallest thing that gives your friends a link. The room inside Discord moved last. |
 | *(yours, on 28 December)* | The biggest win: friends streaming from Plex at native quality, not at what Discord is capable of | Stage 3 became the cinema: an app of its own that sends the film's own picture. The made copy and the shared screen became the fallbacks. |
 | How fast does your line send? *(asked on 28 December)* | 460 Mbps | Ten can watch the original straight from this PC, for all but a 4K disc's own picture. The rented server is no longer needed for the line's sake. |
+| Which door for the cinema? *(asked on 28 December)* | Forwarded port | One port on your router, to a web server on this PC that runs only while an evening is open. Nothing to pay each month. Your friends' devices learn your home's address. The rented server stays written, as the door not taken. |
 
 ## What there is now (read from `e53cfe2`)
 
@@ -224,6 +225,7 @@ What the cinema of stage 3 rests on. Read on 28 December 2026.
 - **How wide films are.** A Blu-ray's picture may take up to 40 Mbps. A 4K Blu-ray may run at up to 72 to 144 Mbps, by the disc's size. Netflix asks 5 Mbps of a line for 1080p and 15 for 4K. **(Wikipedia; Netflix)**
 - **Discord tells an application who somebody is, with no secret.** Any application may exchange a sign-in code without one, if the request carries a proof made for that sign-in (PKCE). The scope `identify` gives who they are and no e-mail. A value the application made comes back with the answer, against forged requests, and the address Discord returns to has to be registered for the application. **(Discord)**
 - **A key that can only hold a line open.** OpenSSH's server can limit a key to listening on one named port, with everything else switched off. **(OpenBSD's manual)**
+- **A certificate through one port.** Caddy proves to the certificate's maker that a name is ours over port 443 alone, or over port 80, and one of the two has to be reachable from outside. A name that has a certificate is public knowledge. On Windows the firewall may want a rule before anything from outside gets in. **(Caddy)**
 - **A web server in front** can ask another server about each request before it answers: Caddy's `forward_auth`, and nginx's `auth_request`, which isn't in every build of it. nginx can keep what it has passed on, and ask for each piece once however many want it. **(Caddy; nginx)**
 - **What a rented server allows.** DigitalOcean's sizes: $4 a month with 10 GB of disk and 500 GB of traffic, $6 with 25 GB and 1,000 GB, $12 with 50 GB and 2,000 GB. Hetzner bills traffic beyond what a server includes, and its own example names 20 TB included. **(their pages)**
 - **Movie Night** offers the film untouched as a choice of its own, beside the pictures it makes. **(its README)**
@@ -273,7 +275,7 @@ For ten friends who have Discord and nothing else, and for people who do have Pl
 | A room at a link, your browser sends | A browser | Presses the link | Made anew by your browser, about 5 Mbps; a live picture, yours to pause | No | Nothing up to about five viewers; $5 a month beyond | Small to medium (C6, C9) |
 | A room at a link, a copy fetched | A browser | Presses the link | What he made from your Plex file, up to 1080p; play and pause shared | No, with a rented server holding the copy; yes, with a port | $4 to $6 a month for the server; nothing with a port | Medium to large (C7 to C9) |
 | A room at a link, straight from Plex through him | A browser | Presses the link | Plex's own conversion as the film plays; one quality for all | Yes, while the film plays: a line outward to the rented server, or a port | Your Plex Pass; $4 to $6 a month for the server, or nothing with a port | Medium to large (C16), after C0's trial of it |
-| The cinema: a room of our own at a link | A browser, and Discord's sign-in once | Presses the link | The file's own picture where their device plays it, 4K and HDR too; else a 1080p made from it; play and pause shared | Yes, while the film plays: a line outward to the rented server, or a port | $4 to $12 a month for the server; nothing with a port | Large (C17 to C25) |
+| The cinema: a room of our own at a link | A browser, and Discord's sign-in once | Presses the link | The file's own picture where their device plays it, 4K and HDR too; else a 1080p made from it; play and pause shared | Yes, while an evening is open: one forwarded port, your choice | Nothing each month | Large (C17 to C25) |
 | The same room inside Discord | Discord, and to be named a tester | Presses his button in a voice channel | As the row above, inside Discord | As the row above | As the row above | Medium to large on top of the cinema (C10 to C15) |
 
 **What I'd do,** now that native quality is the aim. Build the usher with stage 1: it gives your friends a button from the first evening and opens nothing. Run the two trials early, C0 and C17: they cost an afternoon, open nothing, and say whether your films, your line and your friends' browsers can do it. If they can, build the cinema next (C18 to C25), and leave stage 2's built slices (C7 to C9) and the straight road (C16) unbuilt: the cinema shows a better picture than either, to a guest list that is checked. C6's evening by hand is still worth having once, for nothing: it shows whether your friends take to a film at a link in a browser. If C17 says no, stage 2 stands as written. The room inside Discord (stage 4) comes last, if at all, as a frame around the cinema's page.
@@ -539,7 +541,7 @@ A room at somebody else's site can't know who your friends are. A guest list at 
 - **To build:** medium to large, in three slices. All of it is ordinary work: reading Plex, running a converter, sending files, one call to a site.
 - **Each month:** $4 to $6 for the server, and a name for it.
 - **Each evening:** from a minute to about an hour beforehand, most of it sending. Nothing during the film.
-- **Kept for later:** the cinema makes its 1080p and 720p the way this copy is made (C19), and the rented server is the door it would use (C21).
+- **Kept for later:** the cinema makes its 1080p and 720p the way this copy is made (C19), and the rented server is the door it could fall back on.
 
 ### Straight from Plex, with no copy
 
@@ -659,8 +661,8 @@ The discs' limits are Wikipedia's, and the services' figures Netflix's. The widt
 
 - **Each friend's line** has to carry the rung as well: about 38 Mbps of download for a 30 Mbps film. Where it can't, they get the 1080p, and nobody waits for them.
 - **Your line sends 460 Mbps,** by your word on 28 December. With a quarter kept back, 368 Mbps are there for the film.
-  - *It carries everybody,* for every kind of film but one. Any door will do, a forwarded port too.
-  - *A 4K disc's own picture* is the one it doesn't carry for ten. Straight from this PC, three to seven see the original and the others the 1080p. With the rented server in front, which keeps each piece as it passes, your line sends each piece once and all ten see the original. **(nginx;** untried**)**
+  - *It carries everybody,* for every kind of film but one. The forwarded port you chose will do.
+  - *A 4K disc's own picture* is the one it doesn't carry for ten. Through the port, three to seven see the original and the others the 1080p. A rented server in front, the door you didn't take, keeps each piece as it passes, so that your line sends each piece once and all ten see the original. **(nginx;** untried**)**
   - *Sending a film ahead* to a rented server, as a thin line would have needed, isn't needed.
 - **What the figure doesn't say.** It is one measurement, most likely to a server nearby. What the laptop itself sends over the connection it will use for a film, wireless or by cable, and for two hours and not half a minute, is C17's to find.
 
@@ -683,10 +685,10 @@ The talk stays in Discord's voice channel, and the film's sound comes from the t
 
 **A program of its own.**
 
-- A package of its own in the repository, run by the same Python that runs the brain, on web packages the brain already has. Nothing new is installed for it but ffmpeg.
+- A package of its own in the repository, run by the same Python that runs the brain, on web packages the brain already has. Two programs are fetched for it, each from its makers at your click: ffmpeg, and Caddy for the door.
 - It imports nothing of the brain's, and a test says so.
 - The desk app starts it as it starts the brain: hidden, and ended when the desk lets go of it. Only while the cinema is switched on in Settings.
-- **It holds none of his keys.** Not Fritz's Discord token, not Plex's, not his memory or the Google sign-in, and no secret of Discord's. Its one key holds its own line to the rented server open and can do nothing else. Broken into, it gives up that evening's film and the list of who may watch it.
+- **It holds none of his keys.** Not Fritz's Discord token, not Plex's, not his memory or the Google sign-in, and no secret of Discord's. The certificate for its name is kept by the web server in front of it. Broken into, it gives up that evening's film and the list of who may watch it.
 - A film keeps playing while the brain is restarted or his model stalls.
 
 **Its talk with Fritz.**
@@ -713,17 +715,26 @@ The talk stays in Discord's voice channel, and the film's sound comes from the t
 - **A pass for the evening,** bound to that room, in a cookie the page's own scripts can't read.
 - **Every request for a piece is checked** against that pass.
 
-**The door.** One of two.
+**The door.** A forwarded port, by your choice on 28 December.
 
-- **The rented server in front.** A web server there holds the name and the certificate, asks the cinema about each request, and keeps the pieces it has passed on. It reaches the cinema through a line this PC opens outward, with a key that can do one thing: listen on one port there. **(Caddy; nginx; OpenBSD's manual)** Your home address is shown to nobody, and nothing of Fritz's runs there.
-  - Because everybody is in step, it needs to keep only the last minutes of the film, so a small disk does.
-  - Its traffic is the film's size for each viewer: ten watching a 30 GB film is 300 GB in an evening. DigitalOcean's $6 server allows 1,000 GB a month and its $12 one 2,000 GB. Hetzner includes far more. **(their pages)**
-  - The line is opened when a room is made, and closed when the evening ends.
-  - Whether a small rented server sends 300 Mbps and more for two hours, as ten at a Blu-ray's width would ask of it: **(untried)**
-- **A forwarded port,** with a name and a certificate on this PC. Free, with no allowance to mind. It shows your home address to your friends, as a share in Plex would, and your line carries every viewer, which at 460 Mbps it can for all but a 4K disc's own picture. It needs your provider to give your home an address the internet can reach, which not every provider does: C17 looks.
-- **Which of the two, now that your line carries ten.** The line no longer decides it. The port costs nothing and puts nothing between your friends and the film. The rented server costs $4 to $12 a month and buys three things: your home address is shown to nobody, no port is opened on your router, and all ten see a 4K disc's own picture. I'd still take the rented server, for the first two. It is a real choice now, and yours.
-- **What answers the internet,** by either door: the page, the sign-in, the clock and the pieces of that evening's film. No folder, no other film, and no part of Fritz.
+- **One port on your router,** 443, sent on to this PC. The forwarding is yours to do, once, and he shows the steps. Windows' firewall wants one rule for it, which asks you once. **(Caddy)**
+- **A web server on this PC stands in front of the cinema:** Caddy, fetched from its makers at your click, as ffmpeg is. It holds the name, and fetches the certificate by itself through that one port. **(Caddy)** The cinema itself listens only inside this PC.
+- **Open only for an evening.** Caddy is started when a room is made and stopped when the evening ends. Between evenings the port leads to nothing.
+- **A name for your home's address.** A friend's browser wants a name with a certificate, not a bare address. It can be a name your router keeps current by itself, a free dynamic name, or a name of your own. Where your home's address changes, something has to point the name at the new one: the router where it can, else a small updater on this PC with a token that can do that and nothing else.
+- **What your friends and the world can see.** Your friends' devices learn your home's address, as with a share in Plex. The name is public once it has a certificate **(Caddy)**, so a stranger can find the door and knock while an evening is open. They get the sign-in, and nothing behind it.
+- **Your line carries every viewer,** which at 460 Mbps it can for all but a 4K disc's own picture. There, three to seven see the original and the others the 1080p.
+- **It needs your provider** to give your home an address of its own on the internet, and to let port 443 in. Not every provider does. **(untried)** C17 looks at the first, and C21's first check is the second.
+- **What answers the internet:** the page, the sign-in, the clock and the pieces of that evening's film. No folder, no other film, and no part of Fritz.
 - **Limits** on rooms, on devices for each person, on how much each may fetch, and on tries at the door.
+
+**The door not taken: a rented server in front.** Written, and not built.
+
+- A web server there holds the name and the certificate, asks the cinema about each request, and keeps the pieces it has passed on. It reaches the cinema through a line this PC opens outward, with a key that can do one thing: listen on one port there. **(Caddy; nginx; OpenBSD's manual)** Nothing of Fritz's runs there.
+- **What it would buy,** for $4 to $12 a month: your home address is shown to nobody, no port is opened on your router, and all ten see a 4K disc's own picture, because your line then sends each piece once. **(nginx;** untried**)**
+- Because everybody is in step, it needs to keep only the last minutes of the film, so a small disk does.
+- Its traffic is the film's size for each viewer: ten watching a 30 GB film is 300 GB in an evening. DigitalOcean's $6 server allows 1,000 GB a month and its $12 one 2,000 GB. Hetzner includes far more. **(their pages)**
+- Whether a small rented server sends 300 Mbps and more for two hours, as ten at a Blu-ray's width would ask of it: **(untried)**
+- It is the way on if your provider gives your home no address of its own, or if a 4K disc's own picture for all ten comes to matter. The cinema is built so that the door can be changed and nothing else.
 
 **The clock.**
 
@@ -747,7 +758,7 @@ The talk stays in Discord's voice channel, and the film's sound comes from the t
 After C0, and before any of the cinema is written.
 
 1. **What your films are made of.** From Plex, for the films you would show: picture, width, sound and subtitles. Which of them would have an original rung.
-2. **Your line.** It sends 460 Mbps by your word. What the laptop sends over the connection it will use for a film, for ten minutes, to somewhere far off. And whether your provider gives your home an address the internet can reach, which a forwarded port needs.
+2. **Your line.** It sends 460 Mbps by your word. What the laptop sends over the connection it will use for a film, for ten minutes, to somewhere far off. And whether your home has an address of its own on the internet, which the door you chose needs: the router's own address beside the one the internet sees.
 3. **One film cut three ways,** by hand: the original repackaged, 1080p and 720p. How long each took, the disk used, and how his model answered meanwhile.
 4. **Played from this PC to your own devices at home,** in Chrome, Edge and Firefox and on a phone. Does the untouched picture play, and in HDR where the screen has it? Is 5.1 heard? Does it play while it is still being cut? Does a change of rung keep the place?
 5. **Discord's sign-in from a page of ours,** on a computer and from inside Discord on a phone. Does it come back with who you are, with no secret?
@@ -770,13 +781,14 @@ The package, its two listeners, rooms held in memory, the word shared through th
 
 Discord's sign-in, the list, the pass, and the check on every piece. Tried in tests with a forged code, a borrowed pass, a pass from another room, a guest taken off the list in the middle of a film, and an evening that has ended.
 
-### C21. The door (M, with your say: renting a server, or forwarding a port)
+### C21. The door (M, with your say: Caddy is downloaded, and a port is forwarded on your router)
 
-- By your word: the rented server in front, or the port.
-- The text to paste at the host, the outward line and its key, and the check in Settings that the door answers what it should and nothing else.
-- Which web server stands in front: Caddy fetches its own certificate, and nginx keeps pieces. **(Caddy; nginx)**
-- Nothing is sent ahead: your line doesn't need it.
-- Tried for real with a test clip: fetched from a phone on mobile data by somebody on the list, refused to somebody who isn't, and gone afterwards.
+- **The steps, shown in Settings:** port 443 on your router to this PC, and the rule for Windows' firewall. The forwarding is yours to do.
+- **Caddy,** fetched at your click, started when a room is made and stopped when the evening ends. The cinema writes its settings: one name, one place to pass requests on to, and nothing else.
+- **The name,** and what keeps it pointing at your home.
+- **The check in Settings,** made from outside, by your phone on mobile data: with an evening open the door answers the sign-in page and nothing else, and with none open it answers nothing at all.
+- Tried for real with a test clip: fetched from a phone on mobile data by somebody on the list, refused to somebody who isn't, and the port dead afterwards.
+- The rented server in front isn't built.
 
 ### C22. The clock (M)
 
@@ -801,14 +813,14 @@ The page as described, built ahead of time into files the cinema serves. Tried i
 ### What would stop the cinema
 
 - C17 shows that browsers like your friends' don't play the untouched picture, or that the laptop sends far less than your line's 460 Mbps. The made 1080p is then all they would see, and stage 2 gives that for less work.
-- Neither a rented server nor a forwarded port is wanted.
+- Your provider gives your home no address of its own on the internet, and a rented server in front isn't wanted.
 - Discord's sign-in doesn't work from inside Discord on a phone, and opening the link in the phone's own browser is too much to ask.
 - Film nights turn out to be rare, and the shared screen does.
 
 ### What the cinema comes to
 
 - **To build:** large. Nine slices, two of them large: the rungs and the page.
-- **Each month:** $4 to $12 for the rented server, by how wide your films are and how often you show them, or nothing with a port. A name for it.
+- **Each month:** nothing, with the forwarded port. A name for your home's address, which can be a free one.
 - **Each evening:** a minute or two before the original plays. Ten minutes or more for each made rung, beforehand or during the first minutes.
 - **What it takes the place of:** stage 2's built slices (C7 to C9) and the straight road (C16). It is also most of what stage 4 would need.
 - **Plex's terms.** The cinema reads names and file paths from Plex and plays the files itself, as any player of your own files could. I read that as clear of the terms' line on doing what a Plex Pass sells. My reading, not a lawyer's. The cinema needs no pass. A pass is still what lets a friend watch in Plex's own apps from outside your home, for a disc's own sound.
@@ -970,7 +982,7 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 | C18 | The cinema's program and its talk with Fritz | M | C17 saying yes |
 | C19 | The film's rungs | L | C1; C18 |
 | C20 | Who is at the door | M | C2; C18; one address added to his application, by you |
-| C21 | The door | M | C20; your say (renting a server, or forwarding a port) |
+| C21 | The door: a forwarded port | M | C20; your say (Caddy is downloaded; the port is yours to forward) |
 | C22 | The clock | M | C18 |
 | C23 | The cinema's page | L | C19, C20, C22 |
 | C24 | Fritz's side of the cinema, and Settings | M | C2; C21; C23 |
@@ -1014,7 +1026,7 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 
 ## Risks, ranked
 
-1. **Something of ours on the internet (C8, C16, the cinema).** It is the one part where a mistake costs more than a broken feature. An address that lives one evening and serves one film bounds it. It is never the brain's own port, and with the rented server nothing reaches into this PC at all. The straight road (C16) is the same risk with this PC serving: only a film's pieces pass, under an address that dies with the evening, and Plex's key never leaves this PC. The cinema is the largest of these: a program of ours that answers the internet for an evening. What bounds it: it holds none of his keys, it hands one film's pieces to people Discord vouched for, its line is open only while an evening is, and somebody who didn't write it reads it before any friend is let in (C25).
+1. **Something of ours on the internet (C8, C16, the cinema).** It is the one part where a mistake costs more than a broken feature. An address that lives one evening and serves one film bounds it. It is never the brain's own port, and with the rented server nothing reaches into this PC at all. The straight road (C16) is the same risk with this PC serving: only a film's pieces pass, under an address that dies with the evening, and Plex's key never leaves this PC. The cinema is the largest of these: a program of ours that answers the internet for an evening. What bounds it: it holds none of his keys, it hands one film's pieces to people Discord vouched for, its door is open only while an evening is, and somebody who didn't write it reads it before any friend is let in (C25). With the forwarded port you chose, this PC itself answers the internet on those evenings, and your friends' devices learn your home's address. A well-kept web server stands between the internet and the cinema, and between evenings the port leads to nothing.
 2. **The rules.** A film's own licence, whatever the tool. Yours to decide, before C6's evening.
 3. **The untouched picture doesn't play for some friends.** Browsers and devices differ, above all with HEVC and HDR. C17 finds out on your own devices, each film's card says what it will offer, and the made 1080p is there for the rest. Nobody is left out, but not everybody gets the original.
 4. **Your line.** At 460 Mbps it carries ten at the original for all but a 4K disc's own picture. That figure is one measurement: C17 checks what the laptop itself sends, and each friend's own line has to take the film as well.
@@ -1043,9 +1055,10 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 11. **A copy first, or straight from Plex (C16)?** Default: neither, while the cinema is on the road. Should it fall through: the copy first. C0 tries the straight road, and it is built after C9 only if that trial passes and you want it. It wants your Plex Pass.
 12. **What the laptop itself sends.** Your line sends 460 Mbps, by your word on 28 December. Default: C17 checks it from the laptop, over the connection it will use for a film.
 13. **C17 fetches ffmpeg,** as C7 would have. No default: it waits for your word.
-14. **The cinema's door (C21).** Your line no longer forces one: a forwarded port carries ten for all but a 4K disc's own picture, for nothing, and shows your home address to your friends. Default: still a small rented server in front, with a name of its own, for the hidden address and the shut router. Renting it is yours, so it waits for your word.
+14. **The name for your home's address (C21).** The door itself is settled: a forwarded port, your choice on 28 December. Default for the name: one your router keeps current by itself if it can, else a free dynamic name.
 15. **Whose name the sign-in shows.** Default: Fritz's own application, with one address added to it in the Developer Portal, which is yours to do.
 16. **Who holds play and pause at the cinema.** Default: you, and whoever you name host for the evening.
+17. **C21 fetches Caddy,** and has you forward port 443 on your router. No default: it waits for your word.
 
 ## Decisions to record (proposed for `DECISIONS.md`, after plan 28's 79 to 86)
 
@@ -1061,11 +1074,12 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 - **96.** A copy is made from the owner's own file, which Plex names. Plex's own address and its key are never handed to a room, a site or a person. Where Plex's stream serves a room, it passes through him.
 - **97.** Nothing of Fritz's runs on a rented server. His keys there do two things and nothing else: put files into one folder and take them out, and hold a line open from this PC.
 - **98.** The straight road is built only with the owner's Plex Pass in place. It passes on nothing of Plex's but a film's pieces.
-- **99.** The cinema is a program of its own. It imports nothing of the brain's, and holds none of his keys, none of Plex's and no secret of Discord's. Its one key holds its own line open and does nothing else.
+- **99.** The cinema is a program of its own. It imports nothing of the brain's, and holds none of his keys, none of Plex's and no secret of Discord's. With a rented server in front, its one key would hold its own line open and do nothing else.
 - **100.** Where a guest's device can play the picture in the owner's file, the cinema sends that picture untouched. A picture is made anew only for a device or a line that can't take it.
 - **101.** The cinema hands a piece of film only to a person the owner named for that evening, whom Discord's sign-in vouched for. It asks Discord who they are and nothing more, and keeps nothing of Discord's.
 - **102.** The cinema answers the internet only while an evening is open, and only with its page, the sign-in, the clock and that evening's film.
 - **103.** The cinema plays only a file that Fritz named from inside one of Plex's library folders. A guest can name no file.
+- **104.** The cinema's door is one forwarded port, by the owner's choice on 28 December 2026. It leads to a web server on this PC that is fetched from its makers, never carried, and that runs only while an evening is open. A rented server in front stays written as the other door.
 
 ## Sources (read 27 and 28 December 2026)
 
@@ -1105,7 +1119,7 @@ The copy and its door:
 - Tailscale Funnel: <https://tailscale.com/kb/1223/funnel>
 - ffmpeg's builds for Windows: <https://ffmpeg.org/download.html>
 - What the player of a film in pieces asks of the server: <https://github.com/video-dev/hls.js>
-- Caddy's certificates, and its asking another server about a request: <https://caddyserver.com/docs/automatic-https>, <https://caddyserver.com/docs/caddyfile/directives/forward_auth>
+- Caddy's certificates, and its asking another server about a request: <https://caddyserver.com/docs/automatic-https>, <https://caddyserver.com/docs/caddyfile/directives/forward_auth>; installing it: <https://caddyserver.com/docs/install>
 - Jellyfin's streams and conversions: <https://github.com/jellyfin/jellyfin>
 
 The cinema:
