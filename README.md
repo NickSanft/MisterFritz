@@ -73,6 +73,7 @@ This repository holds both sides of him: the brain, in Python with LangChain and
 | `/oracle` | His 22 old cards, each drawn for him: one for your day, the same until midnight; three, or five laid as a table with a covered dish, once you have asked them something in a form. What each means is written there. *Read them for me* has him say what he makes of them, aloud too if you sit in a voice channel. Everybody sees the cards unless you say `private`. Your question he shows to nobody else, and neither it nor the cards are kept |
 | `/whoisfritz [minutes]` | A game for a server's channel, *Which of you is Fritz?*: he asks something, everybody answers in private, and his own answer is put among theirs. All are shown at once and written alike, and you press the one you take for his. For two to fourteen of you, with five minutes for each half unless you say |
 | `/initiative` | The order of turns in a fight, in one message: *Join* takes a roll or a bonus (`+3`), and *Next turn* moves on. Whoever is in it can press those. Used again, it brings the order down to the end of the channel. It is put away 12 hours after the last press |
+| `/almanac here [what]` / `stop` | (Whoever manages the server) One post he keeps in that channel, each in place of the last: [the week ahead, or tonight in Tyria](#the-almanac) |
 | `/health` | How he is, in plain words: whether his mind is there, his voice, whether he paints, and your reminders. *The figures* has the metrics, and whether he would be heard in a voice channel *(ephemeral — only you see it)* |
 | `/help` | What people ask of him, and a menu of topics with every command that is yours to use (Guild Wars 2's once you have registered a key). Press one to have it put in your message box |
 | `/about` | His version, his models, where your data is, and ArenaNet's notice |
@@ -122,6 +123,16 @@ Some answers are cards of his: `/gw2 vault`, `today`, `wallet` and `legendary`, 
 His profile there can have a banner too: him, holding up the moon as it is that night. It goes up only when you say so, in the desktop app's Settings › Discord, where *See it* shows it first; the desk has to be [linked to you](#desktop-companion) if you run his brain yourself. From then on he puts up another whenever the moon has moved on an eighth of its way, about every four days. The banner he had before is kept in `fritz.db` and goes back up when you take his down. If you put one up yourself meanwhile, in Discord's developer portal, he leaves yours be and stops.
 
 A relayed DM also carries **Apps → Block this sender** and `[Reply]` / `[Not now]` / `[Block sender]` buttons, so a recipient never has to learn a command to answer it or to stop it.
+
+### The almanac
+
+He says nothing in a server that nobody asked for, but for one post, where somebody who manages the server has asked for it with `/almanac here`. There is one in a server, in the channel it was asked for in. Each takes the last one's place and rings nowhere. In it is one of these:
+
+- **The week ahead**, on Mondays: tonight's moon and when the next is full, a solstice or an equinox if there is one, and what is on the server's own calendar for seven days. An event in a voice channel that not everybody there may see is left out.
+- **Tonight in Tyria**, every day: Guild Wars 2's fractals, raid bounties and dailies, as ArenaNet lists them for all to read, when each world boss comes, and *Count me in*, for who will be there. Nobody needs a key for it.
+- **Both**, every day.
+
+It comes at 00:12 UTC, some minutes after the game's own day begins, which in America is the evening before: so Monday's comes on Sunday evening there. If he was off at the time, it comes once he is back, and only the one. If he may not write there that evening, he tries again when the next is due, for four weeks. Each has *Stop* beneath it, for those who manage the server and whoever asked for it, and `/almanac stop` does the same. After eight weeks he asks whether it is to go on, and anybody there may say so; if nobody does, it ends a week later. No model writes any of it.
 
 ---
 
@@ -553,7 +564,7 @@ What the brain feeds a desktop app that asks for widgets (plan 14, PR 14): the c
 | `CHROMA_DB_PATH` | `./chroma_store` | ChromaDB persistence path. Treat it as code rather than data: Chroma builds an embedding function named in a collection's own schema and calls it on every write, so a store from somewhere else can decide where your text is sent. Fritz refuses one that names an embedder. |
 | `CHROMA_COLLECTION_NAME` | `word_docs_rag` | Collection holding the document index. |
 | `ANONYMIZED_TELEMETRY` | `FALSE` (set in `.env.example`) | Chroma's own product telemetry, read by Chroma directly. The pinned chromadb cannot send anything — its telemetry client is a no-op and the `posthog` dependency is gone — so this matters only if you pin an older one yourself. |
-| `DB_NAME` | `fritz.db` | The unified database: conversation checkpoints, schedules, relay rows and blocks, identity aliases, workspaces, polls, the banner his own took the place of on Discord, decks of cards, the day's lock, games that are still on, and Guild Wars 2 keys, sealed. |
+| `DB_NAME` | `fritz.db` | The unified database: conversation checkpoints, schedules, relay rows and blocks, identity aliases, workspaces, polls, the banner his own took the place of on Discord, decks of cards, the day's lock, games that are still on and the almanac's post, and Guild Wars 2 keys, sealed. |
 | `CHAT_DB_NAME` | `DB_NAME` | Override to split conversation history into its own file. |
 | `SCHEDULE_DB` | `DB_NAME` | Override to split off all of that but the conversations: the schedules, and with them the relay and its blocks, the aliases, the workspaces, the polls, the banner that was there before his, the decks, the day's lock, the games and the Guild Wars 2 keys. |
 | `WORKSPACES_ROOT` | `./workspaces` | Parent directory for per-user sandboxed workspaces created via `/workspace enable`. |

@@ -43,6 +43,7 @@ CORE = [
     "companion_bind",
     "companion_protocol",
     "companion_tts",
+    "discord_almanac",
     "discord_events",
     "discord_here",
     "discord_parlour",

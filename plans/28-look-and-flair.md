@@ -841,6 +841,21 @@ nobody answers. Every post has *Stop*. What it can hold:
 *Touches:* plan 15 keeps Guild Wars 2 away from people without a key. You
 allowed this one exception.
 
+> **Built 2026-12-28** (`discord_almanac.py`, `tyria_board.py`), as planned.
+> What the plan left open:
+>
+> - The week comes on Mondays, the board daily, both daily, at 00:12 UTC:
+>   ArenaNet's list lags its day by some minutes. If it isn't to be had then, he
+>   looks again until 00:27 and goes without.
+> - One in a server, wherever it is; asked for elsewhere, it moves.
+> - The bosses' times are the wiki's, written into the code: the game's API has
+>   none. The three that need many hands have all their times, the ten others
+>   their first and how often they come.
+> - It is a table of F36's, whose time is up when the next is due. So it survives
+>   a restart, and comes once, however long he was away.
+> - *Go on* is for anybody there, *Stop* for those who manage the server and
+>   whoever asked for it.
+
 **F35 ◐ `/oracle`: the 22 old cards in his own hand** (L with its art). You
 chose the traditional 22, from The Fool to The World, which people already know
 how to read. A card a day, the same all day; three for a question; or five laid

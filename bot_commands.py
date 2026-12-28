@@ -24,6 +24,7 @@ import cards
 import daily_lock
 import dice
 import document_engine
+import discord_almanac
 import discord_answers
 import discord_cards
 import discord_games
@@ -1729,6 +1730,23 @@ class FritzCommands(commands.Cog):
     async def initiative_slash(self, interaction: discord.Interaction):
         METRICS.increment("discord_commands.initiative")
         await discord_parlour.TURNS.begin(interaction)
+
+    almanac = app_commands.Group(
+        name="almanac", description="For who manages a server: one post I keep there, the week ahead or tonight in Tyria", guild_only=True,
+        allowed_contexts=app_commands.AppCommandContext(guild=True, dm_channel=False),
+        default_permissions=discord.Permissions(manage_guild=True))
+
+    @almanac.command(name="here", description="Keep it in this channel, each in place of the last; for who manages the server")
+    @app_commands.describe(what="What is in it. The week ahead, if you leave it out")
+    @app_commands.choices(what=[app_commands.Choice(name=name, value=value) for name, value in discord_almanac.offered()])
+    async def almanac_here(self, interaction: discord.Interaction, what: str = discord_almanac.WEEK):
+        METRICS.increment("discord_commands.almanac.here")
+        await discord_almanac.ALMANAC.here(interaction, what)
+
+    @almanac.command(name="stop", description="No more of it; for who manages the server")
+    async def almanac_stop(self, interaction: discord.Interaction):
+        METRICS.increment("discord_commands.almanac.stop")
+        await discord_almanac.ALMANAC.stop(interaction)
 
     async def _ask_apart(self, alone: bool, interaction: discord.Interaction, asked: str,
                          cancel_event: threading.Event | None = None, *, called: str = "oracle") -> str:

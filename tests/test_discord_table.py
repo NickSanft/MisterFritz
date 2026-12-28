@@ -364,7 +364,7 @@ class TestATable(WhoCase):
 
     def test_he_listens_to_them_from_the_start(self):
         self.assertIn(discord_table.Press, main_discord.client._connection._view_store._dynamic_items.values())
-        self.assertEqual(sorted(discord_table.GAMES), ["turns", "where", "who"])
+        self.assertEqual(sorted(discord_table.GAMES), ["almanac", "turns", "where", "who"])
 
     async def test_every_button_fits_in_what_discord_takes(self):
         most = discord_table.Press("almanac", 10 ** 18 - 1, "another", "w" * 24)

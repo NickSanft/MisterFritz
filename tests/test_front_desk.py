@@ -101,7 +101,7 @@ class TestHelp(CardCase):
             return [line for says in topics.values() for line in says.split("\n") if "(not in a private message)" in line]
         with patch.object(fritz_utils, "RELAY_ENABLED", True):
             self.assertEqual({re.search("/([a-z]+)", line)[1] for line in marked(await self.help(dm=True))},
-                             {"tell", "join", "leave", "whoisfritz", "whereintyria", "initiative"})
+                             {"tell", "join", "leave", "whoisfritz", "whereintyria", "initiative", "almanac"})
             self.assertEqual(marked(await self.help()), [])
 
     async def test_pictures_only_where_he_makes_them(self):

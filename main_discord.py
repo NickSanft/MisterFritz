@@ -27,6 +27,7 @@ from bot_adapters import fritz_error, run_blocking, split_into_chunks, why_not  
 import bot_commands
 from bot_commands import FritzCommands, GW2Commands, handle_tree_error
 import brain_lock
+import discord_almanac
 import discord_answers
 import discord_banner
 import discord_events
@@ -514,8 +515,8 @@ relay_router.install(client)
 bot_commands.install(client)
 discord_turns.install(client)
 discord_events.install(client)
-# Those at a table.
-discord_table.install(client, discord_parlour.WHO, discord_parlour.WHERE, discord_parlour.TURNS)
+# Those at a table: his games, and the post he keeps in a server.
+discord_table.install(client, discord_parlour.WHO, discord_parlour.WHERE, discord_parlour.TURNS, discord_almanac.ALMANAC)
 # And those beneath a reminder.
 discord_reminders.install(client, lambda: schedule_manager)
 

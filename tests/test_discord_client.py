@@ -251,7 +251,7 @@ class TestWhereHisCommandsAre(unittest.IsolatedAsyncioTestCase):
         """What a command says of its own is laid over the bot's, so one that
         only said where it is would be in the other as well."""
         only = {"tell": [0], "join": [0], "leave": [0], "Block this sender": [1], "Tell through Fritz": [0],
-                "whoisfritz": [0], "whereintyria": [0], "initiative": [0]}
+                "whoisfritz": [0], "whereintyria": [0], "initiative": [0], "almanac": [0]}
         for name, command in self.sent.items():
             with self.subTest(name):
                 self.assertEqual(command["contexts"], only.get(name, [0, 1]))

@@ -1145,10 +1145,10 @@ class TestGuildWars2Knobs(unittest.TestCase):
         none; the store, /gw2's commands, the desk's form (companion_api),
         the cog's boot, the executor's tool helper, the item and
         achievement indexes' jobs, and what a Discord server may have of the
-        game without a key (discord_parlour) read GW2_ENABLED; only the gate
+        game without a key (discord_almanac, discord_parlour) read GW2_ENABLED; only the gate
         reads the other two; only the store calls secret_box, and nothing
         outside it calls save(): registration is register()."""
-        allowed = {"GW2_ENABLED": ("bot_commands.py:", "companion_api.py:", "discord_parlour.py:", "gw2_achievements.py:",
+        allowed = {"GW2_ENABLED": ("bot_commands.py:", "companion_api.py:", "discord_almanac.py:", "discord_parlour.py:", "gw2_achievements.py:",
                                    "gw2_items.py:", "gw2_store.py:", "main_discord.py:", "mister_fritz.py:"),
                    "GW2_KEY_SECRET": ("secret_box.py:", "gw2_store.py:"),
                    "GW2_IN_PUBLIC": ("gw2_tools.py:",), "GW2_WEB_ENABLED": ("gw2_tools.py:",)}
@@ -1158,7 +1158,7 @@ class TestGuildWars2Knobs(unittest.TestCase):
                 self.assertTrue(readers)
                 self.assertEqual([r for r in readers if not r.startswith(allowed[knob])], [])
         self.assertEqual(sorted({r.split(":")[0] for r in TestDesktopCompanionKnobs._readers("GW2_ENABLED")}),
-                         ["bot_commands.py", "companion_api.py", "discord_parlour.py", "gw2_achievements.py", "gw2_items.py",
+                         ["bot_commands.py", "companion_api.py", "discord_almanac.py", "discord_parlour.py", "gw2_achievements.py", "gw2_items.py",
                           "gw2_store.py", "main_discord.py", "mister_fritz.py"])
         callers = [r for r in TestDesktopCompanionKnobs._readers("secret_box")
                    if not r.startswith(("secret_box.py:", "gw2_store.py:"))]
