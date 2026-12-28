@@ -4,9 +4,9 @@
 
 _Written 27 December 2026, from the tree at `e53cfe2`. The owner asked for research into something that installs a Plex server and Plex's Watch Together and ties both to Fritz, so that he can look for a video on the server and share a link that everyone can watch together. Two readers went through Plex's and Discord's documentation, forums and source: one for the server's install, sign-in and API, one for Watch Together and every other way to watch in step. I read the findings that decide the design again on Plex's and Discord's own pages. The owner answered seven questions that day, and added two points of their own ([Your answers](#your-answers))._
 
-_A second round the same evening, by three more readers (the tree by then at `6ac49b5`), went into what the owner asked next: how best to share a Watch Together link in Discord, and then any other way of watching in step from a link. It changed the second half of this plan: a room at a link now comes before a room of our own inside Discord. Nothing here is built, and nothing was installed or downloaded to write it. The slices are C0 to C15 (C for cinema). Plan 14's build conventions hold: tests in scratch, one commit at a time, the owner's review before each push._
+_A second round the same evening, by three more readers (the tree by then at `6ac49b5`), went into what the owner asked next: how best to share a Watch Together link in Discord, and then any other way of watching in step from a link. It changed the second half of this plan: a room at a link now comes before a room of our own inside Discord. Nothing here is built, and nothing was installed or downloaded to write it. The slices are C0 to C16 (C for cinema). Plan 14's build conventions hold: tests in scratch, one commit at a time, the owner's review before each push._
 
-_The last stage was written out on 28 December 2026, at the owner's asking, from Discord's developer pages. The room where a copy is fetched was written out the same day, with the film coming from the Plex server, from Plex's API description and the room site's source._
+_The last stage was written out on 28 December 2026, at the owner's asking, from Discord's developer pages. The room where a copy is fetched was written out the same day, with the film coming from the Plex server, from Plex's API description and the room site's source. The owner then asked whether a room could play straight from the Plex server, with no copy. It can, through him: [Straight from Plex, with no copy](#straight-from-plex-with-no-copy). That adds one slice, C16, which is built only if a trial passes._
 
 ---
 
@@ -17,7 +17,7 @@ _The last stage was written out on 28 December 2026, at the owner's asking, from
 - **A link that everybody can press does exist, outside Plex.** Watch-party sites make a room at a plain address: no account, nothing to install, play in step. A program can make such a room and post its link.
 - **So the plan has three stages.**
   - **Stage 1 (C0 to C5): Plex, with Fritz as finder and usher.** His setup installs Plex Media Server on this PC, signs it in and makes its library. Asked for a film in a server, he posts a card with a button that opens it in Plex. For friends elsewhere, from the first day: you share your screen in a voice channel, and he posts a button that takes people there the moment you start. Nothing on this PC is opened to the internet.
-  - **Stage 2 (C6 to C9): a room at a link.** He makes a room at a watch-party site and posts its link to the people you named. Either your browser sends the film, which opens nothing on this PC, or each friend's browser fetches a copy he made beforehand, which is sharper. He makes that copy from the file your Plex server names. The door I'd take for it is a small rented server that holds it for the evening, so that this PC serves nothing. A trial by hand (C6) picks.
+  - **Stage 2 (C6 to C9): a room at a link.** He makes a room at a watch-party site and posts its link to the people you named. Either your browser sends the film, which opens nothing on this PC, or each friend's browser fetches a copy he made beforehand, which is sharper. He makes that copy from the file your Plex server names. The door I'd take for it is a small rented server that holds it for the evening, so that this PC serves nothing. A trial by hand (C6) picks. A third source is kept in reserve (C16): the room plays Plex's own stream through him as the film runs, with no copy and no wait, while this PC serves for the evening. It wants your Plex Pass, and C0 tries it first.
   - **Stage 3 (C10 to C15): a room of our own inside Discord.** A button under his card opens the film over the voice channel, for the people you named and nobody else. Only if that is still wanted after stage 2. It is about as much work as the rest of the plan together, and it begins with a trial that can end it.
 - **Access is by name, in each server.** You switch Plex on for a server and name who may ask there, about ten people in the larger one. A room's link goes into a private thread with those people.
 - **Money.** Stage 1 costs nothing. Stage 2 costs between nothing and about $6 a month. A Plex Pass ($6.99 a month, $69.99 a year) buys watching from outside the home in Plex's apps for everybody you share with, and the graphics card's help in converting video. A lifetime pass has cost $749.99 since July 2026.
@@ -176,7 +176,7 @@ Only the sharper kind of room, and a room of our own, need this.
 
 - **Plex names the file.** For each title its API gives the versions, each version's files with their path on the server's disk, and each file's picture, sound tracks and subtitles. It hands a file over on request, and text subtitles in another format. **(Plex)**
 - **What every browser plays:** H.264 picture at 8 bits with stereo AAC sound, cut into pieces (HLS). HEVC, 10-bit picture, AC-3 and DTS sound and MKV files don't play everywhere. Text subtitles go along as a file of their own. Subtitles that are pictures have to be drawn into the film. **(reported**, from the browser makers' tables**)**
-- **One conversion serves everybody.** Converted once, all viewers fetch the same pieces, so ten cost what one does. A media server converts once for each viewer: Jellyfin by design, and Plex's description doesn't say. **(Jellyfin's source; Plex)**
+- **One conversion serves everybody.** Converted once, all viewers fetch the same pieces, so ten cost what one does. A media server converts once for each viewer: Jellyfin by design. Plex's description doesn't say, and one project shares a single Plex conversion among a whole room. **(Jellyfin's source; Plex; Playdarr's source)**
 - **ffmpeg does the converting.** Builds for Windows are linked from ffmpeg.org (gyan.dev's, under the GPL; winget `Gyan.FFmpeg`). Like Plex's installer it would be fetched at setup and never carried. **(ffmpeg.org;** the reading on carrying is mine**)**
 - **What it costs this laptop:** its card is reported to convert 1080p many times faster than it plays, so a two-hour film takes about ten minutes for each quality. Done before the evening, nothing runs beside his model during the film. Memory beside his model: **(untried)**.
 - **Size:** two qualities, 1080p at 5 Mbps and 720p at 2.5, come to about 7 GB for two hours.
@@ -189,6 +189,22 @@ Only the sharper kind of room, and a room of our own, need this.
   - **Tailscale Funnel:** free, a steady name, no guard, and a speed limit it doesn't state; one user reports about 1 Mbps. **(its own; reported)**
   - **ngrok:** 1 GB a month free, with a warning page in front. Paid, an evening comes to about $12 to $15. **(its own)**
 - **Discord's proxy,** which a room of our own would pass through: no limit on size or speed for video is written, and no report was found either way. **(Discord; not found)**
+
+### The stream Plex itself makes
+
+What a room would be handed if no copy were made. Read on 28 December 2026.
+
+- **Plex's API starts its converter for any player.** One documented call starts a conversion and answers with the film as a list of pieces, the form the room sites take. Its settings name the size, the bit rate, where in the film to begin, and what to do with subtitles, drawing them into the picture included. **(Plex)**
+- **A key can ride in the address.** Everything a request to the server must carry, its token too, may be sent as part of the address. **(Plex)** python-plexapi builds such an address, and its documentation says outside players such as VLC can use it. **(python-plexapi)**
+- **The only temporary key is a whole one.** Plex's API makes a token that lasts up to 48 hours and reaches whatever the asker's own token reaches. Its only scope is `all`. **(Plex)** Made from yours, it opens every library and the server's settings.
+- **The server's secure address names where it stands.** Each server gets a name under `plex.direct` that begins with the IP address it is reached at. **(Filippo Valsorda, 2015)**
+- **The server answers pages of other sites.** In 2020 it told browsers by default that any site may ask it. **(Tenable)** Today: **(untried)**.
+- **A conversion has to be kept alive.** Plex's description says a player must report where it is, at every change and about every ten seconds otherwise. **(Plex)** Playdarr reports to Plex every three seconds for as long as a room plays, and notes that Jellyfin and Emby don't need it. **(its source)**
+- **One conversion can serve a room.** Playdarr starts Plex's converter once for a room and hands the same list to everybody who comes after. Asking Plex again would start the conversion over and throw the others out, its source says. A jump in the film starts it afresh from the new place. It asks for 1080p at up to 8 Mbps, one quality for all. It takes Plex's key out of the lists it passes on, and passes on nothing but a film's pieces. **(its source)** Plex's own description says nothing about sharing a conversion.
+- **Another does without Plex's converter.** Movie Night takes the file from Plex and cuts its own pieces with ffmpeg, once for all viewers and by design never once for each. **(its own)** That is this plan's copy, made as the film plays.
+- **Without a Plex Pass,** Plex's converter works on the processor alone. The graphics card's help is a pass function. **(Plex)**
+- **Ending a conversion.** The call these projects use to stop one isn't in Plex's published list. The published one ends a playback session. **(Plex)**
+- **Which sound track.** The call that starts a conversion takes no sound track. Plex has a call that marks a title's chosen track for the account that asks. **(Plex)** Whether the converter follows that mark for a player of ours: **(untried)**.
 
 ### Discord's side
 
@@ -222,7 +238,7 @@ Only the sharper kind of room, and a room of our own, need this.
   - Others may use your Plex as "Authorized Users", which the terms define as immediate family. Plex's help pages say family and close personal friends.
 - **Discord:** nothing forbids showing video, by a shared screen or an Activity. Its copyright page forbids giving "unauthorized access to copyrighted material, including through live-streams".
 - **Watch-party sites and hosts:** each forbids infringing material, and each host wants you to hold the rights to what you upload.
-- **My reading, not a lawyer's.** Stage 1 is what Plex built its API for. In stage 2 Plex is only the catalogue: he reads from it which file a title is, and the copy is made from your file by ffmpeg, not by Plex's converter. That keeps clear of the lines on Plex Pass functions. Whether showing a given film to friends is allowed is a matter of that film's licence, whatever the tool: a shared screen, a room at a link and a room of our own stand the same there. That call is yours.
+- **My reading, not a lawyer's.** Stage 1 is what Plex built its API for. In stage 2 Plex is only the catalogue: he reads from it which file a title is, and the copy is made from your file by ffmpeg, not by Plex's converter. That keeps clear of the lines on Plex Pass functions. The straight road (C16) is another matter. There Plex's converter serves people who have no Plex account, and a go-between on this PC looks to Plex like a player at home, though Plex charges for watching from outside it. I would build that road only with your Plex Pass in place. Whether showing a given film to friends is allowed is a matter of that film's licence, whatever the tool: a shared screen, a room at a link and a room of our own stand the same there. That call is yours.
 
 ## The ways, side by side
 
@@ -234,9 +250,10 @@ For ten friends who have Discord and nothing else, and for people who do have Pl
 | You share your screen, he ushers | Discord | Presses his button, then *Watch stream* | 720p at 30 frames; more with Nitro or boosts; your subtitles | No | Nothing; Nitro $9.99 a month for more | Small (C5) |
 | A room at a link, your browser sends | A browser | Presses the link | Made anew by your browser, about 5 Mbps; a live picture, yours to pause | No | Nothing up to about five viewers; $5 a month beyond | Small to medium (C6, C9) |
 | A room at a link, a copy fetched | A browser | Presses the link | What he made from your Plex file, up to 1080p; play and pause shared | No, with a rented server holding the copy; yes, with a port | $4 to $6 a month for the server; nothing with a port | Medium to large (C7 to C9) |
+| A room at a link, straight from Plex through him | A browser | Presses the link | Plex's own conversion as the film plays; one quality for all | Yes, while the film plays: a line outward to the rented server, or a port | Your Plex Pass; $4 to $6 a month for the server, or nothing with a port | Medium to large (C16), after C0's trial of it |
 | A room of our own in Discord | Discord, and to be named a tester | Presses his button in a voice channel | As the row above, inside Discord | A line outward to the rented server, or a port | $4 to $6 a month for the server | Very large (C10 to C15) |
 
-**What I'd do.** Build the usher with stage 1: it gives your friends a button from the first evening and opens nothing. Then try a room at a link by hand with a real film and two friends (C6), before any code. If the picture your browser sends is good enough, stage 2 is small and this PC stays shut. If it isn't, the copy that is fetched is the answer: made from the file Plex names, and held for the evening on a small rented server unless you would rather another door. A room of our own inside Discord adds only the frame and a stricter guest list, for several times the work.
+**What I'd do.** Build the usher with stage 1: it gives your friends a button from the first evening and opens nothing. Then try a room at a link by hand with a real film and two friends (C6), before any code. If the picture your browser sends is good enough, stage 2 is small and this PC stays shut. If it isn't, the copy that is fetched is the answer: made from the file Plex names, and held for the evening on a small rented server unless you would rather another door. A room of our own inside Discord adds only the frame and a stricter guest list, for several times the work. Playing straight from Plex with no copy can be done as well, through him. C0 tries it for nothing, and I'd keep it as a second road, for an evening decided on the spot.
 
 ## What is hard, and what isn't
 
@@ -259,6 +276,7 @@ A morning, before any code of his is written. Each answer picks a branch below.
 4. **The links.** Does the title's link open the film in a browser at home, for you and for a second account in your Plex Home? What does somebody with no access see? Do `https://watch.plex.tv/` and a film's page there open the Plex app when pressed in Discord on an iPhone and on an Android phone, and on which screen?
 5. **A session, seen from outside.** With two accounts in a Watch Together session: does the invited phone get Plex's notification, how soon does the row show, and what does the server's list of playbacks say about the two?
 6. **His servers, counted.** He says how many members each has.
+7. **Plex's own stream, for two players.** On this PC only, with nothing opened. A script of mine asks Plex for a film as a list of pieces and plays it in two players at once. Does one conversion serve both? Does it last without a player's reports, and with them? What does a jump cost? Which sound track does it take? How fast does Plex convert on the processor alone, which is all it does without a pass, and how does his model answer meanwhile? It decides whether [the straight road](#straight-from-plex-with-no-copy) is worth a slice.
 
 It leaves Plex installed and signed in on your PC, which is where stage 1 wants it anyway.
 
@@ -347,6 +365,7 @@ What it decides:
 - **Your browser's picture is good enough:** C9 with *File*. C7 and C8 aren't built. Past about five viewers it wants WatchParty Plus, $5 a month.
 - **It isn't, or shared pausing matters:** C7 and C8, then C9 with an address. The rest of this stage is that road, written out.
 - **Neither is worth it over a shared screen:** stage 2 ends here, with the usher doing the job.
+- **You would rather have no copy and no wait:** the straight road, if C0's trial of it passed. It is written out under [Straight from Plex, with no copy](#straight-from-plex-with-no-copy).
 
 ### An evening with a fetched copy
 
@@ -382,7 +401,7 @@ All of it by Plex's published API, with the token he holds from stage 1.
 - **Somebody else's server that is shared with you** isn't used. Only one you own.
 - **Which version.** A title can have several: a 4K one and a smaller one, or one you had Plex optimise. He takes the one that needs least work. Whether an optimised one shows as a version of the title: **(untried)**.
 - **Episodes** are titles like films. Several can be made ready, and a room takes a list of up to 25 in order. **(its source)**
-- **What he leaves alone: Plex's own converter.** It is made for Plex's players and converts for each viewer, and it would hand Plex's stream to people outside Plex's sharing. Plex stays the catalogue. The copy is made from your file.
+- **What the copy leaves alone: Plex's own converter.** It is made for Plex's players, and it works as a film plays, not beforehand. Plex stays the catalogue, and the copy is made from your file. Using Plex's converter instead is [the straight road](#straight-from-plex-with-no-copy).
 
 ### How much converting a film needs
 
@@ -490,6 +509,7 @@ A room at somebody else's site can't know who your friends are. A guest list at 
 - Most of what you would show is 4K with HDR, and the converted picture disappoints.
 - No rented server is wanted, and your line is too thin for a forwarded port.
 - The room's site refuses a program, and making each room by hand is too much bother.
+- You would rather not wait before a film: the straight road below, if its trial passes.
 
 ### What the fetched copy comes to
 
@@ -497,6 +517,74 @@ A room at somebody else's site can't know who your friends are. A guest list at 
 - **Each month:** $4 to $6 for the server, and a name for it.
 - **Each evening:** from a minute to about an hour beforehand, most of it sending. Nothing during the film.
 - **Kept for later:** the copy's pieces are what stage 3's room would play, and the rented server is the door it would use.
+
+### Straight from Plex, with no copy
+
+Written on 28 December 2026, when the owner asked whether a room could play straight from the Plex server.
+
+**It can, in three ways.** One is already stage 1, one I would refuse, and one is new here.
+
+1. **In Plex's own apps.** Everybody plays from your server itself, and Plex converts for each device as it needs. That is stage 1 with Plex's own Watch Together (C5). It asks of each friend a Plex account, your friendship and a share of the library, and of you a Plex Pass for those away from home. It is the only way in which nothing stands between a friend and Plex.
+2. **Plex's own address, pasted into the room.** By what is written it would play. **(Plex; python-plexapi)** I would not do it:
+   - The address carries a key, and the only temporary key Plex makes opens the whole server for up to 48 hours. **(Plex)** The room shows the address to everybody in it, and the room's site sees it.
+   - It names your home's address. **(Filippo Valsorda, 2015)**
+   - Each browser that opened it would ask Plex to start over. **(Playdarr's source)**
+   - Nobody would report to Plex as a player must, so Plex may end the conversion. **(Plex; untried)**
+3. **Through him.** The room is handed an address of his, and behind it he asks Plex. This is the new road, and the rest of this part is about it.
+
+**How it goes**
+
+- **The key stays here.** The room's address is his: long, random, for one evening. He asks Plex on this PC with the token he holds, and nothing he passes on carries it.
+- **One conversion for the room.** He starts Plex's converter once and hands everybody the same pieces, so ten cost what one does. **(Playdarr's source;** on this PC: **untried**, C0 tries it**)**
+- **He keeps it alive** by reporting to Plex as a player does, and ends it by Plex's published call when the evening ends. **(Plex; untried)**
+- **One quality for everybody,** chosen before play: 1080p at about 5 Mbps, or 720p at about 2.5 where a friend's line is thin. **(Playdarr's source;** whether Plex gives two from one conversion: **untried)**
+- **Sound and subtitles** are picked once for the room, as with a copy. Text subtitles go alongside as a file. Plex draws picture subtitles into the film by itself. **(Plex)** Picking a sound track may mark it as chosen in your own Plex too. **(untried)**
+- **A jump in the film** starts the conversion afresh from the new place: a few seconds' wait for everybody. **(Playdarr's source)**
+- **The room, its link, the private thread and *End the evening*** are C9's, unchanged. The card gains *Play it straight* beside *Make it ready*.
+
+**What it gives**
+
+- No copy, no wait beforehand, and no converter to fetch. Any film in the library, on the spot.
+- Nothing rests outside your home. Pieces pass through, and are gone within minutes if the rented server keeps them at all.
+- Plex does the converting, drawn-in subtitles included.
+
+**What it costs**
+
+- **This PC serves while the film plays.** The laptop stays awake, Plex converts beside his model for the whole film, and a door stands open for those hours.
+- **The door.** One of two:
+  - *The rented server in front.* Its web server takes your friends' requests and passes them to this PC through a line this PC opens outward, as stage 3 would. Your home address stays hidden. If it keeps each piece for a short while, your line sends each piece once however many watch. **(my reckoning; untried)** Nothing is left on it afterwards.
+  - *A forwarded port,* with a name and a certificate on this PC. Free. It shows your home address, your line carries every viewer at once (about 33 Mbps for ten at 720p, 67 at 1080p), and it can't work behind a provider's shared address.
+- **Your Plex Pass.** Without one Plex converts on the processor alone. **(Plex)** And Plex charges for watching from outside the home, while a go-between on this PC looks to Plex like a player at home. With your pass that charge is paid. Without it I would not build this road.
+- **It leans on how Plex's converter behaves** for a player that isn't Plex's. Part of that is written down, and the rest is learnt from other people's source.
+- **It is the furthest from how Plex means its sharing.** Its converter would serve people who have no Plex account. Plex's terms are silent on links and on bots. **(Plex's terms;** the reading is mine**)**
+
+**Beside the copy**
+
+| | A copy, fetched (C7 to C9) | Straight from Plex (C16) |
+|---|---|---|
+| Before the film | A minute to about an hour | Nothing |
+| During the film | This PC may sleep | This PC serves, awake and converting |
+| Your line | Sets the wait only | Carries the film as it plays |
+| Picture | Two qualities; each browser picks | One quality for all |
+| A jump in the film | At once | A few seconds for everybody |
+| Outside your home | A copy rests there for the evening | Nothing rests there |
+| Fetched and installed | ffmpeg | Nothing more |
+| A Plex Pass | Not needed | Needed |
+| What it leans on | Documented parts throughout | Plex's converter, for a player not its own |
+| Each month | $4 to $6, unless a port | The same, and the pass at $6.99 |
+
+**What I'd do.** Keep the copy as the first road for the ten, because an evening then hangs on nothing that can stall while people watch. Try the straight road at C0, where it costs a few minutes and opens nothing. If one conversion serves two players steadily there, build it after C9, as the road for an evening decided on the spot. A room of our own (stage 3) could take the same source, and there his server stands between already.
+
+### C16. Straight from Plex (M to L, only if C0's trial of it passes and you want it)
+
+- **The go-between,** in the brain: starting Plex's converter once for a room, passing on the list and the pieces under addresses of his own with the key taken out, reporting to Plex, and ending the conversion.
+- **Nothing but a film's pieces** passes through it: not the library, not the settings, not another title.
+- **The door,** as above, with C8's caps and counts: an address for one evening, a cap on how many devices and how much, and what was served in the audit log, with no title and nobody's address.
+- ***Play it straight* on the card,** for you alone: the quality, the sound track and the subtitles. It says first what the evening will ask of this PC and of your line.
+- **Settings › Plex** says whether this road is open: a pass, a door, and what the trial found.
+- **While it plays** he may be slower to answer. He says so once in the thread, and *keep awake* is on.
+- Tried in tests against saved answers of Plex's. Then for real: a film played to three browsers and to a phone on mobile data, with a jump and a pause of ten minutes.
+- **Before the first real evening:** read by somebody who didn't write it, as C9 asks.
 
 ## Design, stage 3: a room of our own inside Discord
 
@@ -648,6 +736,7 @@ About as much work as C1 to C9 together, and more of it in places that are new t
 | C13 | The page | L | C10 |
 | C14 | Discord's side, and Settings | M | C12, C13 |
 | C15 | Made safe, and one real evening | M | C14 |
+| C16 | Straight from Plex, through him (stage 2, in reserve) | M to L | C0's trial of it; C1; C9; a door (C8's server, or a port); your Plex Pass; your say |
 
 C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages exist. C5's usher needs nothing of Plex but a title, and C6 needs nothing built at all.
 
@@ -656,7 +745,7 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 1. **Starting Watch Together rooms for you through `together.plex.tv`.** It would put a room in each invited person's Plex app, as the Mazi bot did. It is undocumented, one call it leans on was withdrawn in 2026, its relay is reported to check no token, Plex's terms forbid finding such things out, and your friends have no Plex accounts.
 2. **A bot that plays the film into a voice channel.** Bots can't send video, and the programs that do run on a user's account, against Discord's rules.
 3. **SyncLounge.** Barely kept alive, and every viewer needs Plex all the same.
-4. **Running one of the young rooms-in-front-of-Plex projects.** Each opens this PC to the internet with code that, by its own word, nobody has audited. They are worth reading before C10.
+4. **Running one of the young rooms-in-front-of-Plex projects.** Each opens this PC to the internet with code that, by its own word, nobody has audited. They are worth reading before C10 and C16.
 5. **Jellyfin or Emby beside Plex, with a guest-link front end.** A second media server to keep, a door to this PC, and one conversion for each viewer. You asked for Plex.
 6. **Carrying Plex's installer, or ffmpeg, in Fritz's.** Plex's terms forbid the first, and a carried copy of either would age.
 7. **Inviting people to your library by program.** Your answer, and the call isn't documented.
@@ -665,11 +754,12 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 10. **Verifying the Activity with Discord.** It would force Public Bot on.
 11. **python-plexapi as a dependency.** See C1.
 12. **Cloudflare's free tunnel for the film.** Against its terms.
-13. **Plex's own converter as the source of the copy.** It converts for each viewer, and it would hand Plex's stream to people outside Plex's sharing. Its download queue converts once, but downloads are a Plex Pass function made for Plex's own apps.
+13. **Plex's own converter as the maker of the copy.** It works as a film plays, not beforehand. Its download queue converts once, but downloads are a Plex Pass function made for Plex's own apps. Plex's converter serving a room as the film plays is another matter: C16.
 14. **A rented browser in the cloud** (Hyperbeam, WatchParty's own). The film still has to be served to it, and it costs by the minute.
 15. **A page of ours that redirects to `plex://`,** to open the Plex app from Discord. It needs a public page, and no such form opened a title on an iPhone.
-16. **A rented server that passes pieces on from this PC as they are asked for.** More programs at both ends, the laptop awake and the line carrying the film as it plays. Sending the copy beforehand does the job with the tools Windows carries.
+16. **A rented server that passes pieces on from this PC as they are asked for.** More programs at both ends, the laptop awake and the line carrying the film as it plays. Sending the copy beforehand does the job with the tools Windows carries. That holds for a copy. The straight road (C16) has no copy to send, so there the rented server does pass requests on.
 17. **Running the room's site ourselves** on the rented server. It can be done, and it is a whole service to keep.
+18. **Plex's own address in the room.** It carries a key to the whole server, names your home's address, and leaves nobody to keep the conversion alive. See [Straight from Plex, with no copy](#straight-from-plex-with-no-copy).
 
 ## What this plan doesn't do
 
@@ -681,7 +771,7 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 
 ## Risks, ranked
 
-1. **A copy on the internet (C8).** It is the one part where a mistake costs more than a broken feature. An address that lives one evening and serves one film bounds it. It is never the brain's own port, and with the rented server nothing reaches into this PC at all.
+1. **A copy on the internet (C8).** It is the one part where a mistake costs more than a broken feature. An address that lives one evening and serves one film bounds it. It is never the brain's own port, and with the rented server nothing reaches into this PC at all. The straight road (C16) is the same risk with this PC serving: only a film's pieces pass, under an address that dies with the evening, and Plex's key never leaves this PC.
 2. **The rules.** A film's own licence, whatever the tool. Yours to decide, before C6's evening.
 3. **A link is open to whoever holds it.** It goes into a private thread with the named, and dies with the evening. Only stage 3 checks who is pressing.
 4. **Somebody else's site.** WatchParty's room-making call isn't promised to other programs, and any site can change. Two sites behind one shape, and the shared screen as the fallback.
@@ -704,6 +794,7 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 8. **The door for a copy (C8).** Default, if C6 chooses a copy: a small rented server that holds it for the evening, with a name of its own. Renting it is yours, so it waits for your word.
 9. **Stage 3 at all.** Default: decided after stage 2 has been used for a few evenings. Its trial (C10) waits for your word: it switches Activities on for his application.
 10. **A small server kept for film nights,** if Discord's gate doesn't open in the larger one. Default: yes, rather than giving the room up.
+11. **A copy first, or straight from Plex (C16)?** Default: the copy first. C0 tries the straight road, and it is built after C9 only if that trial passes and you want it. It wants your Plex Pass.
 
 ## Decisions to record (proposed for `DECISIONS.md`, after plan 28's 79 to 86)
 
@@ -712,12 +803,13 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 - **89.** What a library's descriptions say never reaches the model. Cards are placed by code.
 - **90.** People may ask what is in the library only in a server the owner switched on, and only if named there, unless the owner set that server to everyone.
 - **91.** A room's link goes only to the people the owner named, in a private thread. A copy's address lives one evening and serves that one film.
-- **92.** A film is converted before the evening, at the owner's word, never during it.
+- **92.** A copy is made before the evening, at the owner's word, never during it. Plex converts while a film plays only on the straight road, which the owner chooses for that evening.
 - **93.** He pings for a film only when the owner pressed for it that evening, once, and only the named.
 - **94.** An Activity of his stays unverified and private.
 - **95.** The room hands a piece of film only to a person the owner named, whom Discord says is in that room at that moment.
-- **96.** A copy is made from the owner's own file, which Plex names. Plex's converter and Plex's stream are never handed to a room.
-- **97.** Nothing of Fritz's runs on a rented server. His key there can put files into one folder and take them out, and nothing else.
+- **96.** A copy is made from the owner's own file, which Plex names. Plex's own address and its key are never handed to a room, a site or a person. Where Plex's stream serves a room, it passes through him.
+- **97.** Nothing of Fritz's runs on a rented server. His keys there do two things and nothing else: put files into one folder and take them out, and hold a line open from this PC.
+- **98.** The straight road is built only with the owner's Plex Pass in place. It passes on nothing of Plex's but a film's pieces.
 
 ## Sources (read 27 and 28 December 2026)
 
@@ -764,7 +856,10 @@ Others:
 - python-plexapi: <https://github.com/pushingkarmaorg/python-plexapi>; its open request for Watch Together: <https://github.com/pkkid/python-plexapi/issues/502>
 - The rooms service, as others found it: <https://gist.github.com/JonnyWong16/ad81a420e8f1f87fc0622d935520e410>; <https://github.com/pannal/plex-for-kodi/pull/300>; the Mazi bot: <https://github.com/Wamy-Dev/Mazi>
 - SyncLounge: <https://github.com/synclounge/synclounge>
-- Rooms in front of Plex: <https://github.com/playdarr/Playdarr>, <https://github.com/radbot44/uburoom>, <https://github.com/MonkeyGoneWIld/plex-discord-theater>
+- Rooms in front of Plex: <https://github.com/playdarr/Playdarr> (its README, `src/routes/stream.js` and `src/providers/plex.js`), <https://github.com/jcll/movie-night>, <https://github.com/radbot44/uburoom>, <https://github.com/MonkeyGoneWIld/plex-discord-theater>
+- A stream address for outside players: <https://python-plexapi.readthedocs.io/en/latest/modules/base.html>
+- How the server answers other sites: <https://www.tenable.com/security/research/tra-2020-35> (15 June 2020)
+- The server's names under `plex.direct`: <https://words.filippo.io/how-plex-is-doing-https-for-all-its-users/> (6 June 2015)
 - The quiet install's switches: <https://silentinstallhq.com/plex-media-server-silent-install-how-to-guide/> (12 October 2025)
 
 Not read, and said so above: anything that needs a running Plex, and your line's speed. Plex's help pages refuse some automated reads; the two this plan rests on most (Watch Together's, and remote playback's) I read in a browser in the first round, and the site refused every read in the second.
