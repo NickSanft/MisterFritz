@@ -139,10 +139,11 @@ describe("what is left of today on the agenda (plan 28, F11)", () => {
 
   it("counts those left at a time of day, and says when there are more", () => {
     const holiday = { title: "x", start: "2026-12-07", end: "2026-12-08", all_day: true };
-    expect(ruler([holiday, event("17:00", "18:00"), event("18:00", "19:30"), event("20:00", "21:00")])!.left).toBe("2 left today");
+    const away = { ...holiday, title: "y", end: "2026-12-10" };
+    expect(ruler([holiday, away, event("17:00", "18:00"), event("18:00", "19:30"), event("20:00", "21:00")])!.left).toBe("2 left today");
     expect(ruler([event("20:00", "21:00")], NOW, true)!.left).toBe("1+ left today");
     // None of those: nothing to draw.
-    expect(ruler([holiday])).toBeNull();
+    expect(ruler([holiday, away])).toBeNull();
     expect(ruler([event("17:00", "18:00")])).toBeNull();
     expect(ruler([event("20:00", "21:00")], null)).toBeNull();
     expect(ruler([event("20:00", "21:00")], NOW, false, US, "Mars/Olympus")).toBeNull();

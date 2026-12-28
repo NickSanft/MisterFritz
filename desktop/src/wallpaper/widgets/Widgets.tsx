@@ -427,7 +427,7 @@ const Seal = (props: { figure: string }): JSX.Element => (
   <svg class="seal" viewBox="0 0 42 42" aria-hidden="true">
     <path
       class="seal-wax"
-      d="M21 2.5c4 0 5 2.2 8.4 3.1s5 3.5 6.5 7 3.6 4.7 3.1 8.600-2.5 5-3.7 8.500-3.8 4.600-7 6.300-4.400 3.400-8.100 3-5.200-2.200-8.600-3.700-4.700-3.300-6.200-6.700S2.300 24 2.600 20.300s2.700-4.800 4.300-8 3.300-4.900 6.600-6.400S17.200 2.500 21 2.500Z"
+      d="M21 2.5c4 0 5 2.2 8.4 3.1s5 3.5 6.5 7 3.6 4.7 3.1 8.6-2.5 5-3.7 8.5-3.8 4.6-7 6.3-4.4 3.4-8.1 3-5.2-2.2-8.6-3.7-4.7-3.3-6.2-6.7S2.3 24 2.6 20.3s2.7-4.8 4.3-8 3.3-4.9 6.6-6.4S17.2 2.5 21 2.5Z"
     />
     <circle class="seal-face" cx="21" cy="21" r="12.5" />
     <text class="seal-figure" classList={{ long: props.figure.length > 2 }} x="21" y="21" text-anchor="middle" dominant-baseline="central">

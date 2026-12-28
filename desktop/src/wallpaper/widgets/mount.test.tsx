@@ -47,11 +47,14 @@ describe("the marks beside what is new (plan 28, F13)", () => {
     w.hear("inbox", inbox(["Bins", "Post", "Tea"]), 5_000);
     expect(marks()).toEqual([["Bins", false], ["Post", true]]);
     // Read and sent again before its first mark was gone.
-    w.hear("inbox", inbox(["Tea"]), 5_100);
-    w.hear("inbox", inbox(["Post", "Tea"]), 5_200);
+    vi.advanceTimersByTime(1_000);
+    w.hear("inbox", inbox(["Tea"]), 6_000);
+    w.hear("inbox", inbox(["Post", "Tea"]), 6_100);
     expect(marks()).toEqual([["Post", false]]);
-    vi.advanceTimersByTime(DRYING_MS);
-    expect(marks(), "its first word's end isn't its second's").toEqual([["Post", true]]);
+    vi.advanceTimersByTime(DRYING_MS - 1_000);
+    expect(marks(), "its first word's end isn't its second's").toEqual([["Post", false]]);
+    vi.advanceTimersByTime(1_000);
+    expect(marks()).toEqual([["Post", true]]);
     vi.advanceTimersByTime(DRYING_MS);
     expect(marks()).toEqual([]);
   });
