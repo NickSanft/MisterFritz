@@ -84,9 +84,15 @@ TOGETHER = (
 
 
 def _owner() -> str:
-    """His owner, as a message names them: it calls nobody."""
-    platform, number = fritz_utils.split_user_id(fritz_utils.ROOT_USER)
-    return f"<@{number}>" if platform == "discord" and number.isdigit() else "whoever runs me"
+    """His owner, as a message names them: it calls nobody. ROOT_USER may be
+    their name on the web or at a desk: then it is the first Discord account
+    that IDENTITY_LINKS has as them."""
+    theirs = [one for one, whose in fritz_utils.IDENTITY_LINKS.items() if whose == fritz_utils.ROOT_USER]
+    for account in (fritz_utils.ROOT_USER, *theirs):
+        platform, number = fritz_utils.split_user_id(account)
+        if platform == "discord" and number.isdigit():
+            return f"<@{number}>"
+    return "whoever runs me"
 
 
 def _account(user) -> str:

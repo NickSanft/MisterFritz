@@ -394,8 +394,11 @@ class TestByInvitation(FilmCase):
             await self.watch(who=BOB)
             self.assertEqual(self.told[-1], (BOB, says.format(whom="<@1>")))
         with patch.object(fritz_utils, "ROOT_USER", "web-somebody"):
-            await self.watch(who=BOB)
-        self.assertTrue(self.told[-1][1].endswith("Ask whoever runs me."))
+            for links, whom in (({}, "whoever runs me"), ({"desktop-pc": "web-somebody", f"discord-{ANN}": "web-other"}, "whoever runs me"),
+                                ({"desktop-pc": "web-somebody", f"discord-{OWNER}": "web-somebody", "discord-77": "web-somebody"}, "<@1>")):
+                with self.subTest(links), patch.dict(fritz_utils.IDENTITY_LINKS, links, clear=True):
+                    await self.watch(who=BOB)
+                    self.assertEqual(self.told[-1][1], discord_plex.NOT_HERE.format(whom=whom))
         self.assertEqual((self.house.asked, self.there), ([], {}))
         plex_guests.switch_on(SERVER, everyone=True)
         await self.watch(who=BOB)
