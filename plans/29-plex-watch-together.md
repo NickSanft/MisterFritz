@@ -14,6 +14,8 @@ _The owner's line sends 460 Mbps, by their own word that day. That carries ten f
 
 _The owner then asked whether those links can be kept to specific Discord users, so that nobody else can get into their network. They were kept to them already, by Discord's sign-in. What the wish adds is written into the door: it answers nobody without that evening's link, and the programs behind it are boxed in as far as Windows allows. [Who and what the door lets in](#who-and-what-the-door-lets-in) says it in one place, with what a forwarded port can't take away._
 
+_C0 was tried on the owner's PC the same day, with their word for the download and the install: [What C0 found](#what-c0-found-28-december-2026). It settles the install, the claim, the library and Plex's own stream. What needs a second person, a phone or the owner's own films is still open there._
+
 ---
 
 ## The short version
@@ -125,20 +127,20 @@ By how few taps the invited person has, fewest first:
 ### Installing it, and signing it in
 
 - The current installer is named by `https://plex.tv/api/downloads/5.json`, with no sign-in: today 1.43.6.11212 of 23 November 2026, 64-bit, 96 MB. winget knows it as `Plex.PlexMediaServer`. **(Plex)**
-- The hash Plex publishes for it is SHA-1. **(Plex)** That is weak, so C3 also checks who signed the file.
+- The hash Plex publishes for it is SHA-1. **(Plex)** That is weak, so C3 also checks who signed the file. winget's entry has a SHA-256 for the same file. **(tried in C0)**
 - It is an Inno Setup installer for the whole machine, and it raises itself: Windows asks its question (UAC) once, whatever switch is given. **(Plex's packaging; reported)**
-- Plex documents no quiet install. `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` is reported to work, and the server to start by itself afterwards. **(reported, untried on this version)**
+- Plex documents no quiet install. `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART` works, and the server starts by itself afterwards. **(tried in C0)**
 - Once installed it is a tray program of the signed-in Windows user, not a service: it runs only while you are signed in. Its data is in `%LOCALAPPDATA%\Plex Media Server`, its settings in the registry under `HKCU\Software\Plex, Inc.\Plex Media Server`, its port is 32400. **(Plex)**
 - `GET http://127.0.0.1:32400/identity` needs no token and says which server it is, its version and whether it is claimed. While starting, the server answers everything with 503. **(Plex)**
 - **A fresh Windows server must be claimed for a Plex account before it is of any use,** even at home (since 1.32.2). Plex's way: its tray's *Open Plex…*, then signing in at plex.tv in a browser. **(Plex)** One sign-in by you, in your browser, can't be avoided.
-- Whether a program can make that claim for you, with a four-minute claim token, is **not confirmed**: Windows users reported it working in September 2025, a Mac user got refused in March 2026. C0 tries it.
+- Whether a program can make that claim for you, with a four-minute claim token, was not confirmed: Windows users reported it working in September 2025, a Mac user got refused in March 2026. Here it was refused, and Plex's own page did it. **(tried in C0)**
 - A program gets your account's token the documented way: it asks plex.tv for a PIN, opens `app.plex.tv/auth` in your browser, and waits until you approve. Plex recommends a newer form with a key of the program's own and seven-day tokens. The older one still works, with no end announced. **(Plex)**
-- After the claim, everything has a documented call: making a library for a folder, scanning it, searching, reading settings, checking for and applying updates. Plex's own setup wizard isn't needed. **(Plex's API; the whole run untried on Windows)**
+- After the claim, everything has a documented call: making a library for a folder, scanning it, searching, reading settings, checking for and applying updates. Plex's own setup wizard isn't needed. **(Plex's API; library, scan, search and settings tried in C0)**
 - Plex said in December 2026 that anybody on 1.43.5 or older should update, for security fixes. So setup always takes the version the listing names, never one of ours. **(Plex)**
 
 ### Searching
 
-- `GET /hubs/search?query=…` searches every library, forgives spelling, matches parts of words and is built to be called as somebody types. A result has its key, title, year, kind, summary, length and the path of its poster. **(Plex)**
+- `GET /hubs/search?query=…` searches every library, forgives spelling (though not two letters swapped in *Sintel*, in C0), matches parts of words and is built to be called as somebody types. A result has its key, title, year, kind, summary, length and the path of its poster. **(Plex)**
 - A title in full names the file it is on disk, and the title's short name in Plex's catalogue (`slug`). **(Plex)**
 - A poster is a path on your server that needs your token, so it can't be linked in a message. It has to be fetched and sent as a file.
 - python-plexapi (4.18.3, September 2026, BSD-3-Clause, alive) wraps all of this, and the undocumented plex.tv calls as well. It is unofficial and blocking.
@@ -209,12 +211,12 @@ What a room would be handed if no copy were made. Read on 28 December 2026.
 - **A key can ride in the address.** Everything a request to the server must carry, its token too, may be sent as part of the address. **(Plex)** python-plexapi builds such an address, and its documentation says outside players such as VLC can use it. **(python-plexapi)**
 - **The only temporary key is a whole one.** Plex's API makes a token that lasts up to 48 hours and reaches whatever the asker's own token reaches. Its only scope is `all`. **(Plex)** Made from yours, it opens every library and the server's settings.
 - **The server's secure address names where it stands.** Each server gets a name under `plex.direct` that begins with the IP address it is reached at. **(Filippo Valsorda, 2015)**
-- **The server answers pages of other sites.** In 2020 it told browsers by default that any site may ask it. **(Tenable)** Today: **(untried)**.
-- **A conversion has to be kept alive.** Plex's description says a player must report where it is, at every change and about every ten seconds otherwise. **(Plex)** Playdarr reports to Plex every three seconds for as long as a room plays, and notes that Jellyfin and Emby don't need it. **(its source)**
-- **One conversion can serve a room.** Playdarr starts Plex's converter once for a room and hands the same list to everybody who comes after. Asking Plex again would start the conversion over and throw the others out, its source says. A jump in the film starts it afresh from the new place. It asks for 1080p at up to 8 Mbps, one quality for all. It takes Plex's key out of the lists it passes on, and passes on nothing but a film's pieces. **(its source)** Plex's own description says nothing about sharing a conversion.
+- **The server answers pages of other sites.** In 2020 it told browsers by default that any site may ask it. **(Tenable)** Today it still does when the request carries a key. **(tried in C0)**
+- **A conversion has to be kept alive.** Plex's description says a player must report where it is, at every change and about every ten seconds otherwise. **(Plex)** Playdarr reports to Plex every three seconds for as long as a room plays, and notes that Jellyfin and Emby don't need it. **(its source)** Fetching pieces is enough; a conversion nobody asks anything of ends after 180 seconds. **(tried in C0)**
+- **One conversion can serve a room.** Playdarr starts Plex's converter once for a room and hands the same list to everybody who comes after. Asking Plex again would start the conversion over and throw the others out, its source says. A jump in the film starts it afresh from the new place. It asks for 1080p at up to 8 Mbps, one quality for all. It takes Plex's key out of the lists it passes on, and passes on nothing but a film's pieces. **(its source)** Plex's own description says nothing about sharing a conversion. Two players shared one here. **(tried in C0)**
 - **Another does without Plex's converter.** Movie Night takes the file from Plex and cuts its own pieces with ffmpeg, once for all viewers and by design never once for each. **(its own)** That is this plan's copy, made as the film plays.
 - **Without a Plex Pass,** Plex's converter works on the processor alone. The graphics card's help is a pass function. **(Plex)**
-- **Ending a conversion.** The call these projects use to stop one isn't in Plex's published list. The published one ends a playback session. **(Plex)**
+- **Ending a conversion.** The call these projects use to stop one isn't in Plex's published list. The published one ends a playback session. **(Plex)** It wants a Plex Pass, and the other doesn't. **(tried in C0)**
 - **Which sound track.** The call that starts a conversion takes no sound track. Plex has a call that marks a title's chosen track for the account that asks. **(Plex)** Whether the converter follows that mark for a player of ours: **(untried)**.
 
 ### Native quality in a browser
@@ -309,6 +311,40 @@ A morning, before any code of his is written. Each answer picks a branch below.
 
 It leaves Plex installed and signed in on your PC, which is where stage 1 wants it anyway.
 
+### What C0 found (28 December 2026)
+
+Tried with Plex Media Server 1.43.6.11212, no Plex Pass, and one film: Blender's *Sintel* (15 minutes, 1080p H.264 at 10 Mbps, 5.1 Dolby Digital, ten subtitles), which is free to use.
+
+1. **The quiet install works.** The three switches do what they say. Windows asks once, and the server answered 12 seconds after the start, that question included.
+   - **The file can be checked well.** winget's entry for it carries a SHA-256, where Plex's own listing has only SHA-1. It is signed by *Plex, Inc.* with a certificate that lives a few days, so C3 checks the signer's name and the time stamp, never one certificate.
+   - **A browser does open.** Until it is claimed, the server opens its claim page at every start, `-noninteractive` or not. Starting it a second time while it runs opens nothing.
+   - **It brings more than a server:** it starts with Windows, adds an update service, and adds four firewall rules that let it in on every kind of network. It listens on the whole home network, not only on this PC. C3 says so before the install.
+   - **Remote access and the relay can be off before anybody signs in,** by two values in its registry key, set while it is stopped (`PublishServerOnPlexOnlineKey` and `RelayEnabled`, both 0). They held through the claim. The first is off by itself; the relay is on unless this is done.
+2. **The claim wants Plex's own page.** `POST /myplex/claim` answers 401 on a fresh server, with a good claim token and whichever way your token is sent: it wants the token of an admin, and a server without an owner has none. The server's page did it, in under ten seconds in a browser already signed in to Plex. The server opens that page itself, at its start; asked for by a program without an admin's token, it is refused as well. So C3 starts the server and lets it open the page, and Fritz's own sign-in comes after.
+3. **A library by API:** `POST /library/sections`, with `location`, as python-plexapi sends it. The published `POST /library/sections/all` answers 404. The film was found, matched and described within a second.
+4. **The newer sign-in works** with the packages he has: a key of his own (Ed25519), a token for seven days, renewed without you. Two things to know:
+   - **There are two keys.** The account's token is for plex.tv alone, and the server refuses it. The server's own key comes from plex.tv's list of your servers (`/api/v2/resources`), as Plex documents. He seals both.
+   - **Asking every two seconds is too often.** Plex answered every second question with 429 after two and a half minutes. Five seconds, and slower after a 429.
+5. **The links.** Somebody who isn't signed in sees *Not found* at the title's link: no title, no server's name. The film's page at `watch.plex.tv` opens by the title's short name. Still to try: you and a second account in the browser, and the app from Discord on both kinds of phone.
+6. **A session, seen from outside.** The server lists a player only once it has reported where it is. The row has the title, the place, playing or paused, and whether it is at home. It was still there 26 seconds after the last report, so a player that vanished isn't noticed at once. Still to try: a Watch Together session with two accounts.
+7. **Plex's own stream carries a room,** at home and without a pass.
+   - **One conversion serves both players.** Each piece came back the same for the second, and earlier pieces are kept. It begins only when the list is read.
+   - **Speed, on the processor alone:** the film to 1080p at 8 Mbps at 21 to 25 times its own pace, with about half of the processor busy while it runs. It works ahead and rests.
+   - **The picture can pass untouched.** Asked to copy it, Plex hands on the file's own H.264 and makes over only the sound, to 5.1 AAC: the whole film in 20 seconds.
+   - **A jump** two thirds into the film took 3 seconds, converted or copied. The other player's next piece, from before the jump, still came at once.
+   - **His model answers nearly as fast:** 113 words' worth a second alone, 108 beside a conversion at full speed.
+   - **It lasts without reports as long as pieces are fetched.** A paused film needs them: with one every ten seconds it was still there after 205 seconds. Without any, Plex ended it after 180, and its addresses answered 404 from then on, so it has to be started anew.
+   - **Ending it.** The published call wants a Plex Pass (401 without). The one the hobby projects use ends the conversion without.
+   - **Not settled:** which sound track it takes, HEVC and 4K. *Sintel* has one track and neither of the others.
+8. **Your servers aren't counted.** His log names them, not their size.
+
+**What it changes**
+
+- **C1** keeps two keys, and asks plex.tv for the server's when the server refuses the one he has.
+- **C3** changes its order: install, claim on the page the server opens, then Fritz's sign-in, then your films. The switches for remote access are set in between, and the row says what the install brings.
+- **C17** has a third way to try beside its own cuts: Plex passing the picture on untouched. For H.264 films that could spare the cinema an original rung of its own making. What speaks against it is in [Straight from Plex, with no copy](#straight-from-plex-with-no-copy): Plex's converter would serve people without a Plex account.
+- **C16's trial passed,** for one H.264 film. Its place is unchanged: in reserve.
+
 ### C1. The brain talks to the server (M)
 
 - **A small client of his own, `plex_client.py`,** over the documented API alone, as `gw2_client.py` is for Guild Wars 2: identity, search, one title in full, a poster, libraries (list, make, scan), who is playing what, the account's state, updates.
@@ -317,7 +353,7 @@ It leaves Plex installed and signed in on your PC, which is where stage 1 wants 
   - It expects 503 while the server starts, a server that isn't running, and a token that was taken back, and says each in plain words.
   - Calls run off the event loop (`bot_adapters.run_blocking`), with short timeouts.
 - **Settings:** `PLEX_ENABLED` (off), `PLEX_URL` (`http://127.0.0.1:32400`). Each with its line in `.env.example`, its README row and its place in `bring_over.py`.
-- **The token is sealed** with `secret_box`, never in `.env`, and never in a log line or an error.
+- **Two keys, both sealed** with `secret_box`, never in `.env`, and never in a log line or an error: the account's, for plex.tv, renewed within its seven days, and the server's own, asked of plex.tv again when the server refuses it.
 - **Tests** run against a stand-in server that answers as Plex's description says. Nothing in CI installs or reaches Plex.
 
 ### C2. He finds a film, for the people you named (M)
@@ -344,8 +380,10 @@ A section **Settings › Plex** in the desktop app, after Google, built as plan 
 1. **Install Plex Media Server.** Reads Plex's listing, shows the version and its 96 MB, fetches it from Plex with the transport that fetches his voice, checks size, hash and signer, and runs it. Windows asks its question; that is yours to answer. It waits until the server answers on 32400.
    - If the quiet install fails or C0 found it unfit: *Open Plex's download page*, and wait, as with Ollama.
    - A server that is already there is found and used. Nothing is installed twice.
-2. **Sign in to Plex.** Opens Plex's approval page in your browser and waits. The token is sealed. The newer form with a key of his own, if the brain's packages can sign it; otherwise the older one.
-3. **Claim the server.** As C0 found: by itself after the sign-in, or one more page of Plex's.
+   - It says first what comes with it: a start with Windows, an update service, and firewall rules that let it in on every kind of network.
+   - Remote access and the relay are switched off before the server is claimed.
+2. **Claim the server.** A fresh server opens Plex's own page by itself, and you sign in there. The row waits until the server says it has an owner. *Open the page again* restarts the server, which is what brings the page back.
+3. **Let Fritz in.** Opens Plex's approval page for him, asks every five seconds, and seals both keys (C1). The newer form, with a key of his own.
 4. **Your films.** Pick the folder for films, and one for shows if you have any. He makes a library for each and scans. The row shows how many titles Plex found, which files it couldn't match, and how Plex wants files named.
 5. **Where he may be asked.** His servers, each with its switch and its list of names (C2's table, seen here).
 
@@ -564,8 +602,8 @@ Written on 28 December 2026, when the owner asked whether a room could play stra
 **How it goes**
 
 - **The key stays here.** The room's address is his: long, random, for one evening. He asks Plex on this PC with the token he holds, and nothing he passes on carries it.
-- **One conversion for the room.** He starts Plex's converter once and hands everybody the same pieces, so ten cost what one does. **(Playdarr's source;** on this PC: **untried**, C0 tries it**)**
-- **He keeps it alive** by reporting to Plex as a player does, and ends it by Plex's published call when the evening ends. **(Plex; untried)**
+- **One conversion for the room.** He starts Plex's converter once and hands everybody the same pieces, so ten cost what one does. **(Playdarr's source;** two players on this PC: **tried in C0)**
+- **He keeps it alive** by reporting to Plex as a player does, which a pause of more than three minutes needs, and ends it by Plex's published call when the evening ends. **(tried in C0;** the published call wants the pass**)**
 - **One quality for everybody,** chosen before play: 1080p at about 5 Mbps, or 720p at about 2.5 where a friend's line is thin. **(Playdarr's source;** whether Plex gives two from one conversion: **untried)**
 - **Sound and subtitles** are picked once for the room, as with a copy. Text subtitles go alongside as a file. Plex draws picture subtitles into the film by itself. **(Plex)** Picking a sound track may mark it as chosen in your own Plex too. **(untried)**
 - **A jump in the film** starts the conversion afresh from the new place: a few seconds' wait for everybody. **(Playdarr's source)**
@@ -602,7 +640,7 @@ Written on 28 December 2026, when the owner asked whether a room could play stra
 | What it leans on | Documented parts throughout | Plex's converter, for a player not its own |
 | Each month | $4 to $6, unless a port | The same, and the pass at $6.99 |
 
-**What I'd do.** Keep the copy as the first road for the ten, because an evening then hangs on nothing that can stall while people watch. Try the straight road at C0, where it costs a few minutes and opens nothing. If one conversion serves two players steadily there, build it after C9, as the road for an evening decided on the spot. Since the cinema was written out (stage 3), I'd build neither this road nor the copy if its trial passes: it starts as soon, shows the file's own picture, and asks nothing of Plex's converter. C16 stays in reserve, for the case that the cinema isn't built.
+**What I'd do.** Keep the copy as the first road for the ten, because an evening then hangs on nothing that can stall while people watch. In C0 one conversion served two players steadily, so the straight road could be built after C9, as the road for an evening decided on the spot. Since the cinema was written out (stage 3), I'd build neither this road nor the copy if its trial passes: it starts as soon, shows the file's own picture, and asks nothing of Plex's converter. C16 stays in reserve, for the case that the cinema isn't built.
 
 ### C16. Straight from Plex (M to L, only if C0's trial of it passes and you want it)
 
@@ -999,7 +1037,7 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 
 | Slice | What | Size | Needs |
 |---|---|---|---|
-| C0 | Install, claim, library, links and a session tried on this PC | S | Your say (a download, an install) |
+| C0 | Install, claim, library, links and a session tried on this PC. **Mostly done 28 December 2026**; the phones, a second account and your own films are left | S | Your say (given) |
 | C1 | The brain's client and settings | M | C0 |
 | C2 | Who may ask; `find_to_watch`; `/watch`; the card | M | C1 |
 | C3 | Settings › Plex: install, sign in, claim, library, lists | L | C0, C1 |
@@ -1074,7 +1112,7 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 5. **A link is open to whoever holds it.** It goes into a private thread with the named, and dies with the evening. Only a room of our own checks who is pressing (stages 3 and 4).
 6. **Somebody else's site.** WatchParty's room-making call isn't promised to other programs, and any site can change. Two sites behind one shape, and the shared screen as the fallback.
 7. **Plex changes under us.** It changed its prices, its apps and its sign-in in two years. Stage 1 uses only the published API, and the title's links are the borrowed forms: if they stop opening, the card says "look for it in Plex" instead.
-8. **The quiet install or the claim can't be done by a program.** Then each costs you one more click on a page of Plex's. C0 finds out before anything is built on it.
+8. **The claim can't be done by a program.** C0 found so: it costs you a sign-in on a page of Plex's, which the server opens by itself. The quiet install works.
 9. **The laptop.** Asleep or shut, there is no film, except in a room at a link whose copy already lies on the rented server. He says so. A film night is a reason for *keep awake*.
 10. **The graphics card is shared.** Making a rung while he answers may slow both. C17 measures it, and a film made ready beforehand avoids it.
 11. **Your library's titles are seen** by those you name, and by whoever reads the channel a card lands in.
@@ -1083,17 +1121,17 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 
 ## Questions still open, with the defaults I'd take
 
-1. **C0 downloads Plex's installer (96 MB) and installs it here.** No default: it waits for your word.
+1. **C0 downloads Plex's installer (96 MB) and installs it here.** Answered: yes, on 28 December 2026, and done.
 2. **Films only, or shows too?** Default: both, a library each.
 3. **`/watch` for YouTube as well (plan 28's F40)?** Default: yes, the one command.
-4. **The newer Plex sign-in or the older?** Default: the newer if his packages can sign it, else the older, which still works.
+4. **The newer Plex sign-in or the older?** Settled by C0: the newer. His packages sign it.
 5. **A Plex Pass, and when.** Default: not for stage 1. C3 shows what it would add once the server runs.
 6. **Which room for your friends.** Default: the usher first, then the cinema, if its trial (C17) passes. C6's evening by hand once, for nothing. Stage 2's built slices only if the cinema falls through.
 7. **WatchParty Plus, $5 a month,** if your browser sends the film to more than about five. Default: only after C6 shows the free kind falling short.
 8. **The door for a copy (C8).** Default, if C6 chooses a copy: a small rented server that holds it for the evening, with a name of its own. Renting it is yours, so it waits for your word.
 9. **The room inside Discord (stage 4) at all.** Default: decided after the cinema has been used for a few evenings. Its trial (C10) waits for your word: it switches Activities on for his application.
 10. **A small server kept for film nights,** if Discord's gate doesn't open in the larger one. Default: yes, rather than giving the room up.
-11. **A copy first, or straight from Plex (C16)?** Default: neither, while the cinema is on the road. Should it fall through: the copy first. C0 tries the straight road, and it is built after C9 only if that trial passes and you want it. It wants your Plex Pass.
+11. **A copy first, or straight from Plex (C16)?** Default: neither, while the cinema is on the road. Should it fall through: the copy first. C0's trial of the straight road passed for one film, and it is built after C9 only if you want it. It wants your Plex Pass.
 12. **What the laptop itself sends.** Your line sends 460 Mbps, by your word on 28 December. Default: C17 checks it from the laptop, over the connection it will use for a film.
 13. **C17 fetches ffmpeg,** as C7 would have. No default: it waits for your word.
 14. **The name for your home's address (C21).** The door itself is settled: a forwarded port, your choice on 28 December. Default for the name: one your router keeps current by itself if it can, else a free dynamic name.
