@@ -33,6 +33,7 @@ from fritz_utils import (
     validate_config,
 )
 import identity_store
+import plex_client
 from mister_fritz import ask_stuff
 from observability import init_logging, start_metrics_server
 from prewarm import let_go_at_the_end
@@ -209,6 +210,8 @@ def main():
     # has a key.
     gw2_items.start()
     gw2_achievements.start()
+    # How the Plex server on this PC stands: nothing unless PLEX_ENABLED.
+    plex_client.start()
     start_metrics_server()
     # He warms no model here, but his turns pin the ones they use.
     let_go_at_the_end()

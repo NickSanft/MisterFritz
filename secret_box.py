@@ -1,4 +1,5 @@
-"""The secret that seals Guild Wars 2 keys at rest (plans/15-guild-wars-2.md).
+"""The secret that seals Guild Wars 2 keys at rest (plans/15-guild-wars-2.md),
+and Fritz's sign-in to Plex (plex_keys).
 
 Keys are kept as Fernet tokens, under one secret:
 - GW2_KEY_SECRET, from the environment, when it is set (containers);
@@ -10,7 +11,8 @@ What this protects: copies of the database (a backup, a synced folder,
 read_file on fritz.db), which hold only sealed keys. What it does not: code
 running as this Windows user, which can read the file and ask DPAPI as easily
 as Fritz can (the plan's threat model). Guild Wars 2 keys are read-only, so a
-stolen one shows an account but cannot move its items or gold.
+stolen one shows an account but cannot move its items or gold. The sign-in to
+Plex is no such thing: it is the owner's own at their server.
 
 A secret that loads is kept for the life of the process; one that does not is
 looked for again on every call, so a secret the host command makes is seen by

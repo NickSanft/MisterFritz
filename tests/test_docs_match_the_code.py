@@ -44,6 +44,9 @@ NOT_SETTINGS = {
     "NFKC": "a Unicode normalisation form: image_guard reads a prompt in it",
     "NFKD": "a Unicode normalisation form: gw2_items folds item names with it",
     "DELIVERED": "how relay_message's answer begins",
+    "GET": "an HTTP method: plex_client's, and the two after it",
+    "POST": "likewise",
+    "PUT": "likewise",
     "POSTED": "how create_poll's answer begins",
 }
 

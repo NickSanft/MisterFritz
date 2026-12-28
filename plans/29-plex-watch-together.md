@@ -347,6 +347,10 @@ Tried with Plex Media Server 1.43.6.11212, no Plex Pass, and one film: Blender's
 
 ### C1. The brain talks to the server (M)
 
+_Built 28 December 2026 in `plex_client.py`, with the keys at rest in `plex_keys.py`. Tried against the server C0 left: it renewed its token with nothing but its own key, asked plex.tv for the server's, then searched, read *Sintel* in full, fetched its poster, had the library looked through again and asked after updates. Making a library, and a sign-in approved from start to end, were tried in C0's trial and only against the stand-in since. Until C3 has its page, he is let in with `python plex_client.py sign-in`._
+
+_What plex.tv says when it won't have him, tried the same day, as its documentation only lists the numbers: 422 to every proof it refuses, with the reason in words. "JWK not found" is a device it doesn't know, which is what one taken off your list should become; "Signature has expired" is this PC's clock running slow; "Invalid nonce" only wants another try. He tells the three apart. Not tried: taking him off the list for real, and signing in a second time as the same device._
+
 - **A small client of his own, `plex_client.py`,** over the documented API alone, as `gw2_client.py` is for Guild Wars 2: identity, search, one title in full, a poster, libraries (list, make, scan), who is playing what, the account's state, updates.
   - Why not python-plexapi: he needs a dozen calls of the two hundred, it blocks, and half of what it adds is the undocumented plex.tv side this plan stays off. It is the reference to read while writing.
   - It names itself as Plex asks (`X-Plex-Product: Mister Fritz`, an identifier made once and kept) and asks for the API version it was written for.
@@ -1038,7 +1042,7 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 | Slice | What | Size | Needs |
 |---|---|---|---|
 | C0 | Install, claim, library, links and a session tried on this PC. **Mostly done 28 December 2026**; the phones, a second account and your own films are left | S | Your say (given) |
-| C1 | The brain's client and settings | M | C0 |
+| C1 | The brain's client and settings. **Built 28 December 2026** | M | C0 |
 | C2 | Who may ask; `find_to_watch`; `/watch`; the card | M | C1 |
 | C3 | Settings › Plex: install, sign in, claim, library, lists | L | C0, C1 |
 | C4 | Updates, being away, diagnostics | S | C3 |

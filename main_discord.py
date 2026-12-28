@@ -58,6 +58,7 @@ from fritz_utils import (
     validate_config,
 )
 import identity_store
+import plex_client
 from mister_fritz import INTERRUPTED_MARK, ask_stuff, read_his_prompt, relay_tool_on, stop_turns
 from observability import METRICS, init_logging, start_metrics_server
 from prewarm import configured_models, let_go_at_the_end, prewarm_models
@@ -1495,6 +1496,9 @@ if __name__ == '__main__':
     # has a key.
     gw2_items.start()
     gw2_achievements.start()
+    # How the Plex server on this PC stands, said in the log: nothing unless
+    # PLEX_ENABLED.
+    plex_client.start()
     start_metrics_server()
     # The models he pins are pinned while he runs, and no longer. Not sooner:
     # a brain that could not start has pinned none.

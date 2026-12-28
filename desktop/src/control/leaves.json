@@ -59,6 +59,15 @@
       "libraries": []
     },
     {
+      "id": "plex",
+      "title": "Plex",
+      "short": "Plex",
+      "text": "Only if you let him into your Plex server: he asks plex.tv for the key to it, now and then. What he looks for in it stays on this PC. The server is a program of Plex's own.",
+      "tools": [],
+      "hosts": ["app.plex.tv", "clients.plex.tv"],
+      "libraries": []
+    },
+    {
       "id": "updates",
       "title": "New versions of him",
       "short": "new versions of him",

@@ -9,6 +9,7 @@ import shutil
 import socket
 import sys
 import unicodedata
+import urllib.parse
 import urllib.request
 from enum import Enum
 
@@ -570,6 +571,36 @@ GW2_KEY_SECRET: str | None = os.environ.get("GW2_KEY_SECRET", "").strip() or Non
 GW2_IN_PUBLIC: bool = os.environ.get("GW2_IN_PUBLIC", "false").lower() in ("1", "true", "yes")
 # Whether the web chat may use a linked key: its name is typed, not proven.
 GW2_WEB_ENABLED: bool = os.environ.get("GW2_WEB_ENABLED", "false").lower() in ("1", "true", "yes")
+
+# ── Plex (plan 29) ─────────────────────────────────────────────────────────
+# Fritz and the Plex server on this PC (plex_client.py). So far (C1) he can be
+# let into it, and with this on he says in the log how it stands as he starts;
+# what he does with it comes with C2.
+PLEX_ENABLED: bool = os.environ.get("PLEX_ENABLED", "false").lower() in ("1", "true", "yes")
+# Where the server answers. The key to it goes there with every call.
+PLEX_URL: str = os.environ.get("PLEX_URL", "").strip().rstrip("/") or "http://127.0.0.1:32400"
+
+
+def _plex_url_problem(url: str) -> str | None:
+    """What is wrong with PLEX_URL, if anything: never quoting it."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host = parts.hostname
+        whole = f"{parts.scheme}://{parts.netloc}" == url and "@" not in parts.netloc and (parts.port or 1) > 0
+    except ValueError:
+        host, whole = None, False
+    if not host or not whole or parts.scheme not in ("http", "https"):
+        return "is no address of a server: one looks like http://127.0.0.1:32400"
+    if parts.scheme == "http" and host != "localhost" and host != os.environ.get("FRITZ_DOCKER_HOST", "").strip():
+        try:
+            here = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            here = False
+        if not here:
+            return ("is on another PC, over http: the key to your Plex server crosses the network as it is, "
+                    "for anyone on it to read. Use the https address Plex gives it, which ends in plex.direct")
+    return None
+
 
 # Under this, GW2_KEY_SECRET is warned about: a password-length secret is
 # guessable from a copy of the database.
@@ -1963,6 +1994,13 @@ def _validate_companion_knobs() -> None:
             "GW2_KEY_SECRET (only Windows keeps a secret of its own). Until then every "
             "registration is refused before the key is sent anywhere."
         )
+    if PLEX_ENABLED and not GW2_KEY_SECRET and sys.platform != "win32":
+        log.warning(
+            "PLEX_ENABLED is on, but there is nowhere to keep a sign-in to Plex: set "
+            "GW2_KEY_SECRET (only Windows keeps a secret of its own)."
+        )
+    if PLEX_ENABLED and (problem := _plex_url_problem(PLEX_URL)):
+        log.warning("PLEX_URL %s.", problem)
     if GW2_WEB_ENABLED:
         log.warning(
             "GW2_WEB_ENABLED is on: the web chat may use a Guild Wars 2 key linked to "

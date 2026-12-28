@@ -161,7 +161,10 @@ for _name, _default in (("COMPANION_ENABLED", "false"), ("COMPANION_TOKEN", ""),
                         # Plan 15's. GW2_KEY_SECRET gets "", read as unset,
                         # for COMPANION_TOKEN's reason.
                         ("GW2_ENABLED", "false"), ("GW2_KEY_SECRET", ""),
-                        ("GW2_IN_PUBLIC", "false"), ("GW2_WEB_ENABLED", "false")):
+                        ("GW2_IN_PUBLIC", "false"), ("GW2_WEB_ENABLED", "false"),
+                        # Plan 29's: an address nobody answers at, so that a
+                        # test never finds a real server on this PC.
+                        ("PLEX_ENABLED", "false"), ("PLEX_URL", "http://127.0.0.1:9")):
     os.environ[_name] = _default
 # Read as fritz_utils is imported, and it moves the whole process: a developer
 # who has one set would run the suite in their own Fritz's folder. Removed,

@@ -202,6 +202,7 @@ class TestWhatLeavesThisPc(unittest.TestCase):
             "companion_bind.py": None,      # which of this PC's addresses to answer at
             "fritz_utils.py": None,         # this PC's proxy settings, and which address is no address
             "google_mcp.py": "google",      # signing out, at oauth2.googleapis.com
+            "plex_client.py": "plex",       # opens Plex's page to sign in
             "preflight.py": None,           # his own pages, as he is packed
             "setup_steps.py": "discord",    # the bot's name, and a town (weather)
             "web_page.py": "pages",

@@ -315,6 +315,18 @@ def _reject_all_but(conn: sqlite3.Connection, secret_id: str, now: str) -> int:
     return cur.rowcount
 
 
+# For plex_keys, which seals under the same secret, in the same database.
+writing, checkpoint = _immediate, _checkpoint
+
+
+def sealed_under_another(conn: sqlite3.Connection, secret_id: str) -> int:
+    """The lost-secret rule for somebody else who has to make the secret
+    (plex_keys): how many keys it marked, none where no key was ever kept."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'gw2_keys'").fetchone():
+        return 0
+    return _reject_all_but(conn, secret_id, _now())
+
+
 def save(typed_id: str, key: str, *, account_guid: str, account_name: str,
          permissions) -> Row:
     """Seal and keep a validated key (G4 validates), replacing this person's.
@@ -1097,6 +1109,14 @@ def _any_active() -> bool:
             "SELECT 1 FROM gw2_keys WHERE status = ? LIMIT 1", (ACTIVE,)).fetchone() is not None
 
 
+def out_of_place() -> bool:
+    """For a host command, plex_client's too: whether this is a process the
+    brain's secret does not load in (another Windows account, or
+    GW2_KEY_SECRET unset here), though keys are kept under it. Minting here
+    would mark every key the brain still opens rejected."""
+    return secret_box.current() is None and _any_active()
+
+
 @dataclass(frozen=True)
 class Registered:
     """What register() kept, and what to tell its owner about it."""
@@ -1162,10 +1182,7 @@ def register(typed_id: str, key: str) -> Registered:
         # Before ArenaNet is asked: a key that cannot be kept is not checked.
         if not secret_box.can_keep():
             raise NowhereSafe()
-        if _MUST_EXIST and secret_box.current() is None and _any_active():
-            # The host command, in a process the brain's secret does not load
-            # in (another Windows account, or GW2_KEY_SECRET unset here):
-            # minting would mark every key the brain still opens rejected.
+        if _MUST_EXIST and out_of_place():
             raise NotWhereFritzRuns()
         try:
             guid, name, scopes = validate(key)

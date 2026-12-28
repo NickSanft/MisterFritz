@@ -264,6 +264,9 @@ def main(argv: list[str] | None = None) -> int:
     import gw2_items
     gw2_items.start()
     gw2_achievements.start()
+    # How the Plex server on this PC stands: nothing unless PLEX_ENABLED.
+    import plex_client
+    plex_client.start()
 
     # The panel reads its store, and a desk sets its reminders in it. Started
     # once the panel is up: one already due looks for a desk.

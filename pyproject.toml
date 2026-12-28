@@ -288,6 +288,8 @@ py-modules = [
     "observability",
     "ollama_recovery",
     "oracle",
+    "plex_client",
+    "plex_keys",
     "preflight",
     "prewarm",
     "privacy",

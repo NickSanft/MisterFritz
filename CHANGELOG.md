@@ -5,6 +5,11 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **He can be let into your Plex server.** `python plex_client.py sign-in` opens Plex's page in your browser; allow Mister Fritz there, and he can look through the library, read what a file is made of, make a library for a folder and say who is watching. He keeps the sign-in sealed, as he does Guild Wars 2 keys, and renews it himself. Nothing on Discord or your desk uses it yet: this is the first piece of [plan 29](plans/29-plex-watch-together.md). With `PLEX_ENABLED` on, he says in his log how the server stands as he starts.
+
 ## [1.1.0] — 2026-12-28
 
 What is behind your icons, and what he does on Discord. The desktop app and the brain are of one version, and the newest things need both.

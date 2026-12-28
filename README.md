@@ -501,9 +501,18 @@ For [plan 15](plans/15-guild-wars-2.md): Guild Wars 2, for those who give Fritz 
 | Variable | Default | Description |
 |---|---|---|
 | `GW2_ENABLED` | `false` | `/gw2` on Discord and the host command, for users to register their own API key, and Fritz's Guild Wars 2 tools for those who have; `/forget all`'s description then names the key. |
-| `GW2_KEY_SECRET` | — | The secret that seals registered keys at rest, for containers: at least 32 characters, set in the container's or the host's environment, never in a `.env` beside the database (while it is set, Fritz warns if it is also in one, or in a `.env.bak*`). With Docker Compose, export it in the shell that runs `docker compose`: `docker-compose.yml` passes it through. Unset on Windows, Fritz keeps a random one of its own, DPAPI-protected, in `%LOCALAPPDATA%\com.divora.fritz\gw2-secret.bin`. Elsewhere, without it, every registration is refused before the key is sent anywhere, and Fritz says so at startup. |
+| `GW2_KEY_SECRET` | — | The secret that seals registered keys, and his sign-in to [Plex](#fritz-and-your-plex-server), at rest, for containers: at least 32 characters, set in the container's or the host's environment, never in a `.env` beside the database (while it is set, Fritz warns if it is also in one, or in a `.env.bak*`). With Docker Compose, export it in the shell that runs `docker compose`: `docker-compose.yml` passes it through. Unset on Windows, Fritz keeps a random one of its own, DPAPI-protected, in `%LOCALAPPDATA%\com.divora.fritz\gw2-secret.bin`. Elsewhere, without it, every registration is refused before the key is sent anywhere, and Fritz says so at startup. |
 | `GW2_IN_PUBLIC` | `false` | Lets Guild Wars 2 tools answer where others can read it, and shows the model earlier Guild Wars 2 answers there: a guild channel, `/voice`, a Telegram group, a scheduled post to a channel. |
 | `GW2_WEB_ENABLED` | `false` | Lets the web chat use a key linked to the name typed there. A web chat's name is typed, not proven, so anyone with `CHAT_PASSWORD` could use it; Fritz warns at startup while it is on. |
+
+### Plex
+
+For [plan 29](plans/29-plex-watch-together.md), whose first pieces are built: Fritz can be let into the Plex server on this PC ([Plex](#fritz-and-your-plex-server)). Nothing on Discord or the desk uses it yet.
+
+| Variable | Default | Description |
+|---|---|---|
+| `PLEX_ENABLED` | `false` | Fritz looks at the server as he starts and says in his log how it stands. What he finds in it for you comes with the plan's next piece. |
+| `PLEX_URL` | `http://127.0.0.1:32400` | Where the server answers. The key to it goes there with every call, so Fritz warns at startup if it is on another PC over plain `http`. For one there, use the `https` address Plex gives it, which ends in `plex.direct`: its certificate is for that name alone. In a container, the PC's own server is `http://host.docker.internal:32400`. |
 
 ### The desk's widgets, and the time
 
@@ -748,7 +757,7 @@ Off by default, because **turning it on branches every existing conversation**: 
 - **It stays forgotten.** He notes what is worth remembering of a message after he has answered it. What he was still noting when you asked is dropped, a summary he was writing included. `/forget memories` leaves the conversation, though, and he may sum that up later: `/forget all` is for both.
 - **The files follow within a day.** Deleted rows leave their words standing in a database file until something needs the room. So each database that somebody was forgotten from is written afresh at night, or at his next start, and until then somebody who has the files could still read them. Two things that hold none of your words stay longer: numbers worked out from a memory, in Chroma's index, and Chroma's note that an entry was deleted, which for a profile names whose it was.
 - **Copies are not reached.** The desktop app copies `fritz.db` before each new version runs, and those keep what they held, until his first start after 30 days. The copies made before he was moved (`before-bringing-1`, `before-link-1`) hold his memories too, and stay until you delete them. The panel names the folders. So do your own backups.
-- **On purpose, he keeps** the relay blocks you placed ([below](#direct-message-relay)), files in a workspace, and the audit log. Its line for a relayed message holds none of the words; the one for a command run in a workspace is the command.
+- **On purpose, he keeps** the relay blocks you placed ([below](#direct-message-relay)), files in a workspace, his [sign-in to Plex](#fritz-and-your-plex-server), and the audit log. Its line for a relayed message holds none of the words; the one for a command run in a workspace is the command.
 
 A picture sent in the web chat is deleted once he has answered, without anybody asking.
 
@@ -888,10 +897,10 @@ Which file does what:
 |---|---|
 | Discord | `main_discord.py`; `bot_commands.py`, the slash commands; `front_desk.py`, what he says of himself; `discord_*.py`, what he reads of a message, how he answers one and how he is stopped, polls, events, voice channels, his status and the servers he is in |
 | The browser and the desk | `admin_panel.py`, the admin panel and the web chat, with `chat_auth.py` for its cookie; `companion_api.py`, the desk's WebSocket, with `companion_protocol.py` (every frame it carries), `companion_bind.py` (a second address) and `companion_tts.py` (sentences for the desk to say); `widgets.py` |
-| A turn | `mister_fritz.py`, the graph; `agent_tools.py`, his tools; `file_tools.py`, `programs.py` and `workspace_search.py`, a workspace's; `web_page.py`, a page of the web; `google_mcp.py`; `gw2_*.py`; `mood_tags.py`; `skills/` |
+| A turn | `mister_fritz.py`, the graph; `agent_tools.py`, his tools; `file_tools.py`, `programs.py` and `workspace_search.py`, a workspace's; `web_page.py`, a page of the web; `google_mcp.py`; `gw2_*.py`; `plex_client.py`, the Plex server, which no tool uses yet; `mood_tags.py`; `skills/` |
 | His models | `ollama_recovery.py`, how each is asked, and asked again when Ollama's runner crashes; `prewarm.py`, loading them as he starts and letting them go as he stops; `tokens.py`; `image_generator.py` and `image_guard.py`, pictures and what he won't draw |
 | His voice and ears | `speech.py`, which voice speaks on Discord; `kokoro_voice.py` and `tts.py`, the two there are; `voice_message.py`; `stt.py`, what he hears; `quiet_spell.py`, which lets go of either after ten quiet minutes |
-| What he keeps | `storage.py`, memories; `document_engine.py`, documents; `scheduler.py`, schedules and reminders; `relay_*.py`, the relay; `gw2_store.py` and `secret_box.py`, Guild Wars 2 keys; `identity_store.py`, names; `workspace_store.py`; `uploads.py`, the web chat's pictures. `privacy.py` forgets and exports all of it, and `traces.py` clears what a deleted row leaves in a file |
+| What he keeps | `storage.py`, memories; `document_engine.py`, documents; `scheduler.py`, schedules and reminders; `relay_*.py`, the relay; `gw2_store.py` and `secret_box.py`, Guild Wars 2 keys; `plex_keys.py`, his sign-in to Plex; `identity_store.py`, names; `workspace_store.py`; `uploads.py`, the web chat's pictures. `privacy.py` forgets and exports all of it, and `traces.py` clears what a deleted row leaves in a file |
 | Running him | `fritz_utils.py`, every setting; `observability.py`, metrics, logs and the audit log; `brain_lock.py`, one brain to a memory store; `lifeline.py`, stopping with the desktop app; `preflight.py`; `setup_steps.py` and `bring_over.py`, setting him up, which the desktop app runs too |
 
 ---
@@ -1257,6 +1266,24 @@ The desktop app does all of this in Settings › Google, for the brain it runs: 
 Until you have signed in, the tools are offered on your turns but make no call, and say so. No call but the sign-in's opens a browser: workspace-mcp opens one for a sign-in whenever your tokens won't do, so every other call's server is given a `BROWSER` that opens nothing (a sign-in page would come up on this computer with nobody there, and couldn't finish, its server ending with the call). If Google asks for a sign-in again later, he says so too, and where to do it, and makes no call for half an hour, or until you have signed in. A refresh of its tokens that fails because the network was gone for a moment looks the same from here: so he says that it may be either, and tries again after a minute, then after two, four and so on, up to that half hour, until one works. A tool of a service you didn't allow him makes no call at all, and stops none of the others. A file he can't read (a folder, a Form, one whose owner turned downloads off) is just that, and isn't taken for a sign-in. One call is made at a time.
 
 ---
+
+## Fritz and your Plex server
+
+The first piece of [plan 29](plans/29-plex-watch-together.md): Fritz's way into a Plex Media Server on this PC. He can look for a title, read what its file is made of, fetch its poster, list the libraries, make one for a folder and have it looked through, and say who is watching and whether Plex has a newer version. No tool, command or card of his uses any of it yet; that is the plan's next piece.
+
+Plex is a program of its own: get it at [plex.tv](https://www.plex.tv/media-server-downloads/), and sign in on the page it opens the first time, which makes the server yours. Then let Fritz in, on this PC, from his folder and with the Python he runs with:
+
+```bash
+python plex_client.py sign-in        # opens Plex's page in your browser: allow Mister Fritz there
+python plex_client.py status         # the server, its libraries, a newer version
+python plex_client.py find sintel    # look for a title
+python plex_client.py sign-out       # forget the sign-in here
+```
+
+- **What he keeps,** in `fritz.db` and sealed as [Guild Wars 2 keys](#guild-wars-2-accounts) are: a key of his own, which Plex knows him by; a token for plex.tv, which lasts seven days and which he renews with that key; and the server's own key. None of them is ever in `.env`, a log line or an error. Whoever could open them could do with your server what you can.
+- **What goes to plex.tv:** only what the sign-in needs, when you begin it and when the server wants a new key. What he looks for goes to the server on this PC and no further. The server is Plex's and talks to plex.tv by itself.
+- **Signing out** forgets all three here. Take *Mister Fritz* off your devices at Plex as well (Settings, *Authorized Devices*).
+- `/forget all` leaves the sign-in: it is the server's, and not what he remembers of you.
 
 ## Local DevOps Simulation
 
