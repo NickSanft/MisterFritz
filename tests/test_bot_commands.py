@@ -1726,9 +1726,9 @@ class TestForgetAllAndGuildWars2(unittest.IsolatedAsyncioTestCase):
 
     def test_games_are_named_to_whoever_had_any(self):
         self.assertNotIn("cards", bot_commands._forget_all_report(dict(self.RESULT, games_dropped=False)))
-        self.assertIn("• your deck of cards and your tries at the lock: thrown away\n",
+        self.assertIn("• your deck of cards, your tries at the lock and what you said in a game that is still on: thrown away\n",
                       bot_commands._forget_all_report(dict(self.RESULT, games_dropped=True)))
-        self.assertIn("• your deck of cards and your tries at the lock, if there are any: could NOT be removed\n",
+        self.assertIn("• your deck of cards, your tries at the lock and what you said in a game, if there are any: could NOT be removed\n",
                       bot_commands._forget_all_report(dict(self.RESULT, failed=["forget_games"])))
 
     async def test_a_warning_that_cannot_look_names_it_as_a_maybe(self):

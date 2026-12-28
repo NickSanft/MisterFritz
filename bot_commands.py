@@ -28,6 +28,7 @@ import discord_answers
 import discord_cards
 import discord_games
 import discord_ledgers
+import discord_parlour
 import discord_reading
 import discord_status
 import discord_turns
@@ -379,9 +380,9 @@ def _forget_all_report(result: dict) -> str:
         lines.append(f"\u2022 pictures sent in the web chat: {result['pictures']}\n")
     # Named only to somebody who had any.
     if "forget_games" in refused:
-        lines.append("\u2022 your deck of cards and your tries at the lock, if there are any: could NOT be removed\n")
+        lines.append("\u2022 your deck of cards, your tries at the lock and what you said in a game, if there are any: could NOT be removed\n")
     elif result.get("games_dropped"):
-        lines.append("\u2022 your deck of cards and your tries at the lock: thrown away\n")
+        lines.append("\u2022 your deck of cards, your tries at the lock and what you said in a game that is still on: thrown away\n")
     # Named only to somebody who registered a key, or when its store refused
     # and Fritz cannot say whether they had one. Nobody else hears of it.
     if "forget_gw2" in refused:
@@ -1541,7 +1542,7 @@ class FritzCommands(commands.Cog):
             "\u2022 your conversation history checkpoint\n"
             "\u2022 every scheduled task you have\n"
             "\u2022 your workspace registration (files on disk are kept)\n"
-            "\u2022 the name I know you by, and your deck of cards and tries at the lock if there are any\n"
+            "\u2022 the name I know you by, and your deck of cards, tries at the lock and part in a game that is still on, if there are any\n"
             "\u2022 every message relayed to or from you, as I hold it. What was "
             "delivered stays in the Discord DMs it went to: I cannot unsend it\n"
             + gw2 +
@@ -1704,11 +1705,36 @@ class FritzCommands(commands.Cog):
             logger.info("/oracle's question wasn't sorted in time")
         return oracle.sort_of(question, said)
 
+    # ── At the table (discord_parlour) ────────────────────────────────────────
+
+    @app_commands.command(name="whoisfritz", description="A game: each answers one question in private, I do too, and you find mine")
+    @app_commands.allowed_contexts(guilds=True, dms=False)
+    @app_commands.describe(minutes="How long there is to answer, and then to guess. Five, if you leave it out")
+    async def whoisfritz_slash(self, interaction: discord.Interaction,
+                               minutes: app_commands.Range[int, 1, discord_parlour.WHO.MOST_MINUTES] = discord_parlour.WHO.MINUTES):
+        METRICS.increment("discord_commands.whoisfritz")
+        await discord_parlour.WHO.begin(interaction, minutes, self.ask_for_a_game)
+
+    async def ask_for_a_game(self, interaction: discord.Interaction, asked: str) -> str:
+        """What he says to that, or nothing where he can't think: a game that
+        needs him then doesn't begin."""
+        try:
+            return await self._ask_apart(False, interaction, asked, called="whoisfritz")
+        except Exception as e:
+            fritz_error("discord_commands.whoisfritz", e)
+            return ""
+
+    @app_commands.command(name="initiative", description="Keep the order of turns in a fight: join, and I say who is next")
+    @app_commands.allowed_contexts(guilds=True, dms=False)
+    async def initiative_slash(self, interaction: discord.Interaction):
+        METRICS.increment("discord_commands.initiative")
+        await discord_parlour.TURNS.begin(interaction)
+
     async def _ask_apart(self, alone: bool, interaction: discord.Interaction, asked: str,
-                         cancel_event: threading.Event | None = None) -> str:
-        """What he makes of /oracle's cards, or of a question for them. It is
-        no part of any conversation with them, and nothing of it is kept
-        (mister_fritz.aside)."""
+                         cancel_event: threading.Event | None = None, *, called: str = "oracle") -> str:
+        """What he makes of /oracle's cards, or of a question for them; or his
+        answer in a game. It is no part of any conversation with them, and
+        nothing of it is kept (mister_fritz.aside)."""
         user_id = _identity(interaction)
         try:
             with discord_status.LINE.attending():
@@ -1717,7 +1743,7 @@ class FritzCommands(commands.Cog):
                     aside, asked, user_id, private=alone, channel_id=interaction.channel_id, schedule_manager=self.schedule_manager,
                     workspace_root=workspace_store.get(user_id), relay={"sender": user_id, "guild_id": interaction.guild_id},
                     cancel_event=cancel_event)
-                METRICS.record_latency("discord_commands.oracle.asked", time.perf_counter() - began)
+                METRICS.record_latency(f"discord_commands.{called}.asked", time.perf_counter() - began)
                 return said
         except Exception:               # counted where it is told (Up.failed)
             discord_status.LINE.doubt()
@@ -2706,6 +2732,15 @@ class GW2Commands(commands.Cog):
         allowed_contexts=app_commands.AppCommandContext(guild=True, dm_channel=True),
         allowed_installs=app_commands.AppInstallationType(guild=True),
     )
+
+    @app_commands.command(name="whereintyria", description="A game: a piece of the painted map of Tyria, and four zones it may be in")
+    @app_commands.allowed_contexts(guilds=True, dms=False)
+    @app_commands.describe(minutes="How long there is to guess. Three, if you leave it out")
+    async def whereintyria_slash(self, interaction: discord.Interaction,
+                                 minutes: app_commands.Range[int, 1, discord_parlour.WHERE.MOST_MINUTES] = discord_parlour.WHERE.MINUTES):
+        """For anybody: it needs no key, and asks nothing of anybody's account."""
+        METRICS.increment("discord_commands.whereintyria")
+        await discord_parlour.WHERE.begin(interaction, minutes)
 
     @gw2.command(name="register", description="Give me your Guild Wars 2 API key, in a form only you see")
     async def gw2_register(self, interaction: discord.Interaction):

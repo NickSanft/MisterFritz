@@ -1018,9 +1018,11 @@ class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
                                  (who in gone, who in gone), (asked, who))
 
     def test_the_alts_games_are_told_of_and_go(self):
-        """/draw and /lock keep them under the account that plays."""
+        """/draw, /lock and the games at a table keep them under the account
+        that plays."""
         import cards
         import daily_lock
+        import tables
         one, other = ("bell", "eye", "quill", "watch"), ("eye", "bell", "quill", "watch")
         day = daily_lock.look(self.MAIN).day
         for who, drawn, tried in ((self.MAIN, 1, one), (self.ALT, 4, other)):
@@ -1032,8 +1034,13 @@ class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
         self.assertEqual(told(self.privacy.export_games(self.MAIN)), ([53], [[list(one)]]))
         self.assertEqual(told(self.privacy.export_user_data(self.ALT, self.manager)["games"]), ([53, 50], [[list(one)], [list(other)]]))
         self.assertIs(self.privacy.forget_games(self.ALT), True)
-        self.assertEqual(self.privacy.export_games(self.ALT), {"decks": [], "locks": []})
+        self.assertEqual(self.privacy.export_games(self.ALT), {"decks": [], "locks": [], "tables": []})
         self.assertIs(self.privacy.forget_games(self.ALT), False)
+        table = tables.lay("who", 1, 2, "discord-777", {}, 0)
+        tables.sit(table.id, self.ALT, answer="mine")
+        self.assertEqual([one["said"] for one in self.privacy.export_games(self.ALT)["tables"]], [{"answer": "mine"}])
+        self.assertIs(self.privacy.forget_games(self.ALT), True)
+        self.assertEqual(tables.look(table.id).seats, {})
         daily_lock.attempt(self.MAIN, day, one)
         self.assertIs(self.privacy.forget_games(self.MAIN), True, "with no deck of cards")
 

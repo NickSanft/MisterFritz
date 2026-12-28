@@ -903,6 +903,27 @@ row in the database, buttons that survive a restart, and an end by itself.
    together against a filling circle. Any bot has these, so build them only if
    your servers ask.
 
+> **Built 2026-12-28, the first three** (`tables.py`, `discord_table.py`,
+> `discord_parlour.py`, `tyria_map.py`). What the plan left open:
+>
+> - *Which of you is Fritz?* is `/whoisfritz`. He is told the question and one of
+>   several ways to write (offhand, in three to six words, with dry understatement),
+>   as his own voice would give him away at once; an answer that names a butler or
+>   runs long is asked for again, twice. All answers are shown in small letters with
+>   no full stop, so that nobody's typing tells. Who wrote what is told at the end.
+>   With one answer beside his there is no game.
+> - *Where in Tyria?* is `/whereintyria`, for anybody, key or none. Its 71 zones and
+>   their places are a file built once from the game's API
+>   (`scripts/build_gw2_zones.py`); the pieces of the map are asked for as they are
+>   needed, and one that shows only sea or is bare is drawn again. The other names
+>   are of zones near it. The newest three, which the painting leaves bare, are out.
+> - `/initiative` takes `+3`, `17` or any roll. *Next turn* says in its id which
+>   turn it follows, so two who press at once move it on once.
+> - One game of a kind in a channel, and none where he can't see the channel: he
+>   couldn't end it.
+> - What people wrote is in `fritz.db` until the game ends, in `/forget` and in the
+>   export.
+
 **F37 ◐ Covers for the events he makes** (S, after F23). His circle with that
 night's moon and the hour marked. Shown on the proposal too, since he promises
 that what you see is what is made. If the picture fails, the event is made

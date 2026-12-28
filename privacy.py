@@ -417,17 +417,18 @@ def forget_pictures(user_id: str) -> int:
 
 
 def forget_games(user_id: str) -> bool:
-    """Throw away their deck of cards (cards.py) and what they tried at the
-    day's lock (daily_lock.py): those of the account given, too. See
-    _reached_by."""
+    """Throw away their deck of cards (cards.py), what they tried at the day's
+    lock (daily_lock.py) and what they said at a table that is still laid
+    (tables.py): those of the account given, too. See _reached_by."""
     identities = _reached_by(user_id)
     if not identities:
         return False
     import cards
     import daily_lock
+    import tables
     try:
         with traces.left_in(fritz_utils.SCHEDULE_DB):
-            return any([game.forget(identity) for game in (cards, daily_lock) for identity in identities])
+            return any([game.forget(identity) for game in (cards, daily_lock, tables) for identity in identities])
     except Exception as e:
         raise _failed("forget_games", ", ".join(identities), e) from e
 
@@ -436,10 +437,12 @@ def export_games(user_id: str) -> dict:
     """What forget_games would throw away."""
     import cards
     import daily_lock
+    import tables
     try:
         identities = _reached_by(user_id)
         return {"decks": [deck for deck in map(cards.export, identities) if deck],
-                "locks": [lock for identity in identities for lock in daily_lock.export(identity)]}
+                "locks": [lock for identity in identities for lock in daily_lock.export(identity)],
+                "tables": [table for identity in identities for table in tables.export(identity)]}
     except Exception as e:
         raise _failed("export_games", user_id, e) from e
 

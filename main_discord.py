@@ -30,12 +30,14 @@ import brain_lock
 import discord_answers
 import discord_banner
 import discord_events
+import discord_parlour
 import discord_polls
 import discord_reading
 import discord_reminders
 import discord_seals
 import discord_servers
 import discord_status
+import discord_table
 import discord_turns
 import discord_voice
 import fritz_utils
@@ -512,6 +514,8 @@ relay_router.install(client)
 bot_commands.install(client)
 discord_turns.install(client)
 discord_events.install(client)
+# Those at a table.
+discord_table.install(client, discord_parlour.WHO, discord_parlour.WHERE, discord_parlour.TURNS)
 # And those beneath a reminder.
 discord_reminders.install(client, lambda: schedule_manager)
 
@@ -605,6 +609,7 @@ async def on_ready():
         _catching_up = asyncio.create_task(relay_router.catch_up(client))
     discord_seals.put_up(client)
     discord_banner.keep(client)
+    discord_table.CLOCK.keep(client)
     if client.get_cog("FritzCommands") is None:
         await client.add_cog(FritzCommands(client, schedule_manager, _answer_command))
     if fritz_utils.GW2_ENABLED and client.get_cog("GW2Commands") is None:

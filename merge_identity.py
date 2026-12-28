@@ -53,8 +53,8 @@ What moves, and how:
 
 Left as they are: schedules made with /schedule add and the Discord
 workspace (keyed by the Discord id on purpose: those commands use it as
-typed; both are said), a deck of cards and the tries at the day's lock
-(/draw's and /lock's, which use it too),
+typed; both are said), a deck of cards, the tries at the day's lock and
+what was said in a game that is still on (which use it too),
 display names (written again on every message), and audit.log, which gets a
 line of its own for the key.
 

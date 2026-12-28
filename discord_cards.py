@@ -10,7 +10,7 @@ so do refusals and failures.
 What is under a card is for as long as he runs, and is taken away when its time
 is up. A button that outlives him (a DynamicItem, as the relay's are) never
 goes on one: as the ordinary ones beside it time out, discord.py forgets it
-everywhere (its issue 10560).
+everywhere (its issue 10560). A table's card has those alone (discord_table).
 
 It reaches nothing that reaches the agent.
 """
@@ -69,7 +69,7 @@ class Card:
         """Its picture, made anew each time: one is used up as it is sent."""
         return discord.File(io.BytesIO(self.picture.data), self.picture.name) if self.picture else None
 
-    def _box(self) -> discord.ui.Container:
+    def box(self) -> discord.ui.Container:
         heading, shown = discord.ui.TextDisplay(f"## {mark(self.seal)} {self.heading}"), self.picture
         at, says = (f"attachment://{shown.name}", shown.shows[:256]) if shown else ("", "")
         if shown and shown.beside:
@@ -136,7 +136,7 @@ class _AsCard(_Lapses, discord.ui.LayoutView):
     def __init__(self, up: "Up", items) -> None:
         super().__init__(timeout=LASTS_S if items else None)
         self.up, self.card = up, up.card
-        box = up.card._box()
+        box = up.card.box()
         for row in items:
             box.add_item(discord.ui.ActionRow(*row))
         self.add_item(box)
