@@ -12,6 +12,8 @@ _The owner then asked whether an app of its own, which Fritz talks to and which 
 
 _The owner's line sends 460 Mbps, by their own word that day. That carries ten friends at the original for every kind of film but a 4K disc's own picture, so the cinema's door became a free choice: [What your line has to carry](#what-your-line-has-to-carry). Asked which door, the owner chose a forwarded port._
 
+_The owner then asked whether those links can be kept to specific Discord users, so that nobody else can get into their network. They were kept to them already, by Discord's sign-in. What the wish adds is written into the door: it answers nobody without that evening's link, and the programs behind it are boxed in as far as Windows allows. [Who and what the door lets in](#who-and-what-the-door-lets-in) says it in one place, with what a forwarded port can't take away._
+
 ---
 
 ## The short version
@@ -22,7 +24,7 @@ _The owner's line sends 460 Mbps, by their own word that day. That carries ten f
 - **So the plan has four stages.**
   - **Stage 1 (C0 to C5): Plex, with Fritz as finder and usher.** His setup installs Plex Media Server on this PC, signs it in and makes its library. Asked for a film in a server, he posts a card with a button that opens it in Plex. For friends elsewhere, from the first day: you share your screen in a voice channel, and he posts a button that takes people there the moment you start. Nothing on this PC is opened to the internet.
   - **Stage 2 (C6 to C9): a room at a link.** He makes a room at a watch-party site and posts its link to the people you named. Either your browser sends the film, which opens nothing on this PC, or each friend's browser fetches a copy he made beforehand, which is sharper. He makes that copy from the file your Plex server names. The door I'd take for it is a small rented server that holds it for the evening, so that this PC serves nothing. A trial by hand (C6) picks. A third source is kept in reserve (C16): the room plays Plex's own stream through him as the film runs, with no copy and no wait, while this PC serves for the evening. It wants your Plex Pass, and C0 tries it first. With the cinema planned, only the trial by hand is still on the main road.
-  - **Stage 3 (C17 to C25): the cinema, an app of our own at a link.** A program of its own beside Fritz. He tells it the film and who may come, and posts its link to the people you named. Each friend signs in with Discord once, in a browser, and gets the film itself: the picture as it is in your Plex file wherever their device can play it, 4K and HDR included, and a 1080p made from it where it can't. Everybody is in step. It holds none of Fritz's keys and none of Plex's. What limits the picture is your line, not Discord, and at 460 Mbps yours carries ten friends at the original for all but a 4K disc's own picture. Its door is one port forwarded on your router, by your choice, open only while an evening is. A trial (C17) comes first, and it opens nothing.
+  - **Stage 3 (C17 to C25): the cinema, an app of our own at a link.** A program of its own beside Fritz. He tells it the film and who may come, and posts its link to the people you named. Each friend signs in with Discord once, in a browser, and gets the film itself: the picture as it is in your Plex file wherever their device can play it, 4K and HDR included, and a 1080p made from it where it can't. Everybody is in step. It holds none of Fritz's keys and none of Plex's. What limits the picture is your line, not Discord, and at 460 Mbps yours carries ten friends at the original for all but a 4K disc's own picture. Its door is one port forwarded on your router, by your choice, open only while an evening is. It answers nobody without that evening's link, and hands the film only to the people you named. A trial (C17) comes first, and it opens nothing.
   - **Stage 4 (C10 to C15): the same room inside Discord.** A button under his card opens the film over the voice channel, for the people you named and nobody else. Only if that is still wanted after the cinema. With the cinema built it is a frame around the same page, and it begins with a trial that can end it.
 - **Access is by name, in each server.** You switch Plex on for a server and name who may ask there, about ten people in the larger one. A room's link goes into a private thread with those people.
 - **Money.** Stage 1 costs nothing. Stage 2 costs between nothing and about $6 a month. The cinema costs nothing each month with the forwarded port you chose. A rented server in front of it would be $4 to $12. A Plex Pass ($6.99 a month, $69.99 a year) buys watching from outside the home in Plex's apps for everybody you share with, and the graphics card's help in converting video. A lifetime pass has cost $749.99 since July 2026.
@@ -46,6 +48,7 @@ Asked and answered on 27 December 2026.
 | *(yours, on 28 December)* | The biggest win: friends streaming from Plex at native quality, not at what Discord is capable of | Stage 3 became the cinema: an app of its own that sends the film's own picture. The made copy and the shared screen became the fallbacks. |
 | How fast does your line send? *(asked on 28 December)* | 460 Mbps | Ten can watch the original straight from this PC, for all but a 4K disc's own picture. The rented server is no longer needed for the line's sake. |
 | Which door for the cinema? *(asked on 28 December)* | Forwarded port | One port on your router, to a web server on this PC that runs only while an evening is open. Nothing to pay each month. Your friends' devices learn your home's address. The rented server stays written, as the door not taken. |
+| *(yours, on 28 December)* | Can these links be kept to specific Discord users? Nobody else should be able to get into my network | They were already: Discord says who is pressing, and only the people you named get the film. Added for the network: the door answers nobody without that evening's link, and the two programs behind it are boxed in, as far as Windows allows, which is untried. One thing a forwarded port can't give: the web server on this PC still reads a stranger's knock before it turns it away. |
 
 ## What there is now (read from `e53cfe2`)
 
@@ -226,6 +229,7 @@ What the cinema of stage 3 rests on. Read on 28 December 2026.
 - **Discord tells an application who somebody is, with no secret.** Any application may exchange a sign-in code without one, if the request carries a proof made for that sign-in (PKCE). The scope `identify` gives who they are and no e-mail. A value the application made comes back with the answer, against forged requests, and the address Discord returns to has to be registered for the application. **(Discord)**
 - **A key that can only hold a line open.** OpenSSH's server can limit a key to listening on one named port, with everything else switched off. **(OpenBSD's manual)**
 - **A certificate through one port.** Caddy proves to the certificate's maker that a name is ours over port 443 alone, or over port 80, and one of the two has to be reachable from outside. A name that has a certificate is public knowledge. On Windows the firewall may want a rule before anything from outside gets in. **(Caddy)**
+- **Turning a stranger away with nothing.** Caddy can close a connection with no answer at all, for every request its settings don't name: by its path, or by a value in its address. Its own control address can be switched off. **(Caddy)**
 - **A web server in front** can ask another server about each request before it answers: Caddy's `forward_auth`, and nginx's `auth_request`, which isn't in every build of it. nginx can keep what it has passed on, and ask for each piece once however many want it. **(Caddy; nginx)**
 - **What a rented server allows.** DigitalOcean's sizes: $4 a month with 10 GB of disk and 500 GB of traffic, $6 with 25 GB and 1,000 GB, $12 with 50 GB and 2,000 GB. Hetzner bills traffic beyond what a server includes, and its own example names 20 TB included. **(their pages)**
 - **Movie Night** offers the film untouched as a choice of its own, beside the pictures it makes. **(its README)**
@@ -714,6 +718,8 @@ The talk stays in Discord's voice channel, and the film's sound comes from the t
 - **The list** is the one he keeps for that server (C2), handed over when the room is made.
 - **A pass for the evening,** bound to that room, in a cookie the page's own scripts can't read.
 - **Every request for a piece is checked** against that pass.
+- **A link passed on is worth nothing** to somebody you didn't name. It leads to Discord's question, and Discord's answer is then somebody who isn't on the list. The list is by Discord's own number for a person, not by a name anybody can take.
+- **If Discord's sign-in proves awkward on a phone (C17): a link made for one person.** The button in the thread is then one of his own. Pressed, Discord tells him who pressed, as with every button of his, and he answers that one person, where nobody else sees it, with a link that works once, for the first browser that opens it. A link given away before it is used lets in whoever got it, in that friend's seat. It would reword decision 101, so it waits for the trial and for your word. **(untried)**
 
 **The door.** A forwarded port, by your choice on 28 December.
 
@@ -721,7 +727,9 @@ The talk stays in Discord's voice channel, and the film's sound comes from the t
 - **A web server on this PC stands in front of the cinema:** Caddy, fetched from its makers at your click, as ffmpeg is. It holds the name, and fetches the certificate by itself through that one port. **(Caddy)** The cinema itself listens only inside this PC.
 - **Open only for an evening.** Caddy is started when a room is made and stopped when the evening ends. Between evenings the port leads to nothing.
 - **A name for your home's address.** A friend's browser wants a name with a certificate, not a bare address. It can be a name your router keeps current by itself, a free dynamic name, or a name of your own. Where your home's address changes, something has to point the name at the new one: the router where it can, else a small updater on this PC with a token that can do that and nothing else.
-- **What your friends and the world can see.** Your friends' devices learn your home's address, as with a share in Plex. The name is public once it has a certificate **(Caddy)**, so a stranger can find the door and knock while an evening is open. They get the sign-in, and nothing behind it.
+- **It answers only to that evening's link.** The link he posts carries a long random word. Caddy is given the word in its settings for the evening, and closes the connection on whatever comes without it: no page, no sign-in, no error. **(Caddy)** The one address Discord sends people back to is fixed **(Discord)**, so there the word travels in the value Discord hands back, and is checked the same way. **(untried)**
+- **It answers to one name.** Caddy holds a certificate for that name alone. Asked by the bare address, or under another name, it has none to show. **(untried;** C21 looks from outside**)**
+- **What your friends and the world can see.** Your friends' devices learn your home's address, as with a share in Plex. The name is public once it has a certificate **(Caddy)**, so a stranger can find the door and knock while an evening is open. A knock without the word gets a closed connection. With the word, from a link somebody passed on, it gets Discord's question, and then a refusal.
 - **Your line carries every viewer,** which at 460 Mbps it can for all but a 4K disc's own picture. There, three to seven see the original and the others the 1080p.
 - **It needs your provider** to give your home an address of its own on the internet, and to let port 443 in. Not every provider does. **(untried)** C17 looks at the first, and C21's first check is the second.
 - **What answers the internet:** the page, the sign-in, the clock and the pieces of that evening's film. No folder, no other film, and no part of Fritz.
@@ -753,6 +761,33 @@ The talk stays in Discord's voice channel, and the film's sound comes from the t
 - At the evening's end the cinema tells Fritz how many came and how much was served. That goes into the audit log, with no title.
 - A friend's internet address is seen by the door, as by any site they visit. It isn't kept.
 
+### Who and what the door lets in
+
+You asked on 28 December whether these links can be kept to specific Discord users, so that nobody else can get into your network. From the outside in:
+
+**Who gets the film: the people you named, and nobody else.**
+
+- The list is by Discord's own number for each person, which nobody else can take on.
+- Discord says who is pressing, not the cinema and not the link. A link passed on leads to Discord's question, and the answer is then somebody who isn't on the list.
+- Taken off the list in the middle of a film, somebody is refused their next piece.
+
+**Who gets any answer at all: whoever holds that evening's link.**
+
+- The link carries a long random word, and without it the door closes the connection and says nothing: no page, no sign-in, no error. **(Caddy)**
+- The link is posted in the private thread and nowhere else, and it dies with the evening.
+- Between evenings nothing listens on the port.
+
+**What a knock can touch: one program, on one port, on this PC.**
+
+- A forwarded port leads to one port on one PC. It leads to no other device in your home.
+- Every knock is read by Caddy first, a stranger's too: it has to read a request to find that the word is missing. A forwarded port can't take that away. So Caddy is kept current: he says when its makers have a newer one, and fetches it at your click.
+- The cinema is reached only by a request that carries the word.
+- **Boxed in.** Caddy and the cinema run with fewer rights than you have: that evening's folder, their own settings, and nothing else of yours. A flaw in either should then give up that evening's film, and not this PC or what it can reach at home. How far Windows lets a program started by the desk app be boxed in isn't known yet. **(untried;** C17 finds out**)**
+- The firewall's rule names Caddy and port 443, and nothing wider. Neither program ever asks the router to open anything. Caddy's own control address is switched off. **(Caddy)**
+- He counts what was turned away in an evening and tells you in a line. No address is kept. **(untried)**
+
+**What would keep every stranger's knock out of your home.** Only a door that isn't in your home. With the rented server in front, written above as the door not taken, strangers reach that machine, and this PC opens no port. With a private network app on every friend's device, nothing answers a stranger anywhere, but that is an app to install and not a link.
+
 ### C17. The cinema, tried first (S, with your say: ffmpeg is downloaded; nothing is opened)
 
 After C0, and before any of the cinema is written.
@@ -763,12 +798,13 @@ After C0, and before any of the cinema is written.
 4. **Played from this PC to your own devices at home,** in Chrome, Edge and Firefox and on a phone. Does the untouched picture play, and in HDR where the screen has it? Is 5.1 heard? Does it play while it is still being cut? Does a change of rung keep the place?
 5. **Discord's sign-in from a page of ours,** on a computer and from inside Discord on a phone. Does it come back with who you are, with no secret?
 6. **Plex's own stream beside it** (C0's item 7), for the comparison.
+7. **How far the two programs can be boxed in.** Started by the desk app with fewer rights than yours, can a stand-in still listen inside this PC and read one folder, and nothing else of yours?
 
 It decides the rungs and the door, and whether the stage is worth it.
 
 ### C18. The program and its talk with Fritz (M)
 
-The package, its two listeners, rooms held in memory, the word shared through the desk app, and the desk app starting and ending it. Nothing answers the internet yet. Tried in tests: no request without the word is answered, and nothing of the brain's is imported. A brain run by hand, without the desk app, has no cinema at first.
+The package, its two listeners, rooms held in memory, the word shared through the desk app, and the desk app starting and ending it. Nothing answers the internet yet. Tried in tests: no request without the word is answered, and nothing of the brain's is imported. A brain run by hand, without the desk app, has no cinema at first. The desk app starts it boxed in, as far as C17 found Windows to allow.
 
 ### C19. The film's rungs (L)
 
@@ -779,15 +815,15 @@ The package, its two listeners, rooms held in memory, the word shared through th
 
 ### C20. Who is at the door (M)
 
-Discord's sign-in, the list, the pass, and the check on every piece. Tried in tests with a forged code, a borrowed pass, a pass from another room, a guest taken off the list in the middle of a film, and an evening that has ended.
+Discord's sign-in, the list, the pass, and the check on every piece. Tried in tests with a forged code, a borrowed pass, a pass from another room, a link opened by somebody who isn't named, a guest taken off the list in the middle of a film, and an evening that has ended.
 
 ### C21. The door (M, with your say: Caddy is downloaded, and a port is forwarded on your router)
 
-- **The steps, shown in Settings:** port 443 on your router to this PC, and the rule for Windows' firewall. The forwarding is yours to do.
-- **Caddy,** fetched at your click, started when a room is made and stopped when the evening ends. The cinema writes its settings: one name, one place to pass requests on to, and nothing else.
+- **The steps, shown in Settings:** port 443 on your router to this PC, and the rule for Windows' firewall. The forwarding is yours to do. The rule names Caddy and that port, and nothing wider.
+- **Caddy,** fetched at your click, started when a room is made and stopped when the evening ends. The cinema writes its settings: one name, that evening's word, one place to pass requests on to, and nothing else. Whatever comes without the word is closed on, unanswered. Caddy's own control address is off, and it runs boxed in, as the cinema does.
 - **The name,** and what keeps it pointing at your home.
-- **The check in Settings,** made from outside, by your phone on mobile data: with an evening open the door answers the sign-in page and nothing else, and with none open it answers nothing at all.
-- Tried for real with a test clip: fetched from a phone on mobile data by somebody on the list, refused to somebody who isn't, and the port dead afterwards.
+- **The check in Settings,** made from outside, by your phone on mobile data: with an evening open the door answers that evening's link and closes on everything else, the bare name and the bare address among it. With none open it answers nothing at all.
+- Tried for real with a test clip: fetched from a phone on mobile data by somebody on the list, refused to somebody who isn't, closed on for somebody without the link, and the port dead afterwards.
 - The rented server in front isn't built.
 
 ### C22. The clock (M)
@@ -807,6 +843,7 @@ The page as described, built ahead of time into files the cinema serves. Tried i
 ### C25. The cinema made safe, and one real evening (M)
 
 - The whole of the cinema read by somebody who didn't write it, before any friend is let in.
+- The door tried from outside as a stranger would, before any friend is let in: by the bare address, the bare name, a guessed link and a link passed on. And from inside the two programs, what of this PC they can reach.
 - One word that ends it: the room closes and every address dies.
 - Then one film night with the ten, and what it taught.
 
@@ -814,7 +851,8 @@ The page as described, built ahead of time into files the cinema serves. Tried i
 
 - C17 shows that browsers like your friends' don't play the untouched picture, or that the laptop sends far less than your line's 460 Mbps. The made 1080p is then all they would see, and stage 2 gives that for less work.
 - Your provider gives your home no address of its own on the internet, and a rented server in front isn't wanted.
-- Discord's sign-in doesn't work from inside Discord on a phone, and opening the link in the phone's own browser is too much to ask.
+- A stranger's knock reaching a program on this PC at all, turned away or not, is more than you want. Then the door is the rented server in front, or the shared screen stays.
+- Discord's sign-in doesn't work from inside Discord on a phone, and neither opening the link in the phone's own browser nor a link made for one person will do.
 - Film nights turn out to be rare, and the shared screen does.
 
 ### What the cinema comes to
@@ -1015,6 +1053,9 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 21. **An app your friends install,** which could play all that is in a file, a disc's own sound included. You asked for a link, and Plex's own apps already are that app.
 22. **A sign-in of the cinema's own,** with passwords, or codes he sends. Discord knows who your friends are already, and a password is one more thing to lose.
 23. **Your browser sending the film,** as the room sites offer. The picture is made anew at about 5 Mbps, which is the limit this stage is there to lift.
+24. **Letting in only your friends' internet addresses.** The door can't know a friend's address before they come to it, Discord tells no bot anybody's address, and a phone's changes as it moves.
+25. **A certificate on each friend's device,** so that the door refuses a stranger before any page is asked for. It names a device and not a person, and putting one on a phone is more than a link asks.
+26. **A private network app on every friend's device.** Nothing in your home would answer a stranger at all. Each friend installs it and joins your network, and you asked for a link.
 
 ## What this plan doesn't do
 
@@ -1026,7 +1067,7 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 
 ## Risks, ranked
 
-1. **Something of ours on the internet (C8, C16, the cinema).** It is the one part where a mistake costs more than a broken feature. An address that lives one evening and serves one film bounds it. It is never the brain's own port, and with the rented server nothing reaches into this PC at all. The straight road (C16) is the same risk with this PC serving: only a film's pieces pass, under an address that dies with the evening, and Plex's key never leaves this PC. The cinema is the largest of these: a program of ours that answers the internet for an evening. What bounds it: it holds none of his keys, it hands one film's pieces to people Discord vouched for, its door is open only while an evening is, and somebody who didn't write it reads it before any friend is let in (C25). With the forwarded port you chose, this PC itself answers the internet on those evenings, and your friends' devices learn your home's address. A well-kept web server stands between the internet and the cinema, and between evenings the port leads to nothing.
+1. **Something of ours on the internet (C8, C16, the cinema).** It is the one part where a mistake costs more than a broken feature. An address that lives one evening and serves one film bounds it. It is never the brain's own port, and with the rented server nothing reaches into this PC at all. The straight road (C16) is the same risk with this PC serving: only a film's pieces pass, under an address that dies with the evening, and Plex's key never leaves this PC. The cinema is the largest of these: a program of ours that answers the internet for an evening. What bounds it: it holds none of his keys, it hands one film's pieces to people Discord vouched for, its door is open only while an evening is, and somebody who didn't write it reads it before any friend is let in (C25). With the forwarded port you chose, this PC itself answers the internet on those evenings, and your friends' devices learn your home's address. A well-kept web server stands between the internet and the cinema, and between evenings the port leads to nothing. The door answers nobody without that evening's link, and the two programs behind it are boxed in as far as Windows allows. What stays is that the web server reads every knock before it turns it away.
 2. **The rules.** A film's own licence, whatever the tool. Yours to decide, before C6's evening.
 3. **The untouched picture doesn't play for some friends.** Browsers and devices differ, above all with HEVC and HDR. C17 finds out on your own devices, each film's card says what it will offer, and the made 1080p is there for the rest. Nobody is left out, but not everybody gets the original.
 4. **Your line.** At 460 Mbps it carries ten at the original for all but a 4K disc's own picture. That figure is one measurement: C17 checks what the laptop itself sends, and each friend's own line has to take the film as well.
@@ -1059,6 +1100,7 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 15. **Whose name the sign-in shows.** Default: Fritz's own application, with one address added to it in the Developer Portal, which is yours to do.
 16. **Who holds play and pause at the cinema.** Default: you, and whoever you name host for the evening.
 17. **C21 fetches Caddy,** and has you forward port 443 on your router. No default: it waits for your word.
+18. **How a named person gets through the door.** Default: Discord's sign-in on the cinema's page, which a link passed on can't get around. A link made for one person, from a button of his, only if C17 shows the sign-in failing on phones.
 
 ## Decisions to record (proposed for `DECISIONS.md`, after plan 28's 79 to 86)
 
@@ -1080,6 +1122,7 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 - **102.** The cinema answers the internet only while an evening is open, and only with its page, the sign-in, the clock and that evening's film.
 - **103.** The cinema plays only a file that Fritz named from inside one of Plex's library folders. A guest can name no file.
 - **104.** The cinema's door is one forwarded port, by the owner's choice on 28 December 2026. It leads to a web server on this PC that is fetched from its makers, never carried, and that runs only while an evening is open. A rented server in front stays written as the other door.
+- **105.** The cinema's door answers only a request that carries that evening's word, and closes on any other without an answer. The programs behind the forwarded port are given as little of this PC as Windows allows: that evening's folder and their own settings. Neither ever asks the router to open anything.
 
 ## Sources (read 27 and 28 December 2026)
 
@@ -1119,7 +1162,7 @@ The copy and its door:
 - Tailscale Funnel: <https://tailscale.com/kb/1223/funnel>
 - ffmpeg's builds for Windows: <https://ffmpeg.org/download.html>
 - What the player of a film in pieces asks of the server: <https://github.com/video-dev/hls.js>
-- Caddy's certificates, and its asking another server about a request: <https://caddyserver.com/docs/automatic-https>, <https://caddyserver.com/docs/caddyfile/directives/forward_auth>; installing it: <https://caddyserver.com/docs/install>
+- Caddy's certificates, and its asking another server about a request: <https://caddyserver.com/docs/automatic-https>, <https://caddyserver.com/docs/caddyfile/directives/forward_auth>; installing it: <https://caddyserver.com/docs/install>; closing a connection unanswered, what a request can be matched by, and its options: <https://caddyserver.com/docs/caddyfile/directives/abort>, <https://caddyserver.com/docs/caddyfile/matchers>, <https://caddyserver.com/docs/caddyfile/options>
 - Jellyfin's streams and conversions: <https://github.com/jellyfin/jellyfin>
 
 The cinema:
