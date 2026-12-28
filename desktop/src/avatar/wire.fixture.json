@@ -493,6 +493,10 @@
       "name": "settings_kept",
       "args": []
     },
+    "firstDay": {
+      "name": "first_day",
+      "args": []
+    },
     "autostartStatus": {
       "name": "autostart_status",
       "args": []

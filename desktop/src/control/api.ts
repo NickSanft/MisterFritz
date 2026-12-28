@@ -43,6 +43,7 @@ export const CMD = {
   mouseHookStatus: "mouse_hook_status",
   sharingRefused: "sharing_refused",
   settingsKept: "settings_kept",
+  firstDay: "first_day",
   autostartStatus: "autostart_status",
   setAutostart: "set_autostart",
   voiceStatus: "voice_status",
@@ -819,6 +820,12 @@ export type SettingsKept = (typeof SETTINGS_KEPT)[number];
 export async function settingsKept(): Promise<SettingsKept | null> {
   const k = await invoke<unknown>(CMD.settingsKept);
   return SETTINGS_KEPT.find((known) => known === k) ?? null;
+}
+
+/** When he first ran on this PC, or null where that isn't known. */
+export async function firstDay(): Promise<Date | null> {
+  const at = await invoke<unknown>(CMD.firstDay);
+  return typeof at === "number" && Number.isSafeInteger(at) && at > 0 ? new Date(at * 1000) : null;
 }
 
 /** Whether he starts with Windows now. */

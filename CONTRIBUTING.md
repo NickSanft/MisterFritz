@@ -89,6 +89,11 @@ entry to the registry dict. Drop-in tools that live in `skills/` and expose a
 `register() -> dict` function are auto-discovered. A new top-level module has
 to be named in `py-modules` in [pyproject.toml](pyproject.toml); a test checks it.
 
+Say what it sends out of the owner's PC, and to whom, in
+[leaves.json](desktop/src/control/leaves.json), or that it sends nothing
+(`stays`): the desktop app shows that list as *What leaves this PC*, and a test
+asks for every tool, address and library.
+
 ## Adding a new slash command
 
 Slash commands live in [bot_commands.py](bot_commands.py), inside the

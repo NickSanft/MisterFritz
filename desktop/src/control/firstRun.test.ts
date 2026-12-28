@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
 import type { LinkStatus } from "../shared/companion";
 import type { ModelInfo } from "./api";
-import { beenTo, HERE_STEPS, hereLines, leftAt, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, stepsWith, WIZARD_STEPS } from "./firstRun";
-import { DONE, STATUS } from "./setupFake";
+import {
+  beenTo, HERE_STEPS, hereLines, leftAt, promises, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, stepsWith, thinksHere, WIZARD_STEPS,
+} from "./firstRun";
+import { DONE, OLLAMA, STATUS } from "./setupFake";
 
 const link = (name: keyof typeof fixture.companionStatusSamples): LinkStatus =>
   fixture.companionStatusSamples[name] as LinkStatus;
@@ -100,6 +102,32 @@ describe("the first run's steps, when Fritz runs his brain", () => {
     expect(said({ token: "yes" })[1]).toEqual({ text: "He has a bot on Discord.", tone: "ok" });
     expect(said({ token: "yes", bot: DONE.bot })[1]).toEqual({ text: `His bot on Discord is ${DONE.bot!.bot}.`, tone: "ok" });
     expect(said({ token: "unreadable" })[1]).toEqual({ text: expect.stringMatching(/pasted again/), tone: "warn", step: "discord" });
+  });
+});
+
+/** Plan 28, F20: each promise as it is, or not made. */
+describe("what he promises on the first run's last page", () => {
+  const mind = { ...DONE, mind: "gemma" as const, own: null, eyes: null };
+  const here = { ...OLLAMA, memory: OLLAMA.memory ?? { on: false, his: false, theirs: [] } };
+
+  it("is that his mind is on this PC, where it is known to be", () => {
+    expect(thinksHere(true, mind, here)).toBe(true);
+    expect(promises(true).map((p) => p.title)).toEqual(
+      ["His mind runs on this PC", "He never takes your keyboard", "He is quiet when you are busy"],
+    );
+  });
+
+  it("isn't, where that isn't known", () => {
+    expect(thinksHere(false, mind, here), "a brain of the owner's").toBe(false);
+    expect(thinksHere(true, null, here), "before he is asked").toBe(false);
+    expect(thinksHere(true, mind, null), "with no word from Ollama").toBe(false);
+    expect(thinksHere(true, mind, { ...here, memory: null }), "with Ollama on another PC").toBe(false);
+    expect(thinksHere(true, { ...mind, mind: null, own: "somebody/theirs:120b" }, here), "with models of theirs").toBe(false);
+    expect(thinksHere(true, { ...mind, eyes: "qwen3-vl:235b-cloud" }, here), "with eyes on Ollama's own servers").toBe(false);
+    expect(thinksHere(true, { ...mind, eyes: "llava:latest" }, here)).toBe(true);
+    const [first, ...rest] = promises(false);
+    expect(`${first.title} ${first.text}`).not.toMatch(/this PC/);
+    expect(rest).toEqual(promises(true).slice(1));
   });
 });
 

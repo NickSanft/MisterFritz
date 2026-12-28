@@ -17,7 +17,8 @@
  * R22). The steps it has been to can be gone to again, by the rail and by
  * what the last one says isn't ready.
  *
- * Its last step ends by offering the tour (plan 20, T5): *Show me* summons
+ * Its last step is one page (plan 28, F20): what is ready, what he promises,
+ * and all that leaves this PC (WhatLeaves.tsx). It ends by offering the tour (plan 20, T5): *Show me* summons
  * him and gives it once he is on screen, *Not now* says where it lives, and
  * the tickbox beneath says whether he speaks its lines. Asked on a replay
  * always, else until it has been answered.
@@ -26,6 +27,7 @@ import { createEffect, createMemo, createSignal, For, Index, Match, on, onCleanu
 import { Segmented } from "../divora/components/Segmented";
 import { Sigil } from "../divora/sigils/Sigil";
 import { StepRing } from "./StepRing";
+import { WhatLeaves } from "./WhatLeaves";
 import { played } from "./moving";
 import type { HotkeysBound, ModelInfo } from "./api";
 import type { LinkStatus } from "../shared/companion";
@@ -48,7 +50,8 @@ import {
 import { hasMind } from "./setup";
 import type { SetupStore } from "./setupStore";
 import {
-  beenTo, hereLines, leftAt, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, stepsWith, type WizardStep,
+  beenTo, hereLines, leftAt, promises, readyLines, STEP_TITLES, stepAfter, stepBefore, stepIn, stepLine, stepsWith, thinksHere,
+  type WizardStep,
 } from "./firstRun";
 
 /** What each step says under its heading. */
@@ -236,6 +239,8 @@ export function Wizard(props: WizardProps): JSX.Element {
   const runsHere = createMemo(() => available() && hosted());
   createEffect(() => void (unlinked() && props.setup.lookForAnother()));
   createEffect(() => void (runsHere() && props.setup.read()));
+  // The last page says where he thinks: gone to straight, nothing has asked.
+  createEffect(() => void (step() === "ready" && runsHere() && untrack(props.setup.ollama) === null && props.setup.look()));
   const choose = (v: Runs) => {
     pick(v);
     // Run by Fritz, or once a code is pasted, he would pass for set up.
@@ -450,7 +455,8 @@ export function Wizard(props: WizardProps): JSX.Element {
               <Hotkeys {...props.hotkeys} />
             </Match>
             <Match when={step() === "ready"}>
-              <div class="panel">
+              <div class="panel page" data-part="page">
+                <h3>What is ready</h3>
                 {/* By their place: said anew, a line's button keeps the focus. */}
                 <Index each={lines()}>
                   {(line) => (
@@ -473,6 +479,19 @@ export function Wizard(props: WizardProps): JSX.Element {
                     </Row>
                   )}
                 </Index>
+                <h3>What he promises</h3>
+                <ul class="promises">
+                  <Index each={promises(thinksHere(here(), props.setup.status(), props.setup.ollama()))}>
+                    {(p) => (
+                      <li>
+                        <Sigil name={p().sigil} size={18} />
+                        <strong>{p().title}</strong>
+                        <span>{p().text}</span>
+                      </li>
+                    )}
+                  </Index>
+                </ul>
+                <WhatLeaves />
               </div>
               <div class="panel">
                 <StartWithWindows {...props.autostart} />

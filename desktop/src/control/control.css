@@ -119,7 +119,31 @@ input {
 }
 
 .about-mark {
+  display: flex;
+  align-items: center;
+  gap: var(--s4);
   padding: var(--s4) var(--s4) var(--s2);
+}
+
+/* How long he has been here: a small card of his, beside his mark. */
+.about-service {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.about-service > strong {
+  font-family: var(--font-display);
+  font-weight: 600;
+}
+
+.about-service > span {
+  color: var(--text-mid);
+  font-size: var(--t-sm);
 }
 
 /* The window's name for what it shows: its look is the eyebrow's. */
@@ -462,6 +486,43 @@ input {
 
 .fold + .row {
   border-top: 1px solid var(--line);
+}
+
+/* What leaves this PC: named in its line, told when opened. */
+.leaves-title {
+  color: var(--text-hi);
+  font-weight: 600;
+}
+
+.leaves-line {
+  display: block;
+  max-width: 65ch;
+  margin-top: 2px;
+}
+
+.leaves-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--s4) var(--s5);
+  margin: 0;
+  padding: var(--s2) var(--s4) var(--s4);
+  font-size: var(--t-sm);
+}
+
+.leaves-list dt {
+  font-weight: 600;
+}
+
+.leaves-list dd {
+  margin: 2px 0 0;
+  color: var(--text-mid);
+}
+
+.leaves-rest {
+  max-width: 65ch;
+  margin: 0;
+  padding: 0 var(--s4) var(--s4);
+  font-size: var(--t-sm);
 }
 
 /* What is new in a version of him, a line each. */
@@ -1242,6 +1303,65 @@ input {
 .wizard-content .panel + .section,
 .wizard-content .panel + [role="group"] > .panel {
   margin-top: var(--s4);
+}
+
+/* The last step's page: its parts one under another, each by its name. */
+.page > h3 {
+  margin: 0;
+  padding: var(--s4) var(--s4) var(--s1);
+  font-family: var(--font-display);
+  font-size: var(--t-h3);
+  font-weight: 600;
+}
+
+.page > .row {
+  min-height: 0;
+  padding-block: 10px;
+}
+
+.page > .row + h3 {
+  border-top: 1px solid var(--line);
+}
+
+.promises {
+  display: grid;
+  gap: var(--s3) var(--s5);
+  margin: 0;
+  padding: var(--s2) var(--s4) var(--s4);
+  list-style: none;
+  font-size: var(--t-sm);
+}
+
+.promises > li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-content: start;
+  gap: 2px var(--s3);
+}
+
+.promises svg {
+  grid-row: span 2;
+  color: var(--accent-ink);
+}
+
+.promises span {
+  color: var(--text-mid);
+}
+
+/* Side by side, each under its sigil, where there is room for the three. */
+@media (min-width: 900px) {
+  .promises {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .promises > li {
+    grid-template-columns: 1fr;
+    gap: var(--s1);
+  }
+
+  .promises svg {
+    grid-row: auto;
+  }
 }
 
 /* How far a download is, under its row: filled to --share, with nothing in

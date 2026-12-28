@@ -790,6 +790,23 @@ pub fn app_dir() -> PathBuf {
     crate::scratch::run().join("appdir")
 }
 
+/// When he first ran here, in seconds since 1970: his folder was made then,
+/// and nothing makes it again while he stays. None where Windows doesn't say,
+/// or says a day before there was any of him (a disk that keeps no such time,
+/// a clock that was wrong).
+pub fn first_day() -> Option<u64> {
+    first_day_of(&app_dir())
+}
+
+fn first_day_of(dir: &Path) -> Option<u64> {
+    let made = fs::metadata(dir).and_then(|m| m.created()).ok()?;
+    let at = made.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs();
+    (at >= HE_BEGAN).then_some(at)
+}
+
+/// 2026-01-01, in the year he was first on a desktop.
+const HE_BEGAN: u64 = 1_767_225_600;
+
 /// What `load` found, for the start-up log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Loaded {
@@ -1665,6 +1682,29 @@ mod tests {
         assert!(!after.avatar.lookat_cursor, "kept in memory");
         assert_eq!(fs::read(&path).unwrap(), mine, "not saved over");
         assert_eq!(keeping(), Keeping::Unread);
+    }
+
+    /// His first day is his folder's, and no guess is made where that says
+    /// nothing, or nothing true.
+    #[test]
+    fn his_first_day_is_when_his_folder_was_made() {
+        use std::os::windows::fs::FileTimesExt;
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = dir("first-day");
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+        let today = first_day_of(&d).unwrap();
+        assert!(today <= now + 1 && today + 60 > now, "{today} {now}");
+        let made = |at: u64| {
+            // FILE_WRITE_ATTRIBUTES, and a folder opened as one.
+            let f = fs::OpenOptions::new().access_mode(0x100).custom_flags(0x0200_0000).open(&d).unwrap();
+            f.set_times(fs::FileTimes::new().set_created(std::time::UNIX_EPOCH + Duration::from_secs(at))).unwrap();
+        };
+        made(HE_BEGAN + 86_400);
+        fs::write(d.join("later.json"), "{}").unwrap();
+        assert_eq!(first_day_of(&d), Some(HE_BEGAN + 86_400), "whatever is written there since");
+        made(HE_BEGAN - 1);
+        assert_eq!(first_day_of(&d), None);
+        assert_eq!(first_day_of(&d.join("none")), None);
     }
 
     /// One held for a moment as he starts is read once it is let go of: he

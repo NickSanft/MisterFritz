@@ -4,7 +4,7 @@
  * section; this covers the window's wiring of them.
  */
 import { readFileSync } from "node:fs";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { fireEvent, render, waitFor, within } from "@solidjs/testing-library";
 import fixture from "../avatar/wire.fixture.json";
 import whatsNew from "../shared/whats-new.json";
@@ -85,6 +85,7 @@ beforeEach(() => {
     mouse_hook_status: () => HOOK_OUT,
     sharing_refused: () => false,
     settings_kept: () => "yes",
+    first_day: () => null,
     autostart_status: () => AUTOSTART_OFF,
     voice_status: () => VOICE_NONE,
     microphones: () => fixture.microphonesSample,
@@ -2286,6 +2287,24 @@ describe("the first run in the control window", () => {
     window.dispatchEvent(new Event("focus"));
     await new Promise((r) => setTimeout(r, 0));
     expect(asked("setup_status")).toHaveLength(reads);
+  });
+
+  it("About says since when he has been here, where that is known, and what leaves this PC", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 11, 27, 23) });
+    onTestFinished(() => void vi.useRealTimers());
+    const unknown = render(() => <App />);
+    await waitFor(() => expect(asked("first_day")).toHaveLength(1));
+    const about = (view: typeof unknown) => view.container.querySelector<HTMLElement>("section#about")!;
+    await waitFor(() => expect(about(unknown)).toHaveTextContent("What leaves this PC"));
+    expect(about(unknown).querySelector(".about-service")).toBeNull();
+    unknown.unmount();
+    answers.first_day = () => new Date(2026, 10, 14, 9).getTime() / 1000;
+    const view = render(() => <App />);
+    await waitFor(() => expect(about(view)).toHaveTextContent("In your service since November 14, 202643 days on this PC."));
+    // Left open past midnight, it counts on as the window is come back to.
+    vi.setSystemTime(new Date(2026, 11, 28, 0, 5));
+    window.dispatchEvent(new Event("focus"));
+    expect(about(view)).toHaveTextContent("44 days on this PC.");
   });
 
   it("About opens the releases page, which is all a copy not put there by his installer can do", async () => {

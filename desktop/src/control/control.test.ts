@@ -13,7 +13,7 @@ import {
 import {
   AUTOSTART_DOES, CLICKS_DESC, HOOK_REFUSED, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, clicksAlert, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
   hearingLine, modelLines, onScreenForTour, onThisPc, orPress, SPOKEN_LABEL, standing, TOUR_ASK, TOUR_DESC, TOUR_LATER, TOUR_STOPPED, tourRow, updateLine, updateShare, updateTitle, voiceLine,
-  STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON,
+  STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON, serviceLine,
 } from "./view";
 import { winNamed } from "../shared/keys";
 import { COMBOS, contrast, token } from "../shared/testContrast";
@@ -367,6 +367,7 @@ describe("the control window's wire", () => {
     expect(CMD.sharingRefused).toBe(fixture.commands.sharingRefused.name);
     expect(CMD.settingsKept).toBe(fixture.commands.settingsKept.name);
     expect(SETTINGS_KEPT).toEqual(fixture.settingsKeptSamples);
+    expect(CMD.firstDay).toBe(fixture.commands.firstDay.name);
     expect(fixture.commands.mouseHookStatus.args).toEqual([]);
     expect(HOOK_STATUS_EVENT).toBe(fixture.events.hookStatus);
     expect(HOOK_KEYS).toEqual([...fixture.hookStatusKeys].sort());
@@ -975,6 +976,25 @@ describe("what Give a tour's row says (plan 22, R30)", () => {
 });
 
 /** Plan 22, R1: Settings › Appearance's switch says the same. */
+describe("how long he has been here (plan 28, F20)", () => {
+  const at = (...d: [number, number, number, number]) => new Date(...d);
+
+  it("goes by the calendar, not by hours", () => {
+    const first = at(2026, 10, 14, 23);
+    expect(serviceLine(first, at(2026, 10, 14, 23))).toEqual({
+      since: "In your service since November 14, 2026", days: "Today is his first day on this PC.",
+    });
+    expect(serviceLine(first, at(2026, 10, 15, 0))!.days).toBe("One day on this PC.");
+    // Over the end of summer time or its start, a day is still a day.
+    expect(serviceLine(at(2026, 2, 1, 1), at(2026, 2, 31, 0))!.days).toBe("30 days on this PC.");
+    expect(serviceLine(first, at(2027, 10, 14, 1))!.days).toBe("365 days on this PC.");
+  });
+
+  it("says nothing of a day that hasn't come", () => {
+    expect(serviceLine(at(2026, 10, 15, 0), at(2026, 10, 14, 23))).toBeNull();
+  });
+});
+
 describe("what the first run says of his study", () => {
   it("that it takes the wallpaper's place, where it is, and how to keep either", () => {
     expect([STUDY_ON, STUDY_OFF, STUDY_ABOUT, STUDY_DESC, STUDY_OFF_DESC]).toEqual([

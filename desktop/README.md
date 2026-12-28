@@ -375,6 +375,16 @@ summoned the ring closes, in under a second, before the window goes; a key or a
 press cuts it short. It is to look at only: the list of steps under it is the
 control. It is left out where the window is under 600 px high or 721 px wide.
 
+Its last step is one page (F20): what is ready, what he promises, and *What
+leaves this PC*, which About has too. That his mind runs on this PC is
+promised only where it is known: a brain Fritz runs, with one of the models
+offered here, and an Ollama on this PC. The list of what leaves
+([`leaves.json`](src/control/leaves.json)) is all of it, which
+[a test](../tests/test_what_leaves_this_pc.py) holds to his tools and to every
+address and library in his code. About also says since when he has been in
+your service: the day his folder in `%APPDATA%` was made (`first_day`), and
+nothing where Windows can't tell.
+
 Colour mood, Accent and *Which scene* are chosen from small pictures, in the
 first run too (`src/control/Pictured.tsx`, plan 28's F17). Each wears the look it
 stands for: its tokens are read off the page's own stylesheets as the browser
@@ -411,8 +421,8 @@ access code, whether he is connected, a question to ask him), About you (your
 town and time zone, your Guild Wars 2 key, a new conversation) and Documents &
 data; *The desk*
 has Appearance and Layout; *Connections* has Discord and Google; *The app* has
-Diagnostics (his logs) and About (newer versions, the first run again, credits
-and licences). Documents & data is there only for [the brain he runs
+Diagnostics (his logs) and About (newer versions, the first run again, what
+leaves this PC, credits and licences). Documents & data is there only for [the brain he runs
 himself](#the-brain-he-runs-himself). What is for whoever looks after him
 is under *Advanced* in Model, Brain, Documents & data and Diagnostics: closed
 at first, and then left as you leave it (plan 22, R21). A click in the list,

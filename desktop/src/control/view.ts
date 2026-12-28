@@ -19,6 +19,18 @@ export const QUIET_DESC =
   + "and he goes to no card. For the same at any time, choose Quiet for an hour or Quiet until I say from his menu or the "
   + "tray: he still answers what you ask him.";
 
+/** How long he has been here, for About (plan 28, F20): from his first day on
+ * this PC to `now`, by the calendar. Null for a day that hasn't come yet. */
+export function serviceLine(first: Date, now: Date): { since: string; days: string } | null {
+  const day = (d: Date): number => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const days = Math.round((day(now) - day(first)) / 86_400_000);
+  if (days < 0) return null;
+  return {
+    since: `In your service since ${new Intl.DateTimeFormat("en", { dateStyle: "long" }).format(first)}`,
+    days: days === 0 ? "Today is his first day on this PC." : days === 1 ? "One day on this PC." : `${days} days on this PC.`,
+  };
+}
+
 /** What keeping him out of screen shares takes, and what it can't (R16). */
 export const SHARING_DESC =
   "What you share, record or take a screenshot of shows what is behind him instead: himself and his bubble, the Ask Fritz "

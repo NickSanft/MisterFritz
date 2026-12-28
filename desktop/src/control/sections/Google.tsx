@@ -47,7 +47,7 @@ export interface GoogleProps {
 }
 
 export const WHAT_HE_READS =
-  "Your Gmail, Drive and Google Calendar: read-only, and only for you. He reads them when you ask, and for your agenda and inbox cards. Nothing goes anywhere but Google.";
+  "Your Gmail, Drive and Google Calendar: read-only, and only for you. He reads them when you ask, and for your agenda and inbox cards. Nothing goes anywhere but Google, and to Discord if you ask him there.";
 export const OWN_BRAIN =
   "Google is set up on the computer that runs his brain: there, python scripts/setup.py --google walks you through it, as the README says.";
 export const SIGN_IN_STARTING = "Getting Google's page ready…";

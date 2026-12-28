@@ -4,7 +4,8 @@
  */
 import type { LinkStatus } from "../shared/companion";
 import type { HotkeysBound, ModelInfo } from "./api";
-import { hasMind, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
+import type { SigilName } from "../divora/sigils/Sigil";
+import { hasMind, mindNow, type SetupModels, type SetupOllama, type SetupStatus } from "./setup";
 import { winNamed } from "../shared/keys";
 
 /** The steps when Fritz runs his brain, in order: it has to have models,
@@ -59,6 +60,46 @@ export const beenTo = (at: WizardStep): readonly WizardStep[] => HERE_STEPS.slic
 export function stepLine(s: WizardStep, steps: readonly WizardStep[] = WIZARD_STEPS): string {
   return `Step ${steps.indexOf(s) + 1} of ${steps.length}: ${STEP_TITLES[s]}`;
 }
+
+/** Whether he thinks on this PC, as far as that is known: a brain Fritz runs,
+ * with one of the choices here, and an Ollama that is on this PC (the memory
+ * Windows says it uses is only that one's). A model named *…cloud* is one
+ * that Ollama runs on its own servers. */
+export const thinksHere = (here: boolean, status: SetupStatus | null, ollama: SetupOllama | null): boolean =>
+  here && status !== null && mindNow(status, ollama) !== null && ollama !== null && ollama.memory !== null
+  && !/cloud$/i.test(status.eyes ?? "");
+
+export interface Promised {
+  sigil: SigilName;
+  title: string;
+  text: string;
+}
+
+/** What he promises on the first run's last page (plan 28, F20): three
+ * things, each as it is. That his mind is on this PC only where it is. */
+export const promises = (onThisPc: boolean): readonly Promised[] => [
+  onThisPc
+    ? {
+        sigil: "thinking",
+        title: "His mind runs on this PC",
+        text: "What you ask him is thought about here, by models of your own. There is no account to make.",
+      }
+    : {
+        sigil: "thinking",
+        title: "His mind is one you run",
+        text: "He thinks with models you chose, where you have them run. There is no account of his to make.",
+      },
+  {
+    sigil: "keyboard",
+    title: "He never takes your keyboard",
+    text: "Whatever he does by himself, you go on typing where you were. Only what you open yourself takes your keys.",
+  },
+  {
+    sigil: "quiet",
+    title: "He is quiet when you are busy",
+    text: "While a fullscreen app is in front, you're presenting or a focus session is on, his reminders wait and he has no habits.",
+  },
+];
 
 export interface ReadyLine {
   text: string;

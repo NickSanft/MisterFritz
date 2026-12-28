@@ -1,0 +1,111 @@
+{
+  "note": "What leaves this PC, as Settings > About and the first run say it (WhatLeaves.tsx). tests/test_what_leaves_this_pc.py holds it to the code: each of his tools is here once, under what it sends or in `stays`, and so is each address and each library that can reach the network.",
+  "leaves": [
+    {
+      "id": "discord",
+      "title": "Discord",
+      "short": "Discord",
+      "text": "Once he is on Discord, all he is told and all he says there goes through Discord: answers, reminders, polls and the messages he carries. Ask him about your mail or your game there, and the answer goes the same way.",
+      "tools": ["channel_poll", "create_poll", "propose_event", "relay_message", "schedule_message"],
+      "hosts": ["discord.com"],
+      "libraries": ["aiohttp", "discord"]
+    },
+    {
+      "id": "search",
+      "title": "Web searches",
+      "short": "web searches",
+      "text": "The words of a search, which he chooses, go to Wikipedia and Grokipedia, and to one or more of Brave, DuckDuckGo, Google, Mojeek, Yahoo and Yandex, picked at random.",
+      "tools": ["search_web"],
+      "hosts": [],
+      "libraries": ["ddgs"]
+    },
+    {
+      "id": "pages",
+      "title": "Pages he reads",
+      "short": "pages he reads",
+      "text": "A page he opens for an answer is asked for from the site it is on. In one answer he reads the web or your own mail, files and calendar, never both.",
+      "tools": ["scrape_web"],
+      "hosts": [],
+      "libraries": ["httpcore", "httpx"]
+    },
+    {
+      "id": "weather",
+      "title": "The weather",
+      "short": "the weather",
+      "text": "Where the town on his weather card is, to about a kilometre, goes to Open-Meteo. So does what you type to look for a town.",
+      "tools": [],
+      "hosts": ["api.open-meteo.com", "geocoding-api.open-meteo.com"],
+      "libraries": []
+    },
+    {
+      "id": "google",
+      "title": "Google",
+      "short": "Google",
+      "text": "Only if you sign him in: he asks Google for your mail, files and calendar, and can change nothing there. The sign-in is kept on this PC.",
+      "tools": ["whats_on_today"],
+      "hosts": ["accounts.google.com", "oauth2.googleapis.com", "www.googleapis.com"],
+      "libraries": ["mcp"]
+    },
+    {
+      "id": "gw2",
+      "title": "Guild Wars 2",
+      "short": "Guild Wars 2",
+      "text": "Only if you give him a key: it goes to ArenaNet, the game's makers, each time he looks at your account. The game's items, prices and achievements come from there too.",
+      "tools": [
+        "gw2_account", "gw2_achievements", "gw2_find_item", "gw2_goal", "gw2_legendary", "gw2_prices", "gw2_stats", "gw2_trading_post",
+        "gw2_wallet"
+      ],
+      "hosts": ["api.guildwars2.com"],
+      "libraries": []
+    },
+    {
+      "id": "updates",
+      "title": "New versions of him",
+      "short": "new versions of him",
+      "text": "Once a day, unless you turn it off, he asks GitHub which version is the newest. He fetches one when you say so, and tells it nothing of you.",
+      "tools": [],
+      "hosts": ["github.com"],
+      "libraries": []
+    },
+    {
+      "id": "downloads",
+      "title": "Downloads",
+      "short": "downloads",
+      "text": "What you have him fetch comes from where it is kept: his models from Ollama, his voice from GitHub, his hearing from Hugging Face, and the parts they and Google need from PyPI.",
+      "tools": [],
+      "hosts": ["files.pythonhosted.org", "github.com", "huggingface.co"],
+      "libraries": ["ollama", "langchain_ollama"]
+    },
+    {
+      "id": "commands",
+      "title": "Commands",
+      "short": "commands you have him run",
+      "text": "Give him a workspace and have him run a program in it, such as git or pip, and that program can use the internet as it could for you.",
+      "tools": ["execute_command"],
+      "hosts": [],
+      "libraries": []
+    },
+    {
+      "id": "own",
+      "title": "A brain you run yourself",
+      "short": "what a brain of your own is set to",
+      "text": "What you ask him goes to wherever that brain runs. Its settings can add Telegram, and models on another PC or in Ollama's cloud. Painting, a second voice, reading scans and Google each fetch what they need the first time, from those who made it.",
+      "tools": [],
+      "hosts": [],
+      "libraries": ["TTS", "diffusers", "easyocr", "faster_whisper", "telegram", "unstructured"]
+    },
+    {
+      "id": "others",
+      "title": "Other programs",
+      "short": "pages you open in your browser",
+      "text": "A button that opens a page has your browser open it. Your browser, Ollama and Windows are programs of their own, and what they send by themselves is not in his hands.",
+      "tools": [],
+      "hosts": ["account.arena.net", "console.cloud.google.com", "coqui.ai", "discord.com", "github.com", "ollama.com"],
+      "libraries": []
+    }
+  ],
+  "stays": [
+    "analyze_image", "calculate", "cancel_reminder", "desk_note", "edit_file", "generate_image", "get_current_time", "list_directory",
+    "list_my_schedules", "read_file", "roll_dice", "save_memory", "search_documents", "search_files", "search_memories", "write_file"
+  ]
+}

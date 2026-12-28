@@ -6,7 +6,7 @@ import { parseStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import type { Theme, WornTheme } from "../shared/settings";
 import { HOTKEY_DEFAULTS, parseBrainHost } from "./api";
-import { DONE, fakeSetup, STATUS } from "./setupFake";
+import { DONE, fakeSetup, OLLAMA, STATUS } from "./setupFake";
 import { GOOGLE_LATER, GOOGLE_LATER_DESC, Wizard, type WizardProps } from "./Wizard";
 import {
   SPOKEN_LABEL, STUDY_ABOUT, STUDY_CHOICE, STUDY_DESC, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_OFF_DESC, STUDY_ON, TOUR_ASK, TOUR_LATER,
@@ -97,6 +97,18 @@ describe("the first run", () => {
       const on = () => ["Here, run by Fritz", "One I run myself"].find((n) => runs(n).getAttribute("aria-checked") === "true");
       return { ...shown, ...setup, setHost, setToken, setHosted, runs, on, steps: () => shown.view.container.querySelectorAll("li").length };
     }
+
+    it("promises that his mind is on this PC once that is known", () => {
+      const { view, setOllama, store } = offer({ host: HIS, status: { ...DONE, mind: "gemma" }, ollama: null, props: { from: "ready" } });
+      expect(store.look, "nothing else asks, for one who comes here straight").toHaveBeenCalledOnce();
+      const first = () => view.container.querySelector(".promises strong")!.textContent;
+      expect(first()).toBe("His mind is one you run");
+      setOllama({ ...OLLAMA });
+      expect(first()).toBe("His mind runs on this PC");
+      setOllama({ ...OLLAMA, memory: null });
+      expect(first(), "Ollama is on another PC").toBe("His mind is one you run");
+      expect(offer({ host: HIS, props: { from: "ready" } }).store.look, "known already").not.toHaveBeenCalled();
+    });
 
     it("has Fritz run it once the owner goes on, when none is here and nobody has said", async () => {
       const { view, store, setHosted, button, heading, on, steps } = offer();
@@ -989,6 +1001,18 @@ describe("the first run", () => {
       tell(fixture.companionStatusSamples.online as LinkStatus);
       expect(line("He's connected to his brain.").queryByRole("button")).toBeNull();
     });
+  });
+
+  /** Plan 28, F20. */
+  it("ends on one page: what is ready, what he promises, and all that leaves this PC", () => {
+    const { view } = mount({ from: "ready" });
+    const page = view.container.querySelector<HTMLElement>("[data-part=page]")!;
+    expect([...page.querySelectorAll("h3")].map((h) => h.textContent)).toEqual(["What is ready", "What he promises"]);
+    expect(page.querySelector("details.leaves summary")).toHaveTextContent("What leaves this PC");
+    // Nothing of where his mind is, for a brain that isn't Fritz's to run.
+    expect([...page.querySelectorAll(".promises strong")].map((p) => p.textContent)).toEqual(
+      ["His mind is one you run", "He never takes your keyboard", "He is quiet when you are busy"],
+    );
   });
 
   it("Esc does nothing here: Brain's field still has its own Esc", () => {
