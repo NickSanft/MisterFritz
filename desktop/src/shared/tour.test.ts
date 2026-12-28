@@ -83,7 +83,7 @@ describe("the tour's script", () => {
     const fall = steps.filter((s) => s.fallbackCaptions);
     expect(fall.map((s) => s.id)).toEqual(["study", "hop"]);
     // The hop has a line for each; the study for what can befall it.
-    expect(Object.keys(fall[0]!.fallbackCaptions!)).toEqual(["covered", "off", "undrawn", "other"]);
+    expect(Object.keys(fall[0]!.fallbackCaptions!)).toEqual(["covered", "off", "undrawn", "hidden", "other"]);
     expect(Object.keys(fall[1]!.fallbackCaptions!)).toEqual([...WHYS]);
     for (const s of fall) {
       for (const why of WHYS) {

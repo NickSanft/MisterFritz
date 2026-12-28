@@ -102,7 +102,7 @@ async function cost(seconds: number): Promise<{ frames: number; megapixels: numb
   return { frames: frames.length / seconds, megapixels: frames.reduce((n, f) => n + f.pixels, 0) / 1e6 / seconds, ids };
 }
 
-const settings = (motion: number, scene?: string, theme: object = {}) => ({ theme: { ...wire.themeDefaults, theme: "dark", motion, ...theme }, ...(scene && { wallpaper: { on: true, scene, offer: false } }) });
+const settings = (motion: number, scene?: string, theme: object = {}, cards: object = {}) => ({ cards: { ...wire.cardsDefaults, ...cards }, theme: { ...wire.themeDefaults, theme: "dark", motion, ...theme }, ...(scene && { wallpaper: { on: true, scene, offer: false } }) });
 
 /** The page, started, with his widgets fresh and him on it unless `him` is
  * null. */
@@ -454,6 +454,30 @@ describe("what moves on the scene", () => {
     expect(next.some((f) => f.ids.includes("circle"))).toBe(true);
     expect(canvasOf("spark").width).toBe(0);
     expect([...(await cost(60)).ids.keys()].sort()).toEqual(["backdrop", "circle"]);
+  });
+
+  it("has no thread for a card the owner has hidden, nor a spark with none left, at rest too", async () => {
+    await open(1);
+    await over(12_000);
+    expect(canvasOf("spark").width).toBeGreaterThan(0);
+    const nodes = vi.spyOn(await import("./circle"), "nodeAngles");
+    /** How many are on his circle once the settings have come. */
+    const left = (cards: object): number => {
+      nodes.mockClear();
+      say("settings:changed", settings(1, "quiet", {}, cards));
+      return nodes.mock.lastCall![0];
+    };
+    const none = Object.fromEntries(["clock", "weather", "desk", "agenda", "inbox"].map((n) => [n, false]));
+    expect(left({ agenda: false })).toBe(4);
+    expect(left(none)).toBe(0);
+    expect(canvasOf("spark").width).toBe(0);
+    // His circle turns on without them.
+    expect([...(await cost(60)).ids.keys()].sort()).toEqual(["backdrop", "circle"]);
+    expect(left({ clock: false, desk: false })).toBe(3);
+    expect((await over(20_000)).some((f) => f.ids.includes("spark"))).toBe(true);
+    say("power:easy", true);
+    await over(1000);
+    expect(left(none)).toBe(0);
   });
 
   it("draws again after a theme, a size and a lost context, the light with it", async () => {

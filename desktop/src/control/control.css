@@ -1141,6 +1141,18 @@ input {
   background: none;
 }
 
+/* One the scene draws no card for: its place alone, and why in it. */
+.layout-chip.absent {
+  border-style: dashed;
+  background: var(--bg);
+  color: var(--text-mid);
+}
+
+.layout-why::before {
+  content: "\00b7";
+  margin: 0 0.35em;
+}
+
 /* The study's cards, on a page of its own size drawn small
    (LayoutScene.tsx). */
 .layout-cards {

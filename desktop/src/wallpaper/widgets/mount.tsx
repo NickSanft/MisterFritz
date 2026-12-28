@@ -9,6 +9,7 @@
  */
 import { createEffect, createSignal, on } from "solid-js";
 import { render } from "solid-js/web";
+import { ALL_CARDS, type Cards } from "../../shared/settings";
 import type { Box } from "../due";
 import type { Screen } from "../screen";
 import { cardScale, placeOf, type Place, type WidgetName } from "./layout";
@@ -19,6 +20,8 @@ import { Widgets, type Heard } from "./Widgets";
 export interface WidgetState {
   setScreen(s: Screen | null): void;
   setSaved(s: Partial<Record<WidgetName, Place>>): void;
+  /** Which cards are drawn, and how much some of them say. */
+  setCards(c: Cards): void;
   hear(name: WidgetName, payload: unknown, at: number): void;
   /** Widget `name` let go of at `at`: its card goes, and a word of it
    * from before then is not heard. */
@@ -66,6 +69,7 @@ export function mountWidgets(
 ): WidgetState {
   const [screen, setScreen] = createSignal<Screen | null>(null);
   const [saved, setSaved] = createSignal<Partial<Record<WidgetName, Place>>>({});
+  const [shown, setShown] = createSignal<Cards>(ALL_CARDS);
   const [heard, setHeard] = createSignal<Partial<Record<WidgetName, Heard>>>({});
   const gone = new Map<WidgetName, number>();
   const [lit, setLit] = createSignal<Partial<Record<WidgetName, boolean>>>({});
@@ -161,6 +165,7 @@ export function mountWidgets(
       <Widgets
         screen={screen()}
         saved={saved()}
+        cards={shown()}
         heard={heard()}
         lit={lit()}
         away={away()}
@@ -177,6 +182,7 @@ export function mountWidgets(
   return {
     setScreen,
     setSaved,
+    setCards: setShown,
     // The newer kept: a late answer never undoes an event, nor brings
     // back one let go of since.
     hear: (name, payload, at) => {

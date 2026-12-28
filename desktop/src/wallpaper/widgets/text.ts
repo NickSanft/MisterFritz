@@ -260,6 +260,8 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export interface AgendaRow {
   /** "all day", "now" for one under way, or when it starts. */
   when: string;
+  /** Its name; or, where those aren't said, when it ends, or how many are
+   * all day. */
   title: string;
 }
 
@@ -279,31 +281,31 @@ export interface AgendaText {
  * at its start in `zone` as `fmt` writes the time ("now" once it has
  * begun, "all day" for one of the whole day); nothing of another day's
  * agenda. Never throws on what it can't read: an event it can't is left
- * out. */
-export function agendaText(p: AgendaPayload, now: number | null, fmt: ClockFormat = {}, zone?: string): AgendaText {
+ * out. Without their `titles`, the times alone: each until when, and those
+ * of the whole day together. */
+export function agendaText(p: AgendaPayload, now: number | null, fmt: ClockFormat = {}, zone?: string, titles = true): AgendaText {
   const today = now === null ? null : dayIn(now, zone);
   if (today !== null && p.day !== today) return { rows: [], more: false, empty: "Today's isn't in yet.", another: true };
   const rows: AgendaRow[] = [];
+  const timeOf = (at: number): string | null => hoursAndMinutes(new Date(at), fmt, zone) ?? hoursAndMinutes(new Date(at), fmt);
+  let whole = 0;
   for (const e of p.events) {
     if (e.all_day) {
       if (!DAY.test(e.start) || !DAY.test(e.end)) continue;
       // Google's end is the day after the last.
       if (today !== null && e.end <= today) continue;
-      rows.push({ when: "all day", title: e.title });
+      whole += 1;
+      if (titles) rows.push({ when: "all day", title: e.title });
       continue;
     }
     const start = Date.parse(e.start);
     const end = Date.parse(e.end);
     if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
     if (now !== null && end <= now) continue;
-    if (now !== null && start <= now) {
-      rows.push({ when: "now", title: e.title });
-      continue;
-    }
-    const when = new Date(start);
-    const at = hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
-    if (at !== null) rows.push({ when: at, title: e.title });
+    const at = now !== null && start <= now ? "now" : timeOf(start);
+    if (at !== null) rows.push({ when: at, title: titles ? e.title : `until ${timeOf(end)}` });
   }
+  if (whole > 0 && !titles) rows.unshift({ when: "all day", title: whole === 1 ? "1 event" : `${whole} events` });
   if (rows.length > 0) return { rows, more: p.more, empty: null, another: false };
   return { rows, more: p.more, empty: p.more ? "More later today." : "Nothing more today.", another: false };
 }
@@ -311,7 +313,7 @@ export function agendaText(p: AgendaPayload, now: number | null, fmt: ClockForma
 export interface InboxText {
   /** How many are unread ("3 unread", "25+ unread"); null for none. */
   count: string | null;
-  /** The newest few's subjects, newest first. */
+  /** The newest few's subjects, newest first; none where they aren't said. */
   subjects: string[];
   /** What the card says when nothing is unread; null otherwise. */
   empty: string | null;
@@ -319,8 +321,8 @@ export interface InboxText {
 
 /** The owner's unread post as the card says it: how many (the brain counts
  * to 25, and says when there are as many or more), and the newest three
- * subjects. */
-export function inboxText(p: InboxPayload): InboxText {
+ * `subjects`, unless those aren't to be said. */
+export function inboxText(p: InboxPayload, subjects = true): InboxText {
   if (!(p.unread > 0)) return { count: null, subjects: [], empty: "Nothing unread." };
-  return { count: `${p.unread}${p.more ? "+" : ""} unread`, subjects: p.subjects.slice(0, 3), empty: null };
+  return { count: `${p.unread}${p.more ? "+" : ""} unread`, subjects: subjects ? p.subjects.slice(0, 3) : [], empty: null };
 }

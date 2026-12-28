@@ -23,8 +23,10 @@
  * widest usual words), so it stays there
  * as its words change (only words longer than those still widen the clock
  * or the weather), and is never sized past the screen. Under the copy, a
- * row says how the cards stand: which are up to date, and what the others
- * want (cardStates.ts; plan 22, R25).
+ * row for each card has its switch (plan 28, F9), and says how it stands: up
+ * to date, or what it wants (cardStates.ts; plan 22, R25); and the three that
+ * hold the owner's own words have one more, for saying less of them. A card
+ * the scene doesn't draw has its chip still, a broken edge with why in it.
  *
  * The plumbing of LorraineAtelier's control.ts layout editor (the owner's
  * own app, at d62b7ec; in docs/LIFTED.md): a chip for each widget on a copy
@@ -49,9 +51,13 @@ import { createMemo, createRenderEffect, createSignal, For, onCleanup, onMount, 
 import { isWidgetPayload, type ClockPayload } from "../../shared/protocol";
 import { clockText, type ClockFormat } from "../../wallpaper/widgets/text";
 import { MIN_SCALE, WIDGETS, placeOf, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
+import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
+import { Toggle } from "../../divora/components/Toggle";
+import { ALL_CARDS, type Cards } from "../../shared/settings";
 import type { CardStates, CardWords, LayoutView } from "../api";
-import { CARD_NAMES, cardsLine, type HisBrain } from "../cardStates";
+import { CARD_NAMES, absentFor, cardLine, cardsLine, type HisBrain, type Known } from "../cardStates";
 import { Act, Row, Section } from "../layout";
+import type { Change } from "../view";
 import {
   SNAP_PX, USUAL_ASPECT, chipBox, dragged, drawnAt, firstOn, fitScale, gapOn, iconsOn, kept, nudged, overlaps, percentAt, reach, roomOf,
   sameOwn, samePlace, scaled, sizeAt, snapped, stepOf, type Lines, type Step,
@@ -94,6 +100,37 @@ export const THE: Readonly<Record<WidgetName, string>> = {
   inbox: "your inbox",
 };
 
+/** The cards that hold the owner's own words, and the two ways each says
+ * them: whole, or less. */
+const SAYS: Partial<Record<WidgetName, { key: "deskWords" | "agendaTitles" | "inboxSubjects"; title: string; desc: string; all: string; less: string }>> = {
+  desk: {
+    key: "deskWords",
+    title: "What his desk says",
+    desc: "What you last asked him and his answer stay on it until the next, for whoever sees your desktop.",
+    all: "All of it",
+    less: "His note only",
+  },
+  agenda: {
+    key: "agendaTitles",
+    title: "What your agenda says",
+    desc: "By their times alone, nobody reads what your events are.",
+    all: "Titles",
+    less: "Times only",
+  },
+  inbox: {
+    key: "inboxSubjects",
+    title: "What your inbox says",
+    desc: "By its count alone, nobody reads what your mail is about.",
+    all: "Subjects",
+    less: "Count only",
+  },
+};
+type Much = "all" | "less";
+const muchOf = (says: { all: string; less: string }): SegmentedOption<Much>[] => [
+  { value: "all", label: says.all },
+  { value: "less", label: says.less },
+];
+
 const HINT_ID = "layout-hint";
 
 const LIST = new Intl.ListFormat("en", { type: "conjunction" });
@@ -110,6 +147,10 @@ export interface LayoutProps {
   /** The saved places; null until the settings have loaded, and every
    * control waits. */
   saved: Partial<Record<WidgetName, Place>> | null;
+  /** Which cards are drawn, and how much some say; null as `saved` is. */
+  cards: Cards | null;
+  /** Change one of those (its row says a refusal). */
+  set: (path: Change, value: unknown) => void;
   /** The primary monitor's work area and page, and the cards' sizes; null
    * until the shell has said. */
   view: LayoutView | null;
@@ -527,17 +568,25 @@ export function Layout(props: LayoutProps): JSX.Element {
     chipEls[name]?.focus();
   };
 
-  /** Whether the scene draws a card, as far as is known: with the brain
-   * there, those it feeds this desk; without it, those it last said. */
+  /** Whether the owner has a card. */
+  const shown = (name: WidgetName): boolean => props.cards?.[name] !== false;
+  /** What is known of how they stand; nothing of a scene that is off. */
+  const known = (): Known => ({ states: props.sceneOn === true ? props.states : null, online: props.online, his: props.his });
+  /** Why the scene has no card where a chip is; null when it has. */
+  const absent = (name: WidgetName): string | null => absentFor(name, props.cards, known());
+  /** Whether the scene draws a card, as far as is known: of those the owner
+   * has, with the brain there, those it feeds this desk; without it, those
+   * it last said. */
   const drawn = (name: WidgetName): boolean => {
+    if (!shown(name)) return false;
     const { fed, heard } = props.states ?? { fed: null, heard: {} };
     if (props.online === true) return !fed || fed.includes(name);
     return Object.keys(heard).length === 0 || heard[name] !== undefined;
   };
   /** The cards lying over another, of those. */
   const over = createMemo((): WidgetName[] => {
-    const shown = WIDGETS.filter(drawn).map((n) => [n, boxOf(n)] as const);
-    return shown.filter(([n, b]) => shown.some(([m, c]) => m !== n && overlaps(b, c))).map(([n]) => n);
+    const there = WIDGETS.filter(drawn).map((n) => [n, boxOf(n)] as const);
+    return there.filter(([n, b]) => there.some(([m, c]) => m !== n && overlaps(b, c))).map(([n]) => n);
   });
 
   /** What shows on the copy of a chip. */
@@ -568,14 +617,14 @@ export function Layout(props: LayoutProps): JSX.Element {
     return 1 + at.filter((other) => other < mine).length;
   };
 
-  // How the cards stand, as their states come, the link changes, and the
+  // How each card stands, as their states come, the link changes, and the
   // time passes.
   const [clock, setClock] = createSignal(performance.now());
   const timeStates = setInterval(() => setClock(performance.now()), STATES_EVERY_MS);
   onCleanup(() => clearInterval(timeStates));
-  const standing = () => {
+  const standing = (name: WidgetName): string => {
     clock();
-    return props.sceneOn === true ? cardsLine(props.states, props.online, performance.now(), props.his) : null;
+    return cardLine(name, props.cards, known(), performance.now(), !props.circled);
   };
 
   // The cards themselves, small, on a copy with the room to read them.
@@ -603,10 +652,10 @@ export function Layout(props: LayoutProps): JSX.Element {
    * that needs no name then: one the scene draws, large enough here for its
    * title to be read. */
   const real = (name: WidgetName): boolean =>
-    props.sceneOn === true && readable(props.view, by(), placeNow(name).scale) && says(name);
+    props.sceneOn === true && shown(name) && readable(props.view, by(), placeNow(name).scale) && says(name);
   /** Whether a chip stands, on a copy that draws cards, for one the scene
    * doesn't draw. */
-  const undrawn = (name: WidgetName): boolean => WIDGETS.some(real) && !says(name);
+  const undrawn = (name: WidgetName): boolean => WIDGETS.some(real) && !(shown(name) && says(name));
 
   /** Whether there is a study to look at. */
   const seen = () => !off() && props.sceneOn !== false;
@@ -675,6 +724,7 @@ export function Layout(props: LayoutProps): JSX.Element {
                 by={small()}
                 layer={1 + WIDGETS.filter(undrawn).length}
                 places={places()}
+                cards={props.cards ?? ALL_CARDS}
                 words={props.words}
                 online={props.online}
                 askKey={props.askKey}
@@ -690,10 +740,10 @@ export function Layout(props: LayoutProps): JSX.Element {
                 <button
                   type="button"
                   class="layout-chip"
-                  classList={{ chosen: chosen() === name, dragging: dragging() === name, over: over().includes(name), real: real(name) }}
+                  classList={{ chosen: chosen() === name, dragging: dragging() === name, over: over().includes(name), real: real(name), absent: absent(name) !== null }}
                   ref={(el) => (chipEls[name] = el)}
                   aria-pressed={chosen() === name}
-                  aria-label={`${CARD_NAMES[name]}: ${tenths(placeNow(name).x)}% across, ${tenths(placeNow(name).y)}% down${over().includes(name) ? ", over another card" : ""}`}
+                  aria-label={`${CARD_NAMES[name]}: ${tenths(placeNow(name).x)}% across, ${tenths(placeNow(name).y)}% down${over().includes(name) ? ", over another card" : ""}${absent(name) ? `, not on your desktop: ${absent(name)}` : ""}`}
                   aria-describedby={HINT_ID}
                   disabled={off()}
                   data-widget={name}
@@ -709,6 +759,7 @@ export function Layout(props: LayoutProps): JSX.Element {
                   onClick={() => choose(name)}
                 >
                   {real(name) ? "" : CARD_NAMES[name]}
+                  <Show when={absent(name)}>{(why) => <span class="layout-why">{why()}</span>}</Show>
                 </button>
               );
             }}
@@ -768,7 +819,29 @@ export function Layout(props: LayoutProps): JSX.Element {
           Peek
         </Act>
       </Row>
-      <Show when={standing()}>{(line) => <Row title="What they show" desc={line()} />}</Show>
+      <Show when={cardsLine(known())}>{(line) => <Row title="What they show" desc={line()} />}</Show>
+      <For each={WIDGETS}>
+        {(name) => (
+          <>
+            <Row title={CARD_NAMES[name]} desc={standing(name)} act={`cards.${name}`}>
+              <Toggle ariaLabel={`Show ${THE[name]}`} on={props.cards?.[name] ?? true} disabled={!props.cards} onChange={(on) => props.set(`cards.${name}`, on)} />
+            </Row>
+            <Show when={shown(name) && SAYS[name]}>
+              {(says) => (
+                <Row title={says().title} desc={says().desc} act={`cards.${says().key}`}>
+                  <Segmented
+                    ariaLabel={says().title}
+                    options={muchOf(says())}
+                    value={props.cards?.[says().key] === false ? "less" : "all"}
+                    disabled={!props.cards}
+                    onChange={(v) => props.set(`cards.${says().key}`, v === "all")}
+                  />
+                </Row>
+              )}
+            </Show>
+          </>
+        )}
+      </For>
       <Row title={`Where ${THE[chosen()]} sits`} desc="Its top-left corner, across and down your screen less the taskbar." act="layout.place">
         <div class="layout-sliders">
           <Slider

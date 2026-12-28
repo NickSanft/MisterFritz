@@ -16,8 +16,11 @@
  * the brain its fetch whether it is drawn or not. So it asks for none while
  * the scene is off (`settings.wallpaper.on`, Settings › Appearance): the
  * brain then reads neither the owner's Google nor the weather for this
- * desk. Turned on again, it asks again, and each comes at once (Google's
- * from the brain's last look while that is fresh). The brain answers each
+ * desk; nor for a card the owner has hidden (`settings.cards`, Settings ›
+ * Layout), but for the clock, whose time and zone the others go by, and the
+ * weather while his study's window shows it. Turned on again, it asks
+ * again, and each comes at once (Google's from the brain's last look while
+ * that is fresh). The brain answers each
  * ask with the widgets it feeds this desk (`fed`), handed to the shell
  * too (`companion_widgets_fed`), which lets go of any other it kept: the
  * owner's agenda and inbox go from a desk once Google is off or the desk
@@ -27,13 +30,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { afterAsking } from "../shared/asking";
 import type { CompanionClient } from "../shared/companion";
-import { GET_SETTINGS_CMD, SETTINGS_EVENT } from "../shared/settings";
+import { GET_SETTINGS_CMD, SETTINGS_EVENT, cardsOf, sceneOf } from "../shared/settings";
 import { WIDGETS } from "../wallpaper/widgets/layout";
 
 export const WIDGET_CMD = "companion_widget";
 export const FED_CMD = "companion_widgets_fed";
-/** What this desk asks for: the widgets its scene draws (each one the
- * brain feeds: layout.test.ts). */
+/** What this desk asks for with every card shown: the widgets its scene
+ * draws (each one the brain feeds: layout.test.ts). */
 export const WANTED: readonly string[] = WIDGETS;
 /** What it asks for while the scene is off. */
 const NONE: readonly string[] = [];
@@ -45,6 +48,17 @@ export function sceneOnOf(settings: unknown): boolean | null {
   const on = typeof s === "object" && s !== null && typeof s.wallpaper === "object" && s.wallpaper !== null
     ? s.wallpaper.on : undefined;
   return typeof on === "boolean" ? on : null;
+}
+
+/** What the settings have this desk ask for, or null when they aren't
+ * settings. */
+export function wantedOf(settings: unknown): readonly string[] | null {
+  const on = sceneOnOf(settings);
+  if (on === null) return null;
+  if (!on) return NONE;
+  const cards = cardsOf(settings);
+  const window = sceneOf(settings) === "study";
+  return WIDGETS.filter((n) => cards[n] || n === "clock" || (n === "weather" && window));
 }
 
 /** A widget as the shell takes it. */
@@ -85,21 +99,21 @@ const tauriDeps = (): WidgetDeps => ({
 
 /** Ask `client`'s brain for the widgets on each welcome, while the scene
  * is on, and hand on each that comes; ask anew as the scene is turned on or
- * off. Returns the unsubscribe. */
+ * off, or a card shown or hidden. Returns the unsubscribe. */
 export function linkWidgets(client: CompanionClient, deps: WidgetDeps = tauriDeps()): () => void {
   // Unknown until the settings say, and asked for meanwhile as the scene is
   // by default: on. Settings the shell can't give leave it so.
-  let sceneOn: boolean | null = null;
+  let said: readonly string[] | null = null;
   let events = 0;
   let closed = false;
   let unlisten: (() => void) | null = null;
-  const wanted = (): readonly string[] => (sceneOn === false ? NONE : WANTED);
-  const heard = (on: boolean) => {
+  const wanted = (): readonly string[] => said ?? WANTED;
+  const heard = (now: readonly string[]) => {
     const before = wanted();
-    sceneOn = on;
+    said = now;
     // Asked anew when that changes what is wanted. Offline, or of a brain
     // that doesn't offer widgets, it isn't sent: the next welcome asks.
-    if (wanted() !== before) client.subscribe(wanted());
+    if (now.join() !== before.join()) client.subscribe(now);
   };
   const offWelcome = client.on("welcome", (w) => {
     if (w.server_caps.includes("widgets")) client.subscribe(wanted());
@@ -112,10 +126,10 @@ export function linkWidgets(client: CompanionClient, deps: WidgetDeps = tauriDep
   });
   void deps
     .listen((settings) => {
-      const on = sceneOnOf(settings);
-      if (on === null || closed) return;
+      const now = wantedOf(settings);
+      if (now === null || closed) return;
       events += 1;
-      heard(on);
+      heard(now);
     })
     .then((off) => {
       if (closed) {
@@ -125,11 +139,11 @@ export function linkWidgets(client: CompanionClient, deps: WidgetDeps = tauriDep
       unlisten = off;
       const before = events;
       return deps.ask().then((settings) => {
-        const on = sceneOnOf(settings);
-        if (on === null || closed) return;
+        const now = wantedOf(settings);
+        if (now === null || closed) return;
         // An event heard while the question was out is newer.
-        const next = afterAsking<boolean | null>(on, before, events, sceneOn);
-        if (next !== null && next !== sceneOn) heard(next);
+        const next = afterAsking<readonly string[] | null>(now, before, events, said);
+        if (next !== null) heard(next);
       });
     })
     .catch(() => {

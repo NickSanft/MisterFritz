@@ -4,7 +4,7 @@ import protocolFixtures from "../shared/protocol.fixtures.json";
 import { CompanionClient, subscribeFrame, type SocketLike } from "../shared/companion";
 import { WIDGET_NAMES } from "../shared/protocol";
 import { WIDGETS } from "../wallpaper/widgets/layout";
-import { FED_CMD, WANTED, WIDGET_CMD, linkWidgets, sceneOnOf, type Handed } from "./widgetLink";
+import { FED_CMD, WANTED, WIDGET_CMD, linkWidgets, sceneOnOf, wantedOf, type Handed } from "./widgetLink";
 
 class FakeSocket implements SocketLike {
   sent: unknown[] = [];
@@ -31,7 +31,7 @@ const sample = (type: string) => {
 };
 
 /** The settings as the shell sends them, with the scene on or off. */
-const settings = (on: unknown) => ({ wallpaper: { on }, audio: { muted: false } });
+const settings = (on: unknown, cards: object = {}, scene = "quiet") => ({ wallpaper: { on, scene }, cards: { ...fixture.cardsDefaults, ...cards }, audio: { muted: false } });
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 /** `answer` is what the settings asked for at start resolve to; never, by
@@ -176,6 +176,40 @@ describe("the widgets, only while the scene is on", () => {
     h.emit({});
     // Asked again only when what is wanted changes.
     expect(h.asked(s)).toEqual([[...WANTED], [], [...WANTED], []]);
+  });
+
+  it("aren't asked for a card the owner has hidden, but for what the rest go by", () => {
+    const all = Object.fromEntries(WIDGETS.map((n) => [n, false]));
+    expect(wantedOf(settings(true))).toEqual([...WANTED]);
+    for (const n of ["desk", "agenda", "inbox"]) expect(wantedOf(settings(true, { [n]: false })), n).toEqual(WANTED.filter((w) => w !== n));
+    // The clock's time and zone are the others'; the weather is his window's.
+    expect(wantedOf(settings(true, all))).toEqual(["clock"]);
+    expect(wantedOf(settings(true, all, "study"))).toEqual(["clock", "weather"]);
+    expect(wantedOf(settings(true, { weather: false }))).not.toContain("weather");
+    // One that says less is asked for as ever.
+    expect(wantedOf(settings(true, { deskWords: false, agendaTitles: false, inboxSubjects: false }))).toEqual([...WANTED]);
+    expect(wantedOf(settings(false, all, "study"))).toEqual([]);
+    expect(wantedOf({ cards: all })).toBeNull();
+    // Settings that name no cards hide none.
+    expect(wantedOf({ wallpaper: { on: true } })).toEqual([...WANTED]);
+  });
+
+  it("are asked for anew as a card is hidden, and as it is shown", async () => {
+    const h = harness();
+    await settle();
+    const s = h.connect(["text", "widgets"]);
+    const less = WANTED.filter((w) => w !== "inbox");
+    h.emit(settings(true, { inbox: false }));
+    h.emit(settings(true, { inbox: false, deskWords: false }));
+    h.emit(settings(true, { inbox: false, clock: false }));
+    h.emit(settings(true));
+    expect(h.asked(s)).toEqual([[...WANTED], less, [...WANTED]]);
+    h.emit(settings(true, { inbox: false }));
+    h.client.reconnectNow();
+    const again = h.sockets[h.sockets.length - 1]!;
+    again.open();
+    again.frame({ ...sample("welcome"), server_caps: ["text", "widgets"] });
+    expect(h.asked(again)).toEqual([less]);
   });
 
   it("are asked for none on a welcome while it is off", async () => {

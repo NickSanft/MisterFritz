@@ -10,7 +10,7 @@ import { parseCompanionStatus } from "../shared/link";
 import type { BannerAction, Gw2Action } from "../shared/protocol";
 import { TOUR, TOUR_STOPS, type TourStop } from "../shared/tour";
 import { spokenBy, type Spoken } from "../shared/spoken";
-import { SCENES, SETTINGS_EVENT, parseBrain, parseTheme, type Brain, type Scene, type Theme } from "../shared/settings";
+import { SCENES, SETTINGS_EVENT, parseBrain, parseCards, parseTheme, type Brain, type Scene, type Cards, type Theme } from "../shared/settings";
 import { parseSeen } from "../wallpaper/feed";
 import { WIDGETS, savedLayout, type Place, type WidgetName } from "../wallpaper/widgets/layout";
 import { parseClockFormat, type ClockFormat } from "../wallpaper/widgets/text";
@@ -205,6 +205,8 @@ export interface ControlSettings {
   /** Where Settings › Layout has put the scene's widgets: a widget it
    * hasn't (or a place the scene can't read) isn't here. */
   widgetLayout: Partial<Record<WidgetName, Place>>;
+  /** Which of them are drawn, and how much some say (plan 28, F9). */
+  cards: Cards;
 }
 
 export interface ModelInfo {
@@ -240,9 +242,10 @@ export function parseSettings(v: unknown): ControlSettings | null {
   const updates = obj(o?.updates);
   const tour = obj(o?.tour);
   const layout = obj(o?.widgetLayout);
+  const cards = parseCards(o?.cards);
   const theme = parseTheme(o?.theme);
   const brain = parseBrain(o?.brain);
-  if (!brain || !avatar || !hotkeys || !audio || !firstRun || !diagnostics || !updates || !wallpaper || !quiet || !tour || !layout || !theme) return null;
+  if (!brain || !avatar || !hotkeys || !audio || !firstRun || !diagnostics || !updates || !wallpaper || !quiet || !tour || !layout || !cards || !theme) return null;
   if (typeof avatar.lookatCursor !== "boolean" || typeof avatar.clicks !== "boolean") return null;
   if (typeof avatar.hiddenFromCapture !== "boolean") return null;
   if (avatar.vrmPath !== null && typeof avatar.vrmPath !== "string") return null;
@@ -275,6 +278,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
     quiet: { withWindows: quiet.withWindows },
     tour: { spoken: tour.spoken, offered: tour.offered },
     widgetLayout: savedLayout(o),
+    cards,
   };
 }
 

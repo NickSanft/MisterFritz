@@ -109,6 +109,43 @@ export function parseTheme(v: unknown): Theme | null {
   };
 }
 
+/** `settings.cards` (plan 28, F9): which of the study scene's cards are
+ * drawn, by their widgets, and how much is said on the three that hold the
+ * owner's own words. The shell's `Cards`; all of it by default. */
+export interface Cards {
+  clock: boolean;
+  weather: boolean;
+  desk: boolean;
+  agenda: boolean;
+  inbox: boolean;
+  /** What was last asked of him and his answer, not his note alone. */
+  deskWords: boolean;
+  /** The events' names, not their times alone. */
+  agendaTitles: boolean;
+  /** The newest subjects, not how many are unread alone. */
+  inboxSubjects: boolean;
+}
+
+/** Every card, and all of what it says. */
+export const ALL_CARDS: Readonly<Cards> = {
+  clock: true, weather: true, desk: true, agenda: true, inbox: true, deskWords: true, agendaTitles: true, inboxSubjects: true,
+};
+const CARD_KEYS = Object.keys(ALL_CARDS) as (keyof Cards)[];
+
+/** `settings.cards` from the wire, or null when it isn't one. */
+export function parseCards(v: unknown): Cards | null {
+  const c = obj(v);
+  if (!c || !CARD_KEYS.every((k) => typeof c[k] === "boolean")) return null;
+  return Object.fromEntries(CARD_KEYS.map((k) => [k, c[k]])) as unknown as Cards;
+}
+
+/** The cards in a settings payload: each and all of it, but what it says is
+ * off. */
+export function cardsOf(settings: unknown): Cards {
+  const c = obj(obj(settings)?.cards);
+  return Object.fromEntries(CARD_KEYS.map((k) => [k, c?.[k] !== false])) as unknown as Cards;
+}
+
 /** What is behind the icons, `settings.wallpaper.scene` (plan 28, F3): his
  * study, or the circle round him on the mood's own light. The shell's
  * `SCENES`. */

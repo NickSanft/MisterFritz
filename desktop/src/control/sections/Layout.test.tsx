@@ -5,6 +5,7 @@ import { createSignal } from "solid-js";
 import { fireEvent, render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { DEFAULTS, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
+import { ALL_CARDS, type Cards } from "../../shared/settings";
 import type { CardStates, CardWords, LayoutView } from "../api";
 import { sizeAt } from "../layoutEdit";
 import { CARD_NAMES } from "../cardStates";
@@ -23,8 +24,10 @@ interface Asked {
 
 function setup(init: {
   saved?: Saved; view?: LayoutView | null; sceneOn?: boolean | null; circled?: boolean; states?: CardStates | null; online?: boolean | null;
-  words?: CardWords;
+  words?: CardWords; cards?: Partial<Cards> | null;
 } = {}) {
+  const [cards, setCards] = createSignal<Cards | null>(init.cards === null ? null : { ...ALL_CARDS, ...init.cards });
+  const set = vi.fn();
   const [states, setStates] = createSignal<CardStates | null>(init.states ?? null);
   const [online, setOnline] = createSignal<boolean | null>(init.online === undefined ? true : init.online);
   const [saved, setSaved] = createSignal<Saved>(init.saved === undefined ? {} : init.saved);
@@ -38,6 +41,8 @@ function setup(init: {
   const r = render(() => (
     <Layout
       saved={saved()}
+      cards={cards()}
+      set={set}
       view={view()}
       sceneOn={sceneOn()}
       circled={init.circled ?? true}
@@ -61,7 +66,7 @@ function setup(init: {
     Object.defineProperty(copy, k, { value: v, configurable: true });
   }
   const chip = (name: WidgetName) => r.container.querySelector<HTMLButtonElement>(`.layout-chip[data-widget="${name}"]`)!;
-  return { ...r, copy, chip, asked, setSaved, setView, setSceneOn, setStates, setOnline, setWords, peek };
+  return { ...r, copy, chip, asked, setSaved, setView, setSceneOn, setStates, setOnline, setWords, setCards: (c: Partial<Cards>) => setCards({ ...ALL_CARDS, ...c }), set, peek };
 }
 
 /** A pointer event as Chromium sends one (jsdom has no PointerEvent), with
@@ -759,17 +764,84 @@ describe("Settings › Layout", () => {
   it("says how the cards stand, as that changes and as time passes, while the scene is on (plan 22, R25)", () => {
     const t = setup();
     const said = () => t.queryByText("What they show")?.parentElement?.querySelector(".row-desc")?.textContent ?? null;
-    expect(said(), "not before the shell has said").toBeNull();
+    const of = (card: string) => t.getByText(card, { selector: ".row-title" }).parentElement!.querySelector(".row-desc")!.textContent;
+    expect(of("Clock"), "not before the shell has said").toBe("The time and the date.");
+    expect(said()).toBeNull();
     const now = performance.now();
     t.setStates({ fed: ["clock", "desk", "weather"], heard: { clock: { ttlS: 120, at: now }, desk: { ttlS: 0, at: now }, weather: { ttlS: 1800, at: now } } });
-    expect(said()).toBe("Clock, Weather, His desk: up to date. Agenda, Inbox: need Google, on your own desk.");
+    expect(of("Clock")).toBe("The time and the date. Up to date.");
+    expect(of("Agenda")).toBe("What is left of your day, from your Google calendar. Needs Google, on your own desk.");
     // The clock's two minutes pass with nothing heard: no event says so.
     vi.advanceTimersByTime(120_000 + STATES_EVERY_MS);
-    expect(said()).toBe("Clock: last heard 2 min ago. Weather, His desk: up to date. Agenda, Inbox: need Google, on your own desk.");
+    expect(of("Clock")).toBe("The time and the date. Last heard 2 min ago.");
+    expect(of("His desk")).toMatch(/ Up to date\.$/);
+    expect(said()).toBeNull();
     t.setOnline(false);
+    expect(of("Clock")).toBe("The time and the date.");
     expect(said()).toBe("He is without his brain. The cards keep what he last said, and say when that was.");
     t.setSceneOn(false);
     expect(said(), "no cards to say it of").toBeNull();
+    t.setOnline(true);
+    expect(of("Clock")).toBe("The time and the date.");
+  });
+
+  describe("which cards show, and how much they say (plan 28, F9)", () => {
+    const toggle = (t: ReturnType<typeof setup>, name: string) => t.getByRole("switch", { name });
+    const radio = (t: ReturnType<typeof setup>, name: string) => t.getByRole("radio", { name });
+
+    it("is a switch for each, by its name", () => {
+      const t = setup({ cards: { inbox: false } });
+      const switches = t.getAllByRole("switch");
+      expect(switches.map((s) => [s.getAttribute("aria-label"), s.getAttribute("aria-checked")])).toEqual([
+        ["Show the clock", "true"], ["Show the weather", "true"], ["Show his desk", "true"], ["Show your agenda", "true"], ["Show your inbox", "false"],
+      ]);
+      for (const s of switches) fireEvent.click(s);
+      expect(t.set.mock.calls).toEqual([["cards.clock", false], ["cards.weather", false], ["cards.desk", false], ["cards.agenda", false], ["cards.inbox", true]]);
+      // As the settings say, not as it was pressed.
+      expect(toggle(t, "Show the clock").getAttribute("aria-checked")).toBe("true");
+      t.setCards({ clock: false });
+      expect(toggle(t, "Show the clock").getAttribute("aria-checked")).toBe("false");
+    });
+
+    it("has a quieter way for the three with the owner's own words, while they show", () => {
+      const t = setup({ cards: { agendaTitles: false } });
+      const chosen = () => t.getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent);
+      expect(chosen()).toEqual(["All of it", "Times only", "Subjects"]);
+      for (const less of ["His note only", "Titles", "Count only"]) fireEvent.click(radio(t, less));
+      expect(t.set.mock.calls).toEqual([["cards.deskWords", false], ["cards.agendaTitles", true], ["cards.inboxSubjects", false]]);
+      t.setCards({ desk: false, inbox: false, deskWords: false });
+      expect(chosen()).toEqual(["Titles"]);
+      t.setCards({ deskWords: false });
+      expect(chosen(), "kept while it was hidden").toEqual(["His note only", "Titles", "Subjects"]);
+    });
+
+    it("waits for the settings", () => {
+      const t = setup({ cards: null });
+      for (const s of t.getAllByRole("switch")) expect((s as HTMLButtonElement).disabled).toBe(true);
+      for (const r of t.getAllByRole("radio")) expect((r as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("leaves a hidden card its chip, a broken edge with why in it, and out of what lies over what", () => {
+      const t = setup({ saved: { inbox: { x: 30, y: 4, scale: 1 } }, cards: { inbox: false } });
+      expect(t.chip("inbox").textContent).toBe("Inboxhidden");
+      expect(t.chip("inbox").classList.contains("absent")).toBe(true);
+      expect(t.chip("inbox").getAttribute("aria-label")).toBe("Inbox: 30% across, 4% down, not on your desktop: hidden");
+      expect(t.container.querySelector(".layout-chip.over")).toBeNull();
+      expect(t.container.querySelectorAll(".layout-chip.absent")).toHaveLength(1);
+      // It is still placed, for when it is back.
+      fireEvent.keyDown(t.chip("inbox"), { key: "ArrowDown" });
+      vi.advanceTimersByTime(SAVE_AFTER_MS);
+      expect(t.asked.map((a) => a.name)).toEqual(["inbox"]);
+      t.setCards({});
+      expect(t.chip("inbox").textContent).toBe("Inbox");
+      expect(t.container.querySelectorAll(".layout-chip.over")).toHaveLength(2);
+      // One he has nothing for says what it needs.
+      t.setStates({ fed: ["clock", "weather", "desk"], heard: {} });
+      expect(t.chip("agenda").textContent).toBe("Agendaneeds Google");
+      const css = readFileSync(join(process.cwd(), "src/control/control.css"), "utf8").replace(/\r\n/g, "\n");
+      expect(css).toMatch(/\n\.layout-chip\.absent \{\n {2}border-style: dashed;/);
+      expect(css).toMatch(/\n\.layout-why::before \{\n {2}content: "\\00b7";/);
+    });
   });
 
   describe("the study itself, and a peek at it (plan 22, R27)", () => {
@@ -791,6 +863,18 @@ describe("Settings › Layout", () => {
     };
     const drawn = (t: ReturnType<typeof setup>) => [...t.copy.querySelectorAll<HTMLElement>(".layout-cards .widget")].map((e) => e.dataset.widget);
     const peeks = (t: ReturnType<typeof setup>) => t.getByRole("button", { name: "Peek" });
+
+    it("draws none of a card the owner has hidden, whatever it has to say, and puts its chip under the rest", () => {
+      const t = setup({ words: { clock: CLOCK, desk: DESK }, cards: { desk: false } });
+      wide(t, 1200);
+      expect(drawn(t)).toEqual(["clock"]);
+      expect([t.chip("clock").textContent, t.chip("desk").textContent]).toEqual(["", "His deskhidden"]);
+      const z = (n: WidgetName) => Number(t.chip(n).style.zIndex);
+      expect(z("desk")).toBeLessThan(Number(t.copy.querySelector<HTMLElement>(".layout-cards")!.style.zIndex));
+      expect(z("desk")).toBeLessThan(z("clock"));
+      t.setCards({ clock: false });
+      expect(drawn(t)).toEqual(["desk"]);
+    });
 
     it("draws the cards heard under chips with no name, where there is room to read them", () => {
       const t = setup({ words: { clock: CLOCK, desk: DESK, weather: { payload: { temperature: "hot" }, at: 0, ttlS: 0 } } });

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
+import { ALL_CARDS } from "../../shared/settings";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen, type Screen } from "../screen";
 import { WIDGETS, cssPlace, firstPlaces } from "./layout";
 import { Widgets, type WidgetsProps } from "./Widgets";
@@ -36,6 +37,7 @@ function props(more: Partial<WidgetsProps> = {}): WidgetsProps {
   return {
     screen: PRIMARY,
     saved: {},
+    cards: ALL_CARDS,
     heard: { clock: { payload: CLOCK, at: 0 }, weather: { payload: WEATHER, at: 0 }, desk: { payload: DESK, at: 0 } },
     lit: { clock: true, weather: true, desk: true },
     away: false,
@@ -101,6 +103,35 @@ describe("the widgets on the scene", () => {
     expect(other.container.querySelectorAll(".widget")).toHaveLength(0);
     const unknown = render(() => <Widgets {...props({ screen: null })} />);
     expect(unknown.container.querySelectorAll(".widget")).toHaveLength(0);
+  });
+
+  it("are only those the owner has, the others going by the clock's time all the same (plan 28, F9)", () => {
+    const names = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>(".widget")].map((e) => e.dataset.widget);
+    for (const name of WIDGETS) {
+      const { container, unmount } = render(() => <Widgets {...props({ heard: everything(), tick: 2 * MIN, cards: { ...ALL_CARDS, [name]: false } })} />);
+      expect(names(container), name).toEqual(WIDGETS.filter((n) => n !== name));
+      unmount();
+    }
+    const { container } = render(() => <Widgets {...props({ heard: everything(), tick: 2 * MIN, cards: { ...ALL_CARDS, clock: false } })} />);
+    expect(cells(container).slice(0, 2)).toEqual(["now", "Design review"]);
+    // Without his brain, the first there says so.
+    const out = render(() => <Widgets {...props({ heard: everything(), tick: 2 * MIN, away: true, cards: { ...ALL_CARDS, desk: false, clock: false } })} />);
+    expect(Object.keys(aways(out.container))).toEqual(["weather"]);
+  });
+
+  it("say less of the owner's own words where they are to: his note, the times, the count", () => {
+    const less = { ...ALL_CARDS, deskWords: false, agendaTitles: false, inboxSubjects: false };
+    const heard = everything();
+    const { container, unmount } = render(() => <Widgets {...props({ heard, tick: 2 * MIN, lit: Object.fromEntries(WIDGETS.map((n) => [n, true])), cards: less })} />);
+    expect(card(container, "desk")!.textContent).toBe("His deskNo note on it just now.");
+    expect(cells(container)).toEqual(["all day", "1 event", "now", "until 10:30 AM", "12:00 PM", "until 1:00 PM"]);
+    expect(card(container, "inbox")!.textContent).toBe("Inbox4 unread");
+    for (const said of ["tonight", "sir", "Lunch", "Holiday", "Tea", "Invoice"]) expect(container.textContent).not.toContain(said);
+    unmount();
+    const note = { text: "Bins tomorrow.", at: "2026-12-07T15:58:00Z" };
+    const noted = render(() => <Widgets {...props({ heard: { ...heard, desk: { payload: { ...DESK, note }, at: MIN } }, tick: 2 * MIN, cards: less })} />);
+    expect(card(noted.container, "desk")!.querySelector(".desk-note-text")!.textContent).toBe("Bins tomorrow.");
+    expect(card(noted.container, "desk")!.querySelector(".desk-empty, .desk-asked, .desk-at")).toBeNull();
   });
 
   it("name the weather's town in its card's head (plan 22, R5)", () => {

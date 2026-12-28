@@ -349,6 +349,7 @@ pub fn keep(label: &str, sizes: Sizes, rects: Rects, on: Measured, tell: impl Fn
 pub const NOT_MEASURED: &str = "the study scene hasn't measured its cards on the primary monitor as it is now";
 pub const NOT_AT_CORNER: &str = "the primary monitor's study scene isn't at its corner";
 pub const NOT_DRAWN: &str = "the study scene doesn't draw that card";
+pub const HIDDEN: &str = "the owner has that card hidden";
 pub const OFF_WORK: &str = "less than half of that card is on the primary monitor's work area";
 
 /// Whether at least half of `card` is on `work`. Pure.
@@ -399,6 +400,9 @@ fn card_of(
 /// `card_of` with the kept reports, on the primary monitor `primary` as
 /// the hop read it (once, for all it asks).
 pub fn card_now(label: &str, name: &str, origin: (i32, i32), primary: workerw::Monitor) -> Result<Bounds, &'static str> {
+    if !crate::settings::get().cards.shows(name) {
+        return Err(HIDDEN);
+    }
     let text = Text::now();
     card_of(&kept().reports, &[primary], label, name, origin, text)
 }

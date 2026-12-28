@@ -1371,9 +1371,11 @@ banding a big dark gradient can show.
 
 The widgets come from the brain over the one connection his window holds
 ([`widgetLink.ts`](src/avatar/widgetLink.ts)): on each welcome from a brain
-that offers them, it asks for all five while the study scene is on, and for
-none while it is off (Settings › Appearance; turned on again, it asks again,
-and they come at once), and hands each that comes to the
+that offers them, it asks for all five while the study scene is on, but for
+those of cards you have hidden (Settings › Layout; the clock always, as the
+others go by its time and zone, and the weather while the study's window shows
+it), and for none while it is off (Settings › Appearance; turned on again, or a
+card shown again, it asks again, and they come at once), and hands each that comes to the
 shell, which passes it on to the scene and keeps the newest of each for a
 page that starts later. The brain answers each ask with the widgets it
 feeds this desk, and the shell lets go of any other it kept, its card and
@@ -1472,13 +1474,19 @@ you see the scene behind it: two seconds at least, thirty at most, and two
 once a finger or a pen lifts from it ([`peek.rs`](src-tauri/src/peek.rs)); other apps' windows stay
 where they are. *Move his cards…*, on the tray's menu and his, opens Settings
 here.
+Each card has a switch there (`settings.cards`; plan 28, F9). One you hide is
+nowhere on the desktop, its node goes from his circle, and he isn't asked for
+it. Three can say less: his desk *His note only*, the agenda *Times only*
+(each until when, and how many are all day), the inbox *Count only*. The chip
+of a card that isn't on the desktop has a broken edge and says why, *hidden* or
+*needs Google*.
 Press a chip to choose it (or
 Space or Enter on it) and drag it, or move it with the arrow keys (Shift
 for five steps, Alt for a tenth of one). A dragged card is put on the line
 its edge comes near: the screen's edges, the icons' band, another card's
 edges, or a small gap beside one; hold Alt to put it anywhere. Cards that
-lie over one another have a broken edge and are named under the copy, but
-for one the brain doesn't feed this desk, which isn't drawn. The *Across* and *Down* sliders put the chosen card
+lie over one another have a broken edge in the warning's colour and are named
+under the copy, but for one that isn't on the desktop. The *Across* and *Down* sliders put the chosen card
 without a drag, and the size slider draws it from half to two and a half
 times its size, on top of the screen's own scale; *Put back* returns it
 to where it sat at first, and *Put all back* every card. *Undo*, or Ctrl+Z
@@ -1499,13 +1507,12 @@ need only have its corner from 0 to 99% across and down. The places are set
 only through Settings › Layout's own commands (`place_widget`,
 `unplace_widget`), which check them; `set_setting` refuses
 `widgetLayout`. With the study scene off, the cards aren't drawn, and
-where you put them is kept for when it is on. While it is on, a row under
-the copy, *What they show*, says how they stand
-([`cardStates.ts`](src/control/cardStates.ts)): which are up to date, and
-what the others want, as in *Agenda, Inbox: need Google, on your own
-desk* or *Weather: needs a town*, or how long ago one that isn't fresh was
-heard; with Google on but nobody signed in to it, in a brain Fritz runs,
-that the two wait for you to. The shell tells Settings alone which the brain
+where you put them is kept for when it is on. While it is on, each card's row
+says how it stands ([`cardStates.ts`](src/control/cardStates.ts)): that it is
+up to date, or what it wants, as in *Needs Google, on your own desk* or *Needs
+a town*, or how long ago one that isn't fresh was heard; with Google on but
+nobody signed in to it, in a brain Fritz runs, that it waits for you to. While
+he is without his brain, one row says so for them all. The shell tells Settings alone which the brain
 feeds this desk and when each was last heard (`widget_states`,
 `widget:states`), and not in that what one says. Their words it gives to the
 study scene and, for the copy, to Settings when it asks (`widgets_now`); no
@@ -1769,8 +1776,8 @@ scripted and local: nothing goes to his brain or anywhere else, nothing of
 his memory, schedules or cards is touched, and it needs no brain at all.
 
 A step that can't be shown says why: your windows are in front of his cards,
-his study is off, his brain hasn't sent his cards yet, he isn't on your main
-screen, there is no room for him beside the card, or the model he wears can't
+his study is off, his brain hasn't sent his cards yet, you have hidden them, he
+isn't on your main screen, there is no room for him beside the card, or the model he wears can't
 vanish. Where that is a window (Win+D clears them all; the panel stays) or
 something soon over, *Try again* plays the step again, and the step waits a
 little longer for it.

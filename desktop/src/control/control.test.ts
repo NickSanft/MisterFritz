@@ -661,6 +661,7 @@ describe("the control window's wire", () => {
     quiet: { asked: true, until: 1_700_000_000_000, withWindows: true },
     tour: { spoken: true, offered: false },
     widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25, vertical: false } },
+    cards: { ...fixture.cardsDefaults, inbox: false, agendaTitles: false },
     theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly", textSize: "100" },
   };
 
@@ -678,7 +679,12 @@ describe("the control window's wire", () => {
       quiet: { withWindows: true },
       tour: { spoken: true, offered: false },
       widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25 } },
+      cards: { clock: true, weather: true, desk: true, agenda: true, inbox: false, deskWords: true, agendaTitles: false, inboxSubjects: true },
     });
+    for (const name of Object.keys(fixture.cardsDefaults)) {
+      for (const bad of [undefined, "yes", 1]) expect(parseSettings({ ...settings, cards: { ...fixture.cardsDefaults, [name]: bad } }), name).toBeNull();
+    }
+    expect(parseSettings({ ...settings, cards: undefined })).toBeNull();
     expect(parseSettings({ ...settings, tour: { spoken: false, offered: true } })?.tour).toEqual({ spoken: false, offered: true });
     for (const tour of [undefined, {}, { spoken: true }, { offered: false }, { spoken: "yes", offered: false }, { spoken: true, offered: 1 }]) {
       expect(parseSettings({ ...settings, tour }), JSON.stringify(tour)).toBeNull();

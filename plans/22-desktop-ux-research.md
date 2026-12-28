@@ -2,7 +2,7 @@
 
 _2026-12-20, at 1a83079 (desktop 0.8.0). Slices U1 to U7 were built from
 21 to 23 December 2026, all but R12's switch for each card and its privacy
-choices. Nothing in it overrides [DECISIONS.md](DECISIONS.md) or the plans.
+choices, which came with plan 28's F9 on 27 December. Nothing in it overrides [DECISIONS.md](DECISIONS.md) or the plans.
 Where a recommendation would revisit an owner decision, it says which one._
 
 ## How this was made
@@ -576,6 +576,8 @@ show/hide checkbox per card in Layout, *Subjects / Count only* for the inbox,
 Draw chips for cards that won't show dashed, with the reason ("needs Google").
 *Support:* calm technology (show the minimum needed); Recall's redesign (visible
 control over what is shown); Rainmeter's per-widget settings.
+_The caption was built with the rest; the switches and the choices on 27
+December 2026 (plan 28, F9)._
 
 **R16 ✔ A Quiet mode that also honours Windows' busy signals and screen
 shares** (M, medium). The busy check counts only Direct3D fullscreen and

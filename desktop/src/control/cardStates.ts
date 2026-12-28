@@ -1,10 +1,12 @@
 /**
- * What Settings › Layout says of the study's cards (plan 22, R25): which
- * show what is so now, and why the others don't, in words. From the brain's
- * last word on which it feeds this desk, and when each was last heard, as
- * the shell keeps them (`widget_states`), never what one says. The cards
- * themselves say when theirs is from. Pure: the caller passes the clock.
+ * What Settings › Layout says of the study's cards (plan 22, R25): what each
+ * is for, and whether it shows what is so now, or why it doesn't, in words,
+ * beside the switch that hides it (plan 28, F9). From the brain's last word
+ * on which it feeds this desk, and when each was last heard, as the shell
+ * keeps them (`widget_states`), never what one says. The cards themselves
+ * say when theirs is from. Pure: the caller passes the clock.
  */
+import type { Cards } from "../shared/settings";
 import { WIDGETS, type WidgetName } from "../wallpaper/widgets/layout";
 import type { CardStates } from "./api";
 
@@ -17,6 +19,24 @@ export const CARD_NAMES: Readonly<Record<WidgetName, string>> = {
   desk: "His desk",
   agenda: "Agenda",
   inbox: "Inbox",
+};
+
+/** What each is for. */
+const FOR: Readonly<Record<WidgetName, string>> = {
+  clock: "The time and the date.",
+  weather: "The weather in his town, from Open-Meteo.",
+  desk: "The note he leaves you, and what was last said.",
+  agenda: "What is left of your day, from your Google calendar.",
+  inbox: "Your unread mail.",
+};
+
+/** What each says once it is hidden: his brain isn't asked for it then. */
+const HIDDEN: Readonly<Record<WidgetName, string>> = {
+  clock: "Hidden.",
+  weather: "Hidden.",
+  desk: "Hidden.",
+  agenda: "Hidden: he doesn't look at your calendar for it.",
+  inbox: "Hidden: he doesn't look at your mail for it.",
 };
 
 /** What Settings knows of a brain Fritz runs himself. */
@@ -33,9 +53,9 @@ export interface HisBrain {
  * (widgets.py's `fed_to`, which feeds both or neither); any other, a brain
  * that doesn't know it. */
 function unfed(name: WidgetName, his: HisBrain): string {
-  if (name === "weather") return his.here ? "needs a town (Settings › About you)" : "needs a place, in his brain's own settings file";
-  if (name === "agenda" || name === "inbox") return "need Google, on your own desk";
-  return "not sent by this brain";
+  if (name === "weather") return his.here ? "Needs a town (Settings › About you)." : "Needs a place, in his brain's own settings file.";
+  if (name === "agenda" || name === "inbox") return "Needs Google, on your own desk.";
+  return "Not sent by this brain.";
 }
 
 /** Whether `name` waits on the owner: Google is on, but he isn't signed in
@@ -45,9 +65,9 @@ const signedOut = (name: WidgetName, his: HisBrain): boolean =>
 
 /** What a card fed but not heard yet waits for: whoever the brain asks. */
 function awaited(name: WidgetName): string {
-  if (name === "weather") return "nothing from Open-Meteo yet";
-  if (name === "agenda" || name === "inbox") return "nothing from Google yet";
-  return "not in yet";
+  if (name === "weather") return "Nothing from there yet.";
+  if (name === "agenda" || name === "inbox") return "Nothing from Google yet.";
+  return "Not in yet.";
 }
 
 /** How long ago, to the minute, the hour or the day. */
@@ -60,28 +80,47 @@ export function ago(ms: number): string {
   return `${days} day${days === 1 ? "" : "s"} ago`;
 }
 
-/** How the cards stand at `now` (the page's clock, as `states` was read
- * by), as one line; null while there is nothing to say of them: the shell
- * hasn't said, or a brain just reached hasn't. `online` is whether he has
- * his brain, null before the shell has said. */
-export function cardsLine(states: CardStates | null, online: boolean | null, now: number, his: HisBrain): string | null {
-  if (!states || online === null) return null;
-  const { fed, heard } = states;
-  if (!online) {
-    return WIDGETS.some((n) => heard[n])
-      ? "He is without his brain. The cards keep what he last said, and say when that was."
-      : "He is without his brain. The cards show once he has it.";
-  }
-  if (!fed) return null;
-  // The cards that stand the same are said together, in their own order.
-  const said = new Map<string, WidgetName[]>();
-  for (const name of WIDGETS) {
-    const h = heard[name];
-    const how = !fed.includes(name) ? unfed(name, his)
-      : h && (h.ttlS === 0 || now - h.at < h.ttlS * 1000) ? "up to date"
-        : signedOut(name, his) ? "wait for you to sign in to Google"
-          : h ? `last heard ${ago(now - h.at)}` : awaited(name);
-    said.set(how, [...(said.get(how) ?? []), name]);
-  }
-  return [...said].map(([how, names]) => `${names.map((n) => CARD_NAMES[n]).join(", ")}: ${how}.`).join(" ");
+/** What is known of the cards, for what is said of one. */
+export interface Known {
+  /** How they stand; null before the shell has said, and for a scene that is
+   * off. */
+  states: CardStates | null;
+  /** Whether he has his brain; null before the shell has said. */
+  online: boolean | null;
+  his: HisBrain;
+}
+
+/** What the row of `name`'s switch says at `now` (the page's clock, as the
+ * states were read by): what the card is for, and that it is hidden, or how
+ * it stands, as far as that is known; without his brain, `cardsLine` says it
+ * of them all. `study` is whether the scene is his study, whose window has
+ * the weather whatever the card does. */
+export function cardLine(name: WidgetName, cards: Cards | null, { states, online, his }: Known, now: number, study: boolean): string {
+  if (cards && !cards[name]) return name === "weather" && study ? "Hidden. His study's window still shows the weather." : HIDDEN[name];
+  if (!states?.fed || online !== true) return FOR[name];
+  const h = states.heard[name];
+  const how = !states.fed.includes(name) ? unfed(name, his)
+    : h && (h.ttlS === 0 || now - h.at < h.ttlS * 1000) ? "Up to date."
+      : signedOut(name, his) ? "Waits for you to sign in to Google."
+        : h ? `Last heard ${ago(now - h.at)}.` : awaited(name);
+  return `${FOR[name]} ${how}`;
+}
+
+/** Why the scene has no card for `name`, in a word or two for its chip; null
+ * when it has one, or that isn't known. */
+export function absentFor(name: WidgetName, cards: Cards | null, { states, online, his }: Known): string | null {
+  if (cards && !cards[name]) return "hidden";
+  if (!states?.fed || online !== true) return null;
+  if (states.fed.includes(name)) return signedOut(name, his) && !states.heard[name] ? "needs a sign-in" : null;
+  if (name === "weather") return his.here ? "needs a town" : "needs a place";
+  return name === "agenda" || name === "inbox" ? "needs Google" : "not sent";
+}
+
+/** What is so of all the cards at once: that he is without his brain; null
+ * while he has it, or nothing is known of them. */
+export function cardsLine({ states, online }: Known): string | null {
+  if (!states || online !== false) return null;
+  return WIDGETS.some((n) => states.heard[n])
+    ? "He is without his brain. The cards keep what he last said, and say when that was."
+    : "He is without his brain. The cards show once he has it.";
 }

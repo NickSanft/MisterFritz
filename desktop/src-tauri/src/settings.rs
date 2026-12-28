@@ -111,6 +111,8 @@ pub struct Settings {
     pub quiet: Quiet,
     /// Phase 3: Lorraine's widget positions, by widget id.
     pub widget_layout: BTreeMap<String, WidgetPos>,
+    /// Plan 28 (F9): which of the scene's cards are drawn.
+    pub cards: Cards,
     /// Phase 5 (PR 18): starting with Windows.
     pub autostart: Autostart,
     /// Plan 19: where the first run was left.
@@ -136,6 +138,7 @@ impl Default for Settings {
             wallpaper: Wallpaper::default(),
             quiet: Quiet::default(),
             widget_layout: BTreeMap::new(),
+            cards: Cards::default(),
             autostart: Autostart::default(),
             first_run: FirstRun::default(),
             updates: Updates::default(),
@@ -440,6 +443,55 @@ impl Default for WidgetPos {
             y: 0.0,
             scale: 1.0,
             vertical: false,
+        }
+    }
+}
+
+/// Which of the study scene's cards are drawn, and how much is said on the
+/// three that hold the owner's own words (Settings › Layout; settings.ts
+/// `Cards`). All of it until the owner says otherwise.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Cards {
+    pub clock: bool,
+    pub weather: bool,
+    pub desk: bool,
+    pub agenda: bool,
+    pub inbox: bool,
+    /// What was last asked of him, and his answer, on his desk; else his note
+    /// alone.
+    pub desk_words: bool,
+    /// The events' names on the agenda; else their times alone.
+    pub agenda_titles: bool,
+    /// The newest subjects on the inbox; else how many are unread alone.
+    pub inbox_subjects: bool,
+}
+
+impl Default for Cards {
+    fn default() -> Self {
+        Self {
+            clock: true,
+            weather: true,
+            desk: true,
+            agenda: true,
+            inbox: true,
+            desk_words: true,
+            agenda_titles: true,
+            inbox_subjects: true,
+        }
+    }
+}
+
+impl Cards {
+    /// Whether the scene is to draw widget `name`'s card.
+    pub fn shows(&self, name: &str) -> bool {
+        match name {
+            "clock" => self.clock,
+            "weather" => self.weather,
+            "desk" => self.desk,
+            "agenda" => self.agenda,
+            "inbox" => self.inbox,
+            _ => false,
         }
     }
 }
@@ -1368,6 +1420,32 @@ mod tests {
         assert_eq!(unplace_widget("desk", |_| {}).unwrap(), after);
         assert!(unplace_widget("dock", |_| panic!("a refusal announced")).is_err());
         let _ = fs::remove_dir_all(&d);
+    }
+
+    /// Every card is drawn, and all of what it says, in a file from before
+    /// they could be hidden, and in one that says nothing of one; each can be
+    /// hidden by itself.
+    #[test]
+    fn each_card_can_be_hidden() {
+        let fixture: Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        assert_eq!(serde_json::to_value(Cards::default()).unwrap(), fixture["cardsDefaults"]);
+        let before: Settings = serde_json::from_value(json!({"version": 2})).unwrap();
+        assert_eq!(before.cards, Cards::default());
+        let some: Settings = serde_json::from_value(json!({"cards": {"inbox": false}})).unwrap();
+        assert_eq!(some.cards, Cards { inbox: false, ..Cards::default() });
+        for name in WIDGETS {
+            assert!(Cards::default().shows(name), "{name}");
+            let next = with_value(&Settings::default(), &format!("cards.{name}"), Value::Bool(false)).unwrap();
+            let shown: Vec<&str> = WIDGETS.into_iter().filter(|n| next.cards.shows(n)).collect();
+            assert_eq!(shown, WIDGETS.into_iter().filter(|n| *n != name).collect::<Vec<_>>());
+        }
+        for (path, on) in [("cards.deskWords", "deskWords"), ("cards.agendaTitles", "agendaTitles"), ("cards.inboxSubjects", "inboxSubjects")] {
+            let next = with_value(&Settings::default(), path, Value::Bool(false)).unwrap();
+            assert_eq!(serde_json::to_value(&next.cards).unwrap()[on], json!(false), "{path}");
+        }
+        assert!(!Cards::default().shows("portal"));
+        assert!(with_value(&Settings::default(), "cards.portal", Value::Bool(false)).is_err());
+        assert!(with_value(&Settings::default(), "cards.clock", Value::from("no")).is_err());
     }
 
     /// The scene's widgets and their bounds are the pages' (layout.ts).

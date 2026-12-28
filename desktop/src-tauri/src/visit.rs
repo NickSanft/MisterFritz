@@ -363,6 +363,8 @@ pub enum Why {
     /// The scene draws no such card: his brain hasn't sent it since Fritz
     /// started.
     Undrawn,
+    /// The owner has it hidden.
+    Hidden,
     /// He isn't on the primary monitor, where the cards are.
     Away,
     /// He can't stand beside the card where it is.
@@ -386,6 +388,7 @@ impl From<&str> for Refused {
             FULLSCREEN => Why::Covered,
             SCENE_OFF => Why::Off,
             crate::widget_layout::NOT_DRAWN => Why::Undrawn,
+            crate::widget_layout::HIDDEN => Why::Hidden,
             OFF_PRIMARY | OTHER_SCALE => Why::Away,
             NO_ROOM | crate::widget_layout::OFF_WORK => Why::Room,
             _ => Why::Other,
@@ -1129,7 +1132,7 @@ mod tests {
 
     #[test]
     fn he_stays_unless_all_of_it_holds() {
-        use crate::widget_layout::{NOT_AT_CORNER, NOT_DRAWN, NOT_MEASURED, OFF_WORK};
+        use crate::widget_layout::{HIDDEN, NOT_AT_CORNER, NOT_DRAWN, NOT_MEASURED, OFF_WORK};
         let off = |why: Why, what: &str| -> Result<Trip, Refused> { Err(Refused { why, text: what.to_owned() }) };
         // Each refusal, in turn, and nothing read after it; and what the
         // tour says of it.
@@ -1146,6 +1149,7 @@ mod tests {
             (Seen { card: Err(NOT_MEASURED), ..seen() }, NOT_MEASURED, 6, Why::Other),
             (Seen { card: Err(NOT_AT_CORNER), ..seen() }, NOT_AT_CORNER, 6, Why::Other),
             (Seen { card: Err(NOT_DRAWN), ..seen() }, NOT_DRAWN, 6, Why::Undrawn),
+            (Seen { card: Err(HIDDEN), ..seen() }, HIDDEN, 6, Why::Hidden),
             (Seen { card: Err(OFF_WORK), ..seen() }, OFF_WORK, 6, Why::Room),
             (Seen { body: None, ..seen() }, NO_SHAPE, 7, Why::Other),
             (Seen { card: Ok(b(0, 300, 1920, 600)), ..seen() }, NO_ROOM, 7, Why::Room),
@@ -1166,7 +1170,7 @@ mod tests {
     #[test]
     fn a_refusal_is_as_his_page_reads_it() {
         let f: serde_json::Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
-        let all = [Why::Covered, Why::Off, Why::Undrawn, Why::Away, Why::Room, Why::Model, Why::Other];
+        let all = [Why::Covered, Why::Off, Why::Undrawn, Why::Hidden, Why::Away, Why::Room, Why::Model, Why::Other];
         assert_eq!(serde_json::to_value(all).unwrap(), f["tourWhys"]);
         assert_eq!(serde_json::to_value(Refused::from(OFF_PRIMARY)).unwrap(), f["visitRefusedSample"]);
         // From a command's own check, in its words.

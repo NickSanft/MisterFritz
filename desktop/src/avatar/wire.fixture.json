@@ -295,6 +295,7 @@
     "covered",
     "off",
     "undrawn",
+    "hidden",
     "away",
     "room",
     "model",
@@ -1149,6 +1150,16 @@
     "fritz-autostart",
     "about-updates"
   ],
+  "cardsDefaults": {
+    "clock": true,
+    "weather": true,
+    "desk": true,
+    "agenda": true,
+    "inbox": true,
+    "deskWords": true,
+    "agendaTitles": true,
+    "inboxSubjects": true
+  },
   "widgetLayout": {
     "widgets": [
       "clock",

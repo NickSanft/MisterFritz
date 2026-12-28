@@ -17,7 +17,7 @@ export type TourStop = (typeof TOUR_STOPS)[number];
 /** Why a step can't be shown (visit.rs's `Why`): a window in front, his
  * study off, no card his brain has sent yet, he off the main screen, no room
  * for him beside the card, a model that can't vanish, or anything else. */
-export const WHYS = ["covered", "off", "undrawn", "away", "room", "model", "other"] as const;
+export const WHYS = ["covered", "off", "undrawn", "hidden", "away", "room", "model", "other"] as const;
 export type Why = (typeof WHYS)[number];
 export const asWhy = (v: unknown): Why | null => ((WHYS as readonly unknown[]).includes(v) ? (v as Why) : null);
 /** Those a try again may mend, from where the person is: a window moved, or

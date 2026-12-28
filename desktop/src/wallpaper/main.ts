@@ -39,7 +39,7 @@ import { watchTheme } from "../divora/theme";
 import { HOTKEYS_BOUND_CMD, HOTKEYS_BOUND_EVENT, promptKeyOf } from "../shared/keys";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
 import type { WeatherPayload } from "../shared/protocol";
-import { GET_SETTINGS_CMD, SETTINGS_EVENT, sceneOf, textScale, type Scene } from "../shared/settings";
+import { ALL_CARDS, GET_SETTINGS_CMD, SETTINGS_EVENT, cardsOf, sceneOf, textScale, type Cards, type Scene } from "../shared/settings";
 import { glowAt, paint, rampOf, untilLight, type Ramp } from "./backdrop";
 import {
   NODES, SPIN_S, circleReach, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, spinWait, threadLong,
@@ -97,6 +97,8 @@ const flare = new Overlay(ringCanvas, ringCanvas.getContext("2d"));
 
 /** Which scene it is; null until the owner's settings have said. */
 let scene: Scene | null = null;
+/** Which cards the owner has: the circle has a node for each. */
+let cards: Cards = ALL_CARDS;
 /** Everything the page asks as it starts has been answered: the study is
  * drawn then, and not twice, its candles out and then lit. */
 let briefed = false;
@@ -299,9 +301,10 @@ function grainOver(c: CanvasRenderingContext2D): void {
   c.restore();
 }
 
-/** The circle's nodes as things are now, and which are lit. */
+/** The circle's nodes as things are now, none for a card the owner has
+ * hidden, and which are lit. */
 const nodesNow = (): Pick<CircleFrame["nodes"][number], "name" | "lit">[] =>
-  nodesShown((n) => fresh.known(n)).map((name) => ({ name, lit: fresh.lit(name, performance.now(), online) }));
+  nodesShown((n) => fresh.known(n)).filter((n) => cards[n]).map((name) => ({ name, lit: fresh.lit(name, performance.now(), online) }));
 
 /** Whether the circle drawn isn't as things are now: a node come or gone, a
  * thread lit or dark. Never so with none drawn. */
@@ -624,13 +627,19 @@ async function boot(): Promise<void> {
 
   // Which scene, before the first colours come: neither is seen for the other.
   let settingsEvents = 0;
+  const setLayout = (settings: unknown): void => {
+    cards = cardsOf(settings);
+    widgets.setCards(cards);
+    widgets.setSaved(savedLayout(settings));
+  };
   await listen<unknown>(SETTINGS_EVENT, (e) => {
     settingsEvents += 1;
     setScene(sceneOf(e.payload));
-    widgets.setSaved(savedLayout(e.payload));
+    // Before the theme hears of it, which has the scene drawn again.
+    setLayout(e.payload);
   });
   const settings = await asked(GET_SETTINGS_CMD, () => settingsEvents, (v) => (v === undefined ? undefined : v));
-  if (settings !== undefined) widgets.setSaved(savedLayout(settings));
+  if (settings !== undefined) setLayout(settings);
   if (scene === null) setScene(sceneOf(settings));
 
   await watchTheme(document.documentElement, (t, motion) => {

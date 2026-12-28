@@ -5,6 +5,7 @@ import { createSignal } from "solid-js";
 import { render } from "@solidjs/testing-library";
 import { ADRIFT_AFTER_MS } from "../../avatar/adrift";
 import { radiusFor } from "../../wallpaper/circle";
+import { ALL_CARDS, type Cards } from "../../shared/settings";
 import type { Place, WidgetName } from "../../wallpaper/widgets/layout";
 import type { CardWords, LayoutView } from "../api";
 import { CardsOnCopy, HimOnCopy, LEAST_TITLE_PX, TITLE_PX, himOn, readable, smallBy } from "./LayoutScene";
@@ -61,13 +62,13 @@ describe("what the copy draws of the study (plan 22, R27)", () => {
     expect(r.container.childElementCount).toBe(0);
   });
 
-  function cards(init: { view?: LayoutView; words?: CardWords; places?: Partial<Record<WidgetName, Place>>; online?: boolean | null } = {}) {
+  function cards(init: { view?: LayoutView; words?: CardWords; places?: Partial<Record<WidgetName, Place>>; cards?: Partial<Cards>; online?: boolean | null } = {}) {
     const [online, setOnline] = createSignal<boolean | null>(init.online === undefined ? true : init.online);
     const [tick, setTick] = createSignal(performance.now());
     const [words, setWords] = createSignal<CardWords>(init.words ?? {});
     const r = render(() => (
       <CardsOnCopy
-        view={init.view ?? VIEW} by={0.25} layer={3} places={init.places ?? {}} words={words()} online={online()} askKey="Ctrl+Alt+F"
+        view={init.view ?? VIEW} by={0.25} layer={3} places={init.places ?? {}} cards={{ ...ALL_CARDS, ...init.cards }} words={words()} online={online()} askKey="Ctrl+Alt+F"
         format={{ locale: "en-US", hour12: true, hourDigits: 1 }} tick={tick()}
       />
     ));
@@ -110,6 +111,13 @@ describe("what the copy draws of the study (plan 22, R27)", () => {
     expect(past).toBeCloseTo(89.6);
     expect([plain, same]).toEqual(["scale(1.5)", "scale(1.5)"]);
     expect(parseFloat(at({ ...VIEW, page: { ...VIEW.page!, text: 1.3 } })[1].slice(6))).toBeCloseTo(1.95);
+  });
+
+  it("has the cards the owner has, saying as much as they do", () => {
+    const words = { clock: { payload: CLOCK, at: 0, ttlS: 0 }, inbox: { payload: INBOX, at: 0, ttlS: 0 } };
+    const t = cards({ words, cards: { clock: false, inboxSubjects: false } });
+    expect(t.card("clock")).toBeNull();
+    expect(t.card("inbox")!.textContent).toBe(`Inbox${INBOX.unread} unread`);
   });
 
   it("keeps the time, from the clock's newest word", () => {

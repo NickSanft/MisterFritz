@@ -75,7 +75,8 @@ pub fn shown(app: &AppHandle, cards: &[String]) -> Result<Vec<String>, Why> {
 
 /// The cards on show of `each`, looked at in turn, or why none is: a window
 /// in front of one of them before anything else, as it is the person's to
-/// move; and that none is drawn only when none is. Pure.
+/// move; and that none is drawn only when none is, for want of his brain's
+/// word before being hidden. Pure.
 fn sorted<'a>(each: impl Iterator<Item = (&'a String, Result<(), Unseen>)>) -> Result<Vec<String>, Why> {
     let mut on = Vec::new();
     let mut whys = Vec::new();
@@ -91,7 +92,9 @@ fn sorted<'a>(each: impl Iterator<Item = (&'a String, Result<(), Unseen>)>) -> R
     }
     Err(if whys.contains(&Why::Covered) {
         Why::Covered
-    } else if whys.iter().all(|w| *w == Why::Undrawn) {
+    } else if whys.iter().all(|w| *w == Why::Hidden) {
+        Why::Hidden
+    } else if whys.iter().all(|w| matches!(w, Why::Undrawn | Why::Hidden)) {
         Why::Undrawn
     } else {
         Why::Other
@@ -206,6 +209,12 @@ mod tests {
         // No card heard of yet; but one that is only lost may be back.
         assert_eq!(look([undrawn(), undrawn(), undrawn()]), Err(Why::Undrawn));
         assert_eq!(look([undrawn(), lost(), undrawn()]), Err(Why::Other));
+        // Hidden by the owner, all of them, or all that he could have shown.
+        let hid = || Err(Unseen::Undrawn(crate::widget_layout::HIDDEN));
+        assert_eq!(look([hid(), hid(), hid()]), Err(Why::Hidden));
+        assert_eq!(look([hid(), undrawn(), hid()]), Err(Why::Undrawn));
+        assert_eq!(look([hid(), lost(), hid()]), Err(Why::Other));
+        assert_eq!(look([hid(), Ok(()), hid()]).unwrap(), ["weather"]);
         let unmeasured = || Err(Unseen::Undrawn(crate::widget_layout::NOT_MEASURED));
         assert_eq!(look([unmeasured(), unmeasured(), unmeasured()]), Err(Why::Other));
     }

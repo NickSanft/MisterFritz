@@ -385,6 +385,14 @@ and 150% scaling. *Touches:* PR 13's quiet cards and plan 24's question 5.
 New cards and larger ones aren't fair until any of them can be turned off, and
 until the agenda and inbox can show times and counts only.
 
+> **Built 2026-12-27** (`settings.cards`, `sections/Layout.tsx`). A switch for
+> each of the five, all on. *His note only* on his desk, *Times only* on the
+> agenda (each until when), *Count only* on the inbox. A hidden card isn't asked
+> of the brain, so nothing of Google is read for it; the clock always is, since
+> the others go by its zone, and the weather while the study's window shows it.
+> Each row says how its card stands, in place of the one line for all five. The
+> tour says when the cards it would ring are hidden.
+
 **F10 ✔ Weather: one useful sentence and the next twelve hours** (M). "Rain from
 about nine", or "No rain likely", since a forecast can't promise dry. Under it
 is a temperature curve, with rain bars only when there is rain. The sentence is

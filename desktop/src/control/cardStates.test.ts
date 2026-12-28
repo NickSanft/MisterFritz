@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { CardStates } from "./api";
-import { ago, cardsLine } from "./cardStates";
+import { ALL_CARDS } from "../shared/settings";
+import { WIDGETS } from "../wallpaper/widgets/layout";
+import { absentFor, ago, cardLine, cardsLine, type Known } from "./cardStates";
 
 const MIN = 60_000;
 const NOW = 100 * MIN;
@@ -12,68 +14,109 @@ const heard = (more: CardStates["heard"] = {}): CardStates["heard"] => ({
   agenda: { ttlS: 600, at: NOW - 5 * MIN }, inbox: { ttlS: 240, at: NOW - MIN }, ...more,
 });
 
+/** What each row says of how its card stands, after what it is for. */
+const stands = (known: Partial<Known>) => {
+  const k: Known = { states: null, online: true, his: HERE, ...known };
+  return Object.fromEntries(WIDGETS.map((n) => [n, cardLine(n, ALL_CARDS, k, NOW, false).slice(cardLine(n, ALL_CARDS, { ...k, states: null }, NOW, false).length).trim()]));
+};
+const chips = (known: Partial<Known>, cards = ALL_CARDS) =>
+  Object.fromEntries(WIDGETS.map((n) => [n, absentFor(n, cards, { states: null, online: true, his: HERE, ...known })]).filter(([, why]) => why));
+const FRESH = "Up to date.";
+
 describe("how the study's cards stand, in Settings \u203a Layout (plan 22, R25)", () => {
-  it("is said together for those that stand the same, in the cards' order", () => {
-    expect(cardsLine({ fed: ALL, heard: heard() }, true, NOW, HERE)).toBe("Clock, Weather, His desk, Agenda, Inbox: up to date.");
+  it("is said on each one's row, after what it is for", () => {
+    const states = { fed: ALL, heard: heard() };
+    expect(stands({ states })).toEqual({ clock: FRESH, weather: FRESH, desk: FRESH, agenda: FRESH, inbox: FRESH });
+    expect(cardLine("clock", ALL_CARDS, { states, online: true, his: HERE }, NOW, true)).toBe("The time and the date. Up to date.");
+    expect(chips({ states })).toEqual({});
   });
 
-  it("says what one the brain doesn't feed this desk wants", () => {
+  it("says what one the brain doesn't feed this desk wants, and in short on its chip", () => {
     const { clock, desk } = heard();
-    expect(cardsLine({ fed: ["clock", "desk"], heard: { clock, desk } }, true, NOW, HERE)).toBe(
-      "Clock, His desk: up to date. Weather: needs a town (Settings \u203a About you). Agenda, Inbox: need Google, on your own desk.",
-    );
+    const states = { fed: ["clock", "desk"], heard: { clock, desk } };
+    expect(stands({ states })).toEqual({
+      clock: FRESH, desk: FRESH, weather: "Needs a town (Settings \u203a About you).", agenda: "Needs Google, on your own desk.", inbox: "Needs Google, on your own desk.",
+    });
+    expect(chips({ states })).toEqual({ weather: "needs a town", agenda: "needs Google", inbox: "needs Google" });
     // One it no longer feeds isn't up to date for having been heard once.
-    expect(cardsLine({ fed: ["clock", "desk", "weather"], heard: heard() }, true, NOW, HERE)).toContain("Agenda, Inbox: need Google");
-    expect(cardsLine({ fed: ["weather"], heard: heard() }, true, NOW, HERE)).toContain("Clock, His desk: not sent by this brain.");
+    expect(stands({ states: { fed: ["clock", "desk", "weather"], heard: heard() } }).agenda).toBe("Needs Google, on your own desk.");
+    expect(stands({ states: { fed: ["weather"], heard: heard() } }).desk).toBe("Not sent by this brain.");
+    expect(chips({ states: { fed: ["weather"], heard: heard() } }).clock).toBe("not sent");
   });
 
   it("names the way to his town only for a brain Fritz runs, which has it here", () => {
     const states = { fed: ["clock", "desk"], heard: heard() };
-    expect(cardsLine(states, true, NOW, { here: false, signedIn: null })).toContain("Weather: needs a place, in his brain's own settings file.");
+    const his = { here: false, signedIn: null };
+    expect(stands({ states, his }).weather).toBe("Needs a place, in his brain's own settings file.");
+    expect(chips({ states, his }).weather).toBe("needs a place");
   });
 
   it("says the owner's two wait on them while he isn't signed in to Google", () => {
-    const out = { here: true, signedIn: false };
+    const his = { here: true, signedIn: false };
+    const waits = "Waits for you to sign in to Google.";
     const { clock, weather, desk, agenda } = heard();
-    expect(cardsLine({ fed: ALL, heard: { clock, weather, desk } }, true, NOW, out)).toBe(
-      "Clock, Weather, His desk: up to date. Agenda, Inbox: wait for you to sign in to Google.",
-    );
-    // What was read before he was signed out is up to date for as long as it holds.
-    const some = { clock, weather: { ttlS: 1800, at: NOW - 40 * MIN }, desk, agenda, inbox: { ttlS: 240, at: NOW - 9 * MIN } };
-    expect(cardsLine({ fed: ALL, heard: some }, true, NOW, out)).toBe(
-      "Clock, His desk, Agenda: up to date. Weather: last heard 40 min ago. Inbox: wait for you to sign in to Google.",
-    );
+    const none = { fed: ALL, heard: { clock, weather, desk } };
+    expect(stands({ states: none, his })).toMatchObject({ clock: FRESH, agenda: waits, inbox: waits });
+    expect(chips({ states: none, his })).toEqual({ agenda: "needs a sign-in", inbox: "needs a sign-in" });
+    // What was read before he was signed out is up to date for as long as it
+    // holds, and on the desktop for longer.
+    const some = { fed: ALL, heard: { clock, weather: { ttlS: 1800, at: NOW - 40 * MIN }, desk, agenda, inbox: { ttlS: 240, at: NOW - 9 * MIN } } };
+    expect(stands({ states: some, his })).toEqual({ clock: FRESH, desk: FRESH, agenda: FRESH, weather: "Last heard 40 min ago.", inbox: waits });
+    expect(chips({ states: some, his })).toEqual({});
     // Not known, or Google off: no word of signing in.
-    expect(cardsLine({ fed: ALL, heard: {} }, true, NOW, { here: true, signedIn: null })).toContain("Agenda, Inbox: nothing from Google yet.");
-    expect(cardsLine({ fed: ["clock"], heard: {} }, true, NOW, out)).toContain("Agenda, Inbox: need Google, on your own desk.");
+    expect(stands({ states: { fed: ALL, heard: {} }, his: { here: true, signedIn: null } }).agenda).toBe("Nothing from Google yet.");
+    expect(stands({ states: { fed: ["clock"], heard: {} }, his }).inbox).toBe("Needs Google, on your own desk.");
   });
 
   it("says whom one fed but not heard yet waits for", () => {
-    expect(cardsLine({ fed: ALL, heard: {} }, true, NOW, HERE)).toBe(
-      "Clock, His desk: not in yet. Weather: nothing from Open-Meteo yet. Agenda, Inbox: nothing from Google yet.",
-    );
+    const states = { fed: ALL, heard: {} };
+    expect(stands({ states })).toEqual({
+      clock: "Not in yet.", desk: "Not in yet.", weather: "Nothing from there yet.", agenda: "Nothing from Google yet.", inbox: "Nothing from Google yet.",
+    });
+    expect(chips({ states })).toEqual({});
   });
 
   it("says how long ago one that isn't fresh was heard: his desk's holds until the next", () => {
     const old = heard({ agenda: { ttlS: 600, at: NOW - 25 * MIN }, inbox: { ttlS: 240, at: NOW - 25 * MIN } });
-    expect(cardsLine({ fed: ALL, heard: old }, true, NOW, HERE)).toBe("Clock, Weather, His desk: up to date. Agenda, Inbox: last heard 25 min ago.");
+    expect(stands({ states: { fed: ALL, heard: old } })).toEqual({ clock: FRESH, weather: FRESH, desk: FRESH, agenda: "Last heard 25 min ago.", inbox: "Last heard 25 min ago." });
     // To its last moment, and no longer.
-    const edge = (at: number) => cardsLine({ fed: ["clock"], heard: { clock: { ttlS: 120, at } } }, true, NOW, HERE)!.split(". ")[0];
-    expect(edge(NOW - 2 * MIN + 1)).toBe("Clock: up to date");
-    expect(edge(NOW - 2 * MIN)).toBe("Clock: last heard 2 min ago");
+    const edge = (at: number) => stands({ states: { fed: ["clock"], heard: { clock: { ttlS: 120, at } } } }).clock;
+    expect(edge(NOW - 2 * MIN + 1)).toBe(FRESH);
+    expect(edge(NOW - 2 * MIN)).toBe("Last heard 2 min ago.");
+  });
+
+  it("says a card is hidden before anything else of it (plan 28, F9)", () => {
+    const none = { ...ALL_CARDS, clock: false, weather: false, desk: false, agenda: false, inbox: false };
+    for (const known of [{ states: { fed: ALL, heard: heard() }, online: true, his: HERE }, { states: null, online: null, his: HERE }]) {
+      const said = Object.fromEntries(WIDGETS.map((n) => [n, cardLine(n, none, known, NOW, false)]));
+      expect(said).toEqual({
+        clock: "Hidden.", weather: "Hidden.", desk: "Hidden.",
+        agenda: "Hidden: he doesn't look at your calendar for it.", inbox: "Hidden: he doesn't look at your mail for it.",
+      });
+      // His study's window has the weather all the same.
+      expect(cardLine("weather", none, known, NOW, true)).toBe("Hidden. His study's window still shows the weather.");
+      expect(cardLine("agenda", none, known, NOW, true)).toBe(said.agenda);
+      expect(chips(known, none)).toEqual({ clock: "hidden", weather: "hidden", desk: "hidden", agenda: "hidden", inbox: "hidden" });
+    }
+    expect(chips({ states: { fed: ALL, heard: heard() } }, { ...ALL_CARDS, inbox: false })).toEqual({ inbox: "hidden" });
   });
 
   it("says he is without his brain, for all of them at once", () => {
-    expect(cardsLine({ fed: ALL, heard: heard() }, false, NOW, HERE)).toBe(
-      "He is without his brain. The cards keep what he last said, and say when that was.",
-    );
-    expect(cardsLine({ fed: null, heard: {} }, false, NOW, HERE)).toBe("He is without his brain. The cards show once he has it.");
+    const states = { fed: ALL, heard: heard() };
+    expect(cardsLine({ states, online: false, his: HERE })).toBe("He is without his brain. The cards keep what he last said, and say when that was.");
+    expect(cardsLine({ states: { fed: null, heard: {} }, online: false, his: HERE })).toBe("He is without his brain. The cards show once he has it.");
+    expect(cardsLine({ states, online: true, his: HERE })).toBeNull();
+    // Each row then says only what its card is for.
+    expect(new Set(Object.values(stands({ states, online: false })))).toEqual(new Set([""]));
+    expect(chips({ states: { fed: ["clock"], heard: {} }, online: false })).toEqual({});
   });
 
   it("says nothing before the shell, or a brain just reached, has said", () => {
-    expect(cardsLine(null, true, NOW, HERE)).toBeNull();
-    expect(cardsLine({ fed: ALL, heard: heard() }, null, NOW, HERE)).toBeNull();
-    expect(cardsLine({ fed: null, heard: {} }, true, NOW, HERE)).toBeNull();
+    for (const known of [{ states: null }, { states: { fed: ALL, heard: heard() }, online: null }, { states: { fed: null, heard: {} } }]) {
+      expect(new Set(Object.values(stands(known)))).toEqual(new Set([""]));
+      expect(chips(known)).toEqual({});
+      expect(cardsLine({ online: true, his: HERE, ...known })).toBeNull();
+    }
   });
 
   it("counts in minutes, then hours, then days", () => {

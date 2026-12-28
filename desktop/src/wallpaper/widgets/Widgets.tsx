@@ -13,11 +13,13 @@
  * the agenda and the inbox say when they were last heard while they aren't
  * fresh ("as of 10:20 PM"; the weather and his desk always say when theirs
  * is from, and the clock keeps time by itself), and while he is without his
- * brain one card, his desk's, says so.
+ * brain one card, his desk's, says so. The owner may hide any of them, and
+ * have the three that hold their own words say less (plan 28, F9).
  */
 import { For, Show, onCleanup, type JSX } from "solid-js";
 import { isWidgetPayload, type WidgetPayloads } from "../../shared/protocol";
 import { Sigil } from "../../divora/sigils/Sigil";
+import type { Cards } from "../../shared/settings";
 import type { Screen } from "../screen";
 import { WIDGETS, cssPlace, firstPlaces, placeOf, type Place, type WidgetName } from "./layout";
 import { held } from "./measure";
@@ -35,6 +37,8 @@ export interface Heard {
 export interface WidgetsProps {
   screen: Screen | null;
   saved: Partial<Record<WidgetName, Place>>;
+  /** Which are drawn, and how much some of them say (Settings › Layout). */
+  cards: Cards;
   heard: Partial<Record<WidgetName, Heard>>;
   /** Which hold still: heard within their time, and he isn't without his
    * brain (`away`). */
@@ -105,7 +109,7 @@ const AWAY_ON: readonly WidgetName[] = ["desk", ...WIDGETS.filter((n) => n !== "
  * card, null on the rest and while he has it. Since the last word of any
  * widget, which the clock's makes a minute old at most as the link goes. */
 function awayOn(w: WidgetsProps, name: WidgetName): string | null {
-  if (!w.away || AWAY_ON.find((n) => payloadOf(w, n) !== null) !== name) return null;
+  if (!w.away || AWAY_ON.find((n) => w.cards[n] && payloadOf(w, n) !== null) !== name) return null;
   const last = Math.max(...WIDGETS.map((n) => w.heard[n]?.at ?? Number.NEGATIVE_INFINITY));
   return awayText(brainAt(w, last), brainNow(w), w.format, zoneOf(w));
 }
@@ -181,9 +185,10 @@ function Weather(props: { widgets: WidgetsProps }): JSX.Element {
 
 function Desk(props: { widgets: WidgetsProps }): JSX.Element {
   const desk = () => payloadOf(props.widgets, "desk");
+  const words = () => props.widgets.cards.deskWords;
   const text = () => {
     const p = desk();
-    return p ? deskText(p, props.widgets.format, zoneOf(props.widgets), brainNow(props.widgets)) : null;
+    return p && words() ? deskText(p, props.widgets.format, zoneOf(props.widgets), brainNow(props.widgets)) : null;
   };
   const note = () => {
     const p = desk();
@@ -206,7 +211,7 @@ function Desk(props: { widgets: WidgetsProps }): JSX.Element {
             </div>
           )}
         </Show>
-        <Show when={text()} fallback={<div class="desk-empty">{deskEmptyText(props.widgets.askKey)}</div>}>
+        <Show when={text()} fallback={<Show when={words() || !note()}><div class="desk-empty">{words() ? deskEmptyText(props.widgets.askKey) : "No note on it just now."}</div></Show>}>
           {(t) => (
             <>
               <div class="desk-asked">{t().asked}</div>
@@ -222,7 +227,7 @@ function Desk(props: { widgets: WidgetsProps }): JSX.Element {
 function Agenda(props: { widgets: WidgetsProps }): JSX.Element {
   const text = () => {
     const p = payloadOf(props.widgets, "agenda");
-    return p ? agendaText(p, brainNow(props.widgets), props.widgets.format, zoneOf(props.widgets)) : null;
+    return p ? agendaText(p, brainNow(props.widgets), props.widgets.format, zoneOf(props.widgets), props.widgets.cards.agendaTitles) : null;
   };
   return (
     <Show when={text()}>
@@ -258,7 +263,7 @@ function Agenda(props: { widgets: WidgetsProps }): JSX.Element {
 function Inbox(props: { widgets: WidgetsProps }): JSX.Element {
   const text = () => {
     const p = payloadOf(props.widgets, "inbox");
-    return p ? inboxText(p) : null;
+    return p ? inboxText(p, props.widgets.cards.inboxSubjects) : null;
   };
   return (
     <Show when={text()}>
@@ -286,11 +291,11 @@ const CARDS: Record<WidgetName, (props: { widgets: WidgetsProps }) => JSX.Elemen
   inbox: Inbox,
 };
 
-/** Every widget's card, on the primary monitor only. */
+/** Every widget's card the owner has, on the primary monitor only. */
 export function Widgets(props: WidgetsProps): JSX.Element {
   return (
     <Show when={props.screen?.primary}>
-      <For each={WIDGETS}>{(name) => CARDS[name]({ widgets: props })}</For>
+      <For each={WIDGETS.filter((n) => props.cards[n])}>{(name) => CARDS[name]({ widgets: props })}</For>
     </Show>
   );
 }

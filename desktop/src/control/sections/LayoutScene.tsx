@@ -10,6 +10,7 @@ import { createEffect, createMemo, createSignal, onCleanup, Show, type JSX } fro
 import { Adrift } from "../../avatar/adrift";
 import { radiusFor } from "../../wallpaper/circle";
 import { WIDGETS, cardScale, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
+import type { Cards } from "../../shared/settings";
 import type { ClockFormat } from "../../wallpaper/widgets/text";
 import { Widgets } from "../../wallpaper/widgets/Widgets";
 import type { CardWords, LayoutView } from "../api";
@@ -78,6 +79,8 @@ export interface CardsProps {
   layer: number;
   /** The cards' own places, those not saved yet too. */
   places: Partial<Record<WidgetName, Place>>;
+  /** Which the owner has, and how much some say. */
+  cards: Cards;
   words: CardWords;
   /** Whether he has his brain; null until the shell has said. */
   online: boolean | null;
@@ -121,6 +124,7 @@ export function CardsOnCopy(props: CardsProps): JSX.Element {
       <Widgets
         screen={{ primary: true, work: { x: 0, y: 0, ...work() }, icons: props.view.icons }}
         saved={props.places}
+        cards={props.cards}
         heard={props.words}
         lit={lit()}
         away={away()}

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { ALL_CARDS } from "../../shared/settings";
 import { boxOf, mountWidgets } from "./mount";
 
 const CLOCK = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
@@ -41,6 +42,24 @@ describe("the widgets' state on the page", () => {
     w.forget("agenda", 3_000);
     expect(w.clockAt()).toBeNull();
     expect(drawn()).toEqual(["inbox"]);
+  });
+
+  it("draws only the cards the owner has, and keeps the word of one hidden", () => {
+    const el = document.createElement("div");
+    const w = mountWidgets(el);
+    w.setScreen({ primary: true, work: { x: 0, y: 0, width: 1920, height: 1080 }, icons: 0 });
+    w.setView(1, 1080);
+    w.hear("clock", CLOCK, 0);
+    w.hear("inbox", { unread: 2, more: false, subjects: ["Tea", "Post"] }, 0);
+    const drawn = () => [...el.querySelectorAll<HTMLElement>(".widget")].map((c) => c.dataset.widget);
+    w.setCards({ ...ALL_CARDS, clock: false });
+    expect(drawn()).toEqual(["inbox"]);
+    expect(w.clockAt()).toBe(0);
+    w.setCards({ ...ALL_CARDS, clock: false, inboxSubjects: false });
+    expect(el.textContent).not.toContain("Tea");
+    w.setCards(ALL_CARDS);
+    expect(drawn()).toEqual(["clock", "inbox"]);
+    expect(el.textContent).toContain("Tea");
   });
 
   it("draws the cards it is told of, on the primary monitor", () => {

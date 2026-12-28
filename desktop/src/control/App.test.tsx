@@ -38,6 +38,7 @@ const SETTINGS = {
   quiet: { asked: false, until: null, withWindows: true },
   tour: { spoken: true, offered: false },
   widgetLayout: {},
+  cards: fixture.cardsDefaults,
   theme: fixture.themeDefaults,
 };
 /** On his desktop, locked: free for a tour. */
@@ -1451,32 +1452,33 @@ describe("the first run in the control window", () => {
     answers.widget_states = () => ({ fed: all, heard: [] });
     answers.brain_host_status = () => fixture.brainHostSamples.running;
     const view = render(() => <App />);
-    const said = () => view.queryByText("What they show")?.parentElement?.querySelector(".row-desc")?.textContent ?? null;
-    await waitFor(() => expect(said()).toContain("Agenda, Inbox: wait for you to sign in to Google."));
+    const said = (card: string) => rowOf(view, card).querySelector(".row-desc")!.textContent;
+    await waitFor(() => expect(said("Agenda")).toMatch(/ Waits for you to sign in to Google\.$/));
     emit(fixture.events.brainHost, fixture.brainHostSamples.none);
-    await waitFor(() => expect(said()).toContain("Agenda, Inbox: nothing from Google yet."));
+    await waitFor(() => expect(said("Agenda")).toMatch(/ Nothing from Google yet\.$/));
     emit(fixture.events.widgetStates, { fed: ["clock"], heard: [] });
-    await waitFor(() => expect(said()).toContain("Weather: needs a place, in his brain's own settings file."));
+    await waitFor(() => expect(said("Weather")).toMatch(/ Needs a place, in his brain's own settings file\.$/));
   });
 
   it("asks how the study's cards stand, and hears it as that changes", async () => {
     answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true, scene: "study", offer: false } });
     answers.brain_host_status = () => fixture.brainHostSamples.running;
     const view = render(() => <App />);
-    const said = () => view.queryByText("What they show")?.parentElement?.querySelector(".row-desc")?.textContent ?? null;
-    await waitFor(() => expect(said()).toBe(
-      "Clock, His desk: up to date. Weather: nothing from Open-Meteo yet. Agenda, Inbox: need Google, on your own desk.",
-    ));
+    const said = (card: string) => rowOf(view, card).querySelector(".row-desc")!.textContent;
+    await waitFor(() => expect(said("Clock")).toMatch(/ Up to date\.$/));
+    expect(said("His desk")).toMatch(/ Up to date\.$/);
+    expect(said("Weather")).toMatch(/ Nothing from there yet\.$/);
+    expect(said("Inbox")).toMatch(/ Needs Google, on your own desk\.$/);
     expect(asked("widget_states")).toHaveLength(1);
     emit(fixture.events.widgetStates, { fed: ["clock"], heard: [{ name: "clock", ttlS: 120, ageMs: 0 }] });
-    await waitFor(() => expect(said()).toContain("Weather: needs a town"));
+    await waitFor(() => expect(said("Weather")).toContain("Needs a town"));
     // Something that isn't states is no word at all.
     emit(fixture.events.widgetStates, { fed: "all", heard: [] });
     await new Promise((r) => setTimeout(r, 0));
-    expect(said()).toContain("Weather: needs a town");
+    expect(said("Weather")).toContain("Needs a town");
     // The link goes.
     emit(fixture.events.companionStatus, fixture.companionStatusSamples.offline);
-    await waitFor(() => expect(said()).toContain("He is without his brain."));
+    await waitFor(() => expect(said("What they show")).toContain("He is without his brain."));
     // The window comes forward: asked again. Its answer, late, doesn't undo
     // what was heard while it was out.
     emit(fixture.events.companionStatus, fixture.companionStatusSamples.online);
@@ -1485,10 +1487,10 @@ describe("the first run in the control window", () => {
     window.dispatchEvent(new Event("focus"));
     await waitFor(() => expect(asked("widget_states")).toHaveLength(2));
     emit(fixture.events.widgetStates, { fed: ["clock", "weather"], heard: [{ name: "clock", ttlS: 120, ageMs: 0 }] });
-    await waitFor(() => expect(said()).toContain("Weather: nothing from Open-Meteo yet"));
+    await waitFor(() => expect(said("Weather")).toContain("Nothing from there yet"));
     answer({ fed: ["clock"], heard: [] });
     await new Promise((r) => setTimeout(r, 0));
-    expect(said()).toContain("Weather: nothing from Open-Meteo yet");
+    expect(said("Weather")).toContain("Nothing from there yet");
   });
 
   it("draws the study's cards on Layout's copy with what they say now, and peeks at them", async () => {
@@ -2503,6 +2505,14 @@ describe("the first run in the control window", () => {
         "avatar.clicks": ["Clicks on him"],
         "avatar.hiddenFromCapture": ["Keep him out of screen shares and recordings"],
         "avatar.lookatCursor": ["His eyes follow the cursor"],
+        "cards.agenda": ["Agenda"],
+        "cards.agendaTitles": ["What your agenda says", "Times only"],
+        "cards.clock": ["Clock"],
+        "cards.desk": ["His desk"],
+        "cards.deskWords": ["What his desk says", "His note only"],
+        "cards.inbox": ["Inbox"],
+        "cards.inboxSubjects": ["What your inbox says", "Count only"],
+        "cards.weather": ["Weather"],
         "diagnostics.foregroundLog": ["Record which app has the keyboard"],
         "quiet.withWindows": ["Quiet when you're busy"],
         "theme.accent": ["Accent", "Violet"],

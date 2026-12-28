@@ -1147,6 +1147,8 @@ function Page(props: { failures: Failures }): JSX.Element {
 
             <Layout
               saved={settings()?.widgetLayout ?? null}
+              cards={settings()?.cards ?? null}
+              set={(path, value) => void set(path, value)}
               view={layoutView()}
               sceneOn={settings()?.wallpaper.on ?? null}
               circled={settings()?.wallpaper.scene === "quiet"}
