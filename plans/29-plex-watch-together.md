@@ -4,7 +4,9 @@
 
 _Written 27 December 2026, from the tree at `e53cfe2`. The owner asked for research into something that installs a Plex server and Plex's Watch Together and ties both to Fritz, so that he can look for a video on the server and share a link that everyone can watch together. Two readers went through Plex's and Discord's documentation, forums and source: one for the server's install, sign-in and API, one for Watch Together and every other way to watch in step. I read the findings that decide the design again on Plex's and Discord's own pages. The owner answered seven questions that day, and added two points of their own ([Your answers](#your-answers))._
 
-_A second round the same evening, by three more readers (the tree by then at `6ac49b5`), went into what the owner asked next: how best to share a Watch Together link in Discord, and then any other way of watching in step from a link. It changed the second half of this plan: a room at a link now comes before a room of our own inside Discord. Nothing here is built, and nothing was installed or downloaded to write it. The slices are C0 to C10 (C for cinema). Plan 14's build conventions hold: tests in scratch, one commit at a time, the owner's review before each push._
+_A second round the same evening, by three more readers (the tree by then at `6ac49b5`), went into what the owner asked next: how best to share a Watch Together link in Discord, and then any other way of watching in step from a link. It changed the second half of this plan: a room at a link now comes before a room of our own inside Discord. Nothing here is built, and nothing was installed or downloaded to write it. The slices are C0 to C15 (C for cinema). Plan 14's build conventions hold: tests in scratch, one commit at a time, the owner's review before each push._
+
+_The last stage was written out on 28 December 2026, at the owner's asking, from Discord's developer pages._
 
 ---
 
@@ -16,7 +18,7 @@ _A second round the same evening, by three more readers (the tree by then at `6a
 - **So the plan has three stages.**
   - **Stage 1 (C0 to C5): Plex, with Fritz as finder and usher.** His setup installs Plex Media Server on this PC, signs it in and makes its library. Asked for a film in a server, he posts a card with a button that opens it in Plex. For friends elsewhere, from the first day: you share your screen in a voice channel, and he posts a button that takes people there the moment you start. Nothing on this PC is opened to the internet.
   - **Stage 2 (C6 to C9): a room at a link.** He makes a room at a watch-party site and posts its link to the people you named. Either your browser sends the film, which opens nothing on this PC, or each friend's browser fetches a copy he converted beforehand, which is sharper and needs somewhere on the internet to fetch it from. A trial by hand (C6) picks.
-  - **Stage 3 (C10): a room of our own inside Discord.** Only if that is still wanted after stage 2. It is the biggest build by far.
+  - **Stage 3 (C10 to C15): a room of our own inside Discord.** A button under his card opens the film over the voice channel, for the people you named and nobody else. Only if that is still wanted after stage 2. It is about as much work as the rest of the plan together, and it begins with a trial that can end it.
 - **Access is by name, in each server.** You switch Plex on for a server and name who may ask there, about ten people in the larger one. A room's link goes into a private thread with those people.
 - **Money.** Stage 1 costs nothing. Stage 2 costs between nothing and about $6 a month. A Plex Pass ($6.99 a month, $69.99 a year) buys watching from outside the home in Plex's apps for everybody you share with, and the graphics card's help in converting video. A lifetime pass has cost $749.99 since July 2026.
 - **One correction to what I told you while asking:** Plex's Remote Watch Pass is $2.99 a month, not $1.99. That was its launch price.
@@ -195,6 +197,11 @@ Only the sharper kind of room, and a room of our own, need this.
 - **An unverified Activity "can only be launched in servers with fewer than 25 members".** The same page gives two ways to let people in before that: members of the developer team, and **up to 50 App Testers**. A tester has to be your Discord friend, accepts an invitation by e-mail, and may have to switch on *Application Test Mode* with the app's ID. **(Discord)**
 - Whether a tester can open it in a server of 25 or more isn't said in so many words. **(untried)**
 - Verifying the app would lift the limit. It needs your identity, and **a verified app can't switch Public Bot off (Discord)**, which Fritz warns about at every start. So verifying is out.
+- Discord's proxy hides each user's address from the Activity's server. **(Discord)**
+- A server can ask Discord, with the bot's token, who is in a running Activity and in which channel. Discord offers it for locking an Activity down. **(Discord)**
+- Discord's proxy can sign each request with the user who made it, to be checked with the application's public key. It calls this proxy authentication, and it is in beta. **(Discord)**
+- Switching Activities on adds a *Launch* command to Discord's App Launcher. The app may answer it itself. **(Discord)**
+- Discord's kit rewrites the addresses of requests a page makes, not of those a video element makes by itself. **(Discord)**
 
 ### What others have built
 
@@ -225,7 +232,7 @@ For ten friends who have Discord and nothing else, and for people who do have Pl
 | You share your screen, he ushers | Discord | Presses his button, then *Watch stream* | 720p at 30 frames; more with Nitro or boosts; your subtitles | No | Nothing; Nitro $9.99 a month for more | Small (C5) |
 | A room at a link, your browser sends | A browser | Presses the link | Made anew by your browser, about 5 Mbps; a live picture, yours to pause | No | Nothing up to about five viewers; $5 a month beyond | Small to medium (C6, C9) |
 | A room at a link, a copy fetched | A browser | Presses the link | What he converted, up to 1080p; play and pause shared | A relay, an upload or a port | Nothing to $6 a month | Medium to large (C7 to C9) |
-| A room of our own in Discord | Discord, and to be named a tester | Presses his button in a voice channel | As the row above, inside Discord | As the row above | As the row above | Very large (C10) |
+| A room of our own in Discord | Discord, and to be named a tester | Presses his button in a voice channel | As the row above, inside Discord | A relay or a port | $4 to $6 a month for a relay | Very large (C10 to C15) |
 
 **What I'd do.** Build the usher with stage 1: it gives your friends a button from the first evening and opens nothing. Then try a room at a link by hand with a real film and two friends (C6), before any code. If the picture your browser sends is good enough, stage 2 is small and this PC stays shut. If it isn't, the copy that is fetched is the answer, and your line's speed picks its door. A room of our own inside Discord adds only the frame and a stricter guest list, for several times the work.
 
@@ -374,15 +381,132 @@ Whichever it is:
 
 ## Design, stage 3: a room of our own inside Discord
 
-### C10. Only if it is still wanted (very large)
+Planned in outline. It is built only if stage 2 has been lived with and the frame inside Discord is still wanted. It begins with a trial, C10, that can end it early.
 
-A button **Watch here** under his card opens an Activity of his in the voice channel: the film, a clock everybody follows, play and pause for whoever started it.
+### What an evening looks like
 
-- **What it adds to C9:** the film sits inside Discord, and the guest list is checked by who somebody is on Discord, not by who holds a link.
-- **What it needs on top of C7 and C8:** a page with a player that keeps step; a part of the brain that runs rooms and knows guests from Discord's sign-in for Activities; a steady host for Discord's proxy to reach; each guest named a tester in the Developer Portal, by you; and a trial first of whether a tester can open it in the server of 25 or more, and whether Discord's proxy carries two hours of film.
-- **Its own review** before any friend is let in.
+1. You open the evening on the film's card: **Make it ready** beforehand, as in stage 2, then **Watch here**, naming the voice channel.
+2. In that voice channel's own chat his card gets a button, **Watch here**. A named friend who is in the voice channel presses it.
+3. Discord opens the room over the voice channel: on a computer in the middle of the Discord window, on a phone across the whole screen. The call carries on underneath. Nobody leaves it.
+4. The friend sees the poster and one button, **Join the film**. That tap is needed: browsers play no sound before one.
+5. The film starts where everybody else is. You hold play, pause and seek. Each friend has their own volume, subtitles and picture quality.
+6. Shrunk to a corner while somebody reads the chat, the film keeps playing.
+7. When you end the evening, or everybody has left, the room is gone and so are the film's addresses.
 
-It is planned no further than this until stage 2 has been lived with.
+Somebody you didn't name who finds the room gets a page that says it is by invitation, and no film.
+
+### What it adds to stage 2, and what it doesn't
+
+- **Inside Discord.** No browser tab and no second window. The call and the film are in one place, on a phone too.
+- **A guest list that is checked.** Stage 2's link works for whoever holds it. Here each piece of the film is handed only to a person you named whom Discord says is in the room at that moment.
+- **Nobody's address is shown.** Discord's proxy stands between your friends and his server. He never learns where a friend is, and they never learn where the film comes from. **(Discord)**
+- **His look,** and controls made for this one job.
+- **Not sharper.** The picture is the same copy C7 makes.
+- **Not cheaper.** It needs a door as stage 2's sharper kind does, and of the sort that can check a guest list.
+
+### The parts
+
+**Discord's side, set once.**
+
+- Activities are switched on for Fritz's own application, the one his bot already is. It stays unverified and private.
+- One mapping in the Developer Portal: whatever the room asks for goes to one steady host of ours. **(Discord)**
+- Web, iPhone and Android are each a tick box. **(Discord)**
+- Switching Activities on adds a command, *Launch*, to Discord's App Launcher, which Discord would answer by itself. It is changed so that he answers it: he opens the room for a named person when a film is on, and says so in a line when none is. **(Discord)**
+- Proxy authentication is switched on, as below. **(Discord**, in beta**)**
+
+**Who is in the room.** Three things have to agree before a piece of film is sent.
+
+- **Who is asking.** Discord's proxy can sign every request the room makes and say which Discord user made it, in which channel of which server. The signature is checked with the application's public key, by a package he already has. A signed pass lasts twelve hours. **(Discord**, in beta; its own example uses PyNaCl**)**
+  - Should the beta be withdrawn or change: Discord's older sign-in for Activities. The page asks Discord for a code, the room's server exchanges it with the application's secret, and Discord says who it is. That secret would be sealed as his token is.
+- **That they are in the room now.** He asks Discord, with his bot's token, who is in that running room and in which channel. Discord offers this for locking an Activity down. **(Discord)**
+- **That you named them** in that server (C2's list), and that the room is in the voice channel you chose for the evening.
+- A request with no valid signature gets nothing. Discord says its proxy passes such requests on as well, so each one is a stranger's until it checks out. **(Discord)**
+
+**The room's server.** A part of the brain with a port of its own, and nothing else on it.
+
+- A room for each evening, found by the server and voice channel it was opened in.
+- One clock for each room: where the film is, whether it runs, and since when.
+- A socket to each guest for the clock, and the pieces of the film from C7's copy. No other page, and nothing of the panel, the web chat or the desk.
+- It learns no guest's address, only their Discord ID. The audit log holds who was let in and who was turned away, not what was watched.
+
+**Keeping step.**
+
+- The server's clock is the truth. Each guest's page works out how far its own clock is off, and so where the film should be.
+- A little out, it plays a few percent faster or slower until it is right, which nobody notices. Far out, it jumps.
+- Somebody who joins late starts where the others are. Somebody whose line stalls catches up, and the others aren't stopped for them. A switch, *wait for everyone*, for those who want that.
+- You pause, play and seek. A switch lets guests pause too.
+
+**The page.**
+
+- One small page in his look: the film, who is in the room, subtitles, quality, volume.
+- It uses Discord's kit for Activities (the Embedded App SDK), and a player for films in pieces (hls.js) where the browser has none of its own. An iPhone plays pieces by itself.
+- On an iPhone the browser fetches the pieces itself, and the kit's rewriting of addresses doesn't reach those requests. **(Discord)** So the pieces have plain addresses beside the page, and the guest check rides on the proxy's signature, not on anything the page adds.
+- Phones: the picture keeps clear of notches, turns sideways, and drops to the smaller quality when the phone says it is running hot. Discord's kit offers all three. **(Discord)**
+- Two packages are new to the project. Both are built into the page ahead of time, and their licences checked first.
+
+**The pipe.**
+
+- Everything goes through Discord's proxy to one steady host. A film has to be plain web requests. Nothing else gets through. **(Discord)**
+- That host has to check each guest, so it is his own server behind C8's relay or forwarded port. Plain storage that a copy was uploaded to can check nobody.
+- Cloudflare's free tunnel stays out for the film.
+- What Discord's proxy will carry isn't written: two hours at 5 Mbps for ten people, how large an answer may be, whether it keeps copies of pieces. One hobby project says it does keep them. **(untried)** If it does, a piece's address has to be unguessable and marked not to be kept.
+
+**Discord's gate.**
+
+- His application is unverified, so by Discord's rule the room opens in servers of fewer than 25 members. In your larger server each of the ten has to be an App Tester: your Discord friend, an invitation by e-mail to accept, and perhaps a switch in their own settings with the application's ID. Up to fifty. **(Discord)**
+- Whether a tester can then open it in the larger server isn't said. **(untried)**
+- If not: a small server kept for film nights, with the ten and him in it.
+- Naming testers is yours, in the Developer Portal. He can't see who is one. He can show the steps, and who has got in before.
+
+### C10. A room with a test clip (M, with your say: Activities switched on for his application)
+
+Before anything else of stage 3. A page that plays a clip of our own making and nothing more, through the door C8 chose.
+
+1. **The gate.** Can a tester open it in the larger server? Can somebody who isn't a tester? The same two in a small server. Does it open over the voice channel when the button is pressed in that channel's own chat?
+2. **The film inside Discord,** on a computer, an iPhone and an Android phone. Does it start, does sound come after the tap, does it turn sideways, does it keep playing shrunk to a corner?
+3. **The proxy.** Ten minutes at 5 Mbps to three people at once. Does anything slow, cut off, or come back from a copy the proxy kept?
+4. **The signature.** Does it arrive on every request, an iPhone's pieces included, and does it check out? Does Discord's list of who is in the room agree?
+5. **His commands.** Does bringing his commands up to date keep the *Launch* command, and does he get to answer it?
+6. **Nothing else of his changes** when Activities are switched on: Public Bot stays off, and nobody new can add him.
+
+A no at 1 with no small server wanted, or a no at 2 or 3, ends stage 3 there. A no at 4 means the older sign-in, and a harder page.
+
+### C11. Who is in the room (M)
+
+The check above as a part by itself: the signature, the pass's age, Discord's list of who is in the room, your list, the evening's channel. The application's secret sealed, if the older sign-in is needed. Tried in tests with forged, stale and borrowed signatures, a signature made for somebody else's application, a guest who left the room, and a guest taken off the list in the middle of a film.
+
+### C12. The room's server and its clock (L)
+
+Rooms, the clock, the socket and the pieces, on a port of its own. Tried with many pretend guests on slow and uneven lines: how far apart they drift, and that a stalled guest stops nobody.
+
+### C13. The page (L)
+
+The page as described, built ahead of time into files he serves. Tried in a browser against a pretend Discord, and by hand in Discord on the three kinds of device.
+
+### C14. Discord's side, and Settings (M)
+
+- **Watch here** on the card, for you. Then the button under it, for the named.
+- The *Launch* command, answered by him.
+- Settings › Plex gains *The room in Discord*: its switch, the state of the door, the steps for naming a tester, and who has got in so far.
+- Every refusal in plain words: not named, not in the voice channel, no film on, the door shut.
+
+### C15. Made safe, and one real evening (M)
+
+- The whole of stage 3 read by somebody who didn't write it, before any friend is let in.
+- Limits on rooms, on guests, and on how much one guest may fetch.
+- One word that ends it: the room closes and every address dies.
+- Then one film night with the ten, and what it taught.
+
+### What would stop it
+
+- Discord's gate doesn't open in the larger server, and a second server isn't wanted.
+- Discord's proxy won't carry a film.
+- Ten e-mail invitations, and a setting on each friend's side, prove too much to ask.
+- Stage 2 turned out to be enough.
+
+### What it comes to
+
+About as much work as C1 to C9 together, and more of it in places that are new to him: a page that plays video, a clock shared between ten devices, and a guest list checked against Discord on every request. Discord charges nothing for it. It needs the same relay as C8, at $4 to $6 a month, unless your line and a forwarded port will do.
 
 ## Slices
 
@@ -398,7 +522,12 @@ It is planned no further than this until stage 2 has been lived with.
 | C7 | A copy for the evening | M | C6 choosing it; your say (a download) |
 | C8 | Where the copy is fetched from | M to L | C7; your say (a door) |
 | C9 | The room and its link | M | C6; C8 if a copy is fetched |
-| C10 | A room of our own inside Discord | XL | C9 lived with |
+| C10 | A room with a test clip, inside Discord | M | C9 lived with; C8's relay or port; your say (Activities switched on) |
+| C11 | Who is in the room | M | C10 |
+| C12 | The room's server and its clock | L | C11 |
+| C13 | The page | L | C10 |
+| C14 | Discord's side, and Settings | M | C12, C13 |
+| C15 | Made safe, and one real evening | M | C14 |
 
 C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages exist. C5's usher needs nothing of Plex but a title, and C6 needs nothing built at all.
 
@@ -432,7 +561,7 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 
 1. **A copy on the internet (C8).** It is the one part where a mistake costs more than a broken feature. An address that lives one evening and serves one film bounds it. It is never the brain's own port.
 2. **The rules.** A film's own licence, whatever the tool. Yours to decide, before C6's evening.
-3. **A link is open to whoever holds it.** It goes into a private thread with the named, and dies with the evening. Only C10 checks who is pressing.
+3. **A link is open to whoever holds it.** It goes into a private thread with the named, and dies with the evening. Only stage 3 checks who is pressing.
 4. **Somebody else's site.** WatchParty's room-making call isn't promised to other programs, and any site can change. Two sites behind one shape, and the shared screen as the fallback.
 5. **Plex changes under us.** It changed its prices, its apps and its sign-in in two years. Stage 1 uses only the published API, and the title's links are the borrowed forms: if they stop opening, the card says "look for it in Plex" instead.
 6. **The quiet install or the claim can't be done by a program.** Then each costs you one more click on a page of Plex's. C0 finds out before anything is built on it.
@@ -451,6 +580,8 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 6. **Which room for your friends.** Default: the order above. The usher first, then C6's evening decides between your browser sending the film and a copy that is fetched.
 7. **WatchParty Plus, $5 a month,** if your browser sends the film to more than about five. Default: only after C6 shows the free kind falling short.
 8. **The door for a copy (C8).** No default: it waits for C6's numbers and your word.
+9. **Stage 3 at all.** Default: decided after stage 2 has been used for a few evenings. Its trial (C10) waits for your word: it switches Activities on for his application.
+10. **A small server kept for film nights,** if Discord's gate doesn't open in the larger one. Default: yes, rather than giving the room up.
 
 ## Decisions to record (proposed for `DECISIONS.md`, after plan 28's 79 to 86)
 
@@ -462,6 +593,7 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 - **92.** A film is converted before the evening, at the owner's word, never during it.
 - **93.** He pings for a film only when the owner pressed for it that evening, once, and only the named.
 - **94.** An Activity of his stays unverified and private.
+- **95.** The room hands a piece of film only to a person the owner named, whom Discord says is in that room at that moment.
 
 ## Sources (read 27 December 2026)
 
@@ -483,6 +615,7 @@ Plex:
 Discord:
 - How Activities work, and their network rules: <https://docs.discord.com/developers/activities/how-activities-work>, <https://docs.discord.com/developers/activities/development-guides/networking>
 - Who can open an unverified Activity: <https://support-dev.discord.com/hc/en-us/articles/21204493235991-How-Can-Users-Discover-and-Play-My-Activity>
+- Who is in an Activity, and the proxy's signature: <https://docs.discord.com/developers/activities/development-guides/multiplayer-experience>; phones: <https://docs.discord.com/developers/activities/development-guides/mobile>; the *Launch* command: <https://docs.discord.com/developers/interactions/application-commands>, <https://docs.discord.com/developers/activities/development-guides/user-actions>; the kit: <https://docs.discord.com/developers/developer-tools/embedded-app-sdk>
 - A button that opens the app's own Activity: <https://docs.discord.com/developers/interactions/receiving-and-responding>; buttons' links: <https://docs.discord.com/developers/components/reference>; an event's location: <https://docs.discord.com/developers/resources/guild-scheduled-event>
 - Sharing a screen: <https://support.discord.com/hc/en-us/articles/360040816151>; Nitro's prices: <https://discord.com/nitro>
 - Community guidelines, rule 14: <https://discord.com/guidelines>; copyright: <https://discord.com/safety/copyright-trademark-policy-explainer>
