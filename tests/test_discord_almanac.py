@@ -175,7 +175,8 @@ class TestTonightInTyria(AlmanacCase):
     async def test_who_is_in_tonight(self):
         await self.here("both")
         asked = self.http.get_scheduled_events.await_count, self.dailies.call_count
-        await self.press("Count me in", ANN, BOB)
+        for who in (ANN, BOB):          # one after the other: they are named as they came
+            await self.press("Count me in", who)
         self.assertEqual(self.says()[5], f"**In tonight:** <@{ANN}>, <@{BOB}>")
         await self.press("Count me in", ANN)
         self.assertEqual(self.says()[5], f"**In tonight:** <@{BOB}>")
