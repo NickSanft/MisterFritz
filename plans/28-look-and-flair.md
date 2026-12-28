@@ -867,6 +867,29 @@ channel he says it aloud.
   leave their printed titles about 5 px tall.
 - Readings stay light: nothing that sounds like advice on health or money.
 
+> **Built 2026-12-27** (`oracle.py`, `discord_games.Oracle`), to the plan but
+> for this:
+>
+> - The question is typed in a form that opens after the command, and not in the
+>   command: whether others can see what somebody typed in one that was answered
+>   to everybody, no page of Discord's would say.
+> - A question that is none for cards gets none. Asked in one go to sort the
+>   question and to read the cards, the real model read somebody who wondered
+>   whether anybody would notice they were gone a cheerful fortune. So he is
+>   asked what kind of question it is by itself, before a card is dealt, and
+>   until he has said so nothing is there for the channel to see. Of 68 that day
+>   he found all 28 that were somebody in danger, in three languages, and none of
+>   the 32 harmless ones, raids and dying phones among them, was taken for one.
+>   They alone are told of a helpline; health, money and the law are sent to
+>   somebody who knows. The plainest words are answered in code. Where he is away,
+>   whatever may be one is taken for one.
+> - The meanings go to anybody, so none may wound somebody who grieves or
+>   despairs: the review found seven that could, and they are written anew.
+> - His reading is one call after the prompt he has already read
+>   (`mister_fritz.aside`), so nobody waits longer for it afterwards. It takes one
+>   to two seconds. It is in no conversation, and nothing of it is kept.
+> - Three cards are the least with a question, and one the least without.
+
 **F36 ◐ Games for the table** (M each, in this order). They share one table: a
 row in the database, buttons that survive a restart, and an end by itself.
 
@@ -945,6 +968,12 @@ cards, the banner and `/about`. In the app he can stand there himself.
 the repository. You lifted that for finished pictures on 26 December, with the
 all-rights-reserved notice beside them. Drafts and review pictures still stay
 out.
+
+> **Built 2026-12-27** (`art/him.py`, `art/deck.py`, `art/arcana.py`): the 22
+> cards, their back and one under its lid, 0.86 MB together. He is on eight of
+> them, posed in `art/design/poses.json`. Drawing the whole kit takes 25 seconds,
+> and `python art/build.py --check` tells whether a picture is still what the
+> code draws. In the app he doesn't stand there yet.
 
 ## Considered and not taken
 

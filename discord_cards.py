@@ -26,7 +26,7 @@ from typing import NamedTuple
 import discord
 
 import discord_seals
-from bot_adapters import fritz_error, split_into_chunks
+from bot_adapters import fritz_error, split_into_chunks, why_not
 from discord_answers import say
 from discord_colours import VIOLET
 from discord_seals import mark
@@ -188,7 +188,7 @@ class Up:
         return False
 
     async def failed(self, interaction: discord.Interaction, error: Exception) -> None:
-        text = fritz_error(self.CALLED, error)
+        text = fritz_error(self.CALLED, error, note=why_not(error))
         try:
             await say(interaction, text, ephemeral=True)
         except Exception as e:

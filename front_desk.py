@@ -73,7 +73,7 @@ _TOPICS = (
     ("Reminders", "bell", ("schedule",)),
     ("Pictures and papers", "library", ("gen", "lore")),
     ("Carrying a message", "letter", ("tell", "relay")),
-    ("At the table", "cards", ("roll", "draw", "cards_remaining", "reload_deck", "lock")),
+    ("At the table", "cards", ("roll", "draw", "cards_remaining", "reload_deck", "lock", "oracle")),
     ("Files on this PC", "trunk", ("workspace",)),
     ("What I keep of you", "memory", ("forget", "export")),
     (_REST, "compass", ()),

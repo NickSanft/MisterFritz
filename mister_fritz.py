@@ -2291,6 +2291,41 @@ def read_his_prompt(schedule_manager=None, surfaces=("discord",)) -> None:
     logger.info("His prompt is read (%s, %d tools, %.1f s)", place["surface"], len(tools), time.monotonic() - began)
 
 
+# The most of an aside, in the tokens of a model that doesn't think: some 250
+# words.
+_ASIDE_TOKENS = 400
+
+
+def aside(asked: str, user_id: str, *, private: bool, channel_id: int | None, schedule_manager=None, workspace_root: str | None = None,
+          relay: dict | None = None, cancel_event: threading.Event | None = None) -> str:
+    """A few words of his, on Discord, that belong to no conversation: his
+    reading of /oracle's cards. `asked` goes to him as a message there would,
+    after the prompt he has read, so that nobody waits while he reads another
+    (read_his_prompt); the rest is what that prompt follows from (_offered_to).
+
+    One call of the model. A tool he would use isn't run, nothing he remembers
+    of anybody is shown to him, and neither what was asked nor what he says is
+    kept or logged. Empty where he had no words, or was stopped. Raises what
+    goes wrong."""
+    if fritz_utils.secret_shaped(asked):
+        METRICS.increment("pasted_key_refused")
+        return ""
+    cancel_event = cancel_event or threading.Event()
+    system_prompt, tools = _prompt_with(_offered_to({
+        "user_id": resolve_identity(user_id), "surface": "discord", "private": private, "channel_id": channel_id,
+        "schedule_manager": schedule_manager, "workspace_root": workspace_root, "relay": relay,
+        "polls": None if private else True, "events": None if private else True}))
+    # One that thinks first has its thoughts counted with what it says.
+    short = {"num_predict": _ASIDE_TOKENS} if fritz_utils.think_for(ollama_instance.model) is False else {}
+    model = ollama_instance.model_copy(update=short).bind_tools(tools)
+    with _under_way(cancel_event):
+        try:
+            said = model.invoke([("system", system_prompt), ("user", asked)], config={"callbacks": [_StopWhenCancelled(cancel_event)]})
+        except _TurnCancelled:
+            return ""
+    return mood_tags.strip_leading(_chunk_text(said))[1].strip()
+
+
 def executor(state: EnhancedState, config: RunnableConfig):
     """Run the ReAct agent over the conversation window and stream the reply.
 

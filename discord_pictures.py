@@ -172,6 +172,39 @@ def hand(cards: list[tuple[str, str]]) -> bytes:
     return _png(picture)
 
 
+# --- His oracle ----------------------------------------------------------------
+
+_OLD = (480, 824)       # one of the old cards, as art/arcana.py draws it
+
+
+def _old(name: str, w: int) -> Image.Image:
+    with Image.open(ART / "oracle" / f"{name}.webp") as card:
+        return card.convert("RGBA").resize((w, round(w * _OLD[1] / _OLD[0])), Image.LANCZOS)
+
+
+def oracle(cards: list[tuple[str, bool]]) -> bytes:
+    """The old cards as they lie: each its file's name, and whether it is
+    reversed. One on the deck it came from, three in a row, or five as a table
+    is laid: whoever sits at it, and what is served."""
+    if len(cards) == 1:
+        rows, w, gap = [cards], 270, 0
+    else:
+        rows, w, gap = ([cards[:-3]] if len(cards) > 3 else []) + [cards[-3:]], 230, 15
+    h = round(w * _OLD[1] / _OLD[0])
+    picture = Image.new("RGBA", (WIDE, len(rows) * (h + gap) - gap))
+    if len(cards) == 1:
+        for n in (3, 2, 1):             # what is left of the deck, askew
+            under = _old("back", w).rotate(-4 * n, Image.BICUBIC, expand=True)
+            under = under.resize((round(under.width * h / under.height), h), Image.LANCZOS)
+            picture.alpha_composite(under, ((WIDE - w) // 2 - 50 + 46 * n, 0))
+    for n, row in enumerate(rows):
+        left = (WIDE - len(row) * (w + gap) + gap) // 2 - (50 if len(cards) == 1 else 0)
+        for i, (name, turned) in enumerate(row):
+            card = _old(name, w)
+            picture.alpha_composite(card.transpose(Image.Transpose.ROTATE_180) if turned else card, (left + i * (w + gap), n * (h + gap)))
+    return _png(picture)
+
+
 # --- Dice ----------------------------------------------------------------------
 
 _DIE = 118

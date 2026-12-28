@@ -8,6 +8,7 @@ given, tools and all, and no stand-in for the agent would show those.
 import contextlib
 import json
 import sqlite3
+import threading
 import types
 import unittest
 from unittest.mock import MagicMock, patch
@@ -124,6 +125,75 @@ class TestReadBeforeTheFirstMessage(PromptCase):
                     self.assertEqual(read["options"]["num_predict"], 1)
                     for same in ("tools", "model", "think", "keep_alive"):
                         self.assertEqual(read[same], asked[same], same)
+
+    def test_an_aside_comes_after_the_very_same(self):
+        """/oracle's reading (plan 28, F35): or whoever wrote next would wait
+        while he reads his prompt again."""
+        for name, place in (("dm", DM), ("server", SERVER)):
+            for user in ("discord-41", "discord-42"):
+                with self.subTest(place=name, user=user), patch.object(fritz_utils, "ROOT_USER", "discord-41"):
+                    read = self.aside("Read these.", user, place)
+                    asked = self.ask("Good morning.", f"aside-{name}-{user}", user, **place)
+                    self.assertEqual(read["messages"], [asked["messages"][0], {"role": "user", "content": "Read these.", "images": []}])
+                    for same in ("tools", "model", "think", "keep_alive"):
+                        self.assertEqual(read[same], asked[same], same)
+                    self.assertEqual({**read["options"], "num_predict": None}, {**asked["options"], "num_predict": None})
+                    self.assertEqual(read["options"]["num_predict"], mister_fritz._ASIDE_TOKENS)
+
+    def aside(self, asked, user, place, **more):
+        before = len(self.given)
+        self.said = mister_fritz.aside(
+            asked, user, private=place["private"], channel_id=place["channel_id"], schedule_manager=MANAGER,
+            relay={"sender": user, "guild_id": None if place["private"] else 9}, **more)
+        return self.given[before] if len(self.given) > before else None
+
+    def test_an_aside_is_no_part_of_any_conversation(self):
+        self.memories = {"m": "They keep bees."}
+        with patch.object(mister_fritz, "app") as graph, patch.object(mister_fritz.checkpointer, "put") as kept, \
+                self.assertNoLogs(mister_fritz.logger, "INFO"):
+            read = self.aside("Read the Moon.", "discord-41", SERVER)
+        kept.assert_not_called()
+        self.assertEqual(graph.mock_calls, [])
+        self.assertNotIn("bees", json.dumps(read["messages"]))
+        mister_fritz.extract_memories_background.assert_not_called()
+
+    def test_what_comes_back_of_an_aside(self):
+        def says(content, **more):
+            def chat(**asked):
+                self.given.append(asked)
+                yield {"model": "m", "created_at": "2026-12-24T00:00:00Z", "done": True, "done_reason": "stop",
+                       "message": {"role": "assistant", "content": content, **more}}
+            return patch.object(mister_fritz.ollama_instance._client, "chat", chat)
+        with says("[mood: amused] The Moon, then.\n"):
+            self.aside("Read.", "discord-41", DM)
+        self.assertEqual(self.said, "The Moon, then.")
+        with says("", tool_calls=[{"function": {"name": "roll_dice", "arguments": {"what": "1d20"}}}]):
+            self.aside("Read.", "discord-41", DM)
+        self.assertEqual(self.said, "", "the tool isn't run")
+        self.assertIsNone(self.aside("My key is " + "ABCDEF01-2345-6789-ABCD-EF0123456789ABCDEF01-2345-6789-ABCD-EF0123456789", "discord-41", DM))
+        self.assertEqual(self.said, "")
+
+    def test_an_aside_of_a_model_that_thinks_first(self):
+        """Its thoughts count as what it says does: 400 tokens were none left."""
+        with patch.object(fritz_utils, "think_for", return_value=None):
+            read = self.aside("Read.", "discord-41", DM)
+        self.assertEqual(read["options"]["num_predict"], fritz_utils.ANSWER_MAX_TOKENS)
+
+    def test_an_aside_that_is_no_longer_wanted(self):
+        given_up = threading.Event()
+        given_up.set()
+        self.aside("Read.", "discord-41", DM, cancel_event=given_up)
+        self.assertEqual(self.said, "")
+        # Nor does he stay up for one, once he is told to go (stop_turns).
+        going = []
+
+        def chat(**asked):
+            going.extend(mister_fritz._UNDER_WAY)
+            going[0].set()
+            yield {"model": "m", "created_at": "2026-12-24T00:00:00Z", "done": False, "message": {"role": "assistant", "content": "The"}}
+        with patch.object(mister_fritz.ollama_instance._client, "chat", chat):
+            self.aside("Read.", "discord-41", DM)
+        self.assertEqual((len(going), self.said), (1, ""))
 
     def test_where_nobody_has_asked_it_is_the_owner_s_on_his_first_surface(self):
         with patch.object(mister_fritz, "_asked_in_most", return_value={}) as where, \

@@ -50,7 +50,7 @@ class DiscordCase(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(discord_answers.learn, [])
 
     async def request(self, route, session, *, payload=None, multipart=None, files=None, **_):
-        sent = payload or json.loads(multipart[0]["value"])
+        sent = payload or (json.loads(multipart[0]["value"]) if multipart else {})
         asked = f"{route.method} {route.url.rsplit('/', 1)[1].split('?')[0]}"
         self.requests.append(asked)
         self.sent, self.carried = sent, [file.fp.read() for file in files or []]
@@ -58,6 +58,9 @@ class DiscordCase(unittest.IsolatedAsyncioTestCase):
         refusal = self.refuses.pop(0) if self.refuses else None
         if refusal is not None:
             raise refusal
+        if asked == "DELETE @original":
+            del self.screen[0]
+            return None
         named = [file.filename for file in files or []]
         if asked == "POST callback":
             data = sent.get("data") or {}

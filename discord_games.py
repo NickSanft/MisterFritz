@@ -1,9 +1,10 @@
-"""His games on Discord (plan 28, F31 to F33): /roll, /draw and /lock.
-bot_commands runs them; here are their cards.
+"""His games on Discord (plan 28, F31 to F33 and F35): /roll, /draw, /lock and
+/oracle. bot_commands runs them; here are their cards.
 
 What a die shows is the system's own chance, in code, and no model says a word
 of it: what he remarks is written below. Nothing is staked, and nothing kept
-count of but the game.
+count of but the game. Only of /oracle's cards does he say what he likes, once
+he is asked to.
 
 It reaches nothing that reaches the agent.
 """
@@ -12,6 +13,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+from datetime import date, datetime, timezone
 
 import discord
 
@@ -20,6 +22,7 @@ import daily_lock
 import dice
 import discord_cards
 import discord_pictures
+import oracle
 import relay_format
 from bot_adapters import run_blocking
 from discord_answers import linked, say
@@ -296,3 +299,103 @@ class Lock(_Theirs):
 
 def _row(sigils) -> str:
     return " ".join(mark(one) for one in sigils)
+
+
+# --- /oracle -------------------------------------------------------------------
+
+class Oracle(_Theirs):
+    """The old cards that were dealt to somebody, and what is written of each.
+    Of five, one is under a lid until they lift it. *Read them for me* has him
+    say what he makes of them: `ask` asks him, and `tell` says it aloud where
+    they can hear it. What they asked and what he said are here alone, for as
+    long as it is up."""
+    CALLED = "discord_commands.oracle"
+    NOT_YOURS = "Those cards were dealt to somebody else. `/oracle` has yours."
+    MOST_CHARS = 2000           # of his reading
+    WORDLESS = "I have looked at them for a good while, and can add nothing to what they say."
+
+    def __init__(self, dealt: tuple[oracle.Dealt, ...], who: int, name: str, *, question: str = "", kind: str = oracle.FOR_CARDS,
+                 day: date | None = None, alone: bool = False, ephemeral: bool = False, ask, tell) -> None:
+        """Not on the event loop: the cards are laid out in a picture. `day`:
+        whose card it is, of one. `alone`: whether nobody else sees them.
+        `kind`: what the question is, or "" where he couldn't say yet."""
+        self.dealt, self.name, self.question, self.day, self.alone = dealt, name, question, day, alone
+        self.kind, self.ask, self.tell = kind, ask, tell
+        self.covered = len(dealt) == 5
+        self.reads, self.reading, self.remark, self.told = False, "", "", False
+        self.moon = oracle.noon(day) if day else datetime.now(timezone.utc)
+        super().__init__(self._card(), who, ephemeral=ephemeral)
+
+    def _lies_covered(self, n: int) -> bool:
+        return self.covered and n == oracle.COVERED
+
+    def _card(self) -> Card:
+        whose, many = _safe(self.name), len(self.dealt)
+        places = oracle.PLACES[many]
+        told = [f"**{place}**\nStill warm, and yours to lift." if self._lies_covered(n)
+                else f"**{one.called}**\n{one.says}" if many == 1 else f"**{place}: {one.called}**\n{one.says}"
+                for n, (place, one) in enumerate(zip(places, self.dealt))]
+        parts = [f"> {_safe(self.question)}"] if self.question and self.alone else []
+        parts.append("\n".join(told))
+        if self.reads:
+            parts.append("_Let me turn them to the light._")
+        elif self.reading:
+            parts.append(self.reading)
+        elif self.remark:
+            parts.append(f"_{self.remark}_")
+        moon = f"{oracle.lit(self.moon):.0%} of the moon is lit, so {oracle.tilt(self.moon):.0%} of the cards come reversed"
+        shown = [("cover", False) if self._lies_covered(n) else (one.card.file, one.reversed) for n, one in enumerate(self.dealt)]
+        return Card(
+            "cards", {1: f"{whose}'s card for today", 3: f"Three cards for {whose}", 5: f"A table laid for {whose}"}[many],
+            tuple(parts), moon + (f" · another <t:{oracle.next_at(self.day)}:R>" if self.day else ""),
+            _picture("oracle.png", discord_pictures.oracle, shown, ", ".join(
+                f"{place}: a covered dish" if self._lies_covered(n) else one.called if many == 1 else f"{place}: {one.called}"
+                for n, (place, one) in enumerate(zip(places, self.dealt)))))
+
+    def rows(self) -> list[list[discord.ui.Item]]:
+        if self.covered:
+            return [[discord_cards.Press("Lift the lid", self.lift, style=discord.ButtonStyle.primary)]]
+        if self.reading:
+            return []
+        return [[discord_cards.Press("Read it for me" if len(self.dealt) == 1 else "Read them for me", self.read, "eye")]]
+
+    async def lift(self, interaction: discord.Interaction) -> None:
+        async with self.one_at_a_time:
+            self.covered = False
+            await self.change(interaction, await asyncio.to_thread(self._card))
+
+    async def read(self, interaction: discord.Interaction) -> None:
+        async with self.one_at_a_time:
+            try:
+                # Pressed twice at once they are read once. Nor again where that
+                # only didn't get onto the card: its button is there for it.
+                if not self.reading:
+                    self.reads, self.remark = True, ""
+                    await self.change(interaction, await asyncio.to_thread(self._card))
+                    await self._look(interaction)
+            finally:
+                self.reads = False
+                await self.change(interaction, await asyncio.to_thread(self._card))
+            told, self.told = self.told, bool(self.reading)
+        if self.reading and not self.alone and not told:
+            await self.tell(interaction, self.reading)
+
+    async def _look(self, interaction: discord.Interaction) -> None:
+        if self.kind != oracle.FOR_CARDS:
+            self.kind = self.kind or oracle.sort_of(self.question, await self.ask(interaction, oracle.to_sort(self.question)))
+        if self.kind == oracle.FOR_CARDS:
+            said = await self.ask(interaction, oracle.to_read(self.dealt, self.question, self.name, others=not self.alone))
+            self.reading = _whole_sentences(said, self.MOST_CHARS)
+        elif self.kind:
+            # On the card it is as if he had no words: why is theirs alone.
+            await say(interaction, oracle.INSTEAD[self.kind], ephemeral=interaction.guild_id is not None)
+        self.remark = "" if self.reading else self.WORDLESS
+
+
+def _whole_sentences(text: str, most: int) -> str:
+    """As much of it as fits, without one that isn't finished: he may have come
+    to the end of what he may say."""
+    text = text[:most]
+    if text.endswith((".", "!", "?", "…", '"', "”", ")", "*")):
+        return text
+    return text[:max(text.rfind(end) for end in (". ", "! ", "? ", "… ", ".\n", "!\n", "?\n")) + 1]

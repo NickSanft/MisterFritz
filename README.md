@@ -70,6 +70,7 @@ This repository holds both sides of him: the brain, in Python with LangChain and
 | `/cards_remaining` | Check how many cards remain |
 | `/reload_deck` | Reset your deck |
 | `/lock` | The day's puzzle, the same for everybody: four of his seven sigils, each once, in the right order, in seven tries. Only you see your tries; *Show the room* says on which you opened it, and nothing of how |
+| `/oracle` | His 22 old cards, each drawn for him: one for your day, the same until midnight; three, or five laid as a table with a covered dish, once you have asked them something in a form. What each means is written there. *Read them for me* has him say what he makes of them, aloud too if you sit in a voice channel. Everybody sees the cards unless you say `private`. Your question he shows to nobody else, and neither it nor the cards are kept |
 | `/health` | How he is, in plain words: whether his mind is there, his voice, whether he paints, and your reminders. *The figures* has the metrics, and whether he would be heard in a voice channel *(ephemeral — only you see it)* |
 | `/help` | What people ask of him, and a menu of topics with every command that is yours to use (Guild Wars 2's once you have registered a key). Press one to have it put in your message box |
 | `/about` | His version, his models, where your data is, and ArenaNet's notice |

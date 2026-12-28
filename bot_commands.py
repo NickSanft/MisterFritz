@@ -8,6 +8,7 @@ import json
 import logging
 import os
 import re
+import threading
 import time
 from datetime import datetime, timezone
 from functools import partial
@@ -54,13 +55,14 @@ import identity_store
 # who never runs /gen or /voice. They are deferred to the point of use; see
 # gen_slash below and speech.load. This mirrors what
 # agent_tools.generate_image already does.
-from mister_fritz import ask_stuff, relay_tool_on
+from mister_fritz import aside, ask_stuff, relay_tool_on
 from observability import METRICS, audit_log, get_health_snapshot
 import gw2_client
 import gw2_ledgers
 import gw2_store
 import gw2_tools
 import image_guard
+import oracle
 import privacy
 import scheduler
 from scheduler import when as schedule_when
@@ -1166,6 +1168,33 @@ class _ChosenForm(discord.ui.Modal, title="Ask Fritz about this"):
         await _reply_error(interaction, "discord_commands.ask_about", error)
 
 
+# How long he may take to see what kind of question the old cards are asked: for
+# an answer at once, as Discord waits three seconds for one, and then until they
+# are dealt without that.
+_SORTS_AT_ONCE_S, _SORTS_S = 1.5, 10
+
+
+class _OracleForm(discord.ui.Modal, title="Ask the cards"):
+    """Where /oracle's question is typed. Not in the command: that stands above
+    his answer, and in a channel the answer is everybody's."""
+
+    question = discord.ui.Label(
+        text="Your question",
+        description="Or leave it empty. I show it to nobody and keep nothing of it, though my reading may touch on it.",
+        component=discord.ui.TextInput(style=discord.TextStyle.paragraph, required=False, max_length=300))
+
+    def __init__(self, deal) -> None:
+        super().__init__(timeout=_CHOSEN_FORM_TIMEOUT_S)
+        self._deal = deal
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        self.stop()
+        await self._deal(interaction, " ".join(self.question.component.value.split()))
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception) -> None:
+        await _reply_error(interaction, discord_games.Oracle.CALLED, error, note=why_not(error))
+
+
 async def on_interaction(interaction: discord.Interaction) -> None:
     """For *Tell through Fritz*'s form alone (see _TELL_FORM)."""
     if interaction.type is not discord.InteractionType.modal_submit:
@@ -1604,6 +1633,116 @@ class FritzCommands(commands.Cog):
         lock = discord_games.Lock(await run_blocking(daily_lock.look, who), who, interaction.user.id, _display(interaction),
                                   in_a_room=interaction.guild_id is not None)
         await lock.put_up(interaction)
+
+    @app_commands.command(name="oracle", description="My 22 old cards: one for your day, three for a question, or five laid as a table")
+    @app_commands.rename(many="cards")
+    @app_commands.describe(
+        many="How many I deal: one for today, unless you say. With more, a form lets you ask them something",
+        private="Whether only you see them. Off, unless you turn it on")
+    @app_commands.choices(many=[app_commands.Choice(name=name, value=n) for n, name in (
+        (1, "One, for today"), (3, "Three, for a question"), (5, "Five, laid as a table"))])
+    async def oracle_slash(self, interaction: discord.Interaction, many: int = 1, private: bool = False):
+        METRICS.increment("discord_commands.oracle")
+        if many == 1:
+            await self._deal(interaction, "", many, private)
+        else:
+            await interaction.response.send_modal(_OracleForm(partial(self._deal, many=many, private=private)))
+
+    async def _deal(self, interaction: discord.Interaction, question: str, many: int, private: bool) -> None:
+        """/oracle's cards; or, for what is no question for cards, what he says
+        in their place, which only whoever asked sees."""
+        if fritz_utils.secret_shaped(question):
+            await _refuse_key(interaction)
+            return
+        if oracle.in_danger(question):
+            await interaction.response.send_message(oracle.INSTEAD[oracle.DANGER], ephemeral=True)
+            return
+        in_a_room = interaction.guild_id is not None
+        alone, ephemeral = private or not in_a_room, private and in_a_room
+        ask, kind = partial(self._ask_apart, alone), oracle.FOR_CARDS
+        if question:
+            kind = await self._kind_of(interaction, question, ask)
+            if kind in oracle.INSTEAD:
+                await say(interaction, oracle.INSTEAD[kind], ephemeral=in_a_room)
+                return
+        word = None
+        if not interaction.response.is_done():
+            await interaction.response.defer(ephemeral=ephemeral, thinking=True)
+        elif in_a_room and not private:
+            # Put off for them alone until that was known. It has to be answered
+            # there, or the cards would be: what comes after is for everybody.
+            word = await say(interaction, "I lay them out.", ephemeral=True)
+        day = oracle.today() if many == 1 else None
+        dealt = (await run_blocking(oracle.of_the_day, _identity(interaction), day),) if day else oracle.laid(many)
+        table = await asyncio.to_thread(partial(
+            discord_games.Oracle, dealt, interaction.user.id, _display(interaction), question=question, kind=kind, day=day,
+            alone=alone, ephemeral=ephemeral, ask=ask, tell=self._tell_cards))
+        await table.put_up(interaction)
+        if word:
+            with contextlib.suppress(discord.HTTPException):
+                await interaction.delete_original_response()
+
+    async def _kind_of(self, interaction: discord.Interaction, question: str, ask) -> str:
+        """What kind of question it is (oracle.sort_of). Nothing anybody else
+        sees comes of it before that is known: he answers at once or, where it
+        takes him longer, has it put off for whoever asked alone."""
+        no_longer = threading.Event()
+        asking = asyncio.ensure_future(ask(interaction, oracle.to_sort(question), no_longer))
+        asking.add_done_callback(lambda one: one.cancelled() or one.exception())
+        said = ""
+        for wait_s in (_SORTS_AT_ONCE_S, _SORTS_S):
+            if (await asyncio.wait({asking}, timeout=wait_s))[0]:
+                if e := asking.exception():
+                    logger.info("/oracle's question wasn't sorted: %s", type(e).__name__)
+                else:
+                    said = asking.result()
+                break
+            if not interaction.response.is_done():
+                await interaction.response.defer(ephemeral=interaction.guild_id is not None, thinking=True)
+        else:
+            no_longer.set()
+            logger.info("/oracle's question wasn't sorted in time")
+        return oracle.sort_of(question, said)
+
+    async def _ask_apart(self, alone: bool, interaction: discord.Interaction, asked: str,
+                         cancel_event: threading.Event | None = None) -> str:
+        """What he makes of /oracle's cards, or of a question for them. It is
+        no part of any conversation with them, and nothing of it is kept
+        (mister_fritz.aside)."""
+        user_id = _identity(interaction)
+        try:
+            with discord_status.LINE.attending():
+                began = time.perf_counter()
+                said = await run_blocking(
+                    aside, asked, user_id, private=alone, channel_id=interaction.channel_id, schedule_manager=self.schedule_manager,
+                    workspace_root=workspace_store.get(user_id), relay={"sender": user_id, "guild_id": interaction.guild_id},
+                    cancel_event=cancel_event)
+                METRICS.record_latency("discord_commands.oracle.asked", time.perf_counter() - began)
+                return said
+        except Exception:               # counted where it is told (Up.failed)
+            discord_status.LINE.doubt()
+            raise
+
+    async def _tell_cards(self, interaction: discord.Interaction, said: str) -> None:
+        """The same aloud, where whoever had them read sits in a voice channel.
+        It is there in writing, so whatever goes wrong is for the log."""
+        speaker, voice = speech.voice(), getattr(interaction.user, "voice", None)
+        if interaction.guild is None or not (speaker and voice and voice.channel):
+            return
+        try:
+            with discord_voice.wanted(interaction.guild):
+                coming = asyncio.create_task(self._come(interaction))
+                samples = await self.aloud(speaker, said)
+                if await coming is not None or samples is None:
+                    return
+                sound = await run_blocking(speech.for_a_channel, samples)
+                # They, or he, may be somewhere else by now: it is for them, and
+                # not for those they left.
+                now = interaction.user.voice
+                if now and now.channel and await self._come(interaction) is None:
+                    interaction.guild.voice_client.say(sound)
+        except Exception:
+            logger.warning("A reading of /oracle's wasn't said aloud", exc_info=True)
 
     # ── General ───────────────────────────────────────────────────────────────
 
