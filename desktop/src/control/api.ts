@@ -7,7 +7,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { WEARINGS, parseStatus, type AvatarStatus, type Wearing } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
 import { parseCompanionStatus } from "../shared/link";
-import type { BannerAction, Gw2Action } from "../shared/protocol";
+import type { PlexAsked } from "../shared/companion";
+import { isServerFrame, type BannerAction, type Gw2Action, type PlexSaid } from "../shared/protocol";
 import { TOUR, TOUR_STOPS, type TourStop } from "../shared/tour";
 import { spokenBy, type Spoken } from "../shared/spoken";
 import { MOMENTS, SCENES, SETTINGS_EVENT, parseBrain, parseCards, parseTheme, type Brain, type Moments, type Scene, type Cards, type Theme } from "../shared/settings";
@@ -37,6 +38,9 @@ export const CMD = {
   gw2Ask: "gw2_ask",
   beginAfresh: "begin_afresh",
   bannerAsk: "banner_ask",
+  plexAsk: "plex_ask",
+  openPlexApproval: "open_plex_approval",
+  chooseFilms: "choose_films",
   setHotkey: "set_hotkey",
   hotkeysBound: "hotkeys_bound",
   hotkeysTyped: "hotkeys_typed",
@@ -157,7 +161,7 @@ export type Folder = "logs" | "avatar" | "brain" | "documents";
 
 /** The window's sections, by their ids, in order (the shell's
  * CONTROL_SECTIONS; the fixture holds both). */
-export const SECTIONS = ["fritz", "hotkeys", "voice", "model", "brain", "you", "data", "appearance", "layout", "discord", "google", "diagnostics", "about"] as const;
+export const SECTIONS = ["fritz", "hotkeys", "voice", "model", "brain", "you", "data", "appearance", "layout", "discord", "google", "plex", "diagnostics", "about"] as const;
 export type SectionId = (typeof SECTIONS)[number];
 /** The places within them (the shell's CONTROL_ANCHORS), each its section's
  * id and a word. */
@@ -736,6 +740,8 @@ export const args = {
   companionSay: (text: string) => ({ text }),
   gw2Ask: (action: Gw2Action, key?: string) => ({ action, key: key ?? null }),
   bannerAsk: (action: BannerAction) => ({ action }),
+  plexAsk: (ask: PlexAsked) => ({ ask }),
+  openPlexApproval: (url: string) => ({ url }),
   setHotkey: (action: HotkeyAction, accelerator: string) => ({ action, accelerator }),
   setAutostart: (on: boolean) => ({ on }),
   placeWidget: (name: WidgetName, p: Place) => ({ name, x: p.x, y: p.y, scale: p.scale }),
@@ -1207,6 +1213,36 @@ export function parseBannerAnswer(v: unknown): BannerAnswer | null {
   if (!o || typeof o.text !== "string" || !(o.up === null || typeof o.up === "boolean")) return null;
   if (typeof o.picture !== "string" || !/^[A-Za-z0-9+/]*={0,2}$/.test(o.picture)) return null;
   return { text: o.text, up: o.up, picture: o.picture };
+}
+
+/** What his brain says of the owner's films, and how things stand after it. */
+export type PlexAnswer = Omit<PlexSaid, "type" | "ask_id">;
+
+/** The shell's `plex_ask` answer, or null when it isn't one. */
+export function parsePlexAnswer(v: unknown): PlexAnswer | null {
+  const said = { ...obj(v), type: "plex_said", ask_id: "" };
+  if (!isServerFrame(said) || said.type !== "plex_said") return null;
+  const { text, done, state, places, people } = said;
+  return { text, done, state, places, people };
+}
+
+/** Ask the brain about the owner's Plex server, or have it do something about
+ * it. The shell's refusal says why there is no answer. */
+export async function plexAsk(ask: PlexAsked): Promise<PlexAnswer> {
+  const answer = parsePlexAnswer(await invoke<unknown>(CMD.plexAsk, args.plexAsk(ask)));
+  if (answer === null) throw "His brain's answer didn't make sense.";
+  return answer;
+}
+
+/** Open Plex's page on which the owner lets him in, as his brain gave it. */
+export async function openPlexApproval(url: string): Promise<void> {
+  await invoke(CMD.openPlexApproval, args.openPlexApproval(url));
+}
+
+/** The folder of films or shows the owner chose, or null for none. */
+export async function chooseFilms(): Promise<string | null> {
+  const folder = await invoke<unknown>(CMD.chooseFilms);
+  return typeof folder === "string" ? folder : null;
 }
 
 /** Have the brain, through his window, show his banner on Discord, put it up

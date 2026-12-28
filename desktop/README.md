@@ -426,7 +426,7 @@ Windows), Hotkeys, Voice and Model; *His brain* has Brain (where it is, its
 access code, whether he is connected, a question to ask him), About you (your
 town and time zone, your Guild Wars 2 key, a new conversation) and Documents &
 data; *The desk*
-has Appearance and Layout; *Connections* has Discord and Google; *The app* has
+has Appearance and Layout; *Connections* has Discord, Google and Plex; *The app* has
 Diagnostics (his logs) and About (newer versions, the first run again, what
 leaves this PC, credits and licences). Documents & data is there only for [the brain he runs
 himself](#the-brain-he-runs-himself). What is for whoever looks after him
@@ -898,6 +898,21 @@ shows the picture. *Put it up* is asked about first, since whoever opens his
 profile sees it; *Take it down* puts back the one that was there before. The
 brain has the pictures and changes them with the moon ([`discord_banner.py`](../discord_banner.py)).
 It does so for its owner's desk alone, and says so to any other.
+
+Settings › Plex (plan 29, C3) asks the brain the same way, whoever runs it
+([`plex_desk.py`](../plex_desk.py)), and shows what it answers: how the Plex
+server by it stands, whether he is let in, your libraries, and who may ask him
+for a film in each of his servers on Discord. It is asked as he connects and as
+the window comes forward; by itself only every three seconds while a sign-in or
+a library is on its way and a few times after, and for up to a minute when he
+couldn't say all of it, as while he is still logging in to Discord. *Sign him in* opens the page of
+Plex's that the brain gives, and nothing that isn't on `app.plex.tv`. *Add a
+folder* opens Windows' own window to choose one, and is there only where the
+desk, the brain and the server are on one PC. A library is counted, and its
+unmatched files named, by Plex itself. The brain answers its owner's desk alone,
+and its log names the action and never a folder or a person. *He looks at Plex*
+is `PLEX_ENABLED` in the `.env` of the brain he runs; one of your own has it in
+its own.
 
 Settings › Google gives the brain he runs what it reads your Gmail, Drive
 and Google Calendar with, a row at a time, each greyed until the one before

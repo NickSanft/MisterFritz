@@ -20,15 +20,17 @@
  * on as an `afresh` and answered by the same command, with its
  * `afresh_said` or the same refusals. And Settings › Discord's banner of his
  * (plan 28): `companion:banner`, `{id, action}`, as a `banner`, with its
- * `banner_said`.
+ * `banner_said`. And what Settings › Plex asks (plan 29): `companion:plex`,
+ * `{id, ask}`, as a `plex`, with its `plex_said`.
  */
 import { invoke } from "@tauri-apps/api/core";
-import type { CompanionClient, Gw2Sent } from "../shared/companion";
-import { BANNER_ACTION_VALUES, GW2_ACTION_VALUES, type BannerAction, type Gw2Action } from "../shared/protocol";
+import type { CompanionClient, Gw2Sent, PlexAsked } from "../shared/companion";
+import { BANNER_ACTION_VALUES, GW2_ACTION_VALUES, PLEX_ACTION_VALUES, type BannerAction, type Gw2Action, type PlexSaid } from "../shared/protocol";
 
 export const GW2_EVENT = "companion:gw2";
 export const AFRESH_EVENT = "companion:afresh";
 export const BANNER_EVENT = "companion:banner";
+export const PLEX_EVENT = "companion:plex";
 export const GW2_ANSWER_CMD = "companion_gw2_answer";
 /** How long the page waits for the brain: registering asks ArenaNet, up
  * to twice, at 15 seconds a read. The shell waits a little longer. */
@@ -47,6 +49,7 @@ export type Gw2Answer =
   | { text: string; enabled: boolean; held: boolean | null }
   | { text: string; done: boolean }
   | { text: string; up: boolean | null; picture: string }
+  | Omit<PlexSaid, "type" | "ask_id">
   | { refused: Gw2Refusal };
 
 const obj = (v: unknown): Record<string, unknown> | null =>
@@ -67,6 +70,18 @@ export function parseGw2Ask(v: unknown): Gw2Ask | null {
   const action = o.action as Gw2Action;
   if (action === "register") return typeof o.key === "string" ? { id, action, key: o.key } : null;
   return o.key === undefined || o.key === null ? { id, action } : null;
+}
+
+/** What a plex may come with, each a string: the brain checks what each is. */
+const PLEX_FIELDS = ["kind", "folder", "library", "place", "who", "words", "person"] as const;
+
+/** What a `companion:plex` asks, or null when it asks nothing. */
+export function parsePlexAsked(v: unknown): PlexAsked | null {
+  const o = obj(v);
+  if (!o || !(PLEX_ACTION_VALUES as readonly unknown[]).includes(o.action)) return null;
+  const given = PLEX_FIELDS.filter((field) => o[field] !== undefined && o[field] !== null);
+  if (given.some((field) => typeof o[field] !== "string")) return null;
+  return { action: o.action, ...Object.fromEntries(given.map((field) => [field, o[field]])) } as PlexAsked;
 }
 
 /** The brain's name for request `id`. */
@@ -99,16 +114,16 @@ const browserTimers: Gw2Timers = {
 
 /** What this brain may be too old for, the newest first: each question's name
  * begins so (the rest are the key's). */
-const NEWER = ["banner-", "afresh-"] as const;
+const NEWER = ["plex-", "banner-", "afresh-"] as const;
 
-/** The page's part, on `client`: `ask`, `afresh` and `banner` take what the
+/** The page's part, on `client`: `ask`, `afresh`, `banner` and `plex` take what the
  * shell handed over; `stop` lets go of the client's frames (and answers nothing
  * more). */
 export function linkGw2(
-  client: Pick<CompanionClient, "gw2" | "afresh" | "banner" | "on" | "onLink">,
+  client: Pick<CompanionClient, "gw2" | "afresh" | "banner" | "plex" | "on" | "onLink">,
   answer: (id: number, a: Gw2Answer) => Promise<void> = answerGw2,
   timers: Gw2Timers = browserTimers,
-): { ask(payload: unknown): void; afresh(payload: unknown): void; banner(payload: unknown): void; stop(): void } {
+): { ask(payload: unknown): void; afresh(payload: unknown): void; banner(payload: unknown): void; plex(payload: unknown): void; stop(): void } {
   const waiting = new Map<string, { id: number; timer: unknown }>();
 
   const settle = (askId: string, a: Gw2Answer): void => {
@@ -137,6 +152,7 @@ export function linkGw2(
     client.on("gw2_said", (f) => settle(f.ask_id, { text: f.text, enabled: f.enabled, held: f.held })),
     client.on("afresh_said", (f) => settle(f.ask_id, { text: f.text, done: f.done })),
     client.on("banner_said", (f) => settle(f.ask_id, { text: f.text, up: f.up, picture: f.picture })),
+    client.on("plex_said", (f) => settle(f.ask_id, { text: f.text, done: f.done, state: f.state, places: f.places, people: f.people })),
     client.on("error", (f) => {
       if (f.code !== "bad_frame") return;
       if (f.turn_id !== null) return settle(f.turn_id, { refused: "bad_frame" });
@@ -180,6 +196,16 @@ export function linkGw2(
       }
       const askId = `banner-${id}`;
       put(id, askId, () => client.banner(askId, action));
+    },
+    plex(payload: unknown): void {
+      const id = askNumber(payload);
+      const asked = parsePlexAsked(obj(payload)?.ask);
+      if (id === null || asked === null) {
+        console.warn("avatar: a companion:plex that isn't one");
+        return;
+      }
+      const askId = `plex-${id}`;
+      put(id, askId, () => client.plex(askId, asked));
     },
     stop(): void {
       for (const off of unsubscribe) off();

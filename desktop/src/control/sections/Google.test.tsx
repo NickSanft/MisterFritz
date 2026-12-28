@@ -74,7 +74,7 @@ describe("Settings › Google", () => {
   it("is a section of the window, after Guild Wars 2's and before diagnostics", () => {
     const { view } = mount();
     expect(view.container.querySelector("section#google")).not.toBeNull();
-    expect(fixture.controlSections.indexOf("google")).toBe(fixture.controlSections.indexOf("diagnostics") - 1);
+    expect(fixture.controlSections.indexOf("google")).toBe(fixture.controlSections.indexOf("discord") + 1);
   });
 
   it("says what he'd read, and opens the README's guards", async () => {

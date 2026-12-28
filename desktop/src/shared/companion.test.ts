@@ -693,6 +693,19 @@ describe("Settings › Discord (banner)", () => {
   });
 });
 
+describe("Settings › Plex", () => {
+  it("asks about the owner's films once he is online", () => {
+    const h = harness();
+    h.client.configure(CONFIG);
+    h.last().open();
+    expect(h.client.plex("plex-1", { action: "status" }), "before the welcome").toBe("offline");
+    h.last().frame(WELCOME);
+    expect(h.client.plex("plex-1", { action: "find", place: "1088", words: "zo" })).toBe("sent");
+    expect(h.last().sent.filter((f) => f.type === "plex")).toEqual([{ type: "plex", ask_id: "plex-1", action: "find", place: "1088", words: "zo" }]);
+    expect(h.client.plex("not an id!", { action: "status" })).toBe("bad");
+  });
+});
+
 describe("Settings › About you (gw2)", () => {
   const KEY = "0A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F90A1B2C3D-4E5F-6071-8293-A4B5C6D7E8F9";
 

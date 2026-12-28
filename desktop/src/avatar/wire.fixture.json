@@ -22,6 +22,7 @@
     "companionGw2": "companion:gw2",
     "companionAfresh": "companion:afresh",
     "companionBanner": "companion:banner",
+    "companionPlex": "companion:plex",
     "hookStatus": "hook:status",
     "promptWaiting": "prompt:waiting",
     "pttListening": "ptt:listening",
@@ -907,6 +908,18 @@
       "name": "banner_ask",
       "args": ["action"]
     },
+    "plexAsk": {
+      "name": "plex_ask",
+      "args": ["ask"]
+    },
+    "openPlexApproval": {
+      "name": "open_plex_approval",
+      "args": ["url"]
+    },
+    "chooseFilms": {
+      "name": "choose_films",
+      "args": []
+    },
     "companionGw2Answer": {
       "name": "companion_gw2_answer",
       "args": ["id", "answer"]
@@ -1161,6 +1174,7 @@
     "layout",
     "discord",
     "google",
+    "plex",
     "diagnostics",
     "about"
   ],
@@ -1278,7 +1292,8 @@
   "setupTokens": ["no", "yes", "unreadable"],
   "setupPages": [
     "ollama", "discordApplications", "discordInvite", "gw2Keys", "releases",
-    "googleGuards", "googleOwnBrain", "googlePersonal", "googleStart", "googleAudience", "googleClients", "gmailApi", "calendarApi", "driveApi"
+    "googleGuards", "googleOwnBrain", "googlePersonal", "googleStart", "googleAudience", "googleClients", "gmailApi", "calendarApi", "driveApi",
+    "plexDownload", "plexHere"
   ],
   "ollamaMemorySamples": [
     { "on": false, "his": false, "theirs": [] },
@@ -1297,6 +1312,7 @@
     { "place": null },
     { "unit": "celsius" },
     { "gw2": true },
+    { "plex": true },
     { "documents": true },
     { "chat": true }
   ],
@@ -1340,7 +1356,7 @@
       "token": "no",
       "bot": null,
       "owner": null,
-      "choices": { "timeZone": null, "place": null, "unit": "fahrenheit", "gw2": false, "documents": false, "chat": false }
+      "choices": { "timeZone": null, "place": null, "unit": "fahrenheit", "gw2": false, "plex": false, "documents": false, "chat": false }
     },
     "done": {
       "card": {
@@ -1380,6 +1396,7 @@
         "place": { "name": "Paris, Île-de-France, France", "latitude": 48.85, "longitude": 2.35 },
         "unit": "celsius",
         "gw2": true,
+        "plex": true,
         "documents": true,
         "chat": true
       }

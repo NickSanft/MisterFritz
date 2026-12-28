@@ -61,6 +61,7 @@ export type TokenKept = (typeof TOKENS)[number];
 export const PAGES = [
   "ollama", "discordApplications", "discordInvite", "gw2Keys", "releases",
   "googleGuards", "googleOwnBrain", "googlePersonal", "googleStart", "googleAudience", "googleClients", "gmailApi", "calendarApi", "driveApi",
+  "plexDownload", "plexHere",
 ] as const;
 export type Page = (typeof PAGES)[number];
 
@@ -86,6 +87,8 @@ export interface Choices {
   unit: Unit | null;
   /** He may look at a Guild Wars 2 account. */
   gw2: boolean;
+  /** He looks at the owner's Plex server. */
+  plex: boolean;
   /** He looks in the owner's documents for anyone who asks. */
   documents: boolean;
   /** The web chat is on. */
@@ -245,7 +248,7 @@ const bot = only<Bot>({
   owner: orNull(only<{ id: string; name: string }>({ id: text, name: text })), public: flag,
 });
 const place = only<Place>({ name: text, latitude: within(90), longitude: within(180) });
-const choices = only<Choices>({ timeZone: orNull(text), place: orNull(place), unit: orNull(oneOf(UNITS)), gw2: flag, documents: flag, chat: flag });
+const choices = only<Choices>({ timeZone: orNull(text), place: orNull(place), unit: orNull(oneOf(UNITS)), gw2: flag, plex: flag, documents: flag, chat: flag });
 const status = only<SetupStatus>({
   card: orNull(only<{ name: string; memory: number }>({ name: text, memory: count })),
   advised: oneOf(MINDS), mind: orNull(oneOf(MINDS)), own: orNull(text), eyes: orNull(text), models, token: oneOf(TOKENS), bot: orNull(bot), owner: orNull(text),

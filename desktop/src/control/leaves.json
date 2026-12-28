@@ -118,7 +118,7 @@
       "short": "pages you open in your browser",
       "text": "A button that opens a page has your browser open it. Your browser, Ollama and Windows are programs of their own, and what they send by themselves is not in his hands.",
       "tools": [],
-      "hosts": ["account.arena.net", "console.cloud.google.com", "coqui.ai", "discord.com", "github.com", "ollama.com"],
+      "hosts": ["account.arena.net", "console.cloud.google.com", "coqui.ai", "discord.com", "github.com", "ollama.com", "www.plex.tv"],
       "libraries": []
     }
   ],

@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import fixture from "./wire.fixture.json";
-import type { Gw2Sent, LinkStatus } from "../shared/companion";
+import type { Gw2Sent, LinkStatus, PlexAsked } from "../shared/companion";
 import type { BannerAction, Gw2Action, ServerFrame } from "../shared/protocol";
 import {
   AFRESH_EVENT,
@@ -20,6 +20,8 @@ import {
   askIdOf,
   linkGw2,
   parseGw2Ask,
+  parsePlexAsked,
+  PLEX_EVENT,
   type Gw2Answer,
   type Gw2Timers,
 } from "./gw2Link";
@@ -43,6 +45,11 @@ class FakeClient {
   }
   banner(askId: string, action: BannerAction): Gw2Sent {
     if (this.next === "sent") this.sent.push({ askId, action });
+    return this.next;
+  }
+  plexes: [string, PlexAsked][] = [];
+  plex(askId: string, asked: PlexAsked): Gw2Sent {
+    if (this.next === "sent") this.plexes.push([askId, asked]);
     return this.next;
   }
   on<K extends ServerFrame["type"]>(type: K, cb: (f: Frame<K>) => void): () => void {
@@ -106,6 +113,7 @@ describe("what the shell hands over", () => {
     expect(GW2_EVENT).toBe(fixture.events.companionGw2);
     expect(AFRESH_EVENT).toBe(fixture.events.companionAfresh);
     expect(BANNER_EVENT).toBe(fixture.events.companionBanner);
+    expect(PLEX_EVENT).toBe(fixture.events.companionPlex);
     expect(GW2_ANSWER_CMD).toBe(fixture.commands.companionGw2Answer.name);
     expect(Object.keys(answerArgs(3, { refused: "silent" }))).toEqual(fixture.commands.companionGw2Answer.args);
   });
@@ -334,6 +342,40 @@ describe("his banner on Discord", () => {
     for (const bad of [null, {}, { id: 3 }, { action: "status" }, { id: 3, action: "burn" }]) h.link.banner(bad);
     expect(h.client.sent).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe("the owner's films", () => {
+  const SAID = { text: "", done: true, state: null, places: [], people: null };
+
+  it("are asked about, and answered with all the brain says", () => {
+    const h = harness();
+    h.link.plex({ id: 7, ask: { action: "place", place: "1234567890123456789", who: "named", folder: null } });
+    expect(h.client.plexes).toEqual([["plex-7", { action: "place", place: "1234567890123456789", who: "named" }]]);
+    h.client.frame({ type: "plex_said", ask_id: "plex-7", ...SAID });
+    expect(h.answers).toEqual([[7, SAID]]);
+    h.client.next = "offline";
+    h.link.plex({ id: 8, ask: { action: "status" } });
+    expect(h.answers.at(-1)).toEqual([8, { refused: "offline" }]);
+  });
+
+  it("are the first an older brain doesn't know", () => {
+    const h = harness();
+    h.link.banner({ id: 1, action: "status" });
+    h.link.plex({ id: 2, ask: { action: "status" } });
+    h.client.frame({ type: "error", turn_id: null, code: "bad_frame", text: "x" });
+    expect(h.answers).toEqual([[2, { refused: "unsupported" }]]);
+  });
+
+  it("are nothing without a number and an action, nor with more than words", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const h = harness();
+    const bad = [null, {}, { id: 3 }, { ask: { action: "status" } }, { id: 3, ask: { action: "burn" } }, { id: 3, ask: "status" },
+      { id: 3, ask: { action: "place", place: 1088, who: "off" } }];
+    for (const one of bad) h.link.plex(one);
+    expect(h.client.plexes).toEqual([]);
+    expect(warn).toHaveBeenCalledTimes(bad.length);
+    expect(parsePlexAsked({ action: "scan", library: "1", more: "x" }), "only what the protocol has").toEqual({ action: "scan", library: "1" });
   });
 });
 

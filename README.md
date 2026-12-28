@@ -516,7 +516,7 @@ Fritz can be let into the Plex server on this PC, and finds films there ([Plex](
 
 | Variable | Default | Description |
 |---|---|---|
-| `PLEX_ENABLED` | `false` | Fritz looks at the server as he starts and says in his log how it stands. What he finds in it for you comes with the plan's next piece. |
+| `PLEX_ENABLED` | `false` | Fritz looks at the server as he starts and says in his log how it stands, and finds films there for you and those you name. While it is off he asks nothing of it. For the brain the desktop app runs, Settings › Plex has the switch. |
 | `PLEX_URL` | `http://127.0.0.1:32400` | Where the server answers. The key to it goes there with every call, so Fritz warns at startup if it is on another PC over plain `http`. For one there, use the `https` address Plex gives it, which ends in `plex.direct`: its certificate is for that name alone. In a container, the PC's own server is `http://host.docker.internal:32400`. |
 
 ### The desk's widgets, and the time
@@ -1277,7 +1277,11 @@ Until you have signed in, the tools are offered on your turns but make no call, 
 
 With a Plex Media Server on this PC, Fritz finds a film there and shows people its card. It is the beginning of [plan 29](plans/29-plex-watch-together.md), which goes on to evenings together. He plays nothing himself, and lets nobody into the server.
 
-Plex is a program of its own: get it at [plex.tv](https://www.plex.tv/media-server-downloads/), and sign in on the page it opens the first time, which makes the server yours. Then let Fritz in, on this PC, from his folder and with the Python he runs with:
+Plex is a program of its own: get it at [plex.tv](https://www.plex.tv/media-server-downloads/), and sign in on the page it opens the first time, which makes the server yours.
+
+The rest is in the desktop app's Settings › Plex, for the brain it runs and for one you run yourself (whose desk has to be [linked to you](#desktop-companion)). It says how the server stands, opens Plex's page where you let Fritz in, makes a library of a folder of films or shows, and says which files Plex couldn't tell what they are. There too you choose which libraries he may show, and in which server who may ask him. With a brain of your own, put `PLEX_ENABLED=true` in its `.env` first, and start him again.
+
+Without the desktop app, let him in on this PC, from his folder and with the Python he runs with:
 
 ```bash
 python plex_client.py sign-in        # opens Plex's page in your browser: allow Mister Fritz there

@@ -21,6 +21,7 @@ export const NAMED: Record<SectionId, { name: string; sigil: SigilName }> = {
   layout: { name: "Layout", sigil: "screen" },
   discord: { name: "Discord", sigil: "chat" },
   google: { name: "Google", sigil: "inbox" },
+  plex: { name: "Plex", sigil: "play" },
   diagnostics: { name: "Diagnostics", sigil: "search" },
   about: { name: "About", sigil: "info" },
 };
@@ -38,7 +39,7 @@ export const GROUPS: readonly { name: string; sigil: SigilName | null; sections:
   { name: "Him", sigil: null, sections: ["fritz", "hotkeys", "voice", "model"] },
   { name: "His brain", sigil: "thinking", sections: ["brain", "you", "data"] },
   { name: "The desk", sigil: "desk", sections: ["appearance", "layout"] },
-  { name: "Connections", sigil: "external", sections: ["discord", "google"] },
+  { name: "Connections", sigil: "external", sections: ["discord", "google", "plex"] },
   { name: "The app", sigil: "settings", sections: ["diagnostics", "about"] },
 ];
 /** The group a section begins, if it does. */

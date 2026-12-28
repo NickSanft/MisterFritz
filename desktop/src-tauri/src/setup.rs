@@ -329,6 +329,8 @@ pub struct Choices {
     pub unit: Option<Unit>,
     /// He may look at a Guild Wars 2 account.
     pub gw2: bool,
+    /// He looks at the owner's Plex server.
+    pub plex: bool,
     /// He looks in the owner's documents for anyone who asks.
     pub documents: bool,
     /// The web chat is on: it has a password, which no page is told.
@@ -348,6 +350,7 @@ impl Choices {
             place: Place::of(env),
             unit: Unit::of(env),
             gw2: on(GW2),
+            plex: on(PLEX),
             documents: on(DOCUMENTS),
             chat: chat_password(env).is_some(),
         }
@@ -362,6 +365,7 @@ pub enum Choice {
     Place(Option<Place>),
     Unit(Unit),
     Gw2(bool),
+    Plex(bool),
     Documents(bool),
     Chat(bool),
 }
@@ -390,6 +394,7 @@ impl Choice {
             }
             Self::Unit(unit) => vec![(UNIT, unit.name().to_owned())],
             Self::Gw2(on) => vec![(GW2, on.to_string())],
+            Self::Plex(on) => vec![(PLEX, on.to_string())],
             Self::Documents(on) => vec![(DOCUMENTS, on.to_string())],
             // One the owner gave it is kept. Off, it is forgotten: that is
             // all that has it off, and signs out whoever was in.
@@ -405,6 +410,7 @@ const LATITUDE: &str = "WEATHER_LATITUDE";
 const LONGITUDE: &str = "WEATHER_LONGITUDE";
 const UNIT: &str = "WEATHER_UNIT";
 const GW2: &str = "GW2_ENABLED";
+const PLEX: &str = "PLEX_ENABLED";
 const DOCUMENTS: &str = "DOCUMENTS_SHARED";
 const CHAT: &str = "CHAT_PASSWORD";
 /// What the place is called, after where it is: `48.85,2.35 Paris, …`. For
@@ -995,6 +1001,10 @@ fn page(which: &str, application: Option<&str>) -> Result<String, String> {
         "gmailApi" => Ok(format!("{ENABLE_API}gmail.googleapis.com")),
         "calendarApi" => Ok(format!("{ENABLE_API}calendar-json.googleapis.com")),
         "driveApi" => Ok(format!("{ENABLE_API}drive.googleapis.com")),
+        // Settings › Plex's: Plex's own page to have the server from, and the
+        // server's on this PC, where its owner claims it.
+        "plexDownload" => Ok("https://www.plex.tv/media-server-downloads/".to_owned()),
+        "plexHere" => Ok("http://127.0.0.1:32400/web".to_owned()),
         // To a server (0), and not to an account of somebody's (1).
         "discordInvite" => application
             .filter(|id| is_discord_id(id))
@@ -1209,7 +1219,7 @@ mod tests {
             assert!(steps.contains(&format!("    \"{step}\": lambda asked, say: ")), "{step}");
         }
         let utils = include_str!("../../../fritz_utils.py").replace("\r\n", "\n");
-        for name in [THINKING, FAST, VISION, LINKS, ROOT_USER, ZONE, GW2, DOCUMENTS, "DOC_FOLDER"] {
+        for name in [THINKING, FAST, VISION, LINKS, ROOT_USER, ZONE, GW2, PLEX, DOCUMENTS, "DOC_FOLDER"] {
             assert!(utils.contains(&format!("\"{name}\"")), "{name}");
         }
         for (name, default) in [(LATITUDE, UNSAID.0), (LONGITUDE, UNSAID.1), (UNIT, "fahrenheit")] {
@@ -1458,12 +1468,13 @@ mod tests {
     fn what_is_chosen_is_his_at_his_next_start() {
         let s = Set::new("choices", Told::default());
         s.setup.choose(Choice::TimeZone(None)).unwrap();
-        let first = Choices { time_zone: None, place: None, unit: Some(Unit::here()), gw2: false, documents: false, chat: false };
+        let first = Choices { time_zone: None, place: None, unit: Some(Unit::here()), gw2: false, plex: false, documents: false, chat: false };
         assert_eq!(s.setup.status().choices, first, "nowhere, until it is chosen");
         s.setup.choose(Choice::TimeZone(Some("America/Argentina/Buenos_Aires".into()))).unwrap();
         s.setup.choose(Choice::Place(Some(paris()))).unwrap();
         s.setup.choose(Choice::Unit(Unit::Celsius)).unwrap();
         s.setup.choose(Choice::Gw2(true)).unwrap();
+        s.setup.choose(Choice::Plex(true)).unwrap();
         s.setup.choose(Choice::Documents(true)).unwrap();
         for (name, want) in [
             (ZONE, "America/Argentina/Buenos_Aires"),
@@ -1471,6 +1482,7 @@ mod tests {
             (LONGITUDE, "2.35"),
             (UNIT, "celsius"),
             (GW2, "true"),
+            (PLEX, "true"),
             (DOCUMENTS, "true"),
         ] {
             assert_eq!(s.env(name).as_deref(), Some(want), "{name}");
@@ -1480,14 +1492,16 @@ mod tests {
             place: Some(Place { latitude: 48.85, ..paris() }),
             unit: Some(Unit::Celsius),
             gw2: true,
+            plex: true,
             documents: true,
             chat: false,
         };
         assert_eq!(s.setup.status().choices, want);
-        assert_eq!(s.restarted(), 6);
+        assert_eq!(s.restarted(), 7);
         s.setup.choose(Choice::Place(None)).unwrap();
         s.setup.choose(Choice::Unit(Unit::Fahrenheit)).unwrap();
         s.setup.choose(Choice::Gw2(false)).unwrap();
+        s.setup.choose(Choice::Plex(false)).unwrap();
         s.setup.choose(Choice::Documents(false)).unwrap();
         s.setup.choose(Choice::TimeZone(None)).unwrap();
         assert_eq!(s.setup.status().choices, Choices { unit: Some(Unit::Fahrenheit), ..first });
@@ -1564,9 +1578,10 @@ mod tests {
         assert_eq!((unit(""), unit("WEATHER_UNIT=Celsius"), unit("WEATHER_UNIT=kelvin")), (Some(Unit::Fahrenheit), Some(Unit::Celsius), None));
         for (on, said) in [(true, "=Yes"), (true, "=1"), (false, "=on"), (false, "=")] {
             assert_eq!(Choices::of(&format!("{GW2}{said}")).gw2, on, "{said}");
+            assert_eq!(Choices::of(&format!("{PLEX}{said}")).plex, on, "{said}");
             assert_eq!(Choices::of(&format!("{DOCUMENTS}{said}")).documents, on, "{said}");
         }
-        assert!(!Choices::of("").gw2 && !Choices::of("").documents);
+        assert!(!Choices::of("").gw2 && !Choices::of("").plex && !Choices::of("").documents);
         assert_eq!(Choices::of("SCHEDULE_TIMEZONE=").time_zone, None);
     }
 
@@ -1913,6 +1928,9 @@ mod tests {
         assert_eq!(address("gw2Keys").unwrap(), page("gw2Keys", None).unwrap());
         assert!(address("discordInvite").is_err());
         assert_eq!(address("googlePersonal").unwrap(), page("googlePersonal", None).unwrap());
+        assert_eq!(address("plexDownload").unwrap(), "https://www.plex.tv/media-server-downloads/");
+        // On this PC and nowhere else: where the server's owner claims it.
+        assert_eq!(address("plexHere").unwrap(), "http://127.0.0.1:32400/web");
     }
 
     /// Settings › Google's pages: the README's two, and Google Cloud's for
@@ -1979,7 +1997,7 @@ mod tests {
             token: Kept::No,
             bot: None,
             owner: None,
-            choices: Choices { time_zone: None, place: None, unit: Some(Unit::Fahrenheit), gw2: false, documents: false, chat: false },
+            choices: Choices { time_zone: None, place: None, unit: Some(Unit::Fahrenheit), gw2: false, plex: false, documents: false, chat: false },
         };
         assert_eq!(of(&fresh), samples["fresh"]);
         let done = Status {
@@ -1997,6 +2015,7 @@ mod tests {
                 place: Some(Place { latitude: 48.85, ..paris() }),
                 unit: Some(Unit::Celsius),
                 gw2: true,
+                plex: true,
                 documents: true,
                 chat: true,
             },
@@ -2038,6 +2057,7 @@ mod tests {
             Choice::Place(None),
             Choice::Unit(Unit::Celsius),
             Choice::Gw2(true),
+            Choice::Plex(true),
             Choice::Documents(true),
             Choice::Chat(true),
         ];

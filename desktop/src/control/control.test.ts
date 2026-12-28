@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
+import frames from "../shared/protocol.fixtures.json";
 import {
   LOADED_CMD, RELOAD_EVENT, loadedArgs, parseStatus, vrmFetchError, type AvatarStatus,
 } from "../avatar/status";
 import {
   AUTOSTART_STATES, BRAIN_HOST_EVENT, BRAIN_HOST_STATES, CMD, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, HEARING_STATUS_EVENT, HOOK_KEYS, HOOK_STATUS_EVENT, HOTKEY_ACTIONS, HOTKEY_DEFAULTS, LOADED_EVENT, SECTIONS,
   SETTINGS_EVENT, SETTINGS_KEPT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBannerAnswer, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
-  HEARD, MIC_LEVEL_EVENT, VOICES, VOICE_DEFAULT, parseMicLevel, parseMicrophones, parseTried,
+  HEARD, MIC_LEVEL_EVENT, VOICES, VOICE_DEFAULT, parseMicLevel, parseMicrophones, parsePlexAnswer, parseTried,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
   type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft,
 } from "./api";
@@ -263,6 +264,15 @@ describe("the control window's wire", () => {
       expect(parseBannerAnswer(bad), JSON.stringify(bad)).toBeNull();
     }
     expect(Object.keys(args.bannerAsk("put_up"))).toEqual(c.bannerAsk.args);
+    // Settings › Plex: the brain's frame, but for what it is and answers.
+    expect([CMD.plexAsk, CMD.openPlexApproval, CMD.chooseFilms]).toEqual([c.plexAsk.name, c.openPlexApproval.name, c.chooseFilms.name]);
+    expect(Object.keys(args.plexAsk({ action: "status" }))).toEqual(c.plexAsk.args);
+    expect(Object.keys(args.openPlexApproval("https://app.plex.tv/auth#?"))).toEqual(c.openPlexApproval.args);
+    expect(c.chooseFilms.args).toEqual([]);
+    const { type: _, ask_id: __, ...plex } = frames.server.valid.find((f) => f.why === "plex_said")!.frame as Record<string, unknown>;
+    expect(parsePlexAnswer(plex)).toEqual(plex);
+    expect(parsePlexAnswer({ ...plex, state: null, places: null, people: null })).not.toBeNull();
+    for (const bad of [null, {}, { ...plex, done: "yes" }, { ...plex, state: {} }, { ...plex, places: [{}] }]) expect(parsePlexAnswer(bad), JSON.stringify(bad)).toBeNull();
     expect(c.companionConnect.args).toEqual([]);
     expect(Object.values(CMD)).not.toContain(c.companionConfig.name);
     expect(COMPANION_STATUS_EVENT).toBe(fixture.events.companionStatus);

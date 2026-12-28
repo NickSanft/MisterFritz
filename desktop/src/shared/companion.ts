@@ -46,6 +46,7 @@ import {
   type Afresh,
   type BannerAction,
   type BannerAsk,
+  type PlexAsk,
   type Gw2,
   type Gw2Action,
   type Hello,
@@ -186,6 +187,10 @@ export const afreshFrame = (askId: string): Afresh => ({ type: "afresh", ask_id:
 
 export const bannerFrame = (askId: string, action: BannerAction): BannerAsk => ({ type: "banner", ask_id: askId, action });
 
+/** What Settings › Plex asks: an action, and what it needs. */
+export type PlexAsked = Omit<PlexAsk, "type" | "ask_id">;
+export const plexFrame = (askId: string, asked: PlexAsked): PlexAsk => ({ type: "plex", ask_id: askId, ...asked });
+
 /** Whether `url`'s brain is on this PC: a loopback host (localhost, 127.x,
  * ::1). Settings › Brain says so ("On-device"). */
 export function onThisPc(url: string): boolean {
@@ -211,7 +216,7 @@ export function privateUrl(url: string): boolean {
   return scheme === "wss:" || onThisPc(url);
 }
 
-/** What became of a `gw2`, an `afresh` or a `banner` asked of the client: sent, or why not. */
+/** What became of a `gw2`, an `afresh`, a `banner` or a `plex` asked of the client: sent, or why not. */
 export type Gw2Sent = "sent" | "offline" | "not_private" | "bad";
 
 /** `text` as a `say` may carry it: trimmed, and 1 to SAY_MAX_CHARS
@@ -404,6 +409,13 @@ export class CompanionClient {
   banner(askId: string, action: BannerAction): Gw2Sent {
     if (!TURN_ID_PATTERN.test(askId)) return "bad";
     return this.online() && this.send(bannerFrame(askId, action)) ? "sent" : "offline";
+  }
+
+  /** Settings › Plex: how it stands, or something done about it; the brain
+   * answers with a `plex_said` under `askId`. */
+  plex(askId: string, asked: PlexAsked): Gw2Sent {
+    if (!TURN_ID_PATTERN.test(askId)) return "bad";
+    return this.online() && this.send(plexFrame(askId, asked)) ? "sent" : "offline";
   }
 
   /** Stop a turn (the brain ends it with `done`, interrupted). */

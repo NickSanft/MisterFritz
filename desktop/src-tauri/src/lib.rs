@@ -129,6 +129,8 @@ pub const COMPANION_GW2_EVENT: &str = "companion:gw2";
 pub const COMPANION_AFRESH_EVENT: &str = "companion:afresh";
 /// Settings › Discord sees to his banner there (`{id, action}`): answered the same way.
 pub const COMPANION_BANNER_EVENT: &str = "companion:banner";
+/// Settings › Plex asks his brain (`{id, ask}`): answered the same way.
+pub const COMPANION_PLEX_EVENT: &str = "companion:plex";
 /// Sent to the avatar's page with `{press}`, from the ears' own thread, as
 /// push-to-talk opens the microphone for the brain: he is listening. Each
 /// press for the brain is numbered, and its outcome (`ptt:nothing` or
@@ -2041,8 +2043,8 @@ pub(crate) fn settings_away(app: &AppHandle, back: bool) {
     let _ = app.emit_to(CONTROL_LABEL, CONTROL_CLOSED_EVENT, back);
 }
 /// The control window's sections, by the ids its page gives them, in order.
-pub const CONTROL_SECTIONS: [&str; 13] = [
-    "fritz", "hotkeys", "voice", "model", "brain", "you", "data", "appearance", "layout", "discord", "google", "diagnostics", "about",
+pub const CONTROL_SECTIONS: [&str; 14] = [
+    "fritz", "hotkeys", "voice", "model", "brain", "you", "data", "appearance", "layout", "discord", "google", "plex", "diagnostics", "about",
 ];
 /// The places within them it can be opened at: a section's id and a word.
 pub const CONTROL_ANCHORS: [&str; 3] = ["fritz-tour", "fritz-autostart", "about-updates"];
@@ -3066,6 +3068,79 @@ async fn banner_ask(app: AppHandle, webview: tauri::Webview, action: String) -> 
     outcome.map_err(str::to_owned)
 }
 
+/// What Settings › Plex may ask, as `PlexAction` has it: the log says which.
+const PLEX_ACTIONS: [&str; 13] = [
+    "status", "sign_in", "stop_sign_in", "sign_out", "add_library", "scan", "show", "hide", "places", "place", "find", "allow", "remove",
+];
+/// No answer about the films: he may still see to it.
+const PLEX_UNSURE: &str = "His brain didn't answer in time. It may still be done: come back to this window to see.";
+
+/// What his page's answer about them means for Settings, whose page reads it.
+fn plex_outcome(answer: &serde_json::Value) -> Result<serde_json::Value, &'static str> {
+    if let Some(why) = answer.get("refused") {
+        return Err(match why.as_str() {
+            Some("offline") => companion::NOT_CONNECTED,
+            Some("unsupported") => "His brain is from before this: update it.",
+            Some("dropped" | "silent") => PLEX_UNSURE,
+            _ => "His brain couldn't read that request.",
+        });
+    }
+    let whole = ["text", "done", "state", "places", "people"].iter().all(|field| answer.get(field).is_some());
+    whole.then(|| answer.clone()).ok_or("His window's answer didn't make sense.")
+}
+
+/// Settings › Plex (plan 29, C3): how the Plex server by his brain stands and
+/// who may ask him for a film, or something done about it
+/// ([`ask_through_his_page`]). Logs the action alone: the rest names folders
+/// and people.
+#[tauri::command]
+async fn plex_ask(app: AppHandle, webview: tauri::Webview, ask: serde_json::Value) -> Result<serde_json::Value, String> {
+    from_the_control(webview.label())?;
+    let asked = ask.get("action").and_then(serde_json::Value::as_str);
+    let Some(action) = PLEX_ACTIONS.into_iter().find(|known| Some(*known) == asked) else {
+        return Err("He can't do that with your films.".to_owned());
+    };
+    let heard = ask_through_his_page(&app, COMPANION_PLEX_EVENT, |id| serde_json::json!({ "id": id, "ask": ask })).await?;
+    let outcome = heard.as_ref().map_or(Err(PLEX_UNSURE), plex_outcome);
+    match &outcome {
+        Ok(_) if ["status", "places", "find"].contains(&action) => {}
+        Ok(said) => tracing::info!(done = %said["done"], "Settings › Plex: {action} answered"),
+        Err(why) => tracing::warn!("Settings › Plex: {action} not answered: {why}"),
+    }
+    outcome.map_err(str::to_owned)
+}
+
+/// The page of Plex's on which the owner lets him in, as his brain has it:
+/// that site's and no other.
+fn plex_approval(url: &str) -> Result<&str, String> {
+    let plain = url.len() <= 2000 && url.bytes().all(|b| b.is_ascii_graphic() && !b"\"<>\\^`{|}".contains(&b));
+    if plain && url.starts_with("https://app.plex.tv/auth#?") {
+        return Ok(url);
+    }
+    Err("That isn't Plex's page for it, so it wasn't opened.".to_owned())
+}
+
+/// Open that page in the owner's browser.
+#[tauri::command]
+async fn open_plex_approval(webview: tauri::Webview, url: String) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    waiting(move || setup::open(plex_approval(&url)?)).await
+}
+
+/// A folder of films or shows, chosen in Windows' own window, for a Plex
+/// server on this PC; None when none was.
+#[tauri::command]
+async fn choose_films(webview: tauri::Webview) -> Result<Option<String>, String> {
+    from_the_control(webview.label())?;
+    let over = webview.window().hwnd().map_err(|e| e.to_string())?.0 as isize;
+    waiting(move || {
+        choose::folder(over, "The folder your films or shows are in")?
+            .map(|folder| folder.into_os_string().into_string().map_err(|_| "Plex can't be told that folder's name.".to_owned()))
+            .transpose()
+    })
+    .await
+}
+
 /// The avatar's page says what became of Settings' request `id`.
 #[tauri::command]
 async fn companion_gw2_answer(webview: tauri::Webview, id: u64, answer: serde_json::Value) -> Result<(), String> {
@@ -3377,6 +3452,9 @@ pub fn run() {
             gw2_ask,
             begin_afresh,
             banner_ask,
+            plex_ask,
+            open_plex_approval,
+            choose_films,
             companion_gw2_answer,
             ptt_take,
             ptt_sent,
@@ -3716,6 +3794,7 @@ mod tests {
         assert_eq!(events["companionGw2"], super::COMPANION_GW2_EVENT);
         assert_eq!(events["companionAfresh"], super::COMPANION_AFRESH_EVENT);
         assert_eq!(events["companionBanner"], super::COMPANION_BANNER_EVENT);
+        assert_eq!(events["companionPlex"], super::COMPANION_PLEX_EVENT);
         assert_eq!(events["hookStatus"], crate::hook::STATUS_EVENT);
         assert_eq!(events["promptWaiting"], crate::prompt::WAITING_EVENT);
         assert_eq!(events["pttListening"], super::PTT_LISTENING_EVENT);
@@ -3750,7 +3829,7 @@ mod tests {
         assert_eq!(events["controlShown"], super::CONTROL_SHOWN_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 61, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 62, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -4740,6 +4819,9 @@ mod tests {
             ("avatar_doing", "from_the_avatar"),
             ("model_bytes", "looks_at_him"),
             ("choose_model", "from_the_control"),
+            ("plex_ask", "from_the_control"),
+            ("open_plex_approval", "from_the_control"),
+            ("choose_films", "from_the_control"),
             ("brain_host_status", "from_the_control"),
             ("set_brain_hosted", "from_the_control"),
             ("restart_brain", "from_the_control"),
@@ -5512,6 +5594,48 @@ mod tests {
         }
         // What Settings is sent: the three, as api.ts's BannerAnswer has them.
         assert_eq!(serde_json::to_value(said(None)).unwrap(), json!({ "text": "t", "up": null, "picture": "iVBO" }));
+    }
+
+    /// Settings › Plex: the brain's answer as it is, or why there is none.
+    #[test]
+    fn the_films_in_settings_words() {
+        use serde_json::json;
+        let said = json!({ "text": "", "done": true, "state": null, "places": [], "people": null });
+        assert_eq!(super::plex_outcome(&said), Ok(said.clone()));
+        assert_eq!(super::plex_outcome(&json!({ "refused": "offline" })), Err(crate::companion::NOT_CONNECTED));
+        for why in ["dropped", "silent"] {
+            assert_eq!(super::plex_outcome(&json!({ "refused": why })), Err(super::PLEX_UNSURE), "{why}");
+        }
+        assert!(super::plex_outcome(&json!({ "refused": "unsupported" })).unwrap_err().contains("update it"));
+        assert!(super::plex_outcome(&json!({ "refused": "bad_frame" })).is_err());
+        for field in ["text", "done", "state", "places", "people"] {
+            let mut broken = said.clone();
+            broken.as_object_mut().unwrap().remove(field);
+            assert_eq!(super::plex_outcome(&broken), Err("His window's answer didn't make sense."), "{field}");
+        }
+        assert!(super::plex_outcome(&json!("said")).is_err());
+    }
+
+    /// What it may ask is what the brain takes (companion_protocol.py).
+    #[test]
+    fn plex_actions_are_the_protocols() {
+        let protocol = include_str!("../../src/shared/protocol.ts");
+        let list = protocol.split("export const PLEX_ACTION_VALUES: readonly PlexAction[] = [").nth(1).unwrap().split(']').next().unwrap();
+        let theirs: Vec<&str> = list.split('"').skip(1).step_by(2).collect();
+        assert_eq!(theirs, super::PLEX_ACTIONS);
+    }
+
+    /// An address from the brain is opened only when it is Plex's own.
+    #[test]
+    fn only_plexs_page_lets_him_in() {
+        let good = "https://app.plex.tv/auth#?clientID=0f&code=abc&context%5Bdevice%5D%5Bproduct%5D=Mister%20Fritz";
+        assert_eq!(super::plex_approval(good), Ok(good));
+        let long = format!("{good}{}", "x".repeat(2000));
+        for bad in ["", "https://app.plex.tv/", "https://app.plex.tv.example/auth#?code=a", "http://app.plex.tv/auth#?code=a",
+                    "https://app.plex.tv/auth#?code=a b", "https://app.plex.tv/auth#?code=\"a\"", "https://app.plex.tv/auth#?code=a\n", &long,
+                    " https://app.plex.tv/auth#?code=a", "file:///C:/Windows/System32/calc.exe"] {
+            assert!(super::plex_approval(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -79,7 +79,7 @@ describe("Settings' list of sections", () => {
     const voice = within(nav).getByRole("button", { name: "Voice" });
     setSections(SECTIONS.filter((s) => !ONLY_HIS.includes(s)));
     expect(within(nav).getAllByRole("button").map((b) => b.textContent)).toEqual(
-      ["Fritz", "Hotkeys", "Voice", "Model", "Brain", "About you", "Appearance", "Layout", "Discord", "Google", "Diagnostics", "About"]);
+      ["Fritz", "Hotkeys", "Voice", "Model", "Brain", "About you", "Appearance", "Layout", "Discord", "Google", "Plex", "Diagnostics", "About"]);
     expect(within(nav).getByRole("button", { name: "Voice" }), "the rest are left as they were").toBe(voice);
   });
 
@@ -164,7 +164,7 @@ describe("Settings' list of sections", () => {
     fireEvent.scroll(main);
     expect(marked()).toEqual(["Diagnostics"]);
     scrollTo(END - 500);
-    expect(marked()).toEqual(["Google"]);
+    expect(marked()).toEqual(["Plex"]);
     scrollTo(END);
     expect(marked(), "theirs now, wherever it was left").toEqual(["About"]);
   });

@@ -20,16 +20,16 @@ import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
   SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
-  askHim, autostartStatus, avatarModel, avatarStatus, bannerAsk, beginAfresh, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, firstDay, getSettings, hearingStatus, muteMicrophone, gw2Ask,
-  getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, settingsKept, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
-  lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, tourLeft, parseTourLeft, TOUR_LEFT_EVENT, unplaceWidget,
+  askHim, autostartStatus, avatarModel, avatarStatus, bannerAsk, beginAfresh, brainHostStatus, chooseFilms, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, firstDay, getSettings, hearingStatus, muteMicrophone, gw2Ask,
+  getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, settingsKept, sharingRefused, openFolder, openPlexApproval, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
+  lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, plexAsk, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, tourLeft, parseTourLeft, TOUR_LEFT_EVENT, unplaceWidget,
   fetchUpdate, stopUpdate, updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, widgetsNow, clockFormat, peekStudy, type AutostartStatus, type BrainHost, type CardStates, type CardWords, type ControlSettings, type HookStatus, type HotkeysTyped, type HotkeyAction, type HotkeysBound, type LayoutView,
   type ModelInfo, type SettingsKept, type TourLeft, type UpdateStatus,
   fetchGoogleParts, googleClient, googlePartsStatus, parseGooglePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
   GOOGLE_SIGN_IN_EVENT, forgetGoogle, googleAccount, openGoogleSignIn, parseGoogleAccount, setGoogleEnabled, signInToGoogle, stopGoogleSignIn,
   type GoogleAccount,
 } from "./api";
-import type { LinkStatus } from "../shared/companion";
+import { onThisPc, type LinkStatus } from "../shared/companion";
 import { afterAsking } from "../shared/asking";
 import { Toggle } from "../divora/components/Toggle";
 import { Sigil } from "../divora/sigils/Sigil";
@@ -55,6 +55,7 @@ import { Layout, THE } from "./sections/Layout";
 import type { ClockFormat } from "../wallpaper/widgets/text";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Offered } from "./sections/Offered";
+import { Plex } from "./sections/Plex";
 import { Unfinished } from "./sections/Unfinished";
 import { Voice, type FetchProps, type SoundProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
@@ -550,8 +551,11 @@ function Page(props: { failures: Failures }): JSX.Element {
   };
 
   const unlisten: Promise<UnlistenFn>[] = [];
+  /** How often this window came forward, for what asks his brain then. */
+  const [looks, setLooks] = createSignal(0);
   const onFocus = () => {
     setAway(false);
+    setLooks((n) => n + 1);
     setToday(new Date());
     void refresh();
   };
@@ -1205,6 +1209,17 @@ function Page(props: { failures: Failures }): JSX.Element {
             <HisDiscord here={hostsHim()} setup={setup} brain={brainProps()} banner={bannerAsk} />
 
             <Google {...googleProps()} />
+
+            <Plex
+              link={link()}
+              here={onThisPc(brainUrl() ?? "")}
+              setup={setup}
+              host={host()}
+              ask={plexAsk}
+              approve={openPlexApproval}
+              chooseFolder={chooseFilms}
+              looks={looks()}
+            />
 
             <Section id="diagnostics" line="If something goes wrong" desc="Everything stays on this PC.">
               <Row title="Fritz's logs" desc="What he noted as he started and as he ran, and of any crash. His settings are there too." act="logs">

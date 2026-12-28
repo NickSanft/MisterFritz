@@ -60,6 +60,11 @@ const MODEL = {
   wearing: "placeholder", loadError: null, changed: false,
 };
 
+const PLEX_OFF = {
+  enabled: false, beside: false, server: "away", version: "", why: "", sign_in: "out", page: "", account: "", plex_pass: false, open_outside: false,
+  newer: "", libraries: [],
+};
+
 let calls: { cmd: string; args: Args }[];
 let answers: Record<string, (args: Args) => unknown>;
 /** The page's listeners, by event, as Tauri's event plugin keeps them. */
@@ -101,6 +106,8 @@ beforeEach(() => {
     gw2_ask: () => ({ text: "I hold no Guild Wars 2 key of yours.", enabled: true, held: false }),
     begin_afresh: () => "A new conversation, then.",
     banner_ask: () => ({ text: "Tonight it would show the full moon.", up: false, picture: "iVBORw0KGgo=" }),
+    // Settings › Plex asks how it stands once he's online, too.
+    plex_ask: () => ({ text: "", done: true, state: PLEX_OFF, places: null, people: null }),
     "plugin:event|listen": (a) => {
       const event = a.event as string;
       listeners.set(event, [...(listeners.get(event) ?? []), a.handler as number]);
@@ -2315,6 +2322,33 @@ describe("the first run in the control window", () => {
     window.dispatchEvent(new Event("focus"));
     await new Promise((r) => setTimeout(r, 0));
     expect(asked("setup_status")).toHaveLength(reads);
+  });
+
+  it("Plex asks his brain through his window, for one the owner runs as for his own", async () => {
+    answers.settings_kept = () => "yes";
+    const view = render(() => <App />);
+    const plex = () => view.container.querySelector<HTMLElement>("section#plex")!;
+    await waitFor(() => expect(plex()).toHaveTextContent("PLEX_ENABLED=true"));
+    expect(asked("plex_ask").map((c) => c.args)).toEqual([{ ask: { action: "status" } }]);
+    const page = "https://app.plex.tv/auth#?clientID=0f&code=abc";
+    answers.plex_ask = (a) => ({
+      text: "", done: true, places: null, people: null,
+      state: { ...PLEX_OFF, enabled: true, server: "up", sign_in: (a.ask as { action: string }).action === "sign_in" ? "waiting" : "out", page },
+    });
+    answers.open_plex_approval = () => null;
+    window.dispatchEvent(new Event("focus"));
+    fireEvent.click(await view.findByRole("button", { name: "Sign him in" }));
+    await waitFor(() => expect(asked("open_plex_approval").map((c) => c.args)).toEqual([{ url: page }]));
+    expect(asked("plex_ask").map((c) => c.args)).toEqual([{ ask: { action: "status" } }, { ask: { action: "status" } }, { ask: { action: "sign_in" } }]);
+  });
+
+  it.each([["ws://127.0.0.1:8001/companion", true], ["wss://brain.example/companion", false]])("takes a folder for Plex where his brain is this PC's: %s", async (url, here) => {
+    answers.settings_kept = () => "yes";
+    answers.get_settings = () => ({ ...SETTINGS, brain: { ...SETTINGS.brain, url } });
+    answers.plex_ask = () => ({ text: "", done: true, places: [], people: null, state: { ...PLEX_OFF, enabled: true, beside: true, server: "up", sign_in: "in" } });
+    const view = render(() => <App />);
+    await waitFor(() => expect(view.container.querySelector("section#plex")).toHaveTextContent("Add a folder"));
+    expect(view.queryByRole("button", { name: "Add a folder of films" }) !== null).toBe(here);
   });
 
   it("About says since when he has been here, where that is known, and what leaves this PC", async () => {

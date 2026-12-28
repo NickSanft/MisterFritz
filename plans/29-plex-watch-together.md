@@ -392,6 +392,16 @@ _What was settled in the building:_
 
 ### C3. Setup installs it and signs it in (L)
 
+_Rows 3 to 5 and the status row were built 28 December 2026: the brain's half in `plex_desk.py`, the page in `desktop/src/control/sections/Plex.tsx`. Rows 1 and 2, which fetch, install and claim the server, and `scripts/setup.py --plex` are still to come; until then the page has a button to Plex's own download page, and one that opens the server's page to claim it. The brain's half was tried on the server C0 left, with a library made of a trial folder and taken away again. Not tried: the page in the app itself, a sign-in approved from it, and the names asked of Discord._
+
+_What was settled in the building:_
+
+- _**It goes through the link,** as the moon banner of plan 28 does, and not through `setup_steps.py`: so it serves a brain the owner runs themself as well as the one the app runs, and the names come from the brain that is on Discord. The install, which is the PC's own matter, will be the app's._
+- _**What his setup makes he may show at once.** A library that was in Plex already waits for its switch, as before._
+- _**A folder that is a library already** is that library: it is switched on, and no second one is made._
+- _**What Plex couldn't match** is asked of Plex itself: *Unmatched* is one of the filters a library has, and a page of none gives the count alone. Both are in its documentation, and both answered as they should on 1.43.6._
+- _**A name is found by its beginning.** That is all Discord lets him ask without the intent to know who is in a server._
+
 A section **Settings › Plex** in the desktop app, after Google, built as plan 25's was: rows that each do one thing and say what went wrong on the row.
 
 1. **Install Plex Media Server.** Reads Plex's listing, shows the version and its 96 MB, fetches it from Plex with the transport that fetches his voice, checks size, hash and signer, and runs it. Windows asks its question; that is yours to answer. It waits until the server answers on 32400.
@@ -1057,7 +1067,7 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 | C0 | Install, claim, library, links and a session tried on this PC. **Mostly done 28 December 2026**; the phones, a second account and your own films are left | S | Your say (given) |
 | C1 | The brain's client and settings. **Built 28 December 2026** | M | C0 |
 | C2 | Who may ask; `find_to_watch`; `/watch`; the card. **Built 28 December 2026** | M | C1 |
-| C3 | Settings › Plex: install, sign in, claim, library, lists | L | C0, C1 |
+| C3 | Settings › Plex: install, sign in, claim, library, lists. **Sign-in, library and lists built 28 December 2026** | L | C0, C1 |
 | C4 | Updates, being away, diagnostics | S | C3 |
 | C5 | Film night: the event, the usher, Plex's own; F40 under the same command | M | C2 |
 | C6 | A room at a link, tried by hand | S | Two friends and an evening |

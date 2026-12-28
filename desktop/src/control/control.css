@@ -1493,7 +1493,9 @@ input {
   border-top: 1px solid var(--line);
 }
 
-/* Settings › About you: how his restart for a choice goes, under the rows. */
+/* Settings › About you: how his restart for a choice goes, under the rows; and
+   Settings › Plex: the row he is let in on. */
+.row + .way-in > .row,
 .row + .row-said > .row {
   border-top: 1px solid var(--line);
 }

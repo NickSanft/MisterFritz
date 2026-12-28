@@ -151,7 +151,7 @@ import {
   takeSay,
   type Clip,
 } from "./companionLink";
-import { AFRESH_EVENT, BANNER_EVENT, GW2_EVENT, linkGw2 } from "./gw2Link";
+import { AFRESH_EVENT, BANNER_EVENT, GW2_EVENT, linkGw2, PLEX_EVENT } from "./gw2Link";
 import { REFUSED_EVENT, refusalWords } from "./refused";
 import { TIP_EVENT, mayTip, parseTip, sendTipped, tipWords } from "./tips";
 import { linkWidgets } from "./widgetLink";
@@ -1113,6 +1113,8 @@ async function main(): Promise<void> {
   });
   // And his banner on Discord (plan 28).
   await listen<unknown>(BANNER_EVENT, (e) => gw2.banner(e.payload));
+  // And the owner's films (plan 29).
+  await listen<unknown>(PLEX_EVENT, (e) => gw2.plex(e.payload));
   // The tour, as the shell carries it out.
   await listen<unknown>(TOUR_STEP_EVENT, (e) => perform(e.payload));
   await listen(TOUR_PAUSE_EVENT, () => tour.pause());
