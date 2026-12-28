@@ -484,8 +484,9 @@ class InboxPayload(BaseModel):
 
 
 class BellPayload(BaseModel):
-    """A reminder: when it is for (UTC, to the second), its words, or what a
-    schedule was called, on one short line, and whether it comes `again`."""
+    """A reminder: when it is for, or, of the last, when it came (UTC, to the
+    second), its words, or what a schedule was called, on one short line, and
+    whether it comes `again`."""
     at: str
     words: str
     again: bool

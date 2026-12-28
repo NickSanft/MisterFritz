@@ -1,5 +1,6 @@
 """His reminders on the desk's card (plan 28, F14): what comes next and what
 came last, out of the real store and the real scheduler, not started."""
+import asyncio
 import os
 import tempfile
 import unittest
@@ -60,13 +61,18 @@ class TestWhatComesNext(BellsCase):
         nxt = self.card()["next"]
         self.assertEqual((nxt["words"], nxt["again"]), ("The morning round", True))
         self.assertLess(datetime.fromisoformat(nxt["at"]), ahead(minutes=61))
-        self.manager.add_schedule(ME, 7, None, "Tell me the time", "5m")
+        sid = self.manager.add_schedule(ME, 7, None, "Tell me the time", "5m")
         self.assertEqual(self.card()["next"]["words"], "Tell me the time")
+        self.manager.scheduler.modify_job(sid, next_run_time=ahead(minutes=-1))
+        self.assertEqual(self.card()["next"]["words"], "The morning round", "it has run, or won't")
 
-    def test_one_whose_moment_has_passed_is_not_next(self):
-        """It waits for a desk, or for Discord."""
-        self.manager._keep_once(ME, 7, "Late already", ahead(seconds=-1))
-        self.assertIsNone(self.card()["next"])
+    def test_one_whose_moment_has_passed_is_next_until_it_comes(self):
+        """It waits for a desk, for the owner in Quiet mode, or for Discord."""
+        self.manager.remind(ME, ahead(minutes=5), "The other")
+        sid = self.manager._keep_once(ME, 7, "Late already", ahead(hours=-1))
+        self.assertEqual(self.card()["next"]["words"], "Late already")
+        self.manager.shown(sid)
+        self.assertEqual(self.card()["next"]["words"], "The other")
 
     def test_its_words_are_short_and_there_are_always_some(self):
         self.manager.remind(ME, ahead(minutes=5), "word " * 60)
@@ -83,9 +89,11 @@ class TestWhatComesNext(BellsCase):
 
 class TestWhatCameLast(BellsCase):
     def test_one_shown_at_the_desk(self):
-        at = ahead(minutes=5)
-        self.manager.shown(self.manager.remind(ALSO_ME, at, "The kettle"))
-        self.assertEqual(self.card(), {"next": None, "last": {"at": at.isoformat(), "words": "The kettle", "again": False}})
+        """When it came, and not when it was for: that may be a night ago."""
+        self.manager.shown(self.manager._keep_once(ALSO_ME, 7, "The kettle", ahead(hours=-13)))
+        last = self.card()["last"]
+        self.assertEqual((self.card()["next"], last["words"], last["again"]), (None, "The kettle", False))
+        self.assertLess(abs(datetime.fromisoformat(last["at"]) - ahead()), timedelta(seconds=30))
         self.assertIsNone(self.card(ANOTHER)["last"])
 
     def test_one_cancelled_never_came(self):
@@ -159,6 +167,24 @@ class TestWhoIsTold(BellsCase):
         with patch.object(self.manager, "_who_can_take_it", AsyncMock(return_value=([], []))):
             await self.manager._run_task("sid", ALSO_ME, 7, "Three")
         self.assertEqual(self.told, [ME], "with nowhere to go, its next moment has changed all the same")
+
+    async def test_and_as_a_run_is_slept_through(self):
+        """Told once its next is the one after: nothing else would have the
+        card right again."""
+        manager = self.manager = scheduler.ScheduleManager(None)
+        sid = manager.add_schedule(ALSO_ME, 7, None, "The round", "0 9 * * *")
+        manager.start()
+        self.addCleanup(manager.stop)
+        self.told.clear()
+        with patch.object(manager, "_run_task", AsyncMock()) as ran, self.assertLogs("apscheduler", "WARNING"):
+            manager.scheduler.modify_job(sid, next_run_time=ahead(hours=-4))
+            for _ in range(100):
+                await asyncio.sleep(0.02)
+                if self.told:
+                    break
+        ran.assert_not_called()
+        self.assertEqual(self.told, [ME])
+        self.assertGreater(datetime.fromisoformat(self.card()["next"]["at"]), ahead(seconds=-1))
 
     def test_one_that_fails_leaves_the_rest_told(self):
         with patch.object(bells, "_WATCHERS", [lambda who: 1 / 0, self.told.append]), self.assertLogs("bells", "ERROR"):

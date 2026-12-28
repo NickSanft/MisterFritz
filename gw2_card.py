@@ -71,6 +71,8 @@ def get(identity: str) -> TyriaPayload | None:
             last = _Look(row.rev, today, float("-inf"))
         elif _due_in(last, now) > 0:
             return last.payload if _left(last, now) > 0 else None
+        # Tried, whatever comes of it: he is at the next no sooner.
+        last = _LOOKS[identity] = last._replace(tried=time.monotonic())
         try:
             payload = _look(identity, now)
         except (gw2_client.GW2Error, httpx.HTTPError) as e:
@@ -78,7 +80,6 @@ def get(identity: str) -> TyriaPayload | None:
             if identity not in _FAILING:
                 logger.warning("gw2_card: the day's Wizard's Vault couldn't be read (%s)", type(e).__name__)
             _FAILING.add(identity)
-            last = _LOOKS[identity] = last._replace(tried=time.monotonic())
             return last.payload if _left(last, now) > 0 else None
         _FAILING.discard(identity)
         _LOOKS[identity] = _Look(row.rev, today, time.monotonic(), time.monotonic(), payload)
@@ -133,9 +134,10 @@ def _left(look: _Look, now: datetime) -> float:
 
 
 def next_in(identity: str) -> float:
-    """How long until another look is due."""
+    """How long until the card is to be read again: until another look is due,
+    and no longer than EVERY_S, as it may be another key's by then."""
     last = _LOOKS.get(identity)
-    return min(EVERY_S, _to_reset(_now())) if last is None else max(0.0, _due_in(last, _now()))
+    return min(EVERY_S, _to_reset(_now()) if last is None else max(0.0, _due_in(last, _now())))
 
 
 def ttl_left(identity: str) -> int:

@@ -119,7 +119,7 @@ describe("how the study's cards stand, in Settings \u203a Layout (plan 22, R25)"
     expect(line("tyria", true, { states: { fed: [...WIDGETS], heard: {} } })).toMatch(/Nothing from the game yet\.$/);
     // With the game off at his brain, and by a brain from before them.
     expect(line("tyria", true)).toMatch(/Needs You play Guild Wars 2 on \(Settings › About you\)\.$/);
-    expect(line("tyria", true, { his: { here: false, signedIn: null } })).toMatch(/Needs Guild Wars 2 on, in his brain's own settings file\.$/);
+    expect(line("tyria", true, { his: { here: false, signedIn: null } })).toMatch(/Needs Guild Wars 2 on in his brain's own settings file, and a brain that knows this card\.$/);
     expect(line("bells", true)).toMatch(/Not sent by this brain\.$/);
     const chip = (n: WidgetName, on = true) => absentFor(n, { ...CARDS_AT_FIRST, [n]: on }, known({}));
     expect([chip("tyria"), chip("omen"), chip("bells", false)]).toEqual(["needs the game on", "not sent", "hidden"]);

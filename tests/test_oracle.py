@@ -5,7 +5,7 @@ import sqlite3
 import tempfile
 import unittest
 from datetime import date, datetime, timedelta, timezone
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import almanac
 import fritz_utils
@@ -76,9 +76,17 @@ class TestTheDaysCard(OracleCase):
         conn.close()
         self.assertEqual((one, len(secret)), (1, 32))
 
-    def test_when_there_is_another(self):
-        at = datetime.fromtimestamp(oracle.next_at(DAY))
-        self.assertEqual(at, datetime(2026, 12, 28))
+    def test_the_day_turns_by_his_clock(self):
+        """As the desk's clock does, whatever the zone of the machine he runs
+        on."""
+        now = datetime(2026, 12, 28, 2, 30, tzinfo=timezone.utc)
+        with patch.object(oracle, "datetime", MagicMock(wraps=datetime, now=now.astimezone, min=datetime.min)):
+            for zone, day, turns in (("America/Chicago", 27, datetime(2026, 12, 28, 6, tzinfo=timezone.utc)),
+                                     ("UTC", 28, datetime(2026, 12, 29, tzinfo=timezone.utc)),
+                                     ("Asia/Tokyo", 28, datetime(2026, 12, 28, 15, tzinfo=timezone.utc))):
+                with self.subTest(zone=zone), patch.object(fritz_utils, "SCHEDULE_TIMEZONE", zone):
+                    self.assertEqual(oracle.today(), date(2026, 12, day))
+                    self.assertEqual(oracle.next_at(oracle.today()), turns.timestamp())
 
 
 class TestDealing(OracleCase):

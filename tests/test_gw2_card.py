@@ -1,5 +1,6 @@
 """His Guild Wars 2 card on the desk (gw2_card.py; plan 28, F14): what a look
 at the day's Wizard's Vault says, and how seldom he looks."""
+import sqlite3
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -130,9 +131,10 @@ class TestHowSeldomHeLooks(CardCase):
     def test_not_again_that_day_once_it_is_claimed(self):
         self.answer(DAILY, vault(4, 4, True))
         self.card()
-        self.assertEqual((gw2_card.next_in(ME), gw2_card.ttl_left(ME)), (12 * 3600, 12 * 3600))
+        self.assertEqual((gw2_card.next_in(ME), gw2_card.ttl_left(ME)), (900, 12 * 3600))
         self.later(11 * 3600)
         self.assertEqual((self.card(), self.looks()), ((4, 4, True, None), 1))
+        self.assertEqual(gw2_card.next_in(ME), 900, "what he has is read again, for another key's sake")
         self.later(3601)
         self.assertEqual((self.card(), self.looks()), ((0, 4, False, None), 2))
 
@@ -157,6 +159,14 @@ class TestHowSeldomHeLooks(CardCase):
         self.assertEqual(self.looks(), 3)
         self.assertIsNone(self.card())
         self.assertEqual(self.looks(), 3, "nor is it asked at once again")
+
+    def test_nor_sooner_when_something_else_goes_wrong(self):
+        self.card()
+        self.later(900)
+        with patch.object(gw2_card, "_look", side_effect=sqlite3.OperationalError("database is locked")), self.assertRaises(sqlite3.OperationalError):
+            self.card()
+        self.assertEqual(gw2_card.next_in(ME), 900)
+        self.assertEqual((self.card(), self.looks()), ((3, 4, False, None), 1))
 
     def test_a_key_forgotten_takes_what_it_read_with_it(self):
         self.card()

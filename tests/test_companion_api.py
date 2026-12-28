@@ -1847,6 +1847,32 @@ class TestWidgets(CompanionTest):
             slow.set()
             self.assertEqual([self.widget(ws)["payload"]["last"]["words"] for _ in range(2)], ["1", "2"])
 
+    def test_one_let_go_of_while_it_is_read_is_not_sent(self):
+        client = self.client()
+        client.app.state.schedule_manager = object()
+        ws, _ = self.desk(client)
+        slow, reads = threading.Event(), []
+
+        def read(identity, schedules):
+            reads.append("begun")
+            if len(reads) == 2:
+                slow.wait(5)
+                reads.append("done")
+            return BellsPayload(next=None, last=None)
+
+        with patch.object(widgets, "bells_payload", read):
+            self.subscribe(ws, "bells")
+            self.widget(ws)
+            bells.changed("desktop-nick-pc")
+            self.assertTrue(wait_for(lambda: len(reads) == 2))
+            self.subscribe(ws)
+            self.assertEqual(self.fed(ws)[0], [])
+            slow.set()
+            self.assertTrue(wait_for(lambda: len(reads) == 3))
+            time.sleep(0.05)
+            ws.send_json({"type": "ping", "t": 1})
+            self.assertEqual(receive(ws)["type"], "pong")
+
     def test_the_games_card_is_read_again_when_their_key_changes(self):
         says = iter(("key", None))
         self.stack.enter_context(patch.object(fritz_utils, "GW2_ENABLED", True))

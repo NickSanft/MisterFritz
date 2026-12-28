@@ -476,8 +476,9 @@ export interface InboxPayload {
 }
 
 /**
- * A reminder: when it is for (UTC, to the second), its words, or what a
- * schedule was called, on one short line, and whether it comes `again`.
+ * A reminder: when it is for, or, of the last, when it came (UTC, to the
+ * second), its words, or what a schedule was called, on one short line, and
+ * whether it comes `again`.
  */
 export interface BellPayload {
   at: string;

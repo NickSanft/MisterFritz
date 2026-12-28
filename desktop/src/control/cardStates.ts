@@ -67,7 +67,7 @@ export interface HisBrain {
 function unfed(name: WidgetName, his: HisBrain): string {
   if (name === "weather") return his.here ? "Needs a town (Settings › About you)." : "Needs a place, in his brain's own settings file.";
   if (name === "agenda" || name === "inbox") return "Needs Google, on your own desk.";
-  if (name === "tyria") return his.here ? "Needs You play Guild Wars 2 on (Settings › About you)." : "Needs Guild Wars 2 on, in his brain's own settings file.";
+  if (name === "tyria") return his.here ? "Needs You play Guild Wars 2 on (Settings › About you)." : "Needs Guild Wars 2 on in his brain's own settings file, and a brain that knows this card.";
   return "Not sent by this brain.";
 }
 

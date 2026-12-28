@@ -24,6 +24,7 @@ import secrets
 import sqlite3
 from datetime import date, datetime, timedelta, timezone
 from typing import NamedTuple
+from zoneinfo import ZoneInfo
 
 import almanac
 import fritz_utils
@@ -176,8 +177,14 @@ def _order(secret: bytes, user_id: str, round_: int) -> list[int]:
     return order
 
 
+def _zone() -> ZoneInfo:
+    """His clock's, which the day turns by, as on the desk that shows its
+    card."""
+    return ZoneInfo(fritz_utils.SCHEDULE_TIMEZONE)
+
+
 def today() -> date:
-    return datetime.now().date()
+    return datetime.now(_zone()).date()
 
 
 def of_the_day(user_id: str, day: date) -> Dealt:
@@ -192,8 +199,9 @@ def of_the_day(user_id: str, day: date) -> Dealt:
 
 
 def next_at(day: date) -> int:
-    """When there is another: at midnight here, as Discord writes times."""
-    return int(datetime.combine(day + timedelta(days=1), datetime.min.time()).timestamp())
+    """When there is another: at midnight by his clock, as Discord writes
+    times."""
+    return int(datetime.combine(day + timedelta(days=1), datetime.min.time(), tzinfo=_zone()).timestamp())
 
 
 def laid(many: int, when: datetime | None = None) -> tuple[Dealt, ...]:

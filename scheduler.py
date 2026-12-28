@@ -59,6 +59,7 @@ from typing import Optional, Protocol
 
 import aiohttp
 import discord
+from apscheduler.events import EVENT_JOB_MAX_INSTANCES, EVENT_JOB_MISSED
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
@@ -508,6 +509,7 @@ class ScheduleManager:
     def __init__(self, bot: discord.Client | None):
         self.bot = bot
         self.scheduler = _Scheduler()
+        self.scheduler.add_listener(self._passed_over, EVENT_JOB_MISSED | EVENT_JOB_MAX_INSTANCES)
         self._started = False
         # The one-off reminders for Discord set since: booked as they were.
         self._set_since: set[str] = set()
@@ -646,11 +648,19 @@ class ScheduleManager:
         """A one-off reminder has come, and is kept no longer."""
         with sqlite3.connect(SCHEDULE_DB) as conn:
             rows = conn.execute("DELETE FROM schedules WHERE id = ? AND schedule_expr LIKE ? "
-                                "RETURNING user_id, prompt, schedule_expr", (schedule_id, _ONCE + "%")).fetchall()
+                                "RETURNING user_id, prompt", (schedule_id, _ONCE + "%")).fetchall()
             conn.commit()
         self._set_since.discard(schedule_id)
-        for user_id, words, expr in rows:
-            bells.rang(resolve_identity(user_id), bells.Bell(due(expr) or datetime.now(timezone.utc), words))
+        for user_id, words in rows:
+            bells.rang(resolve_identity(user_id), bells.Bell(datetime.now(timezone.utc), words))
+
+    def _passed_over(self, event) -> None:
+        """A run that won't be: the PC slept through it, or the last one is
+        still going. Its schedule's next is another by now."""
+        with sqlite3.connect(SCHEDULE_DB) as conn:
+            row = conn.execute("SELECT user_id FROM schedules WHERE id = ?", (event.job_id,)).fetchone()
+        if row:
+            bells.changed(resolve_identity(row[0]))
 
     async def _run_task(self, schedule_id: str, user_id: str, channel_id: int, prompt: str,
                         mention: int | None = None):
@@ -901,7 +911,9 @@ class ScheduleManager:
 
     def next_bell(self, identity: str) -> bells.Bell | None:
         """What comes to a desk of `identity` next, for its card: of all that
-        does (CompanionSink), whichever account of theirs it was set under."""
+        does (CompanionSink), whichever account of theirs it was set under. A
+        one-off is until it has come, however late: it waits for a desk, for
+        its owner or for Discord."""
         now, coming = datetime.now(timezone.utc), []
         with sqlite3.connect(SCHEDULE_DB) as conn:
             rows = conn.execute("SELECT id, user_id, prompt, description, schedule_expr FROM schedules").fetchall()
@@ -909,7 +921,7 @@ class ScheduleManager:
             if resolve_identity(user_id) == identity:
                 once = due(expr)
                 at = once or self.next_run(schedule_id)
-                if at is not None and at > now:
+                if at is not None and (once is not None or at > now):
                     coming.append(bells.Bell(at, description or prompt, again=once is None))
         return min(coming, key=lambda bell: bell.at, default=None)
 
