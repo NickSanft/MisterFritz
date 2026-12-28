@@ -89,7 +89,7 @@ def _reach_this_pc_directly() -> None:
 
 _reach_this_pc_directly()
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 
 # ---------------------------------------------------------------------------
