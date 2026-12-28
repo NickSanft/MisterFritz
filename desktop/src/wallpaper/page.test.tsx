@@ -868,6 +868,23 @@ describe("his study", () => {
       expect(store.size).toBe(1);
     });
 
+    it("has the fox come as it first snows, by day too", async () => {
+      vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+      answers.set("widgets_now", [weather(73)]);
+      await open(1, HIM, "study");
+      expect((await over(70_000)).filter((f) => f.ids.includes("study-fox")).length).toBeGreaterThan(120);
+      expect(JSON.parse(store.get("fritz.moments")!)).toMatchObject({ winter: 2026 });
+    });
+
+    it("lets it be when it turns out to be day there, or was chosen before that was known", async () => {
+      await open(1, HIM, "study");
+      await over(3000);
+      const here = weather(3) as { payload: object };
+      say("widget:seen", { ...here, payload: { ...here.payload, latitude: 36, longitude: 180 } });
+      expect(await passes(12)).toEqual([]);
+      expect(store.size).toBe(0);
+    });
+
     it("has none once one has passed, on a desk started again", async () => {
       store.set("fritz.moments", JSON.stringify({ day: Math.floor((Date.now() - new Date().getTimezoneOffset() * 60_000) / 864e5) - 1, winter: null }));
       await open(1, HIM, "study");
@@ -876,6 +893,11 @@ describe("his study", () => {
 
     it.each([
       ["with the still ones only", () => answers.set("get_settings", settings(1, "study", {}, {}, { moments: "still" }))],
+      ["with the still ones only, as it first snows", () => {
+        vi.setSystemTime(new Date("2026-12-01T12:00:00Z"));
+        answers.set("widgets_now", [weather(73)]);
+        answers.set("get_settings", settings(1, "study", {}, {}, { moments: "still" }));
+      }],
       ["with none", () => answers.set("get_settings", settings(1, "study", {}, {}, { moments: "none" }))],
       ["without the visitor", () => answers.set("get_settings", settings(1, "study", {}, {}, { visitor: false }))],
       ["while he is quiet", () => answers.set("avatar_quiet", true)],

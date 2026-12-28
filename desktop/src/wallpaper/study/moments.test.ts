@@ -2,6 +2,7 @@
  * What is outside the study's window on a few days of the year (plan 28, F6):
  * when, how seldom, and that each keeps to its own part of the window.
  */
+import { momentsOf } from "../../shared/settings";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { skyAt } from "../../shared/sky";
 import { hourOf, type Weather } from "./hour";
@@ -106,6 +107,22 @@ describe("what may pass", () => {
     expect(passing(outside(at("2026-08-12T23:00")), NONE_YET, all)).toBe("star");
     expect(moonless(at("2026-08-12T22:00")) && !showers(at("2026-08-12T10:00"), false)).toBe(true);
     expect(passing({ ...outside(at("2026-08-12T10:00")), sky: skyAt(DARK, NORTH) }, NONE_YET, all)).toBeNull();
+  });
+
+  it("never costs a shooting star, by coming the same night or up to two days before", () => {
+    let stars = 0;
+    for (let ms = at("2028-12-01T00:00"); ms < at("2032-02-01T00:00"); ms += 2 * HOUR) {
+      if (!showers(ms, false) || passing(outside(ms), NONE_YET, all) !== "star") continue;
+      stars += 1;
+      for (let before = 1; before <= 72; before += 3) {
+        const o = outside(ms - before * HOUR, "grey");
+        if (passing(outside(ms), passed("visitor", o, NONE_YET), all) === null) expect(passing(o, NONE_YET, all), new Date(o.ms).toISOString()).toBeNull();
+      }
+    }
+    expect(stars).toBeGreaterThan(20);
+    // Between two looks a whole day apart, January's of 2033 went unseen.
+    const o = outside(at("2033-01-01T04:30"), "grey");
+    expect([moonless(o.ms), o.sky.sun.altitude < -12, passing(o, NONE_YET, all)]).toEqual([true, true, null]);
   });
 
   it("is none the owner hasn't, and none but one in three days", () => {
@@ -229,5 +246,20 @@ describe("how they look", () => {
     const bare = marks(null);
     expect(marks("winter")).toBe(bare);
     for (const season of ["spring", "summer", "autumn"] as const) expect(marks(season), season).toBeGreaterThan(bare);
+  });
+});
+
+describe("what the settings say of them", () => {
+  const of = (wallpaper: unknown) => momentsOf({ wallpaper });
+
+  it("has none until it can be told", () => {
+    const none = { moments: "none", visitor: false };
+    expect([momentsOf(null), of({}), of({ moments: "some", visitor: true }), of({ moments: 1 })]).toEqual([none, none, none, none]);
+  });
+
+  it("has the visitor come with the rest alone, and while it is wanted", () => {
+    expect(of({ moments: "all", visitor: true })).toEqual({ moments: "all", visitor: true });
+    expect(of({ moments: "all", visitor: false }).visitor).toBe(false);
+    expect(of({ moments: "still", visitor: true }).visitor).toBe(false);
   });
 });

@@ -42,9 +42,10 @@ const FADING_MS = 100;
 
 /** How long the weather last heard still counts (ms). */
 const WEATHER_MS = 3 * 60 * 60 * 1000;
-/** How often the room looks whether a rare moment may pass, and at once as it
- * comes out from under a window; how long after that it does, while the scene
- * may still be looked at; and how late it may (ms). */
+/** How often the room looks whether a rare moment may pass, while it can be
+ * seen: so at once, as it comes out from under a window that was long over it.
+ * How long after that it does, while the scene may still be looked at; and how
+ * late it may (ms). */
 const LOOK_MS = 5 * 60_000;
 const SOON_MS = [12_000, 48_000] as const;
 const LATE_MS = 60_000;
@@ -339,7 +340,9 @@ export class Room {
         const now = performance.now();
         if (!m) this.look(now);
         if (!m || !h) return;
-        if (!this.passable(m.name) || (m.from === null && now > m.at + LATE_MS)) {
+        // It was chosen a while ago, on a desk just started perhaps before the
+        // town and the weather were known.
+        if (!this.passable(m.name) || (m.from === null && (now > m.at + LATE_MS || this.mayNow(now) !== m.name))) {
           this.gone();
           return;
         }
@@ -360,19 +363,19 @@ export class Room {
     };
   }
 
-  /** Whether one may pass by now, and which. */
-  private look(now: number): void {
-    this.looked = now;
+  /** Which may pass by now, if one may. */
+  private mayNow(now: number): Moment | null {
     const { weather, place } = this.seen(now);
     const ms = Date.now();
-    const name = passing({ ms, sky: skyAt(ms, place), weather, south: south(place) }, recall(), (n) => this.passable(n));
-    const [soonest, latest] = SOON_MS;
-    this.moment = name && { name, at: now + soonest + Math.random() * (latest - soonest), from: null, drawn: now };
+    return passing({ ms, sky: skyAt(ms, place), weather, south: south(place) }, recall(), (n) => this.passable(n));
   }
 
-  /** It has come out from under a window. */
-  uncovered(): void {
-    this.looked = Number.NEGATIVE_INFINITY;
+  /** See whether one is to pass soon, and which. */
+  private look(now: number): void {
+    this.looked = now;
+    const name = this.mayNow(now);
+    const [soonest, latest] = SOON_MS;
+    this.moment = name && { name, at: now + soonest + Math.random() * (latest - soonest), from: null, drawn: now };
   }
 
   private passable(name: Moment): boolean {

@@ -729,7 +729,6 @@ async function boot(): Promise<void> {
     // is: the frame kept under a cover, and the first after it.
     if (covered !== e.payload) snapNext = true;
     covered = e.payload;
-    if (!covered) room?.uncovered();
     run.setCovered(covered);
   });
   const wasCovered = await asked(COVERED_CMD, () => coveredEvents, (v) => v === true);

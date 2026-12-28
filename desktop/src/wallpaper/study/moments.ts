@@ -95,8 +95,10 @@ export function passing({ ms, sky, weather, south }: Outside, kept: Kept, may: (
   const dark = sky.sun.altitude < -12;
   if (may("star") && dark && weather === "fair" && showers(ms, south) && (sky.moon.altitude < 0 || sky.moon.lit < 0.4)) return "star";
   if (may("fox") && weather === "snow" && kept.winter !== winterOf(ms, south)) return "fox";
-  // Nor does he keep a shooting star from being seen.
-  const soon = [1, 2].some((n) => showers(ms + n * DAY_MS, south));
+  // Nor does he keep a shooting star from being seen, that night or while
+  // none passes after him. A shower's height is some 23.6 hours long at the
+  // shortest: by half days, it can't fall between two of them.
+  const soon = [0, 0.5, 1, 1.5, 2, 2.5, 3].some((n) => showers(ms + n * DAY_MS, south));
   return may("visitor") && dark && moonless(ms) && !soon ? "visitor" : null;
 }
 

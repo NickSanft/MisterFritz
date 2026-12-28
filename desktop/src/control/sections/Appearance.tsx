@@ -117,7 +117,7 @@ export const momentsLine = (moments: Moments | null): string =>
     ? "Nothing passes his window, and the tree outside is bare all year."
     : moments === "still"
       ? "The tree outside turns with the seasons, and nothing passes."
-      : "The tree outside turns with the seasons, and on a few days a year something passes, for some seconds. Never while he is quiet, or on battery.";
+      : "The tree outside turns with the seasons, and on a few days a year something passes, for some seconds. Never while he is quiet, on battery, or kept still by Motion above.";
 
 export interface AppearanceProps {
   /** null until the settings have loaded: every control waits. */
