@@ -1459,6 +1459,12 @@ On a large inbox, how many are unread is pressed into wax over its edge too
 large desk his note is a calling card: a darker plate with a gold edge, and
 parchment on the light theme.
 
+What is new on a card has a small lozenge in the margin beside it, whole for
+three seconds, then an outline for three, then nothing (plan 28, F13;
+[`ink.ts`](src/wallpaper/widgets/ink.ts)): a new event or one moved, a new mail,
+his note, an exchange, the weather when it is another. A card's first word has
+none, nor what only comes into view because the one above it has gone.
+
 A card shows once its widget has said something, and explains
 itself in words, never by fading (plan 22, R25): the agenda and the inbox
 say *as of 10:20 PM*, when his brain read them, while they aren't fresh;

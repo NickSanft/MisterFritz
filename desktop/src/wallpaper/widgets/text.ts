@@ -13,7 +13,7 @@
  * by the day after that (`whenText`). Pure: the caller passes the clock.
  */
 import { winNamed } from "../../shared/keys";
-import type { AgendaPayload, ClockPayload, DeskPayload, InboxPayload, WeatherPayload } from "../../shared/protocol";
+import type { AgendaEvent, AgendaPayload, ClockPayload, DeskPayload, InboxPayload, WeatherPayload } from "../../shared/protocol";
 
 /** The shell's word on how the owner writes the time. */
 export const CLOCK_FORMAT_CMD = "wallpaper_clock";
@@ -303,6 +303,8 @@ export interface AgendaRow {
   /** Its name; or, where those aren't said, when it ends, or how many are
    * all day. */
   title: string;
+  /** The event it is, as ink.ts knows it; none for several together. */
+  event?: AgendaEvent;
 }
 
 export interface AgendaText {
@@ -335,7 +337,7 @@ export function agendaText(p: AgendaPayload, now: number | null, fmt: ClockForma
       // Google's end is the day after the last.
       if (today !== null && e.end <= today) continue;
       whole += 1;
-      if (titles) rows.push({ when: "all day", title: e.title });
+      if (titles) rows.push({ when: "all day", title: e.title, event: e });
       continue;
     }
     const start = Date.parse(e.start);
@@ -343,7 +345,7 @@ export function agendaText(p: AgendaPayload, now: number | null, fmt: ClockForma
     if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
     if (now !== null && end <= now) continue;
     const at = now !== null && start <= now ? "now" : timeOf(start);
-    if (at !== null) rows.push({ when: at, title: titles ? e.title : `until ${timeOf(end)}` });
+    if (at !== null) rows.push({ when: at, title: titles ? e.title : `until ${timeOf(end)}`, event: e });
   }
   if (whole > 0 && !titles) rows.unshift({ when: "all day", title: whole === 1 ? "1 event" : `${whole} events` });
   if (rows.length > 0) return { rows, more: p.more, empty: null, another: false };

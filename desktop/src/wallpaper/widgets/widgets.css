@@ -280,6 +280,29 @@
   white-space: nowrap;
 }
 
+/* The mark beside what is new, in the margin at its line's height: a small
+   lozenge in the accent, then its outline (plan 28, F13). It has no place of
+   its own among the words, and stands where the line after it does. */
+.ink {
+  position: absolute;
+  left: 7px;
+  width: 5px;
+  height: 5px;
+  margin-top: 0.4em;
+  box-sizing: border-box;
+  border: 1px solid var(--accent-ink);
+  background: var(--accent-ink);
+  transform: rotate(45deg);
+}
+
+.ink.drying {
+  background: none;
+}
+
+.widget.large .ink {
+  left: 9px;
+}
+
 /* A drawing on a large card, across its words' width: lines in his gold,
    what is likely or taken in the accent, its figures in the card's inks. */
 .drawing {

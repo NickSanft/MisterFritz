@@ -1,8 +1,71 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ALL_CARDS } from "../../shared/settings";
+import { DRYING_MS, WET_MS } from "./ink";
 import { boxOf, mountWidgets } from "./mount";
 
 const CLOCK = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
+
+describe("the marks beside what is new (plan 28, F13)", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const inbox = (subjects: string[]) => ({ unread: subjects.length, more: false, subjects });
+  const page = () => {
+    const el = document.createElement("div");
+    const w = mountWidgets(el);
+    w.setScreen({ primary: true, work: { x: 0, y: 0, width: 1920, height: 1080 }, icons: 0 });
+    w.setView(1, 1080);
+    w.hear("clock", CLOCK, 0);
+    /** Each marked subject, and whether its mark is drying. */
+    const marks = () => [...el.querySelectorAll(".ink")].map((i) => [i.nextElementSibling!.textContent, i.classList.contains("drying")]);
+    return { w, marks };
+  };
+
+  it("are whole for a while, then an outline, then gone; none by a first word", () => {
+    const { w, marks } = page();
+    w.hear("inbox", inbox(["Tea"]), 1_000);
+    expect(marks()).toEqual([]);
+    w.hear("inbox", inbox(["Post", "Tea"]), 2_000);
+    expect(marks()).toEqual([["Post", false]]);
+    vi.advanceTimersByTime(WET_MS - 1);
+    expect(marks()).toEqual([["Post", false]]);
+    vi.advanceTimersByTime(1);
+    expect(marks()).toEqual([["Post", true]]);
+    vi.advanceTimersByTime(DRYING_MS - 1);
+    expect(marks()).toEqual([["Post", true]]);
+    vi.advanceTimersByTime(1);
+    expect(marks()).toEqual([]);
+    expect(vi.getTimerCount(), "nothing left running").toBe(0);
+    expect(WET_MS + DRYING_MS).toBe(6_000);
+  });
+
+  it("dry each by its own word, one marked again from then", () => {
+    const { w, marks } = page();
+    w.hear("inbox", inbox(["Tea"]), 1_000);
+    w.hear("inbox", inbox(["Post", "Tea"]), 2_000);
+    vi.advanceTimersByTime(WET_MS);
+    w.hear("inbox", inbox(["Bins", "Post", "Tea"]), 5_000);
+    expect(marks()).toEqual([["Bins", false], ["Post", true]]);
+    // Read and sent again before its first mark was gone.
+    w.hear("inbox", inbox(["Tea"]), 5_100);
+    w.hear("inbox", inbox(["Post", "Tea"]), 5_200);
+    expect(marks()).toEqual([["Post", false]]);
+    vi.advanceTimersByTime(DRYING_MS);
+    expect(marks(), "its first word's end isn't its second's").toEqual([["Post", true]]);
+    vi.advanceTimersByTime(DRYING_MS);
+    expect(marks()).toEqual([]);
+  });
+
+  it("aren't put by a late word, nor by the first after one was let go of", () => {
+    const { w, marks } = page();
+    w.hear("inbox", inbox(["Tea"]), 2_000);
+    w.hear("inbox", inbox(["Post", "Tea"]), 1_000);
+    expect(marks()).toEqual([]);
+    w.forget("inbox", 3_000);
+    w.hear("inbox", inbox(["Post", "Tea"]), 4_000);
+    expect(marks()).toEqual([]);
+  });
+});
 
 describe("the widgets' state on the page", () => {
   it("keeps the newer word of each, so a late answer never undoes an event", () => {

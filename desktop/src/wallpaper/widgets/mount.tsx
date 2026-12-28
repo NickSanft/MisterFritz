@@ -12,6 +12,7 @@ import { render } from "solid-js/web";
 import { ALL_CARDS, type Cards } from "../../shared/settings";
 import type { Box } from "../due";
 import type { Screen } from "../screen";
+import { DRYING_MS, WET_MS, newsIn, type Ink } from "./ink";
 import { cardScale, placeOf, type Place, type WidgetName } from "./layout";
 import { measuredOn, rectOf, sameRects, sameScreen, sameSizes, sizeOf, type Measured, type Rects, type Sizes } from "./measure";
 import type { ClockFormat } from "./text";
@@ -78,6 +79,32 @@ export function mountWidgets(
   const [tick, setTick] = createSignal(0);
   const [view, setView] = createSignal({ dpr: 1, height: 0, text: 1 });
   const [format, setFormat] = createSignal<ClockFormat>({});
+
+  // What is new on the cards, each marked until its ink is dry (ink.ts).
+  const [ink, setInk] = createSignal<Ink>(new Map());
+  /** Which word each mark is of, so one marked again dries from then. */
+  const inked = new Map<string, symbol>();
+  const mark = (facts: string[]): void => {
+    if (facts.length === 0) return;
+    const word = Symbol();
+    for (const f of facts) inked.set(f, word);
+    const turn = (to: "wet" | "drying" | null): void => {
+      const these = facts.filter((f) => inked.get(f) === word);
+      if (these.length === 0) return;
+      setInk((was) => {
+        const now = new Map(was);
+        for (const f of these) {
+          if (to === null) now.delete(f);
+          else now.set(f, to);
+        }
+        return now;
+      });
+      if (to === null) for (const f of these) inked.delete(f);
+    };
+    turn("wet");
+    setTimeout(() => turn("drying"), WET_MS);
+    setTimeout(() => turn(null), WET_MS + DRYING_MS);
+  };
 
   // The cards drawn now, watched for their size: their words, the fonts
   // arriving, the monitor's scale. Their place and scale aren't sizes.
@@ -175,6 +202,7 @@ export function mountWidgets(
         height={view().height}
         text={view().text}
         format={format()}
+        ink={ink()}
         cardAt={cardAt}
       />
     );
@@ -188,7 +216,10 @@ export function mountWidgets(
     hear: (name, payload, at) => {
       const left = gone.get(name);
       if (left !== undefined && at < left) return;
-      setHeard((h) => (h[name] && h[name]!.at > at ? h : { ...h, [name]: { payload, at } }));
+      const was = heard()[name];
+      if (was && was.at > at) return;
+      setHeard((h) => ({ ...h, [name]: { payload, at } }));
+      if (was) mark(newsIn(name, was.payload, payload));
     },
     forget: (name, at) => {
       gone.set(name, at);

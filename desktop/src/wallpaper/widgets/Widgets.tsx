@@ -27,6 +27,7 @@ import type { Screen } from "../screen";
 import { WIDGETS, cssPlace, firstPlaces, placeOf, type Place, type WidgetName } from "./layout";
 import { ARC, RULER, arcOf, rulerOf, type Arc, type Ruler } from "./day";
 import { CURVE, curveOf, outlookText, type Curve, type Label } from "./forecast";
+import { EXCHANGE, NOTE, WEATHER, eventKey, mailKey, type Ink } from "./ink";
 import { held, largeOnes } from "./measure";
 import {
   agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, weatherText, type ClockFormat,
@@ -64,6 +65,9 @@ export interface WidgetsProps {
   /** The places the cards' sizes go by, large or small, where those aren't
    * `saved`: Settings' copy, with a card on its way. */
   settled?: Partial<Record<WidgetName, Place>>;
+  /** What is new on them, and how dry its mark is (mount.tsx keeps the
+   * time); none in Settings' copy. */
+  ink?: Ink;
   /** Told of each card as it is drawn, and with null as it goes, so its
    * size can be measured for Settings › Layout. */
   cardAt?: (name: WidgetName, card: HTMLElement | null) => void;
@@ -150,6 +154,12 @@ const Marks = (): JSX.Element => (
       )}
     </For>
   </svg>
+);
+
+/** The mark beside a fact that is new, in the card's margin: whole, then an
+ * outline, then gone. It takes no room in the line it is put before. */
+const New = (props: { widgets: WidgetsProps; fact: string }): JSX.Element => (
+  <Show when={props.widgets.ink?.get(props.fact)}>{(dry) => <i class="ink" classList={{ drying: dry() === "drying" }} aria-hidden="true" />}</Show>
 );
 
 function Card(props: { name: WidgetName; widgets: CardProps; children: JSX.Element }): JSX.Element {
@@ -278,11 +288,13 @@ function Weather(props: { widgets: CardProps }): JSX.Element {
                   <span class="weather-now mono">{t().now}</span>
                   <Show when={t().asOf}>{(asOf) => <span class="widget-small mono weather-at">{asOf()}</span>}</Show>
                 </div>
+                <New widgets={props.widgets} fact={WEATHER} />
                 <div class="weather-summary">{t().summary}</div>
               </>
             }
           >
             <div class="weather-row">
+              <New widgets={props.widgets} fact={WEATHER} />
               <span class="weather-now mono">
                 {t().degrees}
                 <span class="weather-unit">{t().unit}</span>
@@ -326,6 +338,7 @@ function Desk(props: { widgets: CardProps }): JSX.Element {
         <Show when={note()}>
           {(n) => (
             <div class="desk-note">
+              <New widgets={props.widgets} fact={NOTE} />
               <div class="widget-small mono">{n().label}</div>
               <div class="desk-note-text">{n().text}</div>
             </div>
@@ -334,6 +347,7 @@ function Desk(props: { widgets: CardProps }): JSX.Element {
         <Show when={text()} fallback={<Show when={words() || !note()}><div class="desk-empty">{words() ? deskEmptyText(props.widgets.askKey) : "No note on it just now."}</div></Show>}>
           {(t) => (
             <>
+              <New widgets={props.widgets} fact={EXCHANGE} />
               <div class="desk-asked">“{t().asked}”</div>
               <div class="desk-answered">{t().answered}</div>
             </>
@@ -388,7 +402,10 @@ function Agenda(props: { widgets: CardProps }): JSX.Element {
               <For each={t().rows}>
                 {(row) => (
                   <>
-                    <span class="agenda-when mono">{row.when}</span>
+                    <span class="agenda-when mono">
+                      <Show when={row.event}>{(e) => <New widgets={props.widgets} fact={eventKey(e())} />}</Show>
+                      {row.when}
+                    </span>
                     <span class="agenda-title">{row.title}</span>
                   </>
                 )}
@@ -437,7 +454,14 @@ function Inbox(props: { widgets: CardProps }): JSX.Element {
             <Show when={asOf(props.widgets, "inbox")}>{(at) => <span class="widget-small mono widget-as-of">{at()}</span>}</Show>
           </div>
           <Show when={t().empty}>{(e) => <div class="inbox-empty">{e()}</div>}</Show>
-          <For each={t().subjects}>{(s) => <div class="inbox-subject">{s}</div>}</For>
+          <For each={t().subjects}>
+            {(s) => (
+              <>
+                <New widgets={props.widgets} fact={mailKey(s)} />
+                <div class="inbox-subject">{s}</div>
+              </>
+            )}
+          </For>
         </Card>
       )}
     </Show>

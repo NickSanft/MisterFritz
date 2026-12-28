@@ -321,8 +321,13 @@ const AGENDA: AgendaPayload = {
 };
 
 describe("the agenda's words", () => {
+  /** A line's words alone, without the event it is of. */
+  const plain = (rows: { when: string; title: string }[]) => rows.map(({ when, title }) => ({ when, title }));
+
   it("are what is left of today, each event at its start in the clock's zone", () => {
-    expect(agendaText(AGENDA, MORNING, { locale: "en-US" }, CHICAGO)).toEqual({
+    const text = agendaText(AGENDA, MORNING, { locale: "en-US" }, CHICAGO);
+    expect(text.rows.map((r) => r.event), "each the event it is of").toEqual(AGENDA.events.slice(1));
+    expect({ ...text, rows: plain(text.rows) }).toEqual({
       rows: [
         { when: "now", title: "Design review" },
         { when: "all day", title: "Holiday" },
@@ -336,13 +341,13 @@ describe("the agenda's words", () => {
     // As the owner writes the time, in another zone (Kathmandu is 5:45
     // ahead of UTC, still the 7th there at 9:45 PM).
     const kathmandu = agendaText(AGENDA, MORNING, { locale: "en-US", hour12: false }, "Asia/Kathmandu");
-    expect(kathmandu.rows.at(-1)).toEqual({ when: "23:45", title: "Lunch with Sam" });
+    expect(plain(kathmandu.rows).at(-1)).toEqual({ when: "23:45", title: "Lunch with Sam" });
   });
 
   it("leave an event off once it has ended, a day's on the day after its last", () => {
     // Ten to ten, as the review starts: under way, the standup ended.
     const starting = agendaText(AGENDA, MORNING - 10 * 60_000, { locale: "en-US" }, CHICAGO);
-    expect(starting.rows.slice(0, 1)).toEqual([{ when: "now", title: "Design review" }]);
+    expect(plain(starting.rows).slice(0, 1)).toEqual([{ when: "now", title: "Design review" }]);
     // Half past ten, as it ends: ended.
     const later = agendaText(AGENDA, MORNING + 30 * 60_000, { locale: "en-US" }, CHICAGO);
     expect(later.rows.map((r) => r.title)).toEqual(["Holiday", "Conference", "Lunch with Sam"]);
@@ -350,7 +355,7 @@ describe("the agenda's words", () => {
     // is the 8th, the holiday's the 7th.
     const tomorrow = { ...AGENDA, day: "2026-12-08" };
     const midnight = Date.parse("2026-12-08T00:05:00-06:00");
-    expect(agendaText(tomorrow, midnight, {}, CHICAGO).rows).toEqual([{ when: "all day", title: "Conference" }]);
+    expect(plain(agendaText(tomorrow, midnight, {}, CHICAGO).rows)).toEqual([{ when: "all day", title: "Conference" }]);
   });
 
   it("say nothing of another day's agenda", () => {
@@ -390,7 +395,7 @@ describe("the agenda's words", () => {
       ],
       more: false,
     };
-    expect(agendaText(odd, MORNING, { locale: "en-US" }, CHICAGO).rows).toEqual([{ when: "3:00 PM", title: "Kept" }]);
+    expect(plain(agendaText(odd, MORNING, { locale: "en-US" }, CHICAGO).rows)).toEqual([{ when: "3:00 PM", title: "Kept" }]);
     // A zone this browser doesn't know: no day to keep to, the page's own times.
     expect(agendaText(odd, MORNING, { locale: "en-US" }, "Mars/Olympus").rows.map((r) => r.title)).toEqual(["Kept"]);
   });

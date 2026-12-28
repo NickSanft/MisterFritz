@@ -449,6 +449,13 @@ colour, which fades in two steps over six seconds. Nothing slides. It says "this
 changed" without a loop. The accent must stay off the small words themselves:
 the brand violet is only 3.3 to 3.9:1 on dark cards.
 
+> **Built 2026-12-27** (`ink.ts`; `mount.tsx` keeps the time). A small lozenge
+> in the card's margin, whole for three seconds, an outline for three more, by
+> two timers. By the fact: an event, a mail, his note, an exchange, the weather
+> when it is another. Nothing by a card's first word, by a new day's agenda, or
+> for what only comes into view because the one above it has gone. While
+> nothing is new, no timer runs.
+
 **F14 ◐ New cards, all off until you want them** (M each).
 1. **Bells:** what he will remind you of next, and the last one if you missed
    it. The most useful of the three. Needs F9, since reminder words would be on
@@ -474,7 +481,7 @@ picks a size for the screen's scale. That also cures the stretched tray icon.
 
 > **Built 2026-12-27** (`art/build.py`, `tray.rs`, `taskbar.rs`, `FMark.tsx`),
 > which answers plan 24's question 1. Where it differs from the text: the six
-> marks go round the ring from 64 px, as at 48 they were mush. While he is
+> marks go round the ring from 64 px, as at 48 they were mush. While
 > hidden, 16 and 20 px show a plain ring, having none of their own to take the
 > tie out of. The microphone's stroke is white and cut out of the tile, with no
 > dark border. In the pages the tile is in Settings' title bar and the tour's

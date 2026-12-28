@@ -5,6 +5,7 @@ import { render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { ALL_CARDS } from "../../shared/settings";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen, type Screen } from "../screen";
+import { EXCHANGE, NOTE, WEATHER as WEATHER_INK, eventKey, mailKey, type Ink } from "./ink";
 import { WIDGETS, cssPlace, firstPlaces } from "./layout";
 import { Widgets, type WidgetsProps } from "./Widgets";
 
@@ -250,6 +251,34 @@ describe("the widgets on the scene", () => {
     expect(inbox({ lit: {} })).toEqual([null, "4 unread", "as of 10:00 AM", null]);
     // By the count alone, it still has its seal.
     expect(inbox({ cards: { ...ALL_CARDS, inboxSubjects: false } })[0]).toBe("4");
+  });
+
+  it("have a mark beside each new fact, and beside no other (plan 28, F13)", () => {
+    const review = AGENDA.events.find((e) => e.title === "Design review")!;
+    const all: [string, "wet" | "drying"][] = [[WEATHER_INK, "wet"], [NOTE, "wet"], [EXCHANGE, "drying"], [eventKey(review), "drying"], [mailKey(INBOX.subjects[1]!), "wet"]];
+    const heard = Object.fromEntries(Object.entries({ clock: MORNING, weather: WEATHER, desk: { ...DESK, note: { text: "The parcel.", at: "2026-12-07T09:50:00-06:00" } }, agenda: AGENDA, inbox: INBOX }).map(([n, payload]) => [n, { payload, at: 0 }]));
+    const marks = (ink: Ink | undefined, cards = ALL_CARDS) => {
+      const { container, unmount } = render(() => <Widgets {...props({ heard, cards, ink })} />);
+      const out = [...container.querySelectorAll<HTMLElement>(".ink")].map((i) => {
+        expect(i.getAttribute("aria-hidden")).toBe("true");
+        const beside = i.nextElementSibling ?? i.parentElement!.nextElementSibling!;
+        return [i.closest<HTMLElement>(".widget")!.dataset.widget, beside.textContent, i.classList.contains("drying")];
+      });
+      unmount();
+      return out;
+    };
+    for (const cards of [ALL_CARDS, SMALL]) {
+      const found = marks(new Map(all), cards);
+      expect(found.map((f) => [f[0], f[2]])).toEqual([["weather", false], ["desk", false], ["desk", true], ["agenda", true], ["inbox", false]]);
+      expect(found[1]![1]).toMatch(/[Nn]ote/);
+      expect(found[2]![1]).toBe(`“${DESK.last!.asked}”`);
+      expect(found[3]![1]).toBe("Design review");
+      expect(found[4]![1]).toBe(INBOX.subjects[1]);
+      expect(marks(new Map(), cards)).toEqual([]);
+      expect(marks(undefined, cards)).toEqual([]);
+    }
+    // With the names unsaid: an event's line keeps its mark, a mail has no line.
+    expect(marks(new Map(all), { ...ALL_CARDS, agendaTitles: false, inboxSubjects: false }).map((f) => f[0])).toEqual(["weather", "desk", "desk", "agenda"]);
   });
 
   it("are plates: a second edge with its corners cut back, and a mark in each (plan 28, F8)", () => {
