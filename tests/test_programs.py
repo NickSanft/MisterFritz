@@ -34,7 +34,10 @@ class ProgramsCase(unittest.TestCase):
         try:
             with open(self.note) as f:
                 it = psutil.Process(int(f.read()))
-            return it if it.is_running() and it.status() != psutil.STATUS_ZOMBIE else None
+            # Linux has it as a zombie once it has ended, then for an instant,
+            # as it is cleared away, as dead.
+            over = (psutil.STATUS_ZOMBIE, psutil.STATUS_DEAD)
+            return it if it.is_running() and it.status() not in over else None
         except (OSError, ValueError, psutil.NoSuchProcess):
             return None
 
