@@ -426,6 +426,13 @@ type. Event ends already reach the page and are used only to drop finished
 events (`src/wallpaper/widgets/text.ts:298`). When the clock's zone and the
 weather's town differ, the day's drawing is left out.
 
+> **Built 2026-12-27** (`day.ts`, over F2's `sky.ts`). The arc is the sun's own
+> height through the day, taller in summer; a rise and a set are said to five
+> minutes, since the place is known to the nearest degree. "In 40 min" is by the
+> clock face's minutes, to five from an hour and to the hour from three; "until
+> 4:30 PM" when only the last is under way. With the weather's card hidden in
+> the Quiet scene no weather is asked for, so the clock has no day on it.
+
 **F12 ✔ A wax seal and a calling card** (S). The unread count is pressed into
 wax, and with nothing unread there is no seal. His note comes first on his desk,
 as a calling card: a dark plate with a gold edge, and parchment only on the

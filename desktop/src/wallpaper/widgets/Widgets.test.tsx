@@ -199,6 +199,40 @@ describe("the widgets on the scene", () => {
     expect(marks[0]).toBe(now.mark);
   });
 
+  it("have the day on a large clock and what is left of it on a large agenda (plan 28, F11)", () => {
+    const placed = { ...WEATHER, observed_at: "2026-12-07T09:45-06:00", latitude: 36, longitude: -86 };
+    const heard = (weather: object | null = placed): WidgetsProps["heard"] => ({
+      clock: { payload: MORNING, at: 0 }, agenda: { payload: AGENDA, at: 0 }, ...(weather ? { weather: { payload: weather, at: 0 } } : {}),
+    });
+    const drawn = (more: Partial<WidgetsProps> = {}) => {
+      const { container, unmount } = render(() => <Widgets {...props({ heard: heard(), lit: { agenda: true }, cards: ALL_CARDS, ...more })} />);
+      const [clock, agenda] = [card(container, "clock")!, card(container, "agenda")!];
+      const out = {
+        day: [...clock.querySelectorAll("svg.clock-day text")].map((t) => t.textContent), up: clock.querySelector(".day-sun")?.classList.contains("up") ?? null,
+        events: agenda.querySelectorAll(".agenda-event").length, soon: agenda.querySelector(".agenda-soon")?.textContent ?? null,
+        rows: [...agenda.querySelectorAll(".agenda-list > span")].map((s) => s.textContent),
+        hidden: [...container.querySelectorAll("svg.drawing")].every((s) => s.getAttribute("aria-hidden") === "true"),
+      };
+      unmount();
+      return out;
+    };
+    const ten = drawn();
+    expect(ten).toMatchObject({ up: true, events: 2, soon: "in 2 h2 left today", hidden: true });
+    expect(ten.day).toEqual([expect.stringMatching(/^6:[34]\d$/), expect.stringMatching(/^4:[23]\d$/)]);
+    expect(ten.rows).toEqual(["now", "Design review", "all day", "Holiday", "12:00 PM", "Lunch with Sam"]);
+    // With the clock, as the minutes go.
+    expect(drawn({ tick: 81 * MIN })).toMatchObject({ events: 1, soon: "in 39 min1 left today" });
+    expect(drawn({ tick: 8 * 60 * MIN })).toMatchObject({ up: false, events: 0, soon: null });
+    // Small ones have the same facts and no drawings.
+    expect(drawn({ cards: SMALL })).toMatchObject({ day: [], up: null, events: 0, soon: null, rows: ten.rows });
+    // No weather, or one that has no place: no day.
+    for (const w of [null, { ...placed, latitude: null }]) expect(drawn({ heard: heard(w) })).toMatchObject({ day: [], up: null, events: 2 });
+    // Another day's agenda says so, and nothing else.
+    expect(drawn({ heard: { ...heard(), agenda: { payload: { ...AGENDA, day: "2026-12-06" }, at: 0 } } })).toMatchObject({ events: 0, soon: null, rows: [] });
+    // Without their names, the drawing still says when.
+    expect(drawn({ cards: { ...ALL_CARDS, agendaTitles: false } })).toMatchObject({ events: 2, soon: ten.soon });
+  });
+
   it("are plates: a second edge with its corners cut back, and a mark in each (plan 28, F8)", () => {
     const { container } = render(() => <Widgets {...props({ heard: everything() })} />);
     for (const n of WIDGETS) {

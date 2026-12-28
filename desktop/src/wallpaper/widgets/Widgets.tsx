@@ -25,6 +25,7 @@ import { skyOf } from "../../shared/weather";
 import type { Cards } from "../../shared/settings";
 import type { Screen } from "../screen";
 import { WIDGETS, cssPlace, firstPlaces, placeOf, type Place, type WidgetName } from "./layout";
+import { ARC, RULER, arcOf, rulerOf, type Arc, type Ruler } from "./day";
 import { CURVE, curveOf, outlookText, type Curve, type Label } from "./forecast";
 import { held, largeOnes } from "./measure";
 import {
@@ -173,11 +174,42 @@ function Card(props: { name: WidgetName; widgets: CardProps; children: JSX.Eleme
   );
 }
 
+/** A drawing's words, each at its place on it. */
+const Labels = (props: { of: readonly Label[]; class: string }): JSX.Element => (
+  <For each={props.of}>
+    {(l) => (
+      <text class={props.class} x={l.x} y={l.y} text-anchor={l.anchor}>
+        {l.text}
+      </text>
+    )}
+  </For>
+);
+
+/** The day: how long the sun is up, where it is, and the moon. */
+const Day = (props: { arc: Arc }): JSX.Element => (
+  <svg class="drawing clock-day" width={ARC.width} height={ARC.height} aria-hidden="true">
+    <path class="drawing-rule" d={`M0 ${ARC.horizon}H${ARC.width}`} />
+    <path class="day-arc" d={props.arc.path} />
+    <For each={props.arc.marks}>{(x) => <path class="day-arc" d={`M${x} ${ARC.horizon - 4}V${ARC.horizon + 4}`} />}</For>
+    <circle class="day-sun" classList={{ up: props.arc.sun.up }} cx={props.arc.sun.x} cy={props.arc.sun.y} r={props.arc.sun.up ? 4.5 : 3.5} />
+    <Labels of={props.arc.times} class="drawing-hour" />
+    <g transform={`translate(${ARC.moon.x} ${ARC.moon.y})${props.arc.moon.south ? " rotate(180)" : ""}`}>
+      <circle class="day-moon" r={ARC.moon.r} />
+      <path class="day-moonlight" d={props.arc.moon.path} />
+    </g>
+  </svg>
+);
+
 function Clock(props: { widgets: CardProps }): JSX.Element {
+  const large = () => props.widgets.large.has("clock");
   const text = () => {
     const p = payloadOf(props.widgets, "clock");
     const h = props.widgets.heard.clock;
-    return p && h ? clockText(p, props.widgets.tick - h.at, props.widgets.format, props.widgets.large.has("clock")) : null;
+    return p && h ? clockText(p, props.widgets.tick - h.at, props.widgets.format, large()) : null;
+  };
+  const arc = () => {
+    const [p, now] = [payloadOf(props.widgets, "clock"), brainNow(props.widgets)];
+    return large() && p && now !== null ? arcOf(p, payloadOf(props.widgets, "weather"), now, props.widgets.format) : null;
   };
   return (
     <Show when={text()}>
@@ -197,22 +229,12 @@ function Clock(props: { widgets: CardProps }): JSX.Element {
             <Sigil name="clock" size={16} />
             {t().date}
           </div>
+          <Show when={arc()}>{(a) => <Day arc={a()} />}</Show>
         </Card>
       )}
     </Show>
   );
 }
-
-/** A drawing's words, each at its place on it. */
-const Labels = (props: { of: readonly Label[]; class: string }): JSX.Element => (
-  <For each={props.of}>
-    {(l) => (
-      <text class={props.class} x={l.x} y={l.y} text-anchor={l.anchor}>
-        {l.text}
-      </text>
-    )}
-  </For>
-);
 
 /** The next twelve hours: how warm, and the chance of rain where there is
  * some. */
@@ -322,7 +344,20 @@ function Desk(props: { widgets: CardProps }): JSX.Element {
   );
 }
 
+/** What is left of today, each event at its length. */
+const Today = (props: { ruler: Ruler }): JSX.Element => (
+  <svg class="drawing agenda-ruler" width={RULER.width} height={RULER.height} aria-hidden="true">
+    <path class="drawing-rule" d={`M0 9H${RULER.width}${props.ruler.hours.map((x) => `M${x} 5V13`).join("")}`} />
+    <For each={props.ruler.events}>{(e) => <rect class="agenda-event" x={e.x} y={RULER.event.y} width={e.width} height={RULER.event.height} rx="2" />}</For>
+    <path class="agenda-now" d={`M${props.ruler.now} 0V${RULER.height}`} />
+  </svg>
+);
+
 function Agenda(props: { widgets: CardProps }): JSX.Element {
+  const ruler = () => {
+    const p = payloadOf(props.widgets, "agenda");
+    return p && props.widgets.large.has("agenda") ? rulerOf(p, brainNow(props.widgets), props.widgets.format, zoneOf(props.widgets)) : null;
+  };
   const text = () => {
     const p = payloadOf(props.widgets, "agenda");
     return p ? agendaText(p, brainNow(props.widgets), props.widgets.format, zoneOf(props.widgets), props.widgets.cards.agendaTitles) : null;
@@ -336,6 +371,17 @@ function Agenda(props: { widgets: CardProps }): JSX.Element {
             <span class="widget-title">Agenda</span>
             <Show when={!t().another && asOf(props.widgets, "agenda")}>{(at) => <span class="widget-small mono widget-as-of">{at()}</span>}</Show>
           </div>
+          <Show when={!t().another && ruler()}>
+            {(r) => (
+              <>
+                <Today ruler={r()} />
+                <div class="agenda-soon mono">
+                  {r().soon}
+                  <span class="widget-small">{r().left}</span>
+                </div>
+              </>
+            )}
+          </Show>
           <Show when={t().empty}>{(e) => <div class="agenda-empty">{e()}</div>}</Show>
           <Show when={t().rows.length > 0}>
             <div class="agenda-list">

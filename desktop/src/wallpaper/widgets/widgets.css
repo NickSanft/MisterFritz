@@ -170,6 +170,48 @@
   margin-top: 5px;
 }
 
+/* The day under it: the sun's way in his gold, the moon in her own light. */
+.clock-day {
+  margin-top: 10px;
+}
+
+.drawing-rule {
+  stroke: var(--gold-line);
+}
+
+.day-arc {
+  stroke: var(--gold);
+  stroke-width: 1.4;
+}
+
+.day-sun {
+  fill: var(--surface-1);
+  stroke: var(--gold);
+  stroke-width: 1.4;
+}
+
+.day-sun.up {
+  fill: var(--gold);
+}
+
+.day-moon {
+  fill: var(--surface-0);
+  stroke: var(--text-mid);
+}
+
+.day-moonlight {
+  fill: var(--text-hi);
+}
+
+/* Paper is paler than she is dark: there the disc is the ink. */
+:root[data-theme="light"] .day-moon {
+  fill: var(--text-mid);
+}
+
+:root[data-theme="light"] .day-moonlight {
+  fill: var(--surface-0);
+}
+
 /* "Weather · Paris": a long town's name is cut, not wrapped. */
 .weather-title {
   min-width: 0;
@@ -339,6 +381,39 @@
 .widget[data-widget="agenda"],
 .widget[data-widget="inbox"] {
   width: 300px;
+}
+
+/* What is left of the day, where a large card's head has its rule. */
+.widget.large .widget-head:has(+ .agenda-ruler) {
+  margin-bottom: 8px;
+  padding-bottom: 0;
+  background: none;
+}
+
+.agenda-event {
+  fill: var(--accent-ink);
+  /* One over another is told from it by this. */
+  stroke: var(--surface-1);
+}
+
+.agenda-now {
+  stroke: var(--gold);
+  stroke-width: 2;
+}
+
+/* How long until the next, and how many are left at its right. */
+.agenda-soon {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 6px 0 4px;
+  font-size: 20px;
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+}
+
+.agenda-soon .widget-small {
+  letter-spacing: 0;
 }
 
 /* The events' times in a column of their own, the titles beside them. */

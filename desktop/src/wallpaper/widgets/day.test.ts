@@ -1,0 +1,161 @@
+import { describe, expect, it } from "vitest";
+import type { AgendaEvent, AgendaPayload, ClockPayload, WeatherPayload } from "../../shared/protocol";
+import { ARC, RULER, arcOf, inText, moonPath, rulerOf } from "./day";
+
+const GB = { locale: "en-GB" };
+const US = { locale: "en-US" };
+
+describe("the day on the clock card (plan 28, F11)", () => {
+  /** Paris, to the nearest degree, as the brain tells it. */
+  const weather = (more: Partial<WeatherPayload> = {}): WeatherPayload => ({
+    temperature: 20, feels_like: 20, high: 25, low: 15, unit: "C", code: 0, summary: "Clear", wind: 5, wind_unit: "km/h", is_day: true,
+    observed_at: "2026-06-21T14:00+02:00", place: "Paris, Île-de-France, France", latitude: 49, longitude: 2, ...more,
+  });
+  const clock = (now: string, zone = "Europe/Paris"): ClockPayload => ({ now, zone });
+  const arc = (now: string, w: WeatherPayload | null = weather(), fmt: object = GB, zone?: string) => arcOf(clock(now, zone), w, Date.parse(now), fmt);
+  const JUNE = "2026-06-21T14:00:00+02:00";
+  const winter = weather({ observed_at: "2026-12-21T12:00+01:00" });
+  const DECEMBER = "2026-12-21T12:00:00+01:00";
+  /** How far a time on it is from the almanac's, in minutes. */
+  const off = (said: string, almanac: string): number => {
+    const [a, b] = [said, almanac].map((t) => { const [h, m] = t.split(":").map(Number); return h! * 60 + m!; });
+    return Math.abs(a! - b!);
+  };
+
+  it("has the sun's rise and set there, to five minutes, as the almanac has them", () => {
+    for (const [now, w, rise, set] of [[JUNE, weather(), "5:47", "21:58"], [DECEMBER, winter, "8:41", "16:56"]] as const) {
+      const times = arc(now, w)!.times.map((t) => t.text);
+      expect(times).toHaveLength(2);
+      for (const t of times) expect(Number(t.split(":")[1]) % 5, t).toBe(0);
+      expect(off(times[0]!, rise), times[0]).toBeLessThanOrEqual(5);
+      expect(off(times[1]!, set), times[1]).toBeLessThanOrEqual(5);
+    }
+    // As the owner's clock writes it, without its half of the day.
+    expect(arc(JUNE, weather(), US)!.times.map((t) => t.text).every((t) => /^\d{1,2}:\d{2}$/.test(t))).toBe(true);
+    expect(arc(JUNE, weather(), US)!.times[1]!.text).toMatch(/^(9:5|10:0)/);
+  });
+
+  it("stands as high over its horizon as the season has it, and as long", () => {
+    const parts = (path: string) => [...path.matchAll(/[ML](-?[\d.]+) (-?[\d.]+)/g)].map((m) => [Number(m[1]), Number(m[2])] as const);
+    const [june, december] = [arc(JUNE)!, arc(DECEMBER, winter)!];
+    const [summer, short] = [june, december].map((a) => {
+      const pts = parts(a.path);
+      expect(pts[0]![1]).toBe(ARC.horizon);
+      expect(pts[pts.length - 1]![1]).toBe(ARC.horizon);
+      expect([pts[0]![0], pts[pts.length - 1]![0]]).toEqual(a.marks);
+      return { tall: ARC.horizon - Math.min(...pts.map((p) => p[1])), long: a.marks[1]! - a.marks[0]! };
+    });
+    expect(summer!.tall).toBeGreaterThan(short!.tall + 5);
+    expect(short!.tall).toBeGreaterThan(12);
+    expect(ARC.horizon - summer!.tall).toBeGreaterThan(0);
+    expect(summer!.long / ARC.width).toBeCloseTo(16.2 / 24, 2);
+    expect(short!.long / ARC.width).toBeCloseTo(8.25 / 24, 2);
+  });
+
+  it("has the sun where it is by the clock: on its way, or on the horizon while it is down", () => {
+    const noon = arc(JUNE)!.sun;
+    expect(noon.up).toBe(true);
+    expect(noon.x).toBeCloseTo((14 / 24) * ARC.width, 0);
+    expect(noon.y).toBeLessThan(10);
+    for (const [now, x] of [["2026-06-21T23:30:00+02:00", 23.5], ["2026-06-21T00:00:30+02:00", 0]] as const) {
+      expect(arc(now)!.sun).toEqual({ x: expect.closeTo((x / 24) * ARC.width, 0), y: ARC.horizon, up: false });
+    }
+  });
+
+  it("has a day with no rise or set where there is none", () => {
+    const north = (now: string) => arc(now, weather({ latitude: 78, longitude: 16, observed_at: now }))!;
+    const light = north(JUNE);
+    expect([light.marks, light.times, light.sun.up]).toEqual([[], [], true]);
+    expect(light.path.startsWith("M0 ")).toBe(true);
+    expect(light.path).toContain(`L${ARC.width} `);
+    const dark = north("2026-12-21T12:00:00+01:00");
+    expect(dark).toMatchObject({ path: "", marks: [], times: [], sun: { up: false, y: ARC.horizon } });
+    // A very short one's two times lean apart, and stay on the card.
+    const brief = arc("2026-12-21T12:00:00+01:00", weather({ latitude: 67, longitude: 15, observed_at: "2026-12-21T12:00+01:00" }))!;
+    if (brief.times.length === 2) expect(brief.times.map((t) => t.anchor)).toEqual(["end", "start"]);
+    for (const a of [light, dark, brief, arc(JUNE)!]) for (const t of a.times) expect(t.x >= 0 && t.x <= ARC.width).toBe(true);
+  });
+
+  it("isn't drawn without a place, or where the clock's zone isn't that place's", () => {
+    expect(arc(JUNE, null)).toBeNull();
+    expect(arc(JUNE, weather({ latitude: null }))).toBeNull();
+    expect(arc(JUNE, weather({ latitude: undefined, longitude: undefined }))).toBeNull();
+    expect(arc(JUNE, weather({ observed_at: "2026-06-21T08:00-04:00" }))).toBeNull();
+    expect(arc(JUNE, weather(), GB, "Mars/Olympus")).toBeNull();
+    expect(arc("soon")).toBeNull();
+  });
+
+  it("has the moon as she is, the lit side by the half of the month, turned in the south", () => {
+    const lit = (now: string, more = {}) => arc(now, weather({ observed_at: now, ...more }))!.moon;
+    // Full on 29 June 2026; new on 14 July; first quarter on 21 June.
+    expect(lit("2026-06-21T23:00:00+02:00").path).toMatch(/^M0 -9A9 9 0 0 1 0 9A[0-2](\.\d)? 9 /);
+    expect(lit("2026-06-30T00:00:00+02:00").path).toMatch(/A(9|8\.9) 9 0 0 [01] 0 -9Z$/);
+    expect(lit("2026-07-07T23:00:00+02:00").path).toMatch(/^M0 -9A9 9 0 0 0 0 9A/);
+    expect([lit(JUNE).south, lit(JUNE, { latitude: -34 }).south]).toEqual([false, true]);
+    // The light's inner edge: the lit side's way in a crescent, the other's
+    // past the half.
+    expect(moonPath(0.25, true, 10)).toBe("M0 -10A10 10 0 0 1 0 10A5 10 0 0 0 0 -10Z");
+    expect(moonPath(0.75, true, 10)).toBe("M0 -10A10 10 0 0 1 0 10A5 10 0 0 1 0 -10Z");
+    expect(moonPath(0.25, false, 10)).toBe("M0 -10A10 10 0 0 0 0 10A5 10 0 0 1 0 -10Z");
+    expect(moonPath(0.75, false, 10)).toBe("M0 -10A10 10 0 0 0 0 10A5 10 0 0 0 0 -10Z");
+  });
+});
+
+describe("what is left of today on the agenda (plan 28, F11)", () => {
+  const ZONE = "America/Chicago";
+  const NOW = Date.parse("2026-12-07T18:41:07-06:00");
+  const at = (time: string) => `2026-12-07T${time}:00-06:00`;
+  const event = (start: string, end: string): AgendaEvent => ({ title: "x", start: at(start), end: at(end), all_day: false });
+  const agenda = (events: AgendaEvent[], more = false): AgendaPayload => ({ day: "2026-12-07", events, more });
+  const ruler = (events: AgendaEvent[], now: number | null = NOW, more = false, fmt: object = US, zone: string | undefined = ZONE) => rulerOf(agenda(events, more), now, fmt, zone);
+
+  it("is a ruler from this hour to midnight, each event at its length, with now on it", () => {
+    const r = ruler([event("19:00", "20:30"), event("20:00", "21:00")])!;
+    // Six hours, from six.
+    expect(r.hours).toEqual([0, 43.7, 87.3, 131, 174.7, 218.3, 262]);
+    expect(r.now).toBeCloseTo((41 / 360) * RULER.width, 0);
+    expect(r.events).toEqual([{ x: 43.7, width: 65.5 }, { x: 87.3, width: 43.7 }]);
+    // One under way from where the ruler starts, and one past midnight to it.
+    const wide = ruler([event("16:00", "19:00"), { ...event("23:00", "23:30"), end: "2026-12-08T02:00:00-06:00" }])!;
+    expect(wide.events).toEqual([{ x: 0, width: 43.7 }, { x: 218.3, width: 43.7 }]);
+    // A moment is still seen, at midnight's edge too.
+    const brief = ruler([event("20:00", "20:00"), event("23:59", "23:59")])!;
+    expect(brief.events.map((e) => e.width)).toEqual([3, 3]);
+    expect(brief.events[1]!.x + 3).toBeLessThanOrEqual(RULER.width);
+  });
+
+  it("says how long until the next, by the clock's own minutes, or until when the last goes on", () => {
+    expect(ruler([event("19:00", "20:30")])!.soon).toBe("in 19 min");
+    expect(ruler([event("18:00", "19:30"), event("19:00", "20:30")])!.soon).toBe("in 19 min");
+    expect(ruler([event("18:00", "19:30")])!.soon).toBe("until 7:30 PM");
+    expect(ruler([event("18:00", "19:30"), event("18:10", "21:00")])!.soon).toBe("until 9:00 PM");
+    expect(ruler([event("18:00", "19:30")], NOW, false, GB)!.soon).toBe("until 19:30");
+    const from = Date.parse(at("12:00"));
+    const said = [1, 59, 60, 61, 63, 118, 125, 179, 180, 209, 211, 600].map((m) => inText(from + m * 60_000, from + 7000));
+    expect(said).toEqual([
+      "in 1 min", "in 59 min", "in 1 h", "in 1 h", "in 1 h 5 min", "in 2 h", "in 2 h 5 min", "in 3 h", "in 3 hours", "in 3 hours", "in 4 hours", "in 10 hours",
+    ]);
+  });
+
+  it("counts those left at a time of day, and says when there are more", () => {
+    const holiday = { title: "x", start: "2026-12-07", end: "2026-12-08", all_day: true };
+    expect(ruler([holiday, event("17:00", "18:00"), event("18:00", "19:30"), event("20:00", "21:00")])!.left).toBe("2 left today");
+    expect(ruler([event("20:00", "21:00")], NOW, true)!.left).toBe("1+ left today");
+    // None of those: nothing to draw.
+    expect(ruler([holiday])).toBeNull();
+    expect(ruler([event("17:00", "18:00")])).toBeNull();
+    expect(ruler([event("20:00", "21:00")], null)).toBeNull();
+    expect(ruler([event("20:00", "21:00")], NOW, false, US, "Mars/Olympus")).toBeNull();
+    expect(ruler([{ ...event("20:00", "21:00"), start: "soon" }])).toBeNull();
+    expect(ruler([{ ...event("20:00", "21:00"), start: at("00:10").replace("07T", "08T"), end: at("01:00").replace("07T", "08T") }])).toBeNull();
+  });
+
+  it("is of the clock's zone, whatever this PC's", () => {
+    const r = ruler([event("19:00", "20:30")], NOW, false, US, "Asia/Kathmandu")!;
+    // 6:26 in the morning there: from six, eighteen hours to midnight.
+    expect(r.hours).toHaveLength(19);
+    expect(r.now).toBeCloseTo((26 / (18 * 60)) * RULER.width, 0);
+    expect(r.events[0]!.x).toBeCloseTo((45 / (18 * 60)) * RULER.width, 0);
+    expect(r.events[0]!.width).toBeCloseTo((1.5 / 18) * RULER.width, 0);
+  });
+});

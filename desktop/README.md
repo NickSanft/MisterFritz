@@ -1441,6 +1441,19 @@ is neither. The weather has ten marks of its own
 ([`weather.ts`](src/shared/weather.ts)), one for whatever it is and a plain one
 for a code none of them knows, on the card's head and on his circle's node.
 
+A large clock card has the day under its date (plan 28, F11;
+[`day.ts`](src/wallpaper/widgets/day.ts)): the sun's way over the horizon,
+higher the higher it stands at noon, where it is on it now (on the horizon,
+hollow, while it is down), when it rises and sets, and the moon with as much of
+her lit as there is. They are worked out here
+([`sky.ts`](src/shared/sky.ts)) for the place the weather came for; that is told
+to the nearest degree, so a rise and a set are said to five minutes. With no
+weather heard, from an older brain, or where the clock's zone isn't the weather's
+town's, there is no day on it. A large agenda has a ruler from this hour to
+midnight with each event at its length and a gold mark at now, *in 40 min* (or,
+while the last of them is under way, *until 4:30 PM*), and how many are left at a
+time of day; an event of the whole day is on its line alone.
+
 A card shows once its widget has said something, and explains
 itself in words, never by fading (plan 22, R25): the agenda and the inbox
 say *as of 10:20 PM*, when his brain read them, while they aren't fresh;
