@@ -140,15 +140,15 @@ class Model:
         return [node.get("name", "") for node in self.nodes]
 
 
-def _seen(parts, size, scale, middle, top):
+def _seen(parts, size, scale, x0, y0):
     """What each pixel shows: which part, how near, which way it faces and
-    where in its picture it is. `scale` is pixels to a metre; `middle` and
-    `top` are the metres at the picture's middle and its top."""
+    where in its picture it is. `scale` is pixels to a metre; his own middle
+    comes out at `x0`, and the ground he stands on at `y0`."""
     w, h = size
     which, near = np.full((h, w), -1), np.full((h, w), -np.inf)
     ways, spots = np.zeros((h, w, 3)), np.zeros((h, w, 2))
     for n, (_, places, facing, spot, corners) in enumerate(parts):
-        flat = np.c_[(places[:, 0] - middle) * scale + w / 2, (top - places[:, 1]) * scale]
+        flat = np.c_[places[:, 0] * scale + x0, y0 - places[:, 1] * scale]
         a, b, c = (flat[corners[:, i]] for i in range(3))
         area = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
         low, high = np.floor(np.minimum(np.minimum(a, b), c)).astype(int), np.ceil(np.maximum(np.maximum(a, b), c)).astype(int) + 1
@@ -259,14 +259,28 @@ def drawn(pose, size, scale, middle, top, turned=0.0, line="#e9b14c", wide=1.4, 
             corners = corners[np.isin(by[corners], list(bones)).all(1)]
         if len(corners):
             parts.append((made, places @ way.T, ways @ way.T, spots, corners))
-    which, near, ways, spots = _seen(parts, (w * fine, h * fine), scale * fine, middle, top)
+    # Only as much of the picture as has him in it, its line and all.
+    k, x0, y0 = scale * fine, (w / 2 - middle * scale) * fine, top * scale * fine
+    has = np.concatenate([np.zeros((0, 3)), *(places[corners.ravel()] for _, places, _, _, corners in parts)])
+    left, right, high, low = (
+        int(np.clip(edge, 0, most)) for edge, most in (
+            (((has[:, 0] * k + x0).min(initial=w * fine) - wide * fine) // fine - 1, w),
+            (((has[:, 0] * k + x0).max(initial=0) + wide * fine) // fine + 2, w),
+            (((y0 - has[:, 1] * k).min(initial=h * fine) - wide * fine) // fine - 1, h),
+            (((y0 - has[:, 1] * k).max(initial=0) + wide * fine) // fine + 2, h)))
+    out, much = np.zeros((h, w, 3)), np.zeros((h, w))
+    if left >= right or high >= low:
+        return out, much
+    which, near, ways, spots = _seen(parts, ((right - left) * fine, (low - high) * fine), k, x0 - left * fine, y0 - high * fine)
     paint, what = _painted(model, parts, which, ways, spots, dyed or {})
     lines = _lines(which, near, ways, what, wide * fine)
     paint[lines] = [int(line[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     cover = ((which >= 0) | lines).astype(float)
 
     def down(x):
-        return x.reshape(h, fine, w, fine, -1).mean((1, 3))
+        return x.reshape(low - high, fine, right - left, fine, -1).mean((1, 3))
 
-    much = down(cover)
-    return down(paint * cover[..., None]) / np.maximum(much, 1e-9), much[..., 0]
+    here = np.s_[high:low, left:right]
+    much[here] = down(cover)[..., 0]
+    out[here] = down(paint * cover[..., None]) / np.maximum(much[here], 1e-9)[..., None]
+    return out, much

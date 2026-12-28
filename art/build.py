@@ -7,7 +7,8 @@
 With numpy and Pillow alone, which he needs anyway. The marks have one source
 each: his face's are in desktop/model/design/face.json, the desk's sigils in
 desktop/src/divora/sigils/Sigil.tsx, and the rest in art/design/marks.json.
-He himself is drawn from the model the desk wears (him.py).
+He himself is drawn from the model the desk wears (him.py). The cards of his
+oracle are in arcana.py.
 tests/test_art.py draws them all again and compares, so a mark that changes
 there needs this run once more.
 
@@ -20,15 +21,16 @@ import json
 import math
 import struct
 import sys
-from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 
+import arcana
 import banner
 import ink
 import numpy as np
 import sigils
+from marks import FACE, OURS, ROOT, SIX, whole
 from PIL import Image
 
-ROOT = Path(__file__).resolve().parents[1]
 ICONS = ROOT / "desktop" / "src-tauri" / "icons"
 DISCORD = ROOT / "discord_art"
 NUMBERS = DISCORD / "seals.json"
@@ -37,28 +39,10 @@ WHITE = "#ffffff"
 BRAND = ((0.0, "#4f46e5"), (0.42, "#7c5cf6"), (1.0, "#db2777"))      # tokens.css, --grad
 BRAND_DEGREES = 120
 
-# His six marks as they go round his public pictures, clockwise from the top.
-# Never the spire at the top, and its crossbar always at full strength: small,
-# a bare arrow that points up is close to a rune on the ADL's list of symbols
-# of hate.
-SIX = ("moon", "gate", "key", "wave", "fork", "spire")
-
-# How far two drawings of one picture may be apart, of 255: machines round
-# otherwise, and that is all.
-NEAR = 2
-
-
-def _marks(path):
-    return json.loads(path.read_text(encoding="utf-8"))["marks"]
-
-
-FACE = _marks(ROOT / "desktop" / "model" / "design" / "face.json")
-OURS = _marks(ROOT / "art" / "design" / "marks.json")
-
-
-def _whole(mark):
-    """That mark with nothing faint in it."""
-    return [{**stroke, "alpha": 1.0} for stroke in mark]
+# How far two drawings of one picture may be apart, of 255, and how many of its
+# pixels may be further: machines round otherwise, and where two of his folds
+# meet that may be the one or the other.
+NEAR, STRAY = 2, 1e-4
 
 
 def _six(x, y, far, tall, width):
@@ -66,7 +50,7 @@ def _six(x, y, far, tall, width):
     for n, name in enumerate(SIX):
         turn = 360 / len(SIX) * n
         a = math.radians(turn)
-        yield ink.placed(_whole(ink.of_face(FACE[name], width)), tall / ink.BOX, x + far * math.sin(a), y - far * math.cos(a), turn)
+        yield ink.placed(whole(ink.of_face(FACE[name], width)), tall / ink.BOX, x + far * math.sin(a), y - far * math.cos(a), turn)
 
 
 def _round_him(size, far, tall, width):
@@ -231,6 +215,13 @@ def _png(picture):
     return out.getvalue()
 
 
+def _webp(picture):
+    """Half a PNG's size, and nothing lost of it, what is clear included."""
+    out = io.BytesIO()
+    picture.save(out, "WEBP", lossless=True, exact=True, quality=100, method=4)
+    return out.getvalue()
+
+
 def pictures():
     """Every file of the kit, and what draws it."""
     yield ICONS / "icon.ico", ico
@@ -242,6 +233,15 @@ def pictures():
         yield DISCORD / "banners" / f"{n}.png", lambda n=n: _png(banner.banner(n, _sky()))
     for name in SEALS:
         yield DISCORD / "seals" / f"{name}.png", lambda name=name: _png(seal(name))
+    for name, card in arcana.drawn().items():
+        yield DISCORD / "oracle" / f"{name}.webp", lambda card=card: _webp(card())
+
+
+def drawn(some=None):
+    """Each of those files, or of all, with its bytes; four at a time."""
+    some = list(pictures() if some is None else some)
+    with ThreadPoolExecutor(4) as pool:
+        yield from zip((path for path, _ in some), pool.map(lambda one: one[1](), some))
 
 
 def _read(data):
@@ -257,7 +257,7 @@ def same(one, other):
     each version of Pillow packs a PNG its own way."""
     ones, others = _read(one), _read(other)
     return [p.size for p in ones] == [p.size for p in others] and all(
-        np.abs(np.asarray(a, int) - np.asarray(b, int)).max() <= NEAR for a, b in zip(ones, others))
+        (np.abs(np.asarray(a, int) - np.asarray(b, int)).max(2) > NEAR).mean() <= STRAY for a, b in zip(ones, others))
 
 
 def _numbers():
@@ -273,11 +273,9 @@ def main(argv=None):
     asked.add_argument("--only", help="the files with this in their path")
     asked = asked.parse_args(argv)
     numbers, stale = _numbers(), []
-    for path, draw in pictures():
-        told = path.relative_to(ROOT).as_posix()
-        if asked.only and asked.only not in told:
-            continue
-        data, there = draw(), path.is_file()
+    told_of = [(path, draw) for path, draw in pictures() if (asked.only or "") in path.relative_to(ROOT).as_posix()]
+    for path, data in drawn(told_of):
+        told, there = path.relative_to(ROOT).as_posix(), path.is_file()
         if there and same(path.read_bytes(), data):
             continue
         stale.append(told)

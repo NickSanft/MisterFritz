@@ -150,9 +150,14 @@ class Sheet:
         """`paint`, a hex or a picture of colour, over what is there: its top
         left at (x, y), as drawn."""
         paint, at = colour(paint) if isinstance(paint, str) else paint, np.s_[y:y + cover.shape[0], x:x + cover.shape[1]]
-        self.a[at] = cover + self.a[at] * (1 - cover)
+        a, rgb, on = self.a[at], self.rgb[at], cover > 0
+        if on.mean() < 0.4:         # much of it leaves all as it is, a handful of stars say
+            cover, paint = cover[on], paint if paint.ndim == 1 else paint[on]
+        else:
+            on = np.s_[:]
+        a[on] = cover + a[on] * (1 - cover)
         # Kept multiplied by its alpha, so bringing it down mixes it right.
-        self.rgb[at] = paint * cover[..., None] + self.rgb[at] * (1 - cover[..., None])
+        rgb[on] = paint * cover[..., None] + rgb[on] * (1 - cover[..., None])
 
     def draw(self, mark, paint):
         """A mark in this picture's own pixels (`placed`)."""

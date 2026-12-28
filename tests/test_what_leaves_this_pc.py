@@ -177,8 +177,9 @@ class TestWhatLeavesThisPc(unittest.TestCase):
         found = _python_hosts()
         for host, where in _desktop_hosts().items():
             found.setdefault(host, set()).update(where)
-        # Names in his files that are no address he asks.
-        for name in ("www.w3.org",):
+        # Names in his files that are no address he asks: findahelpline.com he
+        # only names, to somebody who may need it (oracle.INSTEAD).
+        for name in ("www.w3.org", "findahelpline.com"):
             found.pop(name, None)
         self.assertIn("api.guildwars2.com", found)
         self.assertIn("huggingface.co", found)

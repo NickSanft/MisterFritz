@@ -14,7 +14,10 @@ import unittest
 import unittest.mock
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
+
+import oracle
 
 REPO = Path(__file__).resolve().parents[1]
 ICONS = REPO / "desktop" / "src-tauri" / "icons"
@@ -23,7 +26,7 @@ WHY = "draw them again: python art/build.py"
 
 sys.path.insert(0, str(REPO / "art"))
 try:
-    ink, sigils, build = (importlib.import_module(name) for name in ("ink", "sigils", "build"))
+    arcana, build, deck, ink, sigils = (importlib.import_module(name) for name in ("arcana", "build", "deck", "ink", "sigils"))
 finally:
     sys.path.remove(str(REPO / "art"))
 
@@ -45,19 +48,19 @@ def rgb(hexed):
 
 class TestWhatIsCommitted(unittest.TestCase):
     def test_every_picture_is_as_it_would_be_drawn_now(self):
-        for path, draw in build.pictures():
+        for path, data in build.drawn():
             with self.subTest(path.name):
                 self.assertTrue(path.is_file(), WHY)
-                self.assertTrue(build.same(path.read_bytes(), draw()), WHY)
+                self.assertTrue(build.same(path.read_bytes(), data), WHY)
 
     def test_nothing_is_left_of_what_is_no_longer_drawn(self):
         drawn = {path for path, _ in build.pictures()}
-        self.assertEqual({p for p in DISCORD.rglob("*.png")}, {p for p in drawn if DISCORD in p.parents})
+        self.assertEqual({p for p in DISCORD.rglob("*") if p.suffix in (".png", ".webp")}, {p for p in drawn if DISCORD in p.parents})
         self.assertEqual({p for p in ICONS.iterdir() if p.name != "NOTICE"}, {p for p in drawn if p.parent == ICONS})
 
     def test_it_stays_small(self):
         files = [p for folder in (DISCORD, ICONS) for p in folder.rglob("*") if p.is_file()]
-        self.assertLess(sum(p.stat().st_size for p in files), 2 * 1024 * 1024)
+        self.assertLess(sum(p.stat().st_size for p in files), 2.75 * 1024 * 1024)
 
     def test_each_seal_has_its_number(self):
         numbers = json.loads((DISCORD / "seals.json").read_text(encoding="utf-8"))
@@ -168,8 +171,30 @@ class TestHisIcon(unittest.TestCase):
     def test_no_bare_arrow_points_up_in_a_public_picture(self):
         self.assertEqual(sorted(build.SIX), sorted(set(build.FACE) - {"tick", "dot", "bow"}))
         self.assertNotEqual(build.SIX[0], "spire")
-        self.assertEqual({s["alpha"] for s in build._whole(ink.of_face(build.FACE["spire"], 3))}, {1.0})
+        self.assertEqual({s["alpha"] for s in build.whole(ink.of_face(build.FACE["spire"], 3))}, {1.0})
         self.assertNotIn("spire", {mark for _, mark, _ in build.SEALS.values()})
+
+
+class TestHisOracle(unittest.TestCase):
+    def test_two_and_twenty_and_a_back(self):
+        """The files are the brain's: it finds a card's by its name."""
+        self.assertEqual([(number, name) for number, name, _ in arcana.FACES], [(card.number, card.name) for card in oracle.CARDS])
+        self.assertEqual(list(arcana.drawn()), [*(card.file for card in oracle.CARDS), "back", "cover"])
+        for name in arcana.drawn():
+            card = Image.open(DISCORD / "oracle" / f"{name}.webp")
+            self.assertEqual((card.size, card.mode), ((480, 824), "RGBA"), name)
+
+    def test_a_back_doesnt_tell_which_way_up_its_card_is(self):
+        back = Image.open(DISCORD / "oracle" / "back.webp")
+        self.assertEqual(back.tobytes(), back.rotate(180).tobytes())
+
+    def test_nothing_is_told_by_place_alone(self):
+        """Every card has its name on it, under its scene and not in it."""
+        blank = np.asarray(deck.card(lambda sheet: None, "0", " ").convert("L"), int)
+        for card in oracle.CARDS:
+            with self.subTest(card.name):
+                there = np.asarray(Image.open(DISCORD / "oracle" / f"{card.file}.webp").convert("L"), int)
+                self.assertGreater((np.abs(there - blank)[deck.BOTTOM + 20:-20] > 60).sum(), 900)
 
 
 class TestHisSeals(unittest.TestCase):
