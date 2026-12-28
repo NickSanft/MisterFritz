@@ -25,6 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import arcana
 import banner
+import cover
 import ink
 import numpy as np
 import sigils
@@ -231,6 +232,8 @@ def pictures():
     yield DISCORD / "avatar.png", lambda: _png(avatar())
     for n in range(banner.EIGHTHS):
         yield DISCORD / "banners" / f"{n}.png", lambda n=n: _png(banner.banner(n, _sky()))
+        yield DISCORD / "moons" / f"{n}.webp", lambda n=n: _webp(cover.alone(n))
+    yield DISCORD / "cover.webp", lambda: _webp(cover.curtain())
     for name in SEALS:
         yield DISCORD / "seals" / f"{name}.png", lambda name=name: _png(seal(name))
     for name, card in arcana.drawn().items():

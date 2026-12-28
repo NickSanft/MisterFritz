@@ -908,6 +908,10 @@ night's moon and the hour marked. Shown on the proposal too, since he promises
 that what you see is what is made. If the picture fails, the event is made
 without it.
 
+> **Built 2026-12-28** (`art/cover.py`, `discord_events._cover`). A curtain is
+> held back from the circle. No hour is marked: each reader's is another, and
+> Discord writes theirs beneath. The hour on the picture would be his owner's.
+
 **F40 `/watch`, a YouTube video together** (S). You asked for this after the
 rest, so the checkers haven't seen it. He can't play the video himself (see "not
 taken", 13), but Discord's own *Watch Together* can, and it plays in step for

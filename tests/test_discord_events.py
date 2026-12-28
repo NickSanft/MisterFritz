@@ -2,18 +2,22 @@
 plan 23, R34): on discord.py's own server, channels, messages and buttons, down
 to what Discord is sent, with Discord itself stood in for. And for his tool."""
 import asyncio
+import base64
 import copy
 import datetime
+import io
 import json
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 from langchain_core.messages import AIMessage, HumanMessage
+from PIL import Image
 
 import agent_tools
 import discord_events
 import discord_here
+import discord_pictures
 import discord_reading
 import fritz_utils
 import google_mcp
@@ -71,8 +75,10 @@ class EventCase(PollCase):
     # Discord's end.
 
     async def send_message(self, _, *, params):
-        self.did.append(("send", params.payload))
-        self.there[PROPOSAL] = {**self.his(PROPOSAL), **{name: copy.deepcopy(params.payload.get(name)) for name in ("content", "embeds", "components")}}
+        payload = params.payload or json.loads(params.multipart[0]["value"])        # the second, with a file
+        self.did.append(("send", payload))
+        self.carried = [file.fp.read() for file in params.files or ()]
+        self.there[PROPOSAL] = {**self.his(PROPOSAL), **{name: copy.deepcopy(payload.get(name)) for name in ("content", "embeds", "components")}}
         return self.there[PROPOSAL]
 
     def his(self, number) -> dict:
@@ -163,7 +169,8 @@ class EventCase(PollCase):
         return {"name": embed["title"], "about": embed.get("description"), **{field["name"]: field["value"] for field in embed["fields"]}}
 
     def made(self) -> list[dict]:
-        return [what[1] for what in self.did if what[0] == "create"]
+        """Without their covers, which TestItsCover sees to."""
+        return [{name: value for name, value in what[1].items() if name != "image"} for what in self.did if what[0] == "create"]
 
 
 class TestOneIsProposed(EventCase):
@@ -321,8 +328,8 @@ class TestItIsMade(EventCase):
         with patch.object(discord_events, "METRICS") as counted:
             await self.press("Make it")
         counted.increment.assert_called_once_with("discord_events")
-        [(_, event, why)] = self.did[1:]
-        self.assertEqual(event, {
+        [(_, _, why)] = self.did[1:]
+        self.assertEqual(self.made()[0], {
             "name": "The raid", "description": "Bring a torch.", "entity_type": 3, "privacy_level": 2, "entity_metadata": {"location": "The old pier"},
             "scheduled_start_time": FRIDAY.isoformat(), "scheduled_end_time": (FRIDAY + datetime.timedelta(hours=3)).isoformat()})
         self.assertEqual(why, f"Asked for by n{ANN} ({ANN})")
@@ -443,6 +450,75 @@ class TestItIsMade(EventCase):
                 [(told, under)] = self.told
                 self.assertEqual((told, list(self.buttons(under))), (discord_events.MADE.format(url=URL) + says, has))
                 self.assertEqual(self.there[PROPOSAL]["content"], discord_events.SHALL_I)
+
+
+class TestItsCover(EventCase):
+    """Plan 28, F37."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.carried = []
+        with_files = discord.Permissions(MAY.value)
+        with_files.update(attach_files=True)
+        self.channel = self.server(with_files, with_files)
+
+    def covers(self) -> list:
+        return [what[1].get("image") for what in self.did if what[0] == "create"]
+
+    async def test_the_picture_that_is_shown_is_the_one_it_gets(self):
+        await self.propose()
+        [picture] = self.carried
+        [embed] = self.there[PROPOSAL]["embeds"]
+        self.assertEqual(embed["image"]["url"], f"attachment://{discord_events.COVER}")
+        self.assertEqual(Image.open(io.BytesIO(picture)).size, (1200, 480), "as Discord shows one, 5 by 2")
+        await self.press("Make it")
+        self.assertEqual(self.covers(), ["data:image/png;base64," + base64.b64encode(picture).decode()])
+
+    async def test_it_has_that_nights_moon_and_not_tonights(self):
+        new, full = "2026-01-18 14:00", "2026-01-03 04:00"
+        for start, eighth in ((new, 0), (full, 4)):
+            starts = datetime.datetime.fromisoformat(start).replace(tzinfo=datetime.timezone(datetime.timedelta(hours=-6)))
+            self.assertEqual(await discord_events._cover(starts), discord_pictures.cover(eighth))
+        self.assertNotEqual(discord_pictures.cover(0), discord_pictures.cover(4))
+
+    async def test_where_he_may_put_up_no_files_it_is_shown_without(self):
+        self.channel = self.server()
+        await self.propose()
+        self.assertEqual((self.carried, self.there[PROPOSAL]["embeds"][0].get("image")), ([], None))
+        await self.press("Make it")
+        self.assertEqual(self.covers(), [None], "nor has the event one that nobody was shown")
+
+    async def test_one_that_can_t_be_drawn_is_done_without(self):
+        with patch.object(discord_pictures, "cover", side_effect=OSError("The raid")), self.assertLogs("discord_events", "WARNING"):
+            self.assertIn("PROPOSED", await self.propose())
+            await self.press("Make it")
+        self.assertEqual((self.carried, self.covers()), ([], [None]))
+
+    async def test_one_that_discord_refuses_is_done_without(self):
+        await self.propose()
+        refused = discord.HTTPException(MagicMock(status=400, reason="Bad Request"), {"code": 50035, "message": "Invalid Form Body"})
+
+        async def not_with_that(*args, **what):
+            if "image" in what:
+                raise refused
+            return await self.create_guild_scheduled_event(*args, **what)
+        self.http.create_guild_scheduled_event.side_effect = not_with_that
+        with self.assertLogs("discord_events", "WARNING"):
+            await self.press("Make it")
+        tried = [bool(call.kwargs.get("image")) for call in self.http.create_guild_scheduled_event.await_args_list]
+        self.assertEqual((tried, len(self.made()), self.told), ([True, False], 1, []))
+
+    async def test_what_is_refused_for_something_else_is_asked_for_once(self):
+        await self.propose()
+        self.http.create_guild_scheduled_event.side_effect = FULL
+        with self.assertLogs("discord_events", "WARNING"):
+            await self.press("Make it")
+        self.assertEqual(self.http.create_guild_scheduled_event.await_count, 1)
+
+    async def test_it_goes_with_the_event_that_nobody_wants(self):
+        await self.propose()
+        await self.press("Never mind")
+        self.assertEqual(self.there[PROPOSAL]["attachments"], [])
 
 
 class TestOneInAVoiceChannelIsStarted(EventCase):

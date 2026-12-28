@@ -7,16 +7,24 @@ nothing of it is kept here, and the buttons work once he is started anew. An
 event of his can be changed by those alone who may change everybody's, so
 whoever asked has buttons for what is left to do with it: to call it off, and
 to start one in a voice channel, which Discord doesn't do at its time.
+
+Over it stands his circle with the moon as it is that night (plan 28, F37),
+drawn anew when it is made, by the same moment: so it is the picture that was
+shown. One that can't be drawn, or put up there, is done without.
 """
 from __future__ import annotations
 
+import asyncio
+import io
 import logging
 import re
 from datetime import datetime, timedelta, timezone
 
 import discord
 
+import discord_banner
 import discord_here
+import discord_pictures
 import fritz_utils
 from discord_answers import say
 from discord_colours import VIOLET
@@ -71,6 +79,8 @@ CANT_READ = "What it was to be isn't on this message any more. Do ask me for it 
 WOULD_NOT = "Discord won't have it: {why}"
 NO_ANSWER = "Discord gave me no answer, so I can't say whether that was done. Do look at the server's events before you press again."
 
+COVER = "that-night.png"
+_BAD_FORM = 50035               # what Discord calls a request with something in it that it won't take
 _WHEN, _WHERE = "When", "Where"
 _IN = re.compile(r"in (\d{1,9}) ?(minute|min|hour|hr|h|day)s?")
 _UNITS = {"minute": "minutes", "min": "minutes", "hour": "hours", "hr": "hours", "h": "hours", "day": "days"}
@@ -85,6 +95,15 @@ def _moment(start: str) -> datetime:
     if wait is None:
         return next_time(start)
     return datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(**{_UNITS[wait[2]]: int(wait[1])})
+
+
+async def _cover(starts: datetime) -> bytes | None:
+    """What an event of that night has over it, unless it can't be drawn."""
+    try:
+        return await asyncio.to_thread(lambda: discord_pictures.cover(discord_banner.tonight(starts)))
+    except Exception as e:
+        logger.warning("An event does without its cover: %s", type(e).__name__)
+        return None
 
 
 def _marked(text: str) -> str:
@@ -180,6 +199,10 @@ class Here(discord_here.Here):
             shows.add_field(name="Until", value=discord.utils.format_dt(ends, "F"), inline=False)
         shows.add_field(name=_WHERE, value=channel.mention if channel else _marked(where or SOMEWHERE), inline=False)
         in_reply = {"reference": self._asked.to_reference(fail_if_not_exists=False)} if may.read_message_history else {}
+        cover = await _cover(starts) if may.attach_files else None
+        if cover:
+            shows.set_image(url=f"attachment://{COVER}")
+            in_reply["file"] = discord.File(io.BytesIO(cover), COVER)
         await self._channel.send(dressed(SHALL_I), embed=shows, view=_under(
             MakeButton(asker.id, int(starts.timestamp()), int(ends.timestamp()) if ends else 0, channel.id if channel else 0),
             NeverMindButton(asker.id)), **in_reply)
@@ -289,8 +312,17 @@ class MakeButton(_Button, discord.ui.DynamicItem[discord.ui.Button],
             what |= {"entity_type": discord.EntityType.external, "location": unmarked(place)}
         else:
             what |= {"entity_type": discord.EntityType.voice, "channel": channel}
+        # One that they were shown.
+        cover = await _cover(starts) if shown.image else None
         try:
-            return await guild.create_scheduled_event(**what)
+            try:
+                return await guild.create_scheduled_event(**what, **({"image": cover} if cover else {}))
+            except discord.HTTPException as e:
+                # Refused, so none was made; and the picture may be why.
+                if not cover or e.code != _BAD_FORM:
+                    raise
+                logger.warning("Discord wouldn't have an event with its cover: once more, without.")
+                return await guild.create_scheduled_event(**what)
         except Exception as e:
             return _why_not(e)
 
@@ -312,7 +344,7 @@ class NeverMindButton(_Button, discord.ui.DynamicItem[discord.ui.Button], templa
         elif interaction.message.id in _made:
             await interaction.response.defer()
         else:
-            await interaction.response.edit_message(content=NEVER_MIND, embed=None, view=None)
+            await interaction.response.edit_message(content=NEVER_MIND, embed=None, view=None, attachments=[])
 
 
 class _OnOneMade(_Button):

@@ -205,6 +205,25 @@ def oracle(cards: list[tuple[str, bool]]) -> bytes:
     return _png(picture)
 
 
+# --- The moon, and an event's cover --------------------------------------------
+
+_MOON_AT = (600, 252)           # its middle on the cover: art/cover.py's
+
+
+def moon(eighth: int) -> bytes:
+    """The moon at that eighth of its way round, from 0, the new moon."""
+    with Image.open(ART / "moons" / f"{eighth}.webp") as picture:
+        return _png(picture)
+
+
+def cover(eighth: int) -> bytes:
+    """What an event of that night has over it: his circle, the moon in it."""
+    with Image.open(ART / "cover.webp") as behind, Image.open(ART / "moons" / f"{eighth}.webp") as its:
+        whole = behind.convert("RGBA")
+        whole.alpha_composite(its.convert("RGBA"), tuple(at - side // 2 for at, side in zip(_MOON_AT, its.size)))
+    return _png(whole.convert("RGB"))
+
+
 # --- Dice ----------------------------------------------------------------------
 
 _DIE = 118
