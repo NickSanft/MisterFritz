@@ -340,6 +340,31 @@ input {
   scroll-margin-top: var(--s5);
 }
 
+/* Where a group of the sections begins: a hairline as on his cards, and the
+   group's sigil in the margin, where there is one (the column is 680 px,
+   beside a list of 196). */
+.group-rule {
+  position: relative;
+  height: 1px;
+  margin-bottom: var(--s5);
+  background: linear-gradient(90deg, var(--gold-line), transparent);
+}
+
+.group-rule > * {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 12px);
+  translate: 0 -50%;
+  display: none;
+  color: var(--gold);
+}
+
+@media (min-width: 980px) {
+  .group-rule > * {
+    display: block;
+  }
+}
+
 /* The sigil beside the name, his line under it. */
 .section-head {
   display: grid;
@@ -610,17 +635,40 @@ input {
 }
 
 /* What went wrong on a row: the words carry it, the sigil only marks it. */
-.row-alert {
+/* Something is wrong: a note of his, on the paper and with the gold edge of
+   the calling card on his desk (wallpaper/widgets/widgets.css), and the
+   plain sentence first (notes.ts). */
+.note {
   display: flex;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--s2);
+  padding: 7px 11px 8px;
+  border: 1px solid var(--gold-line);
+  border-radius: 2px;
+  background: var(--note-paper);
   color: var(--text-hi);
+  font-size: var(--t-sm);
+  overflow-wrap: anywhere;
 }
 
-.row-alert-sigil {
+.note-sigil {
   flex: none;
-  margin-top: 2px;
+  margin-top: 1px;
   color: var(--warning);
+}
+
+.note-plain {
+  font-weight: 600;
+}
+
+.note-why {
+  color: var(--text-mid);
+}
+
+.row-alert {
+  width: fit-content;
+  max-width: 65ch;
+  margin-top: 6px;
 }
 
 .dot {
@@ -751,33 +799,22 @@ input {
 }
 
 /* What went wrong that no row says (failures.ts), at the window's foot. */
+/* The window's own, at its foot. */
 .problem {
   flex: none;
-  display: flex;
   align-items: center;
-  gap: var(--s3);
-  padding: var(--s2) var(--s4) var(--s2) var(--s5);
-  border-top: 1px solid rgba(242, 86, 122, 0.25);
-  background: var(--danger-bg);
-  color: var(--text-hi);
-  font-size: var(--t-sm);
+  margin: var(--s2) var(--s4) var(--s3);
+  padding-right: var(--s2);
 }
 
-.problem-sigil {
-  flex: none;
+.problem .note-sigil {
+  margin-top: 0;
   color: var(--danger);
 }
 
 .problem-said {
   flex: 1;
   min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* Worth knowing, but nothing broke. */
-.problem.info {
-  border-top-color: var(--line-strong);
-  background: var(--surface-2);
 }
 
 /* ---------- Him, to turn round (sections/HisFigure.tsx) ---------- */
@@ -1251,6 +1288,7 @@ input {
 }
 
 /* The step's own heading and line say what its section's would again. */
+.wizard-content .group-rule,
 .wizard-content .section-head,
 .wizard-content .section-desc {
   display: none;

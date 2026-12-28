@@ -39,7 +39,7 @@ import { NameBar } from "./NameBar";
 import { localMark } from "../shared/link";
 import { reducedMotion, windowsLight } from "../divora/theme";
 import { createFailures, type Failures } from "./failures";
-import { Act, Advanced, Failing, Goes, Linked, Row, Section } from "./layout";
+import { Act, Advanced, Failing, Goes, Plainly, Row, Section } from "./layout";
 import { WhatLeaves } from "./WhatLeaves";
 import { AboutYou } from "./sections/AboutYou";
 import { Appearance } from "./sections/Appearance";
@@ -1265,22 +1265,24 @@ function Page(props: { failures: Failures }): JSX.Element {
       {/* For as long as it is so: nothing puts it away. */}
       <Show when={notKept()}>
         {(say) => (
-          <div class="problem">
-            <Sigil name="warning" size={15} class="problem-sigil" />
-            <span class="problem-said" role="alert">{say()}</span>
+          <div class="note problem">
+            <Sigil name="warning" size={15} class="note-sigil" />
+            <span class="problem-said" role="alert">
+              <Plainly text={say()} />
+            </span>
           </div>
         )}
       </Show>
       <Show when={failures.elsewhere()}>
         {(f) => (
-          <div class="problem" classList={{ info: f().info }}>
+          <div class="note problem" classList={{ info: f().info }}>
             <Show when={!f().info}>
-              <Sigil name="warning" size={15} class="problem-sigil" />
+              <Sigil name="warning" size={15} class="note-sigil" />
             </Show>
             <span class="problem-said" role="alert">
-              <Show when={wizard() === false} fallback={f().say}>
+              <Show when={wizard() === false} fallback={<Plainly text={f().say} />}>
                 <Goes.Provider value={going.go}>
-                  <Linked text={f().say} />
+                  <Plainly text={f().say} />
                 </Goes.Provider>
               </Show>
             </span>

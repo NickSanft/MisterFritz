@@ -8,7 +8,9 @@ import { createContext, createEffect, createMemo, createSignal, createUniqueId, 
 import { Sigil } from "../divora/sigils/Sigil";
 import type { AnchorId, SectionId, Spot } from "./api";
 import type { Failures } from "./failures";
-import { mentions, NAMED } from "./places";
+import { FMark } from "../shared/FMark";
+import { plainly } from "./notes";
+import { begins, mentions, NAMED } from "./places";
 
 /** The way to a place in Settings, for what is drawn among its sections.
  * The first run gives none: its links would end it halfway. */
@@ -93,12 +95,34 @@ export function Act(
   );
 }
 
+/** What went wrong, the plain sentence first (notes.ts). */
+export function Plainly(props: { text: string }): JSX.Element {
+  const said = createMemo(() => plainly(props.text));
+  return (
+    <>
+      <b class="note-plain">
+        <Linked text={said().plain} />
+      </b>
+      <Show when={said().why}>
+        {(why) => (
+          <>
+            {" "}
+            <span class="note-why">
+              <Linked text={why()} />
+            </span>
+          </>
+        )}
+      </Show>
+    </>
+  );
+}
+
 function Alert(props: { id?: string; text: string }): JSX.Element {
   return (
-    <div class="row-desc row-alert" role="alert" id={props.id}>
-      <Sigil name="warning" size={13} class="row-alert-sigil" />
+    <div class="note row-alert" role="alert" id={props.id}>
+      <Sigil name="warning" size={14} class="note-sigil" />
       <span>
-        <Linked text={props.text} />
+        <Plainly text={props.text} />
       </span>
     </div>
   );
@@ -305,6 +329,15 @@ export function Section(props: {
 }): JSX.Element {
   return (
     <section class="section" id={props.id} onKeyDown={(e) => props.onKeyDown?.(e)} onKeyUp={(e) => props.onKeyUp?.(e)}>
+      <Show when={begins(props.id)}>
+        {(group) => (
+          <div class="group-rule" aria-hidden="true">
+            <Show when={group().sigil} fallback={<FMark size={24} as="disc" />}>
+              {(sigil) => <Sigil name={sigil()} size={20} />}
+            </Show>
+          </div>
+        )}
+      </Show>
       <div class="section-head">
         <Sigil name={NAMED[props.id].sigil} size={19} class="section-sigil" />
         <h2 tabindex="-1">{NAMED[props.id].name}</h2>

@@ -1417,7 +1417,7 @@ describe("Guild Wars 2's answer, for Settings › About you", () => {
 /** Plan 22, U1.6 (R19, R24, R35): his own layer over the lifted look. */
 describe("the control window's look", () => {
   const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8").replace(/\r\n/g, "\n");
-  const FRITZ = read("./fritz.css");
+  const FRITZ = read("../shared/fritz.css");
   const CONTROL = read("./control.css");
   const LIFTED = read("../divora/components.css");
   const TOUR = read("../tour/panel.css");
@@ -1443,7 +1443,7 @@ describe("the control window's look", () => {
 
   it("is a layer of his own after the lifted one, which stays as it was lifted", () => {
     const main = read("./main.tsx");
-    const order = ['"../divora/tokens.css"', '"../divora/components.css"', '"./fritz.css"', '"./control.css"', '"./motion.css"'].map((f) => main.indexOf(f));
+    const order = ['"../divora/tokens.css"', '"../divora/components.css"', '"../shared/fritz.css"', '"./control.css"', '"./motion.css"'].map((f) => main.indexOf(f));
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // What it overrides is still there, as lifted: the buttons' glow, the
@@ -1545,7 +1545,7 @@ describe("the control window's look", () => {
     const sheets = filesUnder(fileURLToPath(new URL("..", import.meta.url)), [".css"]) as string[];
     const faint: string[] = [];
     for (const file of sheets) {
-      if (file.replace(/\\/g, "/").endsWith("/control/fritz.css")) continue;
+      if (file.replace(/\\/g, "/").endsWith("/shared/fritz.css")) continue;
       for (const r of rules(readFileSync(file, "utf8").replace(/\r\n/g, "\n"))) if (FAINT.test(r.body)) faint.push(...r.sels);
     }
     expect(faint.sort()).toEqual([".eyebrow", ".titlebar-local"]);

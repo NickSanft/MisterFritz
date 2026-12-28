@@ -11,6 +11,7 @@
  */
 import { Index, Show, createEffect, onCleanup, onMount, type Accessor } from "solid-js";
 import { FMark } from "../shared/FMark";
+import { PlateMarks } from "../shared/Plate";
 import { TOUR, mends } from "../shared/tour";
 import type { PanelStatus } from "./api";
 import { StepLine } from "./StepLine";
@@ -45,13 +46,13 @@ const DOT_WORDS: Record<Dot, string> = { done: "done", now: "on now", ahead: "to
  * click by the pointer puts the keyboard back on the panel (`toPanel`): left
  * on Next, Space would be Next again, not Pause. One by the keyboard
  * (`detail` 0) leaves it where the person has it. */
-function KeyButton(props: { does: keyof typeof KEYS; label: string; off: boolean; toPanel: () => void; press: () => void }) {
+function KeyButton(props: { does: keyof typeof KEYS; as: "primary" | "secondary" | "ghost"; label: string; off: boolean; toPanel: () => void; press: () => void }) {
   const click = (e: MouseEvent) => {
     if (e.detail > 0) props.toPanel();
     props.press();
   };
   return (
-    <button type="button" class={`tour-${props.does}`} disabled={props.off} aria-keyshortcuts={KEYS[props.does].told} onClick={click}>
+    <button type="button" class={`btn btn-sm btn-${props.as} tour-${props.does}`} disabled={props.off} aria-keyshortcuts={KEYS[props.does].told} onClick={click}>
       {props.label}
       <span class="tour-key" aria-hidden="true">
         {KEYS[props.does].drawn}
@@ -139,7 +140,8 @@ export function Panel(props: PanelProps) {
   };
 
   return (
-    <main class="tour" classList={{ "is-up-close": upClose() }} aria-label={PANEL_TITLE} tabindex="-1" ref={main}>
+    <main class="tour plate" classList={{ "is-up-close": upClose() }} aria-label={PANEL_TITLE} tabindex="-1" ref={main}>
+      <PlateMarks />
       <header class="tour-head">
         <span class="tour-brand">
           <FMark size={16} as="tile" />
@@ -166,7 +168,7 @@ export function Panel(props: PanelProps) {
           <Show when={caption()}>{(c) => <p class="tour-caption">{c()}</p>}</Show>
         </div>
         <Show when={mends(props.status()?.fallback ?? null)}>
-          <button type="button" class="tour-again" onClick={() => go(at())}>
+          <button type="button" class="btn btn-sm btn-secondary tour-again" onClick={() => go(at())}>
             {TRY_AGAIN}
           </button>
         </Show>
@@ -196,10 +198,10 @@ export function Panel(props: PanelProps) {
         </Index>
       </ol>
       <div class="tour-buttons">
-        <KeyButton does="back" label="Back" off={!on()} toPanel={toPanel} press={() => void props.press("back")} />
-        <KeyButton does="pause" label={pauseLabel(paused())} off={!on()} toPanel={toPanel} press={() => void props.press(paused() ? "resume" : "pause")} />
-        <KeyButton does="next" label={nextLabel(at() ?? 0, steps())} off={!on()} toPanel={toPanel} press={() => void props.press("next")} />
-        <KeyButton does="stop" label="Stop" off={!live()} toPanel={toPanel} press={() => void props.press("stop")} />
+        <KeyButton does="back" as="secondary" label="Back" off={!on()} toPanel={toPanel} press={() => void props.press("back")} />
+        <KeyButton does="pause" as="secondary" label={pauseLabel(paused())} off={!on()} toPanel={toPanel} press={() => void props.press(paused() ? "resume" : "pause")} />
+        <KeyButton does="next" as="primary" label={nextLabel(at() ?? 0, steps())} off={!on()} toPanel={toPanel} press={() => void props.press("next")} />
+        <KeyButton does="stop" as="ghost" label="Stop" off={!live()} toPanel={toPanel} press={() => void props.press("stop")} />
       </div>
       <label class="tour-sound" onPointerDown={() => (pointed = true)}>
         <input type="checkbox" checked={props.status()?.spoken ?? true} disabled={props.status() === null} onChange={toggle} />

@@ -64,6 +64,17 @@ describe("the panel's buttons", () => {
     expect(p.press.mock.calls.map((c) => c[0])).toEqual(["next", "back", "pause", "stop"]);
   });
 
+  it("are Settings' own, Next the loudest and Stop the quietest, on a plate as his cards' (plan 28, F21)", () => {
+    const p = mount(status({ step: 5, fallback: "covered" }));
+    const looks = (name: string) => [...p.button(name).classList].filter((c) => c.startsWith("btn")).join(" ");
+    expect(["Back", "Pause", "Next", "Stop", TRY_AGAIN].map(looks)).toEqual([
+      "btn btn-sm btn-secondary", "btn btn-sm btn-secondary", "btn btn-sm btn-primary", "btn btn-sm btn-ghost", "btn btn-sm btn-secondary",
+    ]);
+    const main = p.getByRole("main");
+    expect(main).toHaveClass("plate");
+    expect(main.querySelector(":scope > svg.plate-marks")).toHaveAttribute("aria-hidden", "true");
+  });
+
   it("go on while paused, and finish on the last step", () => {
     const p = mount(status({ step: N - 1, paused: true }));
     fireEvent.click(p.button("Go on"));

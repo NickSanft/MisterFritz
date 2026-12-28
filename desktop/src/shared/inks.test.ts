@@ -19,7 +19,7 @@ const sheet = (name: string) => sheets.find((s) => s.name === name)!.css;
 /** Each rule's selectors and body. */
 const rules = (css: string) =>
   [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sels: m[1].split(",").map((s) => s.trim()), body: m[2] }));
-const FRITZ = sheet("control/fritz.css").split("@media (forced-colors: active)")[0];
+const FRITZ = sheet("shared/fritz.css").split("@media (forced-colors: active)")[0];
 const his = (sel: string) => rules(FRITZ).filter((r) => r.sels.includes(sel)).map((r) => r.body).join("\n");
 /** What a mark can be on; --surface-4 is a button's under the pointer, and
  * the middle of the stage he is turned round on. */
@@ -165,12 +165,15 @@ describe("his inks", () => {
     const css = sheet("wallpaper/widgets/widgets.css");
     expect(css).toMatch(/\n\.widget\.large \.desk-note \{[^}]*border: 1px solid var\(--gold-line\);[^}]*background: var\(--note-paper\);/);
     expect(css).toMatch(/\n\.seal-figure \{\s*fill: var\(--wax-figure\);/);
+    expect(sheet("control/control.css")).toMatch(/\n\.note \{[^}]*border: 1px solid var\(--gold-line\);[^}]*background: var\(--note-paper\);\n {2}color: var\(--text-hi\);/);
     const lum = (c: string): number => contrast(c, "#000000");
     for (const [name, look] of Object.entries(LOOKS)) {
       expect(contrast(token("--wax-figure", look), token("--wax-face", look)), name).toBeGreaterThanOrEqual(4.5);
       const paper = token("--note-paper", look);
       for (const ink of ["--text-hi", "--text-mid"]) expect(contrast(token(ink, look), paper), `${ink}, ${name}`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(over(token("--gold-line", look), paper), paper), `its edge, ${name}`).toBeGreaterThanOrEqual(3);
+      // In Settings, the mark on a note about something wrong (F21).
+      for (const mark of ["--warning", "--danger"]) expect(contrast(token(mark, look), paper), `${mark}, ${name}`).toBeGreaterThanOrEqual(3);
       // Never the brightest thing there: darker than the card it lies on.
       for (const s of ["--surface-1", "--surface-2"]) expect(lum(paper), name).toBeLessThan(lum(token(s, look)));
     }

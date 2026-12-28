@@ -234,8 +234,11 @@ describe("what the tour's panel loads", () => {
     }
   });
 
-  it("loads only the tokens, the inks, the fonts and its own stylesheet, and never the control window or tests", () => {
-    expect(rel(r.css)).toEqual(["src/divora/fonts.css", "src/divora/tokens.css", "src/shared/inks.css", "src/tour/panel.css"]);
+  it("loads only the tokens, the inks, the fonts, the still buttons, the plate and its own stylesheet, and never the control window or tests", () => {
+    expect(rel(r.css)).toEqual([
+      "src/divora/components.css", "src/divora/fonts.css", "src/divora/tokens.css", "src/shared/fritz.css", "src/shared/inks.css",
+      "src/shared/plate.css", "src/tour/panel.css",
+    ]);
     const code = rel(r.code);
     expect(code.some((f: string) => f.startsWith("src/control/"))).toBe(false);
     expect(code.some((f: string) => f.includes(".test.") || /\/test[A-Z]/.test(f))).toBe(false);
@@ -287,11 +290,13 @@ describe("what the study scene loads", () => {
     }
   });
 
-  it("loads the tokens, the inks, the fonts and its widgets' stylesheet, none of the avatar's or the control window's look", () => {
-    // The tokens, his inks, the fonts the widgets' type roles need, and the widgets'
-    // own stylesheet: never the control window's components.css (it
-    // animates).
-    expect(rel(r.css)).toEqual(["src/divora/fonts.css", "src/divora/tokens.css", "src/shared/inks.css", "src/wallpaper/widgets/widgets.css"]);
+  it("loads the tokens, the inks, the fonts, the plate and its widgets' stylesheet, none of the avatar's or the control window's look", () => {
+    // The tokens, his inks, the fonts the widgets' type roles need, the
+    // cards' second edge, and the widgets' own stylesheet: never the control
+    // window's controls, as nothing here is ever pressed.
+    expect(rel(r.css)).toEqual([
+      "src/divora/fonts.css", "src/divora/tokens.css", "src/shared/inks.css", "src/shared/plate.css", "src/wallpaper/widgets/widgets.css",
+    ]);
     const code = rel(r.code);
     expect(code.some((f: string) => f.startsWith("src/control/"))).toBe(false);
     expect(code).not.toContain("src/avatar/main.ts");

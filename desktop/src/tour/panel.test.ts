@@ -111,10 +111,12 @@ describe("the panel's colours", () => {
     expect(CSS).toMatch(/\.tour \{[^}]*background:\s*var\(--surface-1\)/);
     for (const [name, selectors] of Object.entries(COMBOS)) {
       const panel = token("--surface-1", selectors);
-      const button = token("--surface-2", selectors);
       for (const text of ["--text-hi", "--text-mid"]) {
         expect(contrast(token(text, selectors), panel), `${text} on ${name}`).toBeGreaterThanOrEqual(4.5);
-        expect(contrast(token(text, selectors), button), `${text} on a button, ${name}`).toBeGreaterThanOrEqual(4.5);
+        // Back's and Pause's words and their keys, and Stop's under the pointer.
+        for (const button of ["--surface-2", "--surface-3", "--surface-4"]) {
+          expect(contrast(token(text, selectors), token(button, selectors)), `${text} on a button of ${button}, ${name}`).toBeGreaterThanOrEqual(4.5);
+        }
       }
     }
   });
@@ -150,8 +152,22 @@ describe("the panel's colours", () => {
     expect(dot).toMatch(/width: 24px;\s*height: 24px;/);
     const conf = JSON.parse(readFileSync(fileURLToPath(new URL("../../src-tauri/tauri.conf.json", import.meta.url)), "utf8")) as { app: { windows: { label: string; width: number }[] } };
     const wide = conf.app.windows.find((w) => w.label === "tour")!.width;
-    expect(CSS).toMatch(/\.tour \{[^}]*padding: 12px 16px;/);
-    expect(24 * TOUR.steps.length).toBeLessThanOrEqual(wide - 2 * 16);
-    expect(/\.tour-again \{[^}]*\}/.exec(CSS)![0]).toContain("min-height: 24px;");
+    expect(CSS).toMatch(/\.tour \{[^}]*padding: 13px 18px 12px;/);
+    expect(24 * TOUR.steps.length).toBeLessThanOrEqual(wide - 2 * 18);
+    expect(/\.tour-again \{[^}]*\}/.exec(CSS)![0]).toContain("  height: 24px;");
+  });
+
+  /** Plan 28, F21, and S12: Settings' own buttons, in its own colours, on a
+   * plate as his cards are. */
+  it("has no skin of its own for its buttons, and the cards' edge", () => {
+    expect(/\.tour-buttons button \{[^}]*\}/.exec(CSS)![0]).not.toMatch(/background|border|color|cursor/);
+    expect(/\.tour-again \{[^}]*\}/.exec(CSS)![0]).not.toMatch(/background|border|color|cursor/);
+    expect(CSS).toMatch(/\.tour \{[^}]*border: 1px solid var\(--card-edge\);/);
+    // His layer over the lifted ones, for the words on every accent (inks.test.ts), and after them.
+    const order = ["divora/components.css", "shared/fritz.css", "./panel.css"].map((f) => MAIN_TSX.indexOf(`${f}"`));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(order[0]).toBeGreaterThan(0);
+    // A key's name in --text-mid would be lost on Next's fill.
+    expect(CSS).toMatch(/\.btn-primary \.tour-key \{\s*color: inherit;/);
   });
 });

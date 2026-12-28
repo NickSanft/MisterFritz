@@ -289,8 +289,9 @@ describe("the widgets on the scene", () => {
       expect(marks.getAttribute("aria-hidden"), n).toBe("true");
       expect([...marks.children].map((m) => [m.getAttribute("x"), m.getAttribute("y")])).toEqual([["0", "0"], ["100%", "0"], ["0", "100%"], ["100%", "100%"]]);
     }
-    const css = readFileSync(join(process.cwd(), "src", "wallpaper", "widgets", "widgets.css"), "utf8").replace(/\r\n/g, "\n");
-    expect(css).toMatch(/\n\.widget::before \{\n[^}]*border: 1px solid var\(--gold-line\);\n {2}border-radius: var\(--plate-cut\);\n {2}corner-shape: scoop;\n\}/);
+    const css = readFileSync(join(process.cwd(), "src", "shared", "plate.css"), "utf8").replace(/\r\n/g, "\n");
+    expect(css).toMatch(/\n\.plate::before \{\n[^}]*border: 1px solid var\(--gold-line\);\n {2}border-radius: var\(--plate-cut\);\n {2}corner-shape: scoop;\n {2}pointer-events: none;\n\}/);
+    expect(css, "nor do the marks take a click from what they lie over").toMatch(/\n\.plate-marks \{\n[^}]*pointer-events: none;\n\}/);
   });
 
   it("name the weather's town in its card's head (plan 22, R5)", () => {
@@ -420,7 +421,7 @@ describe("the widgets on the scene", () => {
   it("are never faded, the clock least of all, and their small print can be read", () => {
     const { container } = render(() => <Widgets {...props({ heard: everything(), lit: {}, away: true, cards: ALL_CARDS })} />);
     for (const n of WIDGETS) {
-      expect([...card(container, n)!.classList], n).toEqual(["widget", "large"]);
+      expect([...card(container, n)!.classList], n).toEqual(["widget", "plate", "large"]);
       expect(card(container, n)!.style.opacity, n).toBe("");
     }
     const css = readFileSync(join(process.cwd(), "src", "wallpaper", "widgets", "widgets.css"), "utf8").replace(/\r\n/g, "\n");

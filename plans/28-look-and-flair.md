@@ -584,6 +584,16 @@ your service, where the first day is known.
 in the margin. Notes about something wrong look like his notes and say the plain
 sentence first. The tour's panel gets the card's frame (S12 first).
 
+> **Built 2026-12-27.** The sentence is found, not written anew: a note is cut
+> at its first colon where what stands before it says something went wrong
+> ("Couldn't open his log:"), or after its first sentence, and no word of it
+> changes (`control/notes.ts`). S12 needed no split: since F16 the lifted sheet
+> holds nothing that moves, so the panel loads it as it is. The cards' second
+> edge and its marks are now in one sheet both load (`shared/plate.css`), and
+> his layer over the lifted controls moved to `shared/fritz.css`. The groups'
+> marks show from a window of 980 px, where there is a margin; the hairline
+> always. *Him* has his own mark, not a sigil.
+
 ### D. Discord: his identity
 
 **F22 ✔ Violet you can see, and gold that means something** (S). The stripe on

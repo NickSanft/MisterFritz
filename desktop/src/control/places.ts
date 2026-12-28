@@ -32,14 +32,17 @@ export const WITHIN: Record<AnchorId, string> = {
   "about-updates": "Newer versions",
 };
 
-/** The list's groups: the page's sections, in the page's order. */
-export const GROUPS: readonly { name: string; sections: readonly SectionId[] }[] = [
-  { name: "Him", sections: ["fritz", "hotkeys", "voice", "model"] },
-  { name: "His brain", sections: ["brain", "you", "data"] },
-  { name: "The desk", sections: ["appearance", "layout"] },
-  { name: "Connections", sections: ["discord", "google"] },
-  { name: "The app", sections: ["diagnostics", "about"] },
+/** The list's groups: the page's sections, in the page's order. Each has a
+ * sigil too, in the page's margin where it begins; Him, his own mark. */
+export const GROUPS: readonly { name: string; sigil: SigilName | null; sections: readonly SectionId[] }[] = [
+  { name: "Him", sigil: null, sections: ["fritz", "hotkeys", "voice", "model"] },
+  { name: "His brain", sigil: "thinking", sections: ["brain", "you", "data"] },
+  { name: "The desk", sigil: "desk", sections: ["appearance", "layout"] },
+  { name: "Connections", sigil: "external", sections: ["discord", "google"] },
+  { name: "The app", sigil: "settings", sections: ["diagnostics", "about"] },
 ];
+/** The group a section begins, if it does. */
+export const begins = (id: SectionId) => GROUPS.find((g) => g.sections[0] === id);
 
 /** The sections only the brain Fritz runs has: one of the owner's own has
  * this in its .env and its folder, which aren't Fritz's to change. */

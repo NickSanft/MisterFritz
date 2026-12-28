@@ -1,8 +1,9 @@
 /* Fritz's own layer over the lifted DivoraVoice components
- * (src/divora/components.css), for the control window: what he changes of
- * their look is kept here, so the lifted file stays as it was lifted.
- * Imported after it, and before control.css (main.tsx). Plan 22, U1.6
- * (R19, R24). What of it moves is in motion.css. */
+ * (src/divora/components.css), for the control window and the tour's panel:
+ * what he changes of their look is kept here, so the lifted file stays as it
+ * was lifted. Imported after it, and before the page's own sheet (main.tsx).
+ * Plan 22, U1.6 (R19, R24). Nothing in it moves: that is in control/motion.css,
+ * as the panel may have none. */
 
 /* The edge a control is found by: --text-lo, 3:1 or more on the panel
    (--surface-1) and the segmented control's track (--surface-2) in every

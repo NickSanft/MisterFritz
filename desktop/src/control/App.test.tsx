@@ -206,10 +206,10 @@ describe("the control window", () => {
       throw "there is no brain to start";
     };
     act("Start it now");
-    expect(await view.findByText(/Couldn't start his brain: there is no brain to start/)).toBeInTheDocument();
+    await waitFor(() => expect(view.container.querySelector(".problem")).toHaveTextContent("Couldn't start his brain: there is no brain to start"));
     emit("companion:status", { ...fixture.companionStatusSamples.refused, reason: "token", local: true });
     await waitFor(() => expect(line()).toBe("His brain refused the access code"));
-    expect(view.queryByText(/Couldn't start his brain/)).toBeNull();
+    expect(view.container.querySelector(".problem")).toBeNull();
     act("Enter it");
     expect(shown).toContain("brain");
     emit("settings:changed", { ...SETTINGS, audio: { ...SETTINGS.audio, muted: true } });
@@ -321,7 +321,8 @@ describe("the control window", () => {
     answers.get_settings = () => kept(true);
     answers.sharing_refused = () => true;
     const view = render(() => <App />);
-    await waitFor(() => expect(view.getByText(SHARING_REFUSED)).toBeInTheDocument());
+    const refused = () => view.container.textContent!.includes(SHARING_REFUSED);
+    await waitFor(() => expect(refused()).toBe(true));
     const settled = () => new Promise((r) => setTimeout(r, 20));
     const count = () => asked("sharing_refused").length;
     // An answer that isn't one changes nothing, either way.
@@ -333,7 +334,7 @@ describe("the control window", () => {
       await settled();
     };
     await again("yes");
-    expect(view.getByText(SHARING_REFUSED)).toBeInTheDocument();
+    expect(refused()).toBe(true);
     answers.set_setting = (a) => kept(a.value as boolean);
     let late!: (r: boolean) => void;
     answers.sharing_refused = () => new Promise<boolean>((r) => (late = r));
@@ -341,17 +342,17 @@ describe("the control window", () => {
     fireEvent.click(view.getByRole("switch", { name }));
     await waitFor(() => expect(view.getByRole("switch", { name })).toHaveAttribute("aria-checked", "false"));
     await waitFor(() => expect(count(), "asked again after the change").toBe(off + 1));
-    expect(view.queryByText(SHARING_REFUSED), "off, there is nothing to refuse").toBeNull();
+    expect(refused(), "off, there is nothing to refuse").toBe(false);
     answers.sharing_refused = () => false;
     fireEvent.click(view.getByRole("switch", { name }));
     await waitFor(() => expect(view.getByRole("switch", { name })).toHaveAttribute("aria-checked", "true"));
     await waitFor(() => expect(count()).toBe(off + 2));
-    await waitFor(() => expect(view.queryByText(SHARING_REFUSED)).toBeNull());
+    await waitFor(() => expect(refused()).toBe(false));
     late(true);
     await settled();
-    expect(view.queryByText(SHARING_REFUSED), "an older answer than the newest").toBeNull();
+    expect(refused(), "an older answer than the newest").toBe(false);
     await again("yes");
-    expect(view.queryByText(SHARING_REFUSED)).toBeNull();
+    expect(refused()).toBe(false);
   });
 
   it("says where the mouse hook stands, as the shell says it, and asks again after the switch and on focus", async () => {
@@ -2936,7 +2937,10 @@ describe("the first run in the control window", () => {
       const foot = () => view.container.querySelector(".problem");
       await waitFor(() => expect(foot()).toHaveTextContent(`Couldn't ask Fritz how he is: ${REFUSED}`));
       expect(foot()).not.toHaveClass("info");
-      expect(foot()!.querySelector(".problem-sigil")).not.toBeNull();
+      expect(foot()).toHaveClass("note");
+      expect(foot()!.querySelector(".note-sigil")).not.toBeNull();
+      // The plain sentence first, and why after it (plan 28, F21).
+      expect([".note-plain", ".note-why"].map((part) => foot()!.querySelector(part)!.textContent)).toEqual(["Couldn't ask Fritz how he is:", REFUSED]);
       const away = view.getByRole("button", { name: "Dismiss" });
       away.focus();
       fireEvent.click(away);

@@ -32,6 +32,7 @@ import { AWAY_PX, LARGE_PX, USUAL_PX, held, largeOnes } from "./measure";
 import {
   agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, weatherText, type ClockFormat,
 } from "./text";
+import { PlateMarks } from "../../shared/Plate";
 import "./widgets.css";
 
 /** A widget's newest payload, and when it came by the page's clock (ms). */
@@ -142,20 +143,6 @@ function placesOf(w: WidgetsProps, saved: WidgetsProps["saved"]): Record<WidgetN
 const same = <T,>(a: ReadonlySet<T>, b: ReadonlySet<T>): boolean => a.size === b.size && [...a].every((x) => b.has(x));
 const NONE: ReadonlySet<WidgetName> = new Set();
 
-/** The marks in a card's corners: a small lozenge in each. */
-const CORNERS = [["0", "0"], ["100%", "0"], ["0", "100%"], ["100%", "100%"]] as const;
-const Marks = (): JSX.Element => (
-  <svg class="plate-marks" aria-hidden="true">
-    <For each={CORNERS}>
-      {([x, y]) => (
-        <svg x={x} y={y} overflow="visible">
-          <path d="M0 -3 L3 0 L0 3 L-3 0 Z" />
-        </svg>
-      )}
-    </For>
-  </svg>
-);
-
 /** The mark beside a fact that is new, in the card's margin: whole, then an
  * outline, then gone. It takes no room in the line it is put before. */
 const New = (props: { widgets: WidgetsProps; fact: string }): JSX.Element => (
@@ -184,12 +171,12 @@ function Card(props: { name: WidgetName; widgets: CardProps; children: JSX.Eleme
   return (
     <div
       ref={(card) => props.widgets.cardAt?.(props.name, card)}
-      class="widget"
+      class="widget plate"
       classList={{ large: props.widgets.large.has(props.name) }}
       data-widget={props.name}
       style={{ left: `${at().left}px`, top: `${at().top}px`, transform: `scale(${at().scale})` }}
     >
-      <Marks />
+      <PlateMarks />
       {props.children}
       <Show when={awayOn(props.widgets, props.name)}>{(away) => <div class="widget-small widget-away">{away()}</div>}</Show>
     </div>

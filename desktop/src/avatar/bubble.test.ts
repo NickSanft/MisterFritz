@@ -656,7 +656,7 @@ describe("the bubble's colours", () => {
     expect(sizes).toHaveLength(5);
     for (const s of sizes) expect(s).toMatch(/calc\(var\(--t-(body|xs)\) \* var\(--text-scale\)\)/);
     // The shell zooms those pages, and the cards are scaled whole.
-    for (const p of ["../control/control.css", "../control/fritz.css", "../prompt/prompt.css", "../tour/panel.css", "../said/said.css", "../wallpaper/widgets/widgets.css"]) {
+    for (const p of ["../control/control.css", "../shared/fritz.css", "../shared/plate.css", "../prompt/prompt.css", "../tour/panel.css", "../said/said.css", "../wallpaper/widgets/widgets.css"]) {
       expect(at(p), p).not.toContain("--text-scale");
     }
     for (const [page, line] of [["./main.ts", "bubble.setText(textScale(t));"], ["./main.ts", 'document.getElementById("hint")!.style.setProperty("--text-scale", String(textScale(t)));'], ["../wallpaper/main.ts", "widgets.setText(textScale(t));"]] as const) {

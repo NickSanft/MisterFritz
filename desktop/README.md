@@ -395,7 +395,11 @@ window from its picture (`moving.ts`), at once with the keys or at *Functional*.
 
 The control window's look is DivoraVoice's lifted components
 (`src/divora/components.css`, left as lifted but for what moved) with Fritz's
-own layer over them (`src/control/fritz.css`, plan 22's U1.6). All that moves in
+own layer over them (`src/shared/fritz.css`, plan 22's U1.6), and the tour's
+panel wears the same buttons, on a plate as his cards' (`src/shared/plate.css`).
+What went wrong is said in a note of his (`.note`): the plain sentence first and
+in bold, then why (`notes.ts`, which cuts the words in two and changes none).
+All that moves in
 it is in one sheet, `src/control/motion.css`, and one module, `moving.ts` (plan
 28, F16): nothing moves by itself but the ring of the hotkey box while it
 listens for a key; a change takes at most 300 ms, and a ceremony 900; none
@@ -414,7 +418,8 @@ about 65 characters. Native parts (the list of zones, the sliders, the
 tick box, the tour's tick box) are drawn for the theme.
 
 The tray's *Settings…* opens the control window: one page of sections,
-with their list down its left side in five groups. *Him* has Fritz (show,
+with their list down its left side in five groups, each begun on the page by a
+gold hairline and, where there is a margin, its mark. *Him* has Fritz (show,
 hide or arrange him, his tour, what he does by himself, starting him with
 Windows), Hotkeys, Voice and Model; *His brain* has Brain (where it is, its
 access code, whether he is connected, a question to ask him), About you (your

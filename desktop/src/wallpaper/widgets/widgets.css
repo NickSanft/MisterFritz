@@ -1,5 +1,5 @@
 /* The study scene's widgets (Widgets.tsx): engraved plates over the scene's
-   canvas (plan 28, F8). Still: no CSS animation or transition anywhere
+   canvas (plan 28, F8; their second edge is shared/plate.css's). Still: no CSS animation or transition anywhere
    (scripts/check-no-css-animation.mjs), and nothing here is ever clicked
    (the desktop's icons are above the whole scene). A card is never faded:
    one that isn't fresh says so in words (plan 22, R25). */
@@ -39,10 +39,6 @@
   /* How much of the scene it hides: nearly all, a room with lines of its own
      among them (wallpaper/study/). */
   --card-fill: 92%;
-  /* How far in the second hairline is, and how far its corners are cut
-     back. */
-  --plate-in: 4px;
-  --plate-cut: 9px;
 }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -51,41 +47,15 @@
   }
 }
 
-/* The second hairline, its corners cut back to the marks in them; round ones
-   in a WebView2 from before `corner-shape` (Chromium 139). */
-.widget::before {
-  content: "";
-  position: absolute;
-  inset: var(--plate-in);
-  border: 1px solid var(--gold-line);
-  border-radius: var(--plate-cut);
-  corner-shape: scoop;
-}
-
-/* A mark in each corner, where the cut leaves room: its middle as far from
-   both edges. */
-.plate-marks {
-  --mark-in: calc(var(--plate-in) + 3px);
-  position: absolute;
-  inset: var(--mark-in);
-  width: calc(100% - 2 * var(--mark-in));
-  height: calc(100% - 2 * var(--mark-in));
-  overflow: visible;
-  fill: var(--gold);
-}
-
 /* A large one, where there is room for it: 300 across, its words bigger, its
    main figure bigger still. */
 .widget.large {
   --plate-in: 5px;
   --plate-cut: 13px;
+  --plate-mark: 4.5px;
   width: 300px;
   padding: 16px 18px 15px;
   font-size: var(--t-body);
-}
-
-.widget.large .plate-marks {
-  --mark-in: calc(var(--plate-in) + 4.5px);
 }
 
 .widget .mono {

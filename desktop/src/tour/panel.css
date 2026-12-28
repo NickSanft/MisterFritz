@@ -1,5 +1,7 @@
 /* The tour's panel: a small window of its own, beside him while he shows
-   what he can do. Nothing in it is animated here
+   what he can do: a plate as his cards are (shared/plate.css), with
+   Settings' own buttons (divora/components.css and shared/fritz.css; plan
+   28, F21). Nothing in it is animated here
    (scripts/check-no-css-animation.mjs and check-paced.mjs read this page
    too: StepLine.tsx moves its own line), and its text uses only the
    tokens that are AA on --surface-1 in every mood (panel.test.ts): never
@@ -24,10 +26,10 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 12px 16px;
+  padding: 13px 18px 12px;
   overflow: hidden;
   background: var(--surface-1);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--card-edge);
   font-family: var(--font-ui);
   color: var(--text-hi);
 }
@@ -73,8 +75,8 @@ body {
   color: var(--text-hi);
 }
 
-/* How far the step has got, along the panel's top edge: beside the text,
-   it takes none of its room. */
+/* How far the step has got, along the panel's top edge, between it and the
+   plate's second hairline: beside the text, it takes none of its room. */
 .tour-line {
   position: absolute;
   top: 0;
@@ -99,15 +101,7 @@ body {
   position: absolute;
   top: -3px;
   right: 0;
-  min-height: 24px;
-  padding: 0 12px;
-  border: 1px solid var(--accent-ink);
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  font: inherit;
-  font-size: var(--t-sm);
-  color: var(--text-hi);
-  cursor: pointer;
+  height: 24px;
 }
 
 .tour-title {
@@ -125,7 +119,7 @@ body {
 }
 
 /* Each 24 px to click (WCAG 2.5.8), its dot in the middle: thirteen are
-   312 px of the panel's 328, the first dot level with the text, and the row
+   312 px of the panel's 324, the first dot level with the text, and the row
    as tall as its dots and a little more. */
 .tour-dots {
   display: flex;
@@ -183,18 +177,10 @@ body {
 
 .tour-buttons button {
   flex: 1;
-  display: flex;
   justify-content: center;
-  align-items: baseline;
   gap: 5px;
-  padding: 6px 0;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--r-md);
-  background: var(--surface-2);
-  font: inherit;
+  padding: 0;
   font-size: var(--t-sm);
-  color: var(--text-hi);
-  cursor: pointer;
 }
 
 /* Room for Space, its key, and for Esc. */
@@ -206,19 +192,15 @@ body {
   flex: 1.1;
 }
 
-.tour-buttons .tour-next {
-  border-color: var(--accent-ink);
-}
-
 .tour-key {
   font-family: var(--font-mono);
   font-size: var(--t-xs);
   color: var(--text-mid);
 }
 
-.tour-buttons button:disabled {
-  color: var(--text-mid);
-  cursor: default;
+/* On Next's own fill, in its words' colour. */
+.btn-primary .tour-key {
+  color: inherit;
 }
 
 /* In the text's own colour, as the control window's rings are: the Abyssal

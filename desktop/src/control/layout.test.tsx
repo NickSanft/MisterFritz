@@ -4,10 +4,11 @@
  * double-click on what asked it doesn't answer. */
 import { fireEvent, render, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SectionId } from "./api";
+import { SECTIONS, type SectionId } from "./api";
+import { GROUPS } from "./places";
 import { createSignal } from "solid-js";
 import { createFailures } from "./failures";
-import { Act, Advanced, ADVANCED_KEY, Confirm, createRefusals, Failing, Row } from "./layout";
+import { Act, Advanced, ADVANCED_KEY, Confirm, createRefusals, Failing, Goes, Row, Section } from "./layout";
 import { NOW, press } from "./press";
 import { waits } from "./waits";
 
@@ -247,6 +248,30 @@ describe("a row's failure", () => {
     expect(said(), "each time it is closed").toEqual([]);
   });
 
+  it("is a note of his: the plain sentence first, then why, and its ways to go (plan 28, F21)", () => {
+    const go = vi.fn();
+    const view = render(() => (
+      <Goes.Provider value={go}>
+        <Row title="Clicks on him" alert="This stopped working. Settings › Diagnostics has more." />
+      </Goes.Provider>
+    ));
+    const note = view.getByRole("alert");
+    expect(note).toHaveClass("note");
+    expect(note.textContent, "every word of it, in its order").toBe("This stopped working. Settings › Diagnostics has more.");
+    expect(note.querySelector("b")!.textContent).toBe("This stopped working.");
+    expect(note.querySelector(".note-why")!.textContent).toBe("Settings › Diagnostics has more.");
+    fireEvent.click(view.getByRole("button", { name: "Settings › Diagnostics" }));
+    expect(go).toHaveBeenCalledWith("diagnostics");
+    // In the plain sentence too.
+    const other = render(() => (
+      <Goes.Provider value={go}>
+        <Row title="Clicks on him" alert="Settings › Voice can't be reached. Try again." />
+      </Goes.Provider>
+    ));
+    fireEvent.click(other.getByRole("button", { name: "Settings › Voice" }));
+    expect(go).toHaveBeenLastCalledWith("voice");
+  });
+
   it("stands beside what is wrong with the row itself", () => {
     const failures = createFailures();
     const view = render(() => (
@@ -256,5 +281,25 @@ describe("a row's failure", () => {
     ));
     failures.fail("clicks", "Couldn't change it.");
     expect(view.getAllByRole("alert").map((a) => a.textContent)).toEqual(["This stopped working.", "Couldn't change it."]);
+  });
+});
+
+/** Plan 28, F21. */
+describe("a group of the sections", () => {
+  it("begins with a hairline and its sigil, for the eye alone", () => {
+    const sigils = SECTIONS.map((id) => {
+      const view = render(() => <Section id={id} line="" desc="">{null}</Section>);
+      const rule = view.container.querySelector<HTMLElement>("section > .group-rule");
+      const drawn = rule?.innerHTML ?? null;
+      expect(rule === null || rule.getAttribute("aria-hidden") === "true").toBe(true);
+      expect(rule === null || view.container.querySelector("section")!.firstElementChild === rule).toBe(true);
+      expect(view.container.querySelector("h2")).not.toBeNull();
+      view.unmount();
+      return drawn;
+    });
+    expect(SECTIONS.filter((_, i) => sigils[i] !== null)).toEqual(GROUPS.map((g) => g.sections[0]));
+    const each = sigils.filter((s) => s !== null);
+    expect(each.every((s) => s.includes("<svg")), "Him with his own mark").toBe(true);
+    expect(new Set(each.map((s) => s.replace(/(id|url)[^ >]*/g, ""))).size).toBe(GROUPS.length);
   });
 });

@@ -1,0 +1,37 @@
+/* His engraved plate (plan 28, F8 and F21): the second hairline inside a
+   card's edge, and the marks where its corners are cut back. The cards on
+   the desktop wear it (wallpaper/widgets/widgets.css), and the tour's panel.
+   What wears it is placed (its hairline and marks go by it) and has its own
+   edge and fill. Still, as those pages are (check-no-css-animation.mjs). */
+.plate {
+  /* How far in the second hairline is, how far its corners are cut back,
+     and from the hairline to the middle of a mark. */
+  --plate-in: 4px;
+  --plate-cut: 9px;
+  --plate-mark: 3px;
+}
+
+/* Its corners cut back to the marks in them; round ones in a WebView2 from
+   before `corner-shape` (Chromium 139). */
+.plate::before {
+  content: "";
+  position: absolute;
+  inset: var(--plate-in);
+  border: 1px solid var(--gold-line);
+  border-radius: var(--plate-cut);
+  corner-shape: scoop;
+  pointer-events: none;
+}
+
+/* A mark in each corner, where the cut leaves room: its middle as far from
+   both edges. */
+.plate-marks {
+  --mark-in: calc(var(--plate-in) + var(--plate-mark));
+  position: absolute;
+  inset: var(--mark-in);
+  width: calc(100% - 2 * var(--mark-in));
+  height: calc(100% - 2 * var(--mark-in));
+  overflow: visible;
+  fill: var(--gold);
+  pointer-events: none;
+}

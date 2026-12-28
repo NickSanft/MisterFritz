@@ -260,7 +260,7 @@ export function HisFigure(props: HisFigureProps): JSX.Element {
           <Show when={problem()}>
             {(why) => (
               <div class="figure-word" role="alert">
-                <Sigil name="warning" size={13} class="row-alert-sigil" /> He can't be shown here: {why()}
+                <Sigil name="warning" size={13} class="note-sigil" /> He can't be shown here: {why()}
               </div>
             )}
           </Show>

@@ -1,6 +1,7 @@
 /**
- * The tour panel's page: see Panel.tsx. It wears the owner's theme (never
- * the control window's grain or stylesheets), as his figure does for Up
+ * The tour panel's page: see Panel.tsx. It wears the owner's theme and
+ * Settings' own buttons (components.css and fritz.css, which hold nothing that
+ * moves; never the control window's grain or layout), as his figure does for Up
  * close, and hears where the tour stands: listening first, then asking, and
  * again each time it gets the keyboard, keeping the newest it has heard
  * (`newer`).
@@ -11,6 +12,8 @@ import { listen } from "@tauri-apps/api/event";
 import "../divora/tokens.css";
 import "../shared/inks.css";
 import "../divora/fonts.css";
+import "../divora/components.css";
+import "../shared/fritz.css";
 import "./panel.css";
 import { watchTheme } from "../divora/theme";
 import { PANEL_EVENT, newer, parsePanelStatus, press, sound, status, type PanelStatus } from "./api";
