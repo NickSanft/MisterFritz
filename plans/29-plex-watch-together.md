@@ -6,7 +6,9 @@ _Written 27 December 2026, from the tree at `e53cfe2`. The owner asked for resea
 
 _A second round the same evening, by three more readers (the tree by then at `6ac49b5`), went into what the owner asked next: how best to share a Watch Together link in Discord, and then any other way of watching in step from a link. It changed the second half of this plan: a room at a link now comes before a room of our own inside Discord. Nothing here is built, and nothing was installed or downloaded to write it. The slices are C0 to C16 (C for cinema). Plan 14's build conventions hold: tests in scratch, one commit at a time, the owner's review before each push._
 
-_The last stage was written out on 28 December 2026, at the owner's asking, from Discord's developer pages. The room where a copy is fetched was written out the same day, with the film coming from the Plex server, from Plex's API description and the room site's source. The owner then asked whether a room could play straight from the Plex server, with no copy. It can, through him: [Straight from Plex, with no copy](#straight-from-plex-with-no-copy). That adds one slice, C16, which is built only if a trial passes._
+_The room inside Discord was written out on 28 December 2026, at the owner's asking, from Discord's developer pages. The room where a copy is fetched was written out the same day, with the film coming from the Plex server, from Plex's API description and the room site's source. The owner then asked whether a room could play straight from the Plex server, with no copy. It can, through him: [Straight from Plex, with no copy](#straight-from-plex-with-no-copy). That adds one slice, C16, which is built only if a trial passes._
+
+_The owner then asked whether an app of its own, which Fritz talks to and which serves a link straight to the members of a server, would be worth building, and named the biggest win: friends watching from Plex at the film's native quality, not at what Discord can show. It is written out as stage 3, [the cinema](#design-stage-3-the-cinema-an-app-of-its-own-at-a-link), with slices C17 to C25. The room inside Discord became stage 4._
 
 ---
 
@@ -15,12 +17,13 @@ _The last stage was written out on 28 December 2026, at the owner's asking, from
 - **What was asked for, as worded, doesn't exist.** Plex's Watch Together has no link. A session is started by hand inside a Plex app, with friends picked from a list. Every viewer needs a Plex account, has to be the host's Plex friend, and needs a share of the library. The apps Plex brought back in December 2026 add no link either, and Plex offers no public link to a film.
 - **Your friends use only Discord,** so Plex's own Watch Together can serve the people in your home and nobody else you named.
 - **A link that everybody can press does exist, outside Plex.** Watch-party sites make a room at a plain address: no account, nothing to install, play in step. A program can make such a room and post its link.
-- **So the plan has three stages.**
+- **So the plan has four stages.**
   - **Stage 1 (C0 to C5): Plex, with Fritz as finder and usher.** His setup installs Plex Media Server on this PC, signs it in and makes its library. Asked for a film in a server, he posts a card with a button that opens it in Plex. For friends elsewhere, from the first day: you share your screen in a voice channel, and he posts a button that takes people there the moment you start. Nothing on this PC is opened to the internet.
-  - **Stage 2 (C6 to C9): a room at a link.** He makes a room at a watch-party site and posts its link to the people you named. Either your browser sends the film, which opens nothing on this PC, or each friend's browser fetches a copy he made beforehand, which is sharper. He makes that copy from the file your Plex server names. The door I'd take for it is a small rented server that holds it for the evening, so that this PC serves nothing. A trial by hand (C6) picks. A third source is kept in reserve (C16): the room plays Plex's own stream through him as the film runs, with no copy and no wait, while this PC serves for the evening. It wants your Plex Pass, and C0 tries it first.
-  - **Stage 3 (C10 to C15): a room of our own inside Discord.** A button under his card opens the film over the voice channel, for the people you named and nobody else. Only if that is still wanted after stage 2. It is about as much work as the rest of the plan together, and it begins with a trial that can end it.
+  - **Stage 2 (C6 to C9): a room at a link.** He makes a room at a watch-party site and posts its link to the people you named. Either your browser sends the film, which opens nothing on this PC, or each friend's browser fetches a copy he made beforehand, which is sharper. He makes that copy from the file your Plex server names. The door I'd take for it is a small rented server that holds it for the evening, so that this PC serves nothing. A trial by hand (C6) picks. A third source is kept in reserve (C16): the room plays Plex's own stream through him as the film runs, with no copy and no wait, while this PC serves for the evening. It wants your Plex Pass, and C0 tries it first. With the cinema planned, only the trial by hand is still on the main road.
+  - **Stage 3 (C17 to C25): the cinema, an app of our own at a link.** A program of its own beside Fritz. He tells it the film and who may come, and posts its link to the people you named. Each friend signs in with Discord once, in a browser, and gets the film itself: the picture as it is in your Plex file wherever their device can play it, 4K and HDR included, and a 1080p made from it where it can't. Everybody is in step. It holds none of Fritz's keys and none of Plex's. What limits the picture is your line, not Discord. A trial (C17) comes first, and it opens nothing.
+  - **Stage 4 (C10 to C15): the same room inside Discord.** A button under his card opens the film over the voice channel, for the people you named and nobody else. Only if that is still wanted after the cinema. With the cinema built it is a frame around the same page, and it begins with a trial that can end it.
 - **Access is by name, in each server.** You switch Plex on for a server and name who may ask there, about ten people in the larger one. A room's link goes into a private thread with those people.
-- **Money.** Stage 1 costs nothing. Stage 2 costs between nothing and about $6 a month. A Plex Pass ($6.99 a month, $69.99 a year) buys watching from outside the home in Plex's apps for everybody you share with, and the graphics card's help in converting video. A lifetime pass has cost $749.99 since July 2026.
+- **Money.** Stage 1 costs nothing. Stage 2 costs between nothing and about $6 a month. The cinema costs $4 to $12 a month for a small rented server in front of it, or nothing with a forwarded port. A Plex Pass ($6.99 a month, $69.99 a year) buys watching from outside the home in Plex's apps for everybody you share with, and the graphics card's help in converting video. A lifetime pass has cost $749.99 since July 2026.
 - **One correction to what I told you while asking:** Plex's Remote Watch Pass is $2.99 a month, not $1.99. That was its launch price.
 
 ## Your answers
@@ -38,6 +41,7 @@ Asked and answered on 27 December 2026.
 | Should he help invite people to your Plex library? | No, leave it out | No invitations, and no undocumented call to plex.tv. |
 | *(yours, unasked)* | Allow individuals per server: the large one has over 25, about 10 would be allowed | Access is a list of named people for each server (C2). A room's link goes to them alone (C9). |
 | *(yours, later that day)* | Open to ways other than Plex's Watch Together | Stage 2 became the smallest thing that gives your friends a link. The room inside Discord moved last. |
+| *(yours, on 28 December)* | The biggest win: friends streaming from Plex at native quality, not at what Discord is capable of | Stage 3 became the cinema: an app of its own that sends the film's own picture. The made copy and the shared screen became the fallbacks. |
 
 ## What there is now (read from `e53cfe2`)
 
@@ -50,7 +54,7 @@ Asked and answered on 27 December 2026.
 - **He already hears who is in a voice channel.** He asks Discord for voice states and acts on them (`on_voice_state_update`, `bot_commands.py`). A voice state says whether its member is sharing their screen.
 - **He has small clients of his own** for outside services (`gw2_client.py`), tried against stand-ins, with no network in the tests.
 - **discord.py is 2.7.1,** which can answer a button by opening an Activity (`launch_activity`, new in 2.6).
-- **ffmpeg isn't on this PC.** His log says so at every start. Stage 2's sharper kind needs it.
+- **ffmpeg isn't on this PC.** His log says so at every start. Stage 2's sharper kind needs it, and so does the cinema.
 - **The brain already serves pages** (the admin panel and the web chat, on uvicorn and starlette) and a WebSocket for the desk.
 
 ## What the research found
@@ -188,7 +192,7 @@ Only the sharper kind of room, and a room of our own, need this.
   - **A port forwarded on your router,** with a certificate. Free, shows your home address, and can't work behind a provider's shared address.
   - **Tailscale Funnel:** free, a steady name, no guard, and a speed limit it doesn't state; one user reports about 1 Mbps. **(its own; reported)**
   - **ngrok:** 1 GB a month free, with a warning page in front. Paid, an evening comes to about $12 to $15. **(its own)**
-- **Discord's proxy,** which a room of our own would pass through: no limit on size or speed for video is written, and no report was found either way. **(Discord; not found)**
+- **Discord's proxy,** which a room inside Discord would pass through: no limit on size or speed for video is written, and no report was found either way. **(Discord; not found)**
 
 ### The stream Plex itself makes
 
@@ -205,6 +209,21 @@ What a room would be handed if no copy were made. Read on 28 December 2026.
 - **Without a Plex Pass,** Plex's converter works on the processor alone. The graphics card's help is a pass function. **(Plex)**
 - **Ending a conversion.** The call these projects use to stop one isn't in Plex's published list. The published one ends a playback session. **(Plex)**
 - **Which sound track.** The call that starts a conversion takes no sound track. Plex has a call that marks a title's chosen track for the account that asks. **(Plex)** Whether the converter follows that mark for a player of ours: **(untried)**.
+
+### Native quality in a browser
+
+What the cinema of stage 3 rests on. Read on 28 December 2026.
+
+- **Which browsers play HEVC,** the picture most 4K and HDR films are stored in. Safari and iPhones do. Chrome since version 107 does on Macs and Android phones, and on Windows where the hardware decodes it. Edge does where the hardware decodes it, with Microsoft's HEVC extension from its Store. Firefox does since version 137, where the hardware decodes it. **(caniuse)** H.264 plays everywhere. **(reported)**
+- **No browser on a computer plays Dolby Digital or Digital Plus sound:** not Chrome, Edge, Firefox or Safari. iPhones claim to. **(caniuse)** AAC sound plays everywhere and can keep 5.1. **(reported)**
+- **The player.** hls.js hands pieces of the newer kind (fragmented MP4) to the browser as they are. It lists HEVC, AV1 and Dolby Vision pictures, and AC-3, E-AC-3 and FLAC sound, each only where the browser itself can play it. It offers a choice of sound tracks, and text subtitles. **(hls.js)**
+- **ffmpeg cuts a film into such pieces without re-making the picture.** Its output for films in pieces has the fragmented MP4 kind, and a kind of list that only grows, so a film can be played while it is still being cut. **(ffmpeg)**
+- **How wide films are.** A Blu-ray's picture may take up to 40 Mbps. A 4K Blu-ray may run at up to 72 to 144 Mbps, by the disc's size. Netflix asks 5 Mbps of a line for 1080p and 15 for 4K. **(Wikipedia; Netflix)**
+- **Discord tells an application who somebody is, with no secret.** Any application may exchange a sign-in code without one, if the request carries a proof made for that sign-in (PKCE). The scope `identify` gives who they are and no e-mail. A value the application made comes back with the answer, against forged requests, and the address Discord returns to has to be registered for the application. **(Discord)**
+- **A key that can only hold a line open.** OpenSSH's server can limit a key to listening on one named port, with everything else switched off. **(OpenBSD's manual)**
+- **A web server in front** can ask another server about each request before it answers: Caddy's `forward_auth`, and nginx's `auth_request`, which isn't in every build of it. nginx can keep what it has passed on, and ask for each piece once however many want it. **(Caddy; nginx)**
+- **What a rented server allows.** DigitalOcean's sizes: $4 a month with 10 GB of disk and 500 GB of traffic, $6 with 25 GB and 1,000 GB, $12 with 50 GB and 2,000 GB. Hetzner bills traffic beyond what a server includes, and its own example names 20 TB included. **(their pages)**
+- **Movie Night** offers the film untouched as a choice of its own, beside the pictures it makes. **(its README)**
 
 ### Discord's side
 
@@ -251,9 +270,10 @@ For ten friends who have Discord and nothing else, and for people who do have Pl
 | A room at a link, your browser sends | A browser | Presses the link | Made anew by your browser, about 5 Mbps; a live picture, yours to pause | No | Nothing up to about five viewers; $5 a month beyond | Small to medium (C6, C9) |
 | A room at a link, a copy fetched | A browser | Presses the link | What he made from your Plex file, up to 1080p; play and pause shared | No, with a rented server holding the copy; yes, with a port | $4 to $6 a month for the server; nothing with a port | Medium to large (C7 to C9) |
 | A room at a link, straight from Plex through him | A browser | Presses the link | Plex's own conversion as the film plays; one quality for all | Yes, while the film plays: a line outward to the rented server, or a port | Your Plex Pass; $4 to $6 a month for the server, or nothing with a port | Medium to large (C16), after C0's trial of it |
-| A room of our own in Discord | Discord, and to be named a tester | Presses his button in a voice channel | As the row above, inside Discord | A line outward to the rented server, or a port | $4 to $6 a month for the server | Very large (C10 to C15) |
+| The cinema: a room of our own at a link | A browser, and Discord's sign-in once | Presses the link | The file's own picture where their device plays it, 4K and HDR too; else a 1080p made from it; play and pause shared | Yes, while the film plays: a line outward to the rented server, or a port | $4 to $12 a month for the server; nothing with a port | Large (C17 to C25) |
+| The same room inside Discord | Discord, and to be named a tester | Presses his button in a voice channel | As the row above, inside Discord | As the row above | As the row above | Medium to large on top of the cinema (C10 to C15) |
 
-**What I'd do.** Build the usher with stage 1: it gives your friends a button from the first evening and opens nothing. Then try a room at a link by hand with a real film and two friends (C6), before any code. If the picture your browser sends is good enough, stage 2 is small and this PC stays shut. If it isn't, the copy that is fetched is the answer: made from the file Plex names, and held for the evening on a small rented server unless you would rather another door. A room of our own inside Discord adds only the frame and a stricter guest list, for several times the work. Playing straight from Plex with no copy can be done as well, through him. C0 tries it for nothing, and I'd keep it as a second road, for an evening decided on the spot.
+**What I'd do,** now that native quality is the aim. Build the usher with stage 1: it gives your friends a button from the first evening and opens nothing. Run the two trials early, C0 and C17: they cost an afternoon, open nothing, and say whether your films, your line and your friends' browsers can do it. If they can, build the cinema next (C18 to C25), and leave stage 2's built slices (C7 to C9) and the straight road (C16) unbuilt: the cinema shows a better picture than either, to a guest list that is checked. C6's evening by hand is still worth having once, for nothing: it shows whether your friends take to a film at a link in a browser. If C17 says no, stage 2 stands as written. The room inside Discord (stage 4) comes last, if at all, as a frame around the cinema's page.
 
 ## What is hard, and what isn't
 
@@ -387,7 +407,7 @@ Written out on 28 December 2026, at the owner's asking, with the film coming fro
 - **Friends need a browser,** and a phone's will do.
 - **A wait beforehand,** from a minute to about an hour by the film and your line, said before you press.
 - **One sound track and one set of subtitles** for the room, picked beforehand. **(its source)**
-- **No guest list.** The link works for whoever holds it. So does the film's address, which the room shows to everybody in it. Both die with the evening. Only stage 3 checks who is asking.
+- **No guest list.** The link works for whoever holds it. So does the film's address, which the room shows to everybody in it. Both die with the evening. Only a room of our own checks who is asking (stages 3 and 4).
 - **A copy of the film rests outside your home for the evening.** The host's terms on what may be put there apply.
 - **Somebody else's site** stands between you and your friends, and one person runs it.
 
@@ -473,7 +493,7 @@ At WatchParty first.
 
 ### If the link proves too loose
 
-A room at somebody else's site can't know who your friends are. A guest list at a link would take a room of our own: stage 3's server and page at an address of their own, with Discord's sign-in at the door in place of Discord's frame. Discord tells an application who somebody is, once they agree to it. **(Discord)** It isn't planned in detail here. It would be the way on if stage 3's trial fails at Discord's gate.
+A room at somebody else's site can't know who your friends are. A guest list at a link takes a room of our own, at an address of its own, with Discord's sign-in at the door. Discord tells an application who somebody is, once they agree to it. **(Discord)** That is stage 3: [the cinema](#design-stage-3-the-cinema-an-app-of-its-own-at-a-link).
 
 ### C7. A copy for the evening (L)
 
@@ -516,7 +536,7 @@ A room at somebody else's site can't know who your friends are. A guest list at 
 - **To build:** medium to large, in three slices. All of it is ordinary work: reading Plex, running a converter, sending files, one call to a site.
 - **Each month:** $4 to $6 for the server, and a name for it.
 - **Each evening:** from a minute to about an hour beforehand, most of it sending. Nothing during the film.
-- **Kept for later:** the copy's pieces are what stage 3's room would play, and the rented server is the door it would use.
+- **Kept for later:** the cinema makes its 1080p and 720p the way this copy is made (C19), and the rented server is the door it would use (C21).
 
 ### Straight from Plex, with no copy
 
@@ -552,7 +572,7 @@ Written on 28 December 2026, when the owner asked whether a room could play stra
 
 - **This PC serves while the film plays.** The laptop stays awake, Plex converts beside his model for the whole film, and a door stands open for those hours.
 - **The door.** One of two:
-  - *The rented server in front.* Its web server takes your friends' requests and passes them to this PC through a line this PC opens outward, as stage 3 would. Your home address stays hidden. If it keeps each piece for a short while, your line sends each piece once however many watch. **(my reckoning; untried)** Nothing is left on it afterwards.
+  - *The rented server in front.* Its web server takes your friends' requests and passes them to this PC through a line this PC opens outward, as the cinema does. Your home address stays hidden. If it keeps each piece for a short while, your line sends each piece once however many watch. **(my reckoning; untried)** Nothing is left on it afterwards.
   - *A forwarded port,* with a name and a certificate on this PC. Free. It shows your home address, your line carries every viewer at once (about 33 Mbps for ten at 720p, 67 at 1080p), and it can't work behind a provider's shared address.
 - **Your Plex Pass.** Without one Plex converts on the processor alone. **(Plex)** And Plex charges for watching from outside the home, while a go-between on this PC looks to Plex like a player at home. With your pass that charge is paid. Without it I would not build this road.
 - **It leans on how Plex's converter behaves** for a player that isn't Plex's. Part of that is written down, and the rest is learnt from other people's source.
@@ -573,11 +593,11 @@ Written on 28 December 2026, when the owner asked whether a room could play stra
 | What it leans on | Documented parts throughout | Plex's converter, for a player not its own |
 | Each month | $4 to $6, unless a port | The same, and the pass at $6.99 |
 
-**What I'd do.** Keep the copy as the first road for the ten, because an evening then hangs on nothing that can stall while people watch. Try the straight road at C0, where it costs a few minutes and opens nothing. If one conversion serves two players steadily there, build it after C9, as the road for an evening decided on the spot. A room of our own (stage 3) could take the same source, and there his server stands between already.
+**What I'd do.** Keep the copy as the first road for the ten, because an evening then hangs on nothing that can stall while people watch. Try the straight road at C0, where it costs a few minutes and opens nothing. If one conversion serves two players steadily there, build it after C9, as the road for an evening decided on the spot. Since the cinema was written out (stage 3), I'd build neither this road nor the copy if its trial passes: it starts as soon, shows the file's own picture, and asks nothing of Plex's converter. C16 stays in reserve, for the case that the cinema isn't built.
 
 ### C16. Straight from Plex (M to L, only if C0's trial of it passes and you want it)
 
-- **The go-between,** in the brain: starting Plex's converter once for a room, passing on the list and the pieces under addresses of his own with the key taken out, reporting to Plex, and ending the conversion.
+- **The go-between,** a program of its own beside the brain, as the cinema is: starting Plex's converter once for a room, passing on the list and the pieces under addresses of his own with the key taken out, reporting to Plex, and ending the conversion.
 - **Nothing but a film's pieces** passes through it: not the library, not the settings, not another title.
 - **The door,** as above, with C8's caps and counts: an address for one evening, a cap on how many devices and how much, and what was served in the audit log, with no title and nobody's address.
 - ***Play it straight* on the card,** for you alone: the quality, the sound track and the subtitles. It says first what the evening will ask of this PC and of your line.
@@ -586,13 +606,217 @@ Written on 28 December 2026, when the owner asked whether a room could play stra
 - Tried in tests against saved answers of Plex's. Then for real: a film played to three browsers and to a phone on mobile data, with a jump and a pause of ten minutes.
 - **Before the first real evening:** read by somebody who didn't write it, as C9 asks.
 
-## Design, stage 3: a room of our own inside Discord
+## Design, stage 3: the cinema, an app of its own at a link
 
-Planned in outline. It is built only if stage 2 has been lived with and the frame inside Discord is still wanted. It begins with a trial, C10, that can end it early.
+Written on 28 December 2026. The owner asked whether a separate app that Fritz talks to, serving a link straight to the members of a server, would be worth building, and said what the biggest win would be: people watching at the film's native quality, and not at what Discord can show. I think it is worth building, and that it should be the plan's main road after stage 1. "The cinema" is a working name.
+
+### What native quality means here
+
+- **Discord shows a picture of your screen,** made anew as it goes: 720p at 30 frames for everybody, and more only with Nitro or boosts ([Sharing your screen](#sharing-your-screen)).
+- **The cinema sends the film itself.** On its first rung the picture is the one in your file, bit for bit. He cuts the file into pieces a browser can fetch and re-makes nothing of the picture: a 4K film stays 4K, HDR stays HDR, and a disc's picture stays as wide as it is. **(ffmpeg; hls.js)**
+- **What a browser can and can't take:**
+
+| In your file | In a friend's browser | What the cinema does |
+|---|---|---|
+| H.264 picture | Plays everywhere **(reported)** | Sent untouched |
+| HEVC picture, 10-bit and HDR too | Safari and iPhones; Chrome, Edge and Firefox on devices whose hardware decodes it **(caniuse)** | Sent untouched to those. The rest get the 1080p made from it |
+| An MKV file | No browser opens one | Repackaged. Nothing in it is changed |
+| Dolby or DTS sound | No browser on a computer plays it **(caniuse)** | Made anew as AAC, keeping 5.1 |
+| Sound stored without loss | As above | As above. Whether it can be kept without loss as FLAC: **(untried)** |
+| HDR | Shown as HDR on a screen that has it. On another screen the browser turns the colours down itself, well or badly: **(untried)** | Sent untouched. A friend it looks wrong for takes the 1080p |
+| Dolby Vision | Some devices **(hls.js;** untried**)** | Sent as it is if the film also carries plain HDR. Else the made rung |
+| Text subtitles | Shown by the page | Each friend's own choice |
+| Picture subtitles, as on discs | No browser draws them | Drawn into the made rungs. On the untouched rung: not at first |
+| Older pictures: MPEG-2, VC-1, AVI files | Don't play | Made anew at the file's own size and a high bit rate |
+
+- **So in a browser the picture can be native, and the sound not quite.** A friend who wants a disc's own sound through a receiver needs one of Plex's apps on a television and a share from you. That is stage 1's way, and it can run beside the cinema on the same evening.
+- **Everybody stays in step whatever they are given,** because every rung is cut from the same film.
+
+### The rungs
+
+- **Original.** The file's own picture, with AAC sound that keeps its channels. As wide as the film is.
+- **1080p,** made anew at about 8 Mbps with stereo sound, HDR turned into ordinary colours. Every browser plays it.
+- **720p,** at about 3 Mbps, for a thin line or a phone on mobile data.
+- **Which one a friend gets.** The page asks the browser what it can play, and measures the line with the first pieces. **(hls.js;** untried here**)** A friend can switch by hand, and the film stays where it is.
+- **Sound tracks and subtitles** are each friend's own choice, where the film has several. **(hls.js)**
+- **Known before the evening.** Plex's answer names the picture, the sound and the subtitles, as in [From a title in Plex to the file](#from-a-title-in-plex-to-the-file). So the card says *original, 1080p and 720p*, or *1080p and 720p only*, and why.
+
+### What your line has to carry
+
+Discord's limit is gone, and this one takes its place. The sums add a quarter to the film's width, for what else the line carries.
+
+| The film | Its width | Two hours of it | Ten watching the original, straight from this PC | The same with the rented server in front |
+|---|---|---|---|---|
+| 1080p, as a streaming service stores it | 5 to 10 Mbps | 4.5 to 9 GB | 63 to 125 Mbps of upload | 6 to 13 Mbps |
+| A Blu-ray's own picture | 20 to 40 Mbps | 18 to 36 GB | 250 to 500 Mbps | 25 to 50 Mbps |
+| 4K, as a streaming service stores it | 15 to 25 Mbps | 14 to 23 GB | 190 to 310 Mbps | 19 to 31 Mbps |
+| A 4K Blu-ray's own picture | 50 to 100 Mbps and more | 45 to 90 GB | 625 to 1,250 Mbps | 63 to 125 Mbps |
+
+The discs' limits are Wikipedia's, and the services' figures Netflix's. The widths between are my reckoning. Your own films' widths come from Plex, and C17 lists them.
+
+- **Each friend's line** has to carry the rung as well. Where it can't, they get the 1080p, and nobody waits for them.
+- **Three cases, by your line:**
+  - *It carries everybody.* Any door will do, a forwarded port too.
+  - *It carries the film once.* The rented server in front keeps each piece as it passes, so your line sends each piece once however many watch. **(nginx;** untried**)**
+  - *It is thinner than the film.* Then the original is sent ahead to the rented server, which takes hours and a disk there as large as the film (C8's way). Or the evening is at 1080p.
+- **How fast your line sends isn't known here.** C17 measures it.
+
+### An evening at the cinema
+
+1. Somebody asks for a film with `/watch`, and he posts its card, as in stage 1.
+2. On the card, for you alone: **Open the cinema.** It says what the film will offer and what the evening asks of your line. Pressed earlier in the day as **Make it ready**, every rung is complete before anybody comes.
+3. He tells the cinema the film and who may come. It gives him a link, and he posts it as a button in a private thread with the people you named.
+4. A friend presses it, and a browser tab opens, on a phone too. The first time, Discord asks them one thing: may this page know who you are. Their password goes nowhere but Discord, and the cinema is told who they are and nothing else. **(Discord)**
+5. On the list, they see the poster and **Join the film.** Not on it, a line that says it is by invitation.
+6. You press play, and everybody is in step. You hold play, pause and seek, unless you let the guests.
+7. Each friend sees the best picture their device and line can take, with their own sound track, subtitles and volume.
+8. **End the evening,** by your button, or by itself six hours after the room was made: the room, its addresses and the cut pieces are gone, and the thread is closed.
+
+Started on the spot, the original should be playable within a minute or two, and the made rungs follow while the first minutes play. **(untried)**
+
+The talk stays in Discord's voice channel, and the film's sound comes from the tab. With loudspeakers and an open microphone the film is heard twice, so: headphones, or push to talk.
+
+### The cinema's parts
+
+**A program of its own.**
+
+- A package of its own in the repository, run by the same Python that runs the brain, on web packages the brain already has. Nothing new is installed for it but ffmpeg.
+- It imports nothing of the brain's, and a test says so.
+- The desk app starts it as it starts the brain: hidden, and ended when the desk lets go of it. Only while the cinema is switched on in Settings.
+- **It holds none of his keys.** Not Fritz's Discord token, not Plex's, not his memory or the Google sign-in, and no secret of Discord's. Its one key holds its own line to the rented server open and can do nothing else. Broken into, it gives up that evening's film and the list of who may watch it.
+- A film keeps playing while the brain is restarted or his model stalls.
+
+**Its talk with Fritz.**
+
+- A listener of its own that never leaves this PC. The desk app makes a random word at start and hands it to both programs, so it is written nowhere.
+- **What Fritz can say:** cut these rungs from this file; open a room for this film, these people and these hosts, until this hour; how is it going; end it.
+- **What the cinema answers:** a link, how far the cutting is, who is in, how much was served.
+- **Fritz does the rest.** He finds the film (C1, C2), reads from Plex what it is made of and where its file lies, checks that the file is inside one of Plex's library folders, and posts the link. The cinema never talks to Plex, to the model, or to Discord as his bot.
+
+**The film's rungs.** Cut by ffmpeg, which is fetched at your click as in C7.
+
+- The original: the picture copied untouched into pieces of about six seconds, cut where the film's own key pictures fall. No graphics card is needed for it.
+- The made rungs, on the graphics card, at your word: beforehand where there is time, else while the film's first minutes play. About ten minutes for each from a 1080p film, and longer from 4K. **(reported;** untried here**)**
+- Sound tracks and text subtitles as small files of their own.
+- **Disk.** The original rung is a second copy of the film for the evening: a 60 GB film wants 60 GB free, and a little more for the made rungs. He says how much before he starts, and doesn't start without it.
+- In a folder of its own with random names, never in your library. Gone when the evening ends, or after three days unused.
+
+**Who is at the door.**
+
+- **Discord says who somebody is.** The page sends a friend to Discord, Discord sends them back with a code, and the cinema exchanges the code for who they are. Discord allows that exchange with no secret, given a proof the cinema made for that one sign-in. **(Discord)**
+- It asks for the smallest thing Discord offers: who they are, and no e-mail. It uses the answer once and keeps nothing of Discord's.
+- **Whose application asks:** Fritz's own, so the question a friend sees comes from him. You add one address to it in Discord's Developer Portal. The cinema needs only the application's public number.
+- **The list** is the one he keeps for that server (C2), handed over when the room is made.
+- **A pass for the evening,** bound to that room, in a cookie the page's own scripts can't read.
+- **Every request for a piece is checked** against that pass.
+
+**The door.** One of two.
+
+- **The rented server in front,** which I'd take. A web server there holds the name and the certificate, asks the cinema about each request, and keeps the pieces it has passed on. It reaches the cinema through a line this PC opens outward, with a key that can do one thing: listen on one port there. **(Caddy; nginx; OpenBSD's manual)** Your home address is shown to nobody, and nothing of Fritz's runs there.
+  - Because everybody is in step, it needs to keep only the last minutes of the film, so a small disk does.
+  - Its traffic is the film's size for each viewer: ten watching a 30 GB film is 300 GB in an evening. DigitalOcean's $6 server allows 1,000 GB a month and its $12 one 2,000 GB. Hetzner includes far more. **(their pages)**
+  - The line is opened when a room is made, and closed when the evening ends.
+- **A forwarded port,** with a name and a certificate on this PC. Free. It shows your home address to your friends, as a share in Plex would, and your line carries every viewer.
+- **What answers the internet,** by either door: the page, the sign-in, the clock and the pieces of that evening's film. No folder, no other film, and no part of Fritz.
+- **Limits** on rooms, on devices for each person, on how much each may fetch, and on tries at the door.
+
+**The clock.**
+
+- The cinema's clock is the truth: where the film is, whether it runs, and since when. Each page works out how far its own clock is off.
+- A little out, a page plays a few percent faster or slower until it is right. Far out, it jumps.
+- Somebody who joins late starts where the others are. Somebody whose line stalls catches up, and nobody is stopped for them, unless you switch on *wait for everyone*.
+
+**The page.**
+
+- One small page in his look: the film, who is here, the rung, sound track, subtitles and volume.
+- It carries its player, hls.js under the Apache licence, built in ahead of time. It fetches nothing from anybody else's site while it plays. An iPhone plays films in pieces by itself.
+- Every refusal in plain words: not on the list, no film on tonight, the evening is over.
+
+**What is kept.**
+
+- At the evening's end the cinema tells Fritz how many came and how much was served. That goes into the audit log, with no title.
+- A friend's internet address is seen by the door, as by any site they visit. It isn't kept.
+
+### C17. The cinema, tried first (S, with your say: ffmpeg is downloaded; nothing is opened)
+
+After C0, and before any of the cinema is written.
+
+1. **What your films are made of.** From Plex, for the films you would show: picture, width, sound and subtitles. Which of them would have an original rung.
+2. **Your line.** How fast it sends, measured.
+3. **One film cut three ways,** by hand: the original repackaged, 1080p and 720p. How long each took, the disk used, and how his model answered meanwhile.
+4. **Played from this PC to your own devices at home,** in Chrome, Edge and Firefox and on a phone. Does the untouched picture play, and in HDR where the screen has it? Is 5.1 heard? Does it play while it is still being cut? Does a change of rung keep the place?
+5. **Discord's sign-in from a page of ours,** on a computer and from inside Discord on a phone. Does it come back with who you are, with no secret?
+6. **Plex's own stream beside it** (C0's item 7), for the comparison.
+
+It decides the rungs and the door, and whether the stage is worth it.
+
+### C18. The program and its talk with Fritz (M)
+
+The package, its two listeners, rooms held in memory, the word shared through the desk app, and the desk app starting and ending it. Nothing answers the internet yet. Tried in tests: no request without the word is answered, and nothing of the brain's is imported. A brain run by hand, without the desk app, has no cinema at first.
+
+### C19. The film's rungs (L)
+
+- Reading a title's make-up from Plex and saying what it will offer: C7's first part, with its converter's row in Settings › Plex.
+- Cutting the original, the made rungs, the sound tracks and the subtitles. Playing while cutting.
+- The disk check, the folder, and the clearing up.
+- Tried in tests with a stand-in for the converter. Then for real, with three films of different make-up.
+
+### C20. Who is at the door (M)
+
+Discord's sign-in, the list, the pass, and the check on every piece. Tried in tests with a forged code, a borrowed pass, a pass from another room, a guest taken off the list in the middle of a film, and an evening that has ended.
+
+### C21. The door (M to L, with your say: renting a server, or forwarding a port)
+
+- By C17's numbers and your word: the rented server in front, unless you choose the port.
+- The text to paste at the host, the outward line and its key, and the check in Settings that the door answers what it should and nothing else.
+- Which web server stands in front: Caddy fetches its own certificate, and nginx keeps pieces. **(Caddy; nginx)**
+- Sending ahead for a thin line, C8's way. That wants a disk there as large as the film: 50 GB comes with DigitalOcean's $12 server. **(its page)**
+- Tried for real with a test clip: fetched from a phone on mobile data by somebody on the list, refused to somebody who isn't, and gone afterwards.
+
+### C22. The clock (M)
+
+The clock and the socket that carries it. Tried with many pretend guests on slow and uneven lines: how far apart they drift, and that a stalled guest stops nobody.
+
+### C23. The cinema's page (L)
+
+The page as described, built ahead of time into files the cinema serves. Tried in the three browsers and on two phones, with a film of each kind.
+
+### C24. Fritz's side of the cinema, and Settings (M)
+
+- **Open the cinema** and **Make it ready** on the card, for you alone. The private thread, the button, and **End the evening.**
+- Settings › Plex gains *The cinema*: its switch, the door's state, your line as measured, the disk it may use, and how many came last time.
+- When the cinema isn't running or the door is shut, he says so in a line and offers the shared screen.
+
+### C25. The cinema made safe, and one real evening (M)
+
+- The whole of the cinema read by somebody who didn't write it, before any friend is let in.
+- One word that ends it: the room closes and every address dies.
+- Then one film night with the ten, and what it taught.
+
+### What would stop the cinema
+
+- C17 shows that browsers like your friends' don't play the untouched picture, or that your line can't carry it and sending ahead takes too long. The made 1080p is then all they would see, and stage 2 gives that for less work.
+- Neither a rented server nor a forwarded port is wanted.
+- Discord's sign-in doesn't work from inside Discord on a phone, and opening the link in the phone's own browser is too much to ask.
+- Film nights turn out to be rare, and the shared screen does.
+
+### What the cinema comes to
+
+- **To build:** large. Nine slices, two of them large: the rungs and the page.
+- **Each month:** $4 to $12 for the rented server, by how wide your films are and how often you show them, or nothing with a port. A name for it.
+- **Each evening:** a minute or two before the original plays. Ten minutes or more for each made rung, beforehand or during the first minutes.
+- **What it takes the place of:** stage 2's built slices (C7 to C9) and the straight road (C16). It is also most of what stage 4 would need.
+- **Plex's terms.** The cinema reads names and file paths from Plex and plays the files itself, as any player of your own files could. I read that as clear of the terms' line on doing what a Plex Pass sells. My reading, not a lawyer's. The cinema needs no pass. A pass is still what lets a friend watch in Plex's own apps from outside your home, for a disc's own sound.
+
+## Design, stage 4: the same room inside Discord
+
+Planned in outline. It is built only if the cinema has been lived with and Discord's frame is still wanted: the film over the voice channel, with no browser tab. It begins with a trial, C10, that can end it early.
+
+**With the cinema built, most of this stage is there already:** the program, the film's rungs, the clock and the page (C18, C19, C22, C23). What it adds is Discord's side, the proxy's signature in place of the sign-in at the door, the page inside Discord's kit, the pipe through Discord's proxy, and Discord's gate.
 
 ### What an evening looks like
 
-1. You open the evening on the film's card: **Make it ready** beforehand, as in stage 2, then **Watch here**, naming the voice channel.
+1. You open the evening on the film's card: **Make it ready** beforehand, as at the cinema, then **Watch here**, naming the voice channel.
 2. In that voice channel's own chat his card gets a button, **Watch here**. A named friend who is in the voice channel presses it.
 3. Discord opens the room over the voice channel: on a computer in the middle of the Discord window, on a phone across the whole screen. The call carries on underneath. Nobody leaves it.
 4. The friend sees the poster and one button, **Join the film**. That tap is needed: browsers play no sound before one.
@@ -602,14 +826,14 @@ Planned in outline. It is built only if stage 2 has been lived with and the fram
 
 Somebody you didn't name who finds the room gets a page that says it is by invitation, and no film.
 
-### What it adds to stage 2, and what it doesn't
+### What it adds to the cinema, and what it doesn't
 
 - **Inside Discord.** No browser tab and no second window. The call and the film are in one place, on a phone too.
-- **A guest list that is checked.** Stage 2's link works for whoever holds it. Here each piece of the film is handed only to a person you named whom Discord says is in the room at that moment.
+- **A stricter guest list.** The cinema checks who somebody is. Here each piece of the film is handed only to a person you named whom Discord says is in the room at that moment.
 - **Nobody's address is shown.** Discord's proxy stands between your friends and his server. He never learns where a friend is, and they never learn where the film comes from. **(Discord)**
-- **His look,** and controls made for this one job.
-- **Not sharper.** The picture is the same copy C7 makes.
-- **Not cheaper.** It needs a door as stage 2's sharper kind does, and of the sort that can check a guest list.
+- **Not sharper.** The picture is the cinema's, rung for rung. Whether Discord's own app on a phone plays the untouched picture: **(untried)**
+- **Not cheaper.** It needs the cinema's door, under one steady name.
+- **Discord's gate,** which the cinema hasn't: each friend in the larger server has to be named a tester.
 
 ### The parts
 
@@ -629,11 +853,11 @@ Somebody you didn't name who finds the room gets a page that says it is by invit
 - **That you named them** in that server (C2's list), and that the room is in the voice channel you chose for the evening.
 - A request with no valid signature gets nothing. Discord says its proxy passes such requests on as well, so each one is a stranger's until it checks out. **(Discord)**
 
-**The room's server.** A part of the brain with a port of its own, and nothing else on it.
+**The room's server.** The cinema of stage 3, which has the rooms, the clock and the pieces already. Here it gains a second way in, for what comes through Discord's proxy.
 
 - A room for each evening, found by the server and voice channel it was opened in.
 - One clock for each room: where the film is, whether it runs, and since when.
-- A socket to each guest for the clock, and the pieces of the film from C7's copy. No other page, and nothing of the panel, the web chat or the desk.
+- A socket to each guest for the clock, and the pieces of the film from the cinema's rungs. No other page, and nothing of the panel, the web chat or the desk.
 - It learns no guest's address, only their Discord ID. The audit log holds who was let in and who was turned away, not what was watched.
 
 **Keeping step.**
@@ -654,7 +878,7 @@ Somebody you didn't name who finds the room gets a page that says it is by invit
 **The pipe.**
 
 - Everything goes through Discord's proxy to one steady host. A film has to be plain web requests. Nothing else gets through. **(Discord)**
-- That host has to check each guest. With C8's rented server, its web server asks his own server about each request before it hands a piece over, through a line this PC opens outward. **(Caddy)** The copy still lies on the rented server, and still nothing of Fritz's runs there. With a forwarded port, his own server answers directly. Storage that can ask nobody can check nobody.
+- That host has to check each guest. With the rented server in front, its web server asks the cinema about each request before it hands a piece over, through the line this PC opens outward. **(Caddy)** Still nothing of Fritz's runs there. With a forwarded port, the cinema answers directly. Storage that can ask nobody can check nobody.
 - His server holds the room's clock, so in this stage the laptop stays awake for the film.
 - Cloudflare's free tunnel stays out for the film.
 - What Discord's proxy will carry isn't written: two hours at 5 Mbps for ten people, how large an answer may be, whether it keeps copies of pieces. One hobby project says it does keep them. **(untried)** If it does, a piece's address has to be unguessable and marked not to be kept.
@@ -668,7 +892,7 @@ Somebody you didn't name who finds the room gets a page that says it is by invit
 
 ### C10. A room with a test clip (M, with your say: Activities switched on for his application)
 
-Before anything else of stage 3. A page that plays a clip of our own making and nothing more, through the door C8 chose.
+Before anything else of stage 4. A page that plays a clip of our own making and nothing more, through the cinema's door (C21).
 
 1. **The gate.** Can a tester open it in the larger server? Can somebody who isn't a tester? The same two in a small server. Does it open over the voice channel when the button is pressed in that channel's own chat?
 2. **The film inside Discord,** on a computer, an iPhone and an Android phone. Does it start, does sound come after the tap, does it turn sideways, does it keep playing shrunk to a corner?
@@ -677,19 +901,19 @@ Before anything else of stage 3. A page that plays a clip of our own making and 
 5. **His commands.** Does bringing his commands up to date keep the *Launch* command, and does he get to answer it?
 6. **Nothing else of his changes** when Activities are switched on: Public Bot stays off, and nobody new can add him.
 
-A no at 1 with no small server wanted, or a no at 2 or 3, ends stage 3 there. A no at 4 means the older sign-in, and a harder page.
+A no at 1 with no small server wanted, or a no at 2 or 3, ends stage 4 there. A no at 4 means the older sign-in, and a harder page.
 
 ### C11. Who is in the room (M)
 
 The check above as a part by itself: the signature, the pass's age, Discord's list of who is in the room, your list, the evening's channel. The application's secret sealed, if the older sign-in is needed. Tried in tests with forged, stale and borrowed signatures, a signature made for somebody else's application, a guest who left the room, and a guest taken off the list in the middle of a film.
 
-### C12. The room's server and its clock (L)
+### C12. The room's server and its clock (S with the cinema built, else L)
 
-Rooms, the clock, the socket and the pieces, on a port of its own. Tried with many pretend guests on slow and uneven lines: how far apart they drift, and that a stalled guest stops nobody.
+The cinema's second way in: rooms found by server and voice channel, with the clock, the socket and the pieces it already has. Tried with many pretend guests on slow and uneven lines: how far apart they drift, and that a stalled guest stops nobody.
 
-### C13. The page (L)
+### C13. The page (M with the cinema's page, else L)
 
-The page as described, built ahead of time into files he serves. Tried in a browser against a pretend Discord, and by hand in Discord on the three kinds of device.
+The cinema's page inside Discord's kit, built ahead of time into files the cinema serves. Tried in a browser against a pretend Discord, and by hand in Discord on the three kinds of device.
 
 ### C14. Discord's side, and Settings (M)
 
@@ -700,7 +924,7 @@ The page as described, built ahead of time into files he serves. Tried in a brow
 
 ### C15. Made safe, and one real evening (M)
 
-- The whole of stage 3 read by somebody who didn't write it, before any friend is let in.
+- The whole of stage 4 read by somebody who didn't write it, before any friend is let in.
 - Limits on rooms, on guests, and on how much one guest may fetch.
 - One word that ends it: the room closes and every address dies.
 - Then one film night with the ten, and what it taught.
@@ -710,11 +934,11 @@ The page as described, built ahead of time into files he serves. Tried in a brow
 - Discord's gate doesn't open in the larger server, and a second server isn't wanted.
 - Discord's proxy won't carry a film.
 - Ten e-mail invitations, and a setting on each friend's side, prove too much to ask.
-- Stage 2 turned out to be enough.
+- The cinema at its link turned out to be enough.
 
 ### What it comes to
 
-About as much work as C1 to C9 together, and more of it in places that are new to him: a page that plays video, a clock shared between ten devices, and a guest list checked against Discord on every request. Discord charges nothing for it. It needs the same rented server as C8, at $4 to $6 a month, unless your line and a forwarded port will do.
+On top of the cinema: Discord's side, the signature, the page in Discord's kit and the gate, which is perhaps a third of what this stage was first reckoned at. Built without the cinema, as it was first written: about as much work as C1 to C9 together. Discord charges nothing for it. It uses the cinema's door, at the same cost.
 
 ## Slices
 
@@ -730,22 +954,31 @@ About as much work as C1 to C9 together, and more of it in places that are new t
 | C7 | A copy for the evening, from the file Plex names | L | C1; C6 choosing it; your say (a download) |
 | C8 | Where the copy is fetched from | M to L | C7; your say (a door; renting a server is yours) |
 | C9 | The room and its link | M | C6; C8 if a copy is fetched |
-| C10 | A room with a test clip, inside Discord | M | C9 lived with; C8's rented server or port; your say (Activities switched on) |
+| C10 | A room with a test clip, inside Discord | M | The cinema lived with (C25) and its door (C21); your say (Activities switched on) |
 | C11 | Who is in the room | M | C10 |
-| C12 | The room's server and its clock | L | C11 |
-| C13 | The page | L | C10 |
+| C12 | The room's server and its clock | S with the cinema built, else L | C11 |
+| C13 | The page | M with the cinema's page, else L | C10 |
 | C14 | Discord's side, and Settings | M | C12, C13 |
 | C15 | Made safe, and one real evening | M | C14 |
 | C16 | Straight from Plex, through him (stage 2, in reserve) | M to L | C0's trial of it; C1; C9; a door (C8's server, or a port); your Plex Pass; your say |
+| C17 | The cinema, tried first | S | C0; your say (ffmpeg is downloaded) |
+| C18 | The cinema's program and its talk with Fritz | M | C17 saying yes |
+| C19 | The film's rungs | L | C1; C18 |
+| C20 | Who is at the door | M | C2; C18; one address added to his application, by you |
+| C21 | The door | M to L | C20; your say (renting a server, or forwarding a port) |
+| C22 | The clock | M | C18 |
+| C23 | The cinema's page | L | C19, C20, C22 |
+| C24 | Fritz's side of the cinema, and Settings | M | C2; C21; C23 |
+| C25 | The cinema made safe, and one real evening | M | C24 |
 
-C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages exist. C5's usher needs nothing of Plex but a title, and C6 needs nothing built at all.
+C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages exist. C5's usher needs nothing of Plex but a title, and C6 needs nothing built at all. The slices are numbered as they were written, not as they would be built: after stage 1 the order is C17, then C18 to C25, with C7 to C9 and C16 left unbuilt unless the cinema falls through, and C10 to C15 last.
 
 ## Considered and not taken
 
 1. **Starting Watch Together rooms for you through `together.plex.tv`.** It would put a room in each invited person's Plex app, as the Mazi bot did. It is undocumented, one call it leans on was withdrawn in 2026, its relay is reported to check no token, Plex's terms forbid finding such things out, and your friends have no Plex accounts.
 2. **A bot that plays the film into a voice channel.** Bots can't send video, and the programs that do run on a user's account, against Discord's rules.
 3. **SyncLounge.** Barely kept alive, and every viewer needs Plex all the same.
-4. **Running one of the young rooms-in-front-of-Plex projects.** Each opens this PC to the internet with code that, by its own word, nobody has audited. They are worth reading before C10 and C16.
+4. **Running one of the young rooms-in-front-of-Plex projects.** Each opens this PC to the internet with code that, by its own word, nobody has audited. They are worth reading before C18, C10 and C16.
 5. **Jellyfin or Emby beside Plex, with a guest-link front end.** A second media server to keep, a door to this PC, and one conversion for each viewer. You asked for Plex.
 6. **Carrying Plex's installer, or ffmpeg, in Fritz's.** Plex's terms forbid the first, and a carried copy of either would age.
 7. **Inviting people to your library by program.** Your answer, and the call isn't documented.
@@ -760,6 +993,11 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 16. **A rented server that passes pieces on from this PC as they are asked for.** More programs at both ends, the laptop awake and the line carrying the film as it plays. Sending the copy beforehand does the job with the tools Windows carries. That holds for a copy. The straight road (C16) has no copy to send, so there the rented server does pass requests on.
 17. **Running the room's site ourselves** on the rented server. It can be done, and it is a whole service to keep.
 18. **Plex's own address in the room.** It carries a key to the whole server, names your home's address, and leaves nobody to keep the conversion alive. See [Straight from Plex, with no copy](#straight-from-plex-with-no-copy).
+19. **The cinema as a part of the brain.** Less to start and stop. But a hole in the page's server would then sit beside his keys and his memory, and a restart of his would stop the film.
+20. **Plex's converter as the cinema's source.** It makes the picture anew, which is the thing to avoid here. It wants a pass for the graphics card's help, and it would put Plex's key within the cinema's reach. The file is played instead.
+21. **An app your friends install,** which could play all that is in a file, a disc's own sound included. You asked for a link, and Plex's own apps already are that app.
+22. **A sign-in of the cinema's own,** with passwords, or codes he sends. Discord knows who your friends are already, and a password is one more thing to lose.
+23. **Your browser sending the film,** as the room sites offer. The picture is made anew at about 5 Mbps, which is the limit this stage is there to lift.
 
 ## What this plan doesn't do
 
@@ -771,16 +1009,19 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 
 ## Risks, ranked
 
-1. **A copy on the internet (C8).** It is the one part where a mistake costs more than a broken feature. An address that lives one evening and serves one film bounds it. It is never the brain's own port, and with the rented server nothing reaches into this PC at all. The straight road (C16) is the same risk with this PC serving: only a film's pieces pass, under an address that dies with the evening, and Plex's key never leaves this PC.
+1. **Something of ours on the internet (C8, C16, the cinema).** It is the one part where a mistake costs more than a broken feature. An address that lives one evening and serves one film bounds it. It is never the brain's own port, and with the rented server nothing reaches into this PC at all. The straight road (C16) is the same risk with this PC serving: only a film's pieces pass, under an address that dies with the evening, and Plex's key never leaves this PC. The cinema is the largest of these: a program of ours that answers the internet for an evening. What bounds it: it holds none of his keys, it hands one film's pieces to people Discord vouched for, its line is open only while an evening is, and somebody who didn't write it reads it before any friend is let in (C25).
 2. **The rules.** A film's own licence, whatever the tool. Yours to decide, before C6's evening.
-3. **A link is open to whoever holds it.** It goes into a private thread with the named, and dies with the evening. Only stage 3 checks who is pressing.
-4. **Somebody else's site.** WatchParty's room-making call isn't promised to other programs, and any site can change. Two sites behind one shape, and the shared screen as the fallback.
-5. **Plex changes under us.** It changed its prices, its apps and its sign-in in two years. Stage 1 uses only the published API, and the title's links are the borrowed forms: if they stop opening, the card says "look for it in Plex" instead.
-6. **The quiet install or the claim can't be done by a program.** Then each costs you one more click on a page of Plex's. C0 finds out before anything is built on it.
-7. **The laptop.** Asleep or shut, there is no film, except in a room at a link whose copy already lies on the rented server. He says so. A film night is a reason for *keep awake*.
-8. **Your library's titles are seen** by those you name, and by whoever reads the channel a card lands in.
-9. **Titles as text.** A file's name becomes a title he reads. They are kept short and handed to the model as quoted data, as item names from Guild Wars 2 are.
-10. **Pings that annoy.** He pings once, the named only, and only when you pressed a button that evening.
+3. **The untouched picture doesn't play for some friends.** Browsers and devices differ, above all with HEVC and HDR. C17 finds out on your own devices, each film's card says what it will offer, and the made 1080p is there for the rest. Nobody is left out, but not everybody gets the original.
+4. **Your line.** Native quality for ten is as wide as the film times ten, unless the rented server stands in front. C17 measures the line before anything is built.
+5. **A link is open to whoever holds it.** It goes into a private thread with the named, and dies with the evening. Only a room of our own checks who is pressing (stages 3 and 4).
+6. **Somebody else's site.** WatchParty's room-making call isn't promised to other programs, and any site can change. Two sites behind one shape, and the shared screen as the fallback.
+7. **Plex changes under us.** It changed its prices, its apps and its sign-in in two years. Stage 1 uses only the published API, and the title's links are the borrowed forms: if they stop opening, the card says "look for it in Plex" instead.
+8. **The quiet install or the claim can't be done by a program.** Then each costs you one more click on a page of Plex's. C0 finds out before anything is built on it.
+9. **The laptop.** Asleep or shut, there is no film, except in a room at a link whose copy already lies on the rented server. He says so. A film night is a reason for *keep awake*.
+10. **The graphics card is shared.** Making a rung while he answers may slow both. C17 measures it, and a film made ready beforehand avoids it.
+11. **Your library's titles are seen** by those you name, and by whoever reads the channel a card lands in.
+12. **Titles as text.** A file's name becomes a title he reads. They are kept short and handed to the model as quoted data, as item names from Guild Wars 2 are.
+13. **Pings that annoy.** He pings once, the named only, and only when you pressed a button that evening.
 
 ## Questions still open, with the defaults I'd take
 
@@ -789,12 +1030,17 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 3. **`/watch` for YouTube as well (plan 28's F40)?** Default: yes, the one command.
 4. **The newer Plex sign-in or the older?** Default: the newer if his packages can sign it, else the older, which still works.
 5. **A Plex Pass, and when.** Default: not for stage 1. C3 shows what it would add once the server runs.
-6. **Which room for your friends.** Default: the order above. The usher first, then C6's evening decides between your browser sending the film and a copy that is fetched.
+6. **Which room for your friends.** Default: the usher first, then the cinema, if its trial (C17) passes. C6's evening by hand once, for nothing. Stage 2's built slices only if the cinema falls through.
 7. **WatchParty Plus, $5 a month,** if your browser sends the film to more than about five. Default: only after C6 shows the free kind falling short.
 8. **The door for a copy (C8).** Default, if C6 chooses a copy: a small rented server that holds it for the evening, with a name of its own. Renting it is yours, so it waits for your word.
-9. **Stage 3 at all.** Default: decided after stage 2 has been used for a few evenings. Its trial (C10) waits for your word: it switches Activities on for his application.
+9. **The room inside Discord (stage 4) at all.** Default: decided after the cinema has been used for a few evenings. Its trial (C10) waits for your word: it switches Activities on for his application.
 10. **A small server kept for film nights,** if Discord's gate doesn't open in the larger one. Default: yes, rather than giving the room up.
-11. **A copy first, or straight from Plex (C16)?** Default: the copy first. C0 tries the straight road, and it is built after C9 only if that trial passes and you want it. It wants your Plex Pass.
+11. **A copy first, or straight from Plex (C16)?** Default: neither, while the cinema is on the road. Should it fall through: the copy first. C0 tries the straight road, and it is built after C9 only if that trial passes and you want it. It wants your Plex Pass.
+12. **How fast does your line send?** It decides the cinema's door, and whether ten can watch the original. No default: C17 measures it, or you tell me the figure.
+13. **C17 fetches ffmpeg,** as C7 would have. No default: it waits for your word.
+14. **The cinema's door (C21).** Default: a small rented server in front, with a name of its own. Renting it is yours, so it waits for your word.
+15. **Whose name the sign-in shows.** Default: Fritz's own application, with one address added to it in the Developer Portal, which is yours to do.
+16. **Who holds play and pause at the cinema.** Default: you, and whoever you name host for the evening.
 
 ## Decisions to record (proposed for `DECISIONS.md`, after plan 28's 79 to 86)
 
@@ -803,13 +1049,18 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 - **89.** What a library's descriptions say never reaches the model. Cards are placed by code.
 - **90.** People may ask what is in the library only in a server the owner switched on, and only if named there, unless the owner set that server to everyone.
 - **91.** A room's link goes only to the people the owner named, in a private thread. A copy's address lives one evening and serves that one film.
-- **92.** A copy is made before the evening, at the owner's word, never during it. Plex converts while a film plays only on the straight road, which the owner chooses for that evening.
+- **92.** A copy is made before the evening, at the owner's word, never during it. Plex converts while a film plays only on the straight road, which the owner chooses for that evening. The cinema cuts a film when the owner opens it, beforehand or as it starts.
 - **93.** He pings for a film only when the owner pressed for it that evening, once, and only the named.
 - **94.** An Activity of his stays unverified and private.
 - **95.** The room hands a piece of film only to a person the owner named, whom Discord says is in that room at that moment.
 - **96.** A copy is made from the owner's own file, which Plex names. Plex's own address and its key are never handed to a room, a site or a person. Where Plex's stream serves a room, it passes through him.
 - **97.** Nothing of Fritz's runs on a rented server. His keys there do two things and nothing else: put files into one folder and take them out, and hold a line open from this PC.
 - **98.** The straight road is built only with the owner's Plex Pass in place. It passes on nothing of Plex's but a film's pieces.
+- **99.** The cinema is a program of its own. It imports nothing of the brain's, and holds none of his keys, none of Plex's and no secret of Discord's. Its one key holds its own line open and does nothing else.
+- **100.** Where a guest's device can play the picture in the owner's file, the cinema sends that picture untouched. A picture is made anew only for a device or a line that can't take it.
+- **101.** The cinema hands a piece of film only to a person the owner named for that evening, whom Discord's sign-in vouched for. It asks Discord who they are and nothing more, and keeps nothing of Discord's.
+- **102.** The cinema answers the internet only while an evening is open, and only with its page, the sign-in, the clock and that evening's film.
+- **103.** The cinema plays only a file that Fritz named from inside one of Plex's library folders. A guest can name no file.
 
 ## Sources (read 27 and 28 December 2026)
 
@@ -851,6 +1102,15 @@ The copy and its door:
 - What the player of a film in pieces asks of the server: <https://github.com/video-dev/hls.js>
 - Caddy's certificates, and its asking another server about a request: <https://caddyserver.com/docs/automatic-https>, <https://caddyserver.com/docs/caddyfile/directives/forward_auth>
 - Jellyfin's streams and conversions: <https://github.com/jellyfin/jellyfin>
+
+The cinema:
+- Which browsers play HEVC, and Dolby's sound: <https://caniuse.com/hevc>, <https://caniuse.com/ac3-ec3> (read as its data files, `features-json/hevc.json` and `features-json/ac3-ec3.json` in <https://github.com/Fyrd/caniuse>)
+- What the player passes on untouched, and what it plays: hls.js's README, at the address above
+- ffmpeg's output for films in pieces: <https://ffmpeg.org/ffmpeg-formats.html>
+- A key that may only listen on one port: <https://man.openbsd.org/sshd.8>
+- nginx keeping what it passes on, and asking about a request: <https://nginx.org/en/docs/http/ngx_http_proxy_module.html>, <https://nginx.org/en/docs/http/ngx_http_auth_request_module.html>
+- Rented servers' disks and traffic: <https://www.digitalocean.com/pricing/droplets>, <https://docs.hetzner.com/cloud/billing/faq/>
+- How wide films are: <https://en.wikipedia.org/wiki/Blu-ray>, <https://en.wikipedia.org/wiki/Ultra_HD_Blu-ray>, <https://help.netflix.com/en/node/306>
 
 Others:
 - python-plexapi: <https://github.com/pushingkarmaorg/python-plexapi>; its open request for Watch Together: <https://github.com/pkkid/python-plexapi/issues/502>
