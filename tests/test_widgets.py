@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import fritz_utils
 import google_mcp
 import widgets
-from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskPayload, InboxPayload, WeatherPayload
+from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskPayload, InboxPayload, WeatherHour, WeatherPayload
 
 # What Open-Meteo answers for weather_params(), trimmed to what is read.
 OPEN_METEO_ANSWER = {
@@ -24,7 +24,12 @@ OPEN_METEO_ANSWER = {
     "current": {"time": "2026-11-26T15:15", "interval": 900, "temperature_2m": 51.3,
                 "apparent_temperature": 47.9, "weather_code": 2, "wind_speed_10m": 7.4, "is_day": 1, "cloud_cover": 41},
     "daily": {"time": ["2026-11-26"], "temperature_2m_max": [58.1], "temperature_2m_min": [39.2]},
+    "hourly": {"time": ["2026-11-26T15:00", "2026-11-26T16:00", "2026-11-26T17:00"], "temperature_2m": [51.6, 50.2, 48.9],
+               "precipitation_probability": [0, 35, None], "weather_code": [2, 3, 61]},
 }
+HOURS = [WeatherHour(at="2026-11-26T15:00-06:00", temperature=51.6, chance=0, code=2),
+         WeatherHour(at="2026-11-26T16:00-06:00", temperature=50.2, chance=35, code=3),
+         WeatherHour(at="2026-11-26T17:00-06:00", temperature=48.9, chance=None, code=61)]
 
 
 def run(coro):
@@ -62,6 +67,7 @@ class TestTheWeather(unittest.TestCase):
             "latitude": "35.85", "longitude": "-86.39",
             "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day,cloud_cover",
             "daily": "temperature_2m_max,temperature_2m_min",
+            "hourly": "temperature_2m,precipitation_probability,weather_code", "forecast_hours": "14",
             "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "timezone": "auto", "forecast_days": "1",
         })
         with patch.object(fritz_utils, "WEATHER_UNIT", "celsius"):
@@ -72,10 +78,34 @@ class TestTheWeather(unittest.TestCase):
         self.assertEqual(widgets.parse_weather(OPEN_METEO_ANSWER), WeatherPayload(
             temperature=51.3, feels_like=47.9, high=58.1, low=39.2, unit="F", code=2, summary="Partly cloudy",
             wind=7.4, wind_unit="mph", is_day=True, observed_at="2026-11-26T15:15-06:00",
-            place="Murfreesboro, Tennessee", latitude=36, longitude=-86, cloud=41))
+            place="Murfreesboro, Tennessee", latitude=36, longitude=-86, cloud=41, hours=HOURS))
         with patch.object(fritz_utils, "WEATHER_UNIT", "celsius"):
             p = widgets.parse_weather(OPEN_METEO_ANSWER)
         self.assertEqual((p.unit, p.wind_unit), ("C", "km/h"))
+
+    def test_hours_that_cannot_be_read_cost_no_more_than_themselves(self):
+        """The card's forecast is a drawing beside its reading (plan 28,
+        F10): the reading comes without it all the same."""
+        hourly = OPEN_METEO_ANSWER["hourly"]
+
+        def hours(**changed):
+            data = {**OPEN_METEO_ANSWER, "hourly": {**hourly, **changed}}
+            payload = widgets.parse_weather(data)
+            self.assertEqual(payload.temperature, 51.3)
+            return payload.hours
+
+        self.assertEqual(hours(temperature_2m=[51.6, None, 48.9]), [HOURS[0], HOURS[2]])
+        self.assertEqual(hours(time=["2026-11-26T15:00", 7, "soon"]), HOURS[:1])
+        self.assertEqual(hours(weather_code=[2, "x", None]), HOURS[:1])
+        self.assertEqual(hours(precipitation_probability=[0, "x", 34.6])[1].chance, 35)
+        self.assertIsNone(hours(time=[]))
+        self.assertIsNone(hours(weather_code=None))
+        for none in ({}, {"hourly": None}, {"hourly": []}):
+            data = {k: v for k, v in OPEN_METEO_ANSWER.items() if k != "hourly"} | none
+            self.assertIsNone(widgets.parse_weather(data).hours)
+        # No more than were asked for, whatever comes.
+        many = {name: [column[0]] * 40 for name, column in hourly.items()}
+        self.assertEqual(len(hours(**many)), widgets.WEATHER_HOURS)
 
     def test_the_payload_names_its_place(self):
         """The card says where the weather is for (plan 22, R5): the name

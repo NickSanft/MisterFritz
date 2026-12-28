@@ -66,7 +66,7 @@ ALIASES = {"Cap": cp.Cap, "TurnState": cp.TurnState, "ErrorCode": cp.ErrorCode,
 # desks, by model: an older brain's frame or payload hasn't them, and refused
 # for that it would be lost whole.
 ADDED = {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place"),
-         *(("WeatherPayload", name) for name in ("latitude", "longitude", "cloud")),
+         *(("WeatherPayload", name) for name in ("latitude", "longitude", "cloud", "hours")),
          ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"), ("Reminder", "once"),
          ("Error", "silent"), ("Done", "by_then")}
 # A TypeScript name for a model whose own would shadow a global (Error) or be
@@ -128,6 +128,9 @@ SAMPLE_BY_MODEL = {
     ("WeatherPayload", "code"): 2,
     ("WeatherPayload", "summary"): "Partly cloudy",
     ("WeatherPayload", "observed_at"): "2026-11-26T21:15-06:00",
+    ("WeatherHour", "at"): "2026-11-26T22:00-06:00",
+    ("WeatherHour", "chance"): 60,
+    ("WeatherHour", "code"): 61,
     ("DeskExchange", "asked"): "what time is it",
     ("DeskExchange", "answered"): "A quarter past nine, sir.",
     ("DeskExchange", "at"): "2026-11-27T03:15:00+00:00",

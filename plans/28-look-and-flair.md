@@ -410,6 +410,15 @@ for the hour *before* its time, so the sentence takes one hour off. One set of
 eight to ten weather sigils serves this card and the scene, with a plain one for
 a code it doesn't know.
 
+> **Built 2026-12-27** (`widgets.py`'s `parse_hours`, `forecast.ts`,
+> `shared/weather.ts`). The brain sends fourteen hours; the page says and draws
+> twelve, by the clock's time, so both hold between its quarter hours. "Rain
+> from about nine" from 50%, "A chance of rain about nine" from 25% or where
+> the forecast's own code has some, "Rain until about four" while it falls.
+> Snow, thunder and freezing rain are said as such. On a large card the town
+> has the head to itself, or a long name was cut. Needs a brain with this in it;
+> with an older one the card has no sentence and no drawing.
+
 **F11 ◐ Clock and agenda as small drawings** (S). The clock gets the day's
 length, where the sun is in it, and the true moon. The agenda gets a ruler from
 now to midnight with each event at its real length, and "in 40 min" in large

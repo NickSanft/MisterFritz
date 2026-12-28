@@ -480,6 +480,25 @@ describe("what moves on the scene", () => {
     expect(left(none)).toBe(0);
   });
 
+  it("has the weather's node marked with what the weather is, and drawn again when that is another (plan 28, F10)", async () => {
+    await open(1);
+    await over(12_000);
+    const circle = vi.spyOn(await import("./circle"), "drawCircle");
+    const seen = async (ev: string, payload: unknown): Promise<(string | undefined)[]> => {
+      circle.mockClear();
+      say(ev, payload);
+      await over(1000);
+      return [...new Set(circle.mock.calls.map(([, f]) => f.nodes.find((n) => n.name === "weather")?.sigil))];
+    };
+    const is = (payload: object) => seen("widget:seen", { name: "weather", payload: { ...(protocol.widgets.valid.find((w) => w.name === "weather")!.payload as object), ...payload }, ttlS: 3600, ageMs: 0 });
+    expect(await is({ code: 63 })).toContain("skyRain");
+    expect(await is({ code: 0, is_day: true })).toContain("skyClear");
+    expect(await is({ code: 0, is_day: false })).toContain("skyNight");
+    // One that isn't the weather's leaves it.
+    expect(await is({ code: "wet" })).not.toContain("skyUnknown");
+    circle.mockRestore();
+  });
+
   it("draws again after a theme, a size and a lost context, the light with it", async () => {
     await open(1);
     for (const change of [

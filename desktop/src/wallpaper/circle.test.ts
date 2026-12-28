@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { WIDGET_NAMES } from "../shared/protocol";
 import { LOOKS, token } from "../shared/testContrast";
+import { SKY_PATHS } from "../shared/weather";
 import { WIDGETS } from "./widgets/layout";
 import {
   CARD_CLEARANCE, GLYPH_PATHS, NODES, NODES_APART, NODE_R, ONCE_HEARD, SPIN_S, TICKS, drawCircle, inkOf, makeGlyphs, nodeAngles,
@@ -100,9 +101,9 @@ describe("the nodes", () => {
     expect(nodesShown((n) => n === "inbox")).toEqual(["clock", "inbox", "weather", "desk"]);
     // The scene draws those alone, spread over the ring as if no others
     // were (the page itself isn't run here).
-    const main = readFileSync(path.join(here, "main.ts"), "utf8");
+    const main = readFileSync(path.join(here, "main.ts"), "utf8").replace(/\r\n/g, "\n");
     const draw = main.slice(main.indexOf("function drawStudyCircle"));
-    expect(main).toContain("nodesShown((n) => fresh.known(n)).filter((n) => cards[n]).map((name) => ({ name, lit: fresh.lit(name, performance.now(), online) }));");
+    expect(main).toContain("nodesShown((n) => fresh.known(n)).filter((n) => cards[n])\n    .map((name) => ({ name, lit: fresh.lit(name, performance.now(), online), sigil: name === \"weather\" ? sky : name }));");
     expect(draw).toContain("const nodes = nodesNow();");
     expect(draw).toContain("const angles = nodeAngles(nodes.length, arc);");
     expect(draw).toContain("nodes: nodes.map((n, i) => ({ ...n, angle: angles[i]! })),");
@@ -137,7 +138,7 @@ describe("the nodes", () => {
 
 /** A painter that records what is drawn, with the style it was drawn in. */
 function recorder() {
-  const ops: { op: string; alpha: number; stroke: unknown; fill: unknown; dash: number[]; width: number; cap: string; join: string }[] = [];
+  const ops: { op: string; path?: unknown; alpha: number; stroke: unknown; fill: unknown; dash: number[]; width: number; cap: string; join: string }[] = [];
   const stack: { alpha: number; stroke: unknown; fill: unknown; width: number; cap: CanvasLineCap; join: CanvasLineJoin }[] = [];
   let dash: number[] = [];
   const c: CirclePainter & { ops: typeof ops } = {
@@ -161,8 +162,8 @@ function recorder() {
     moveTo() {},
     lineTo() {},
     arc() {},
-    stroke() {
-      ops.push({ op: "stroke", alpha: this.globalAlpha, stroke: this.strokeStyle, fill: this.fillStyle, dash,
+    stroke(path?: unknown) {
+      ops.push({ op: "stroke", path, alpha: this.globalAlpha, stroke: this.strokeStyle, fill: this.fillStyle, dash,
                  width: this.lineWidth, cap: this.lineCap, join: this.lineJoin });
     },
     fill() {
@@ -185,9 +186,9 @@ const INK: Ink = { line: "line", lineStrong: "strong", glow: "glow", accent: "ac
 const frame = (more: Partial<CircleFrame> = {}): CircleFrame => ({
   x: 500, y: 400, r: 300, presence: 1, spin: 0,
   nodes: [
-    { name: "clock", angle: -2, lit: true },
-    { name: "weather", angle: -1.6, lit: false },
-    { name: "desk", angle: -1.2, lit: true },
+    { name: "clock", angle: -2, lit: true, sigil: "clock" },
+    { name: "weather", angle: -1.6, lit: false, sigil: "skyRain" },
+    { name: "desk", angle: -1.2, lit: true, sigil: "desk" },
   ],
   ...more,
 });
@@ -254,9 +255,11 @@ describe("drawing the circle", () => {
       return d as unknown as Path2D;
     });
     drawCircle(c, frame(), INK, glyphs);
-    expect(made).toHaveLength(7); // five strokes, the desk's flame, the calendar's day
+    expect(made).toHaveLength(16); // four strokes, the desk's flame, the calendar's day, the weather's ten
     const sigilStrokes = c.ops.filter((o) => o.op === "stroke" && o.width === 1.5);
     expect(sigilStrokes).toHaveLength(3);
+    // The weather's by what it is.
+    expect(sigilStrokes.map((o) => o.path)).toEqual([GLYPH_PATHS.clock.stroke.join(" "), SKY_PATHS.skyRain.join(" "), GLYPH_PATHS.desk.stroke.join(" ")]);
     for (const o of sigilStrokes) expect([o.cap, o.join]).toEqual(["round", "round"]);
     expect(c.ops.filter((o) => o.op === "fill" && o.width === 1.5)).toHaveLength(1);
     // Nothing of the sigils' style is left behind for the rest.
@@ -267,9 +270,9 @@ describe("drawing the circle", () => {
 });
 
 describe("the sigils", () => {
-  it("are Sigil.tsx's own clock, calendar, inbox, weather and desk, path for path", () => {
+  it("are Sigil.tsx's own clock, calendar, inbox and desk, path for path", () => {
     const sigils = readFileSync(path.join(here, "..", "divora", "sigils", "Sigil.tsx"), "utf8");
-    for (const d of [GLYPH_PATHS.clock.stroke[1]!, GLYPH_PATHS.weather.stroke[1]!, GLYPH_PATHS.weather.stroke[2]!, GLYPH_PATHS.desk.stroke[0]!,
+    for (const d of [GLYPH_PATHS.clock.stroke[1]!, GLYPH_PATHS.desk.stroke[0]!,
                      GLYPH_PATHS.desk.fill[0]!, GLYPH_PATHS.agenda.stroke[1]!, ...GLYPH_PATHS.inbox.stroke]) {
       expect(sigils).toContain(`d="${d}"`);
     }
@@ -279,8 +282,7 @@ describe("the sigils", () => {
       "M6.5 5.5 H17.5 A2.5 2.5 0 0 1 20 8 V17.5 A2.5 2.5 0 0 1 17.5 20 H6.5 A2.5 2.5 0 0 1 4 17.5 V8 A2.5 2.5 0 0 1 6.5 5.5 Z");
     expect(sigils).toContain('<circle cx="12" cy="15" r="1.4" fill="currentColor" stroke="none" />');
     expect(GLYPH_PATHS.agenda.fill).toEqual(["M13.4 15 A1.4 1.4 0 1 1 10.6 15 A1.4 1.4 0 1 1 13.4 15 Z"]);
-    // Its circle and rectangle, written as paths.
-    expect(sigils).toContain('<circle cx="7.5" cy="7.5" r="2.6" />');
+    // The rest's circle and rectangle, written as paths.
     expect(sigils).toContain('<circle cx="12" cy="12" r="8" />');
     expect(GLYPH_PATHS.clock.stroke[0]).toBe("M20 12 A8 8 0 1 1 4 12 A8 8 0 1 1 20 12 Z");
     expect(sigils).toContain('<rect x="13.5" y="8.5" width="3" height="5" rx="0.6" />');

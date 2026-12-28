@@ -1396,7 +1396,8 @@ written as Windows' Region settings write it: its regional format, its
 format with its own digits keeps them as it writes them), read as the
 scene starts), the weather (its town, by the first part of its name, and
 when Open-Meteo read it, by the clock; now, what it feels like, today's
-high and low, the wind) and his desk (the last
+high and low, the wind; and where it is large, with its town alone in its
+head, the next twelve hours in a sentence and a drawing, below) and his desk (the last
 question and answer at a desk of yours, and when, by the clock; over it,
 in larger words than theirs, the note he left himself there with his
 `desk_note` tool, on three lines at most, and when: a *New note* for its
@@ -1425,6 +1426,20 @@ pixels wide with its main figures at 40 to 44, where it would then be wholly on
 the screen and over no other card, else **small**, as it was before plan 28,
 with the same facts. So a card you put close to another isn't drawn over it.
 *Drawings on the cards* in Settings › Layout keeps them all small.
+
+A large weather card has the next twelve hours (plan 28, F10;
+[`forecast.ts`](src/wallpaper/widgets/forecast.ts)), by the clock card's time.
+One sentence, made by rule and by no model: *Rain from about nine* from a chance
+of 50%, *A chance of rain about nine* from 25%, *Rain until about four* while it
+falls, else *No rain likely*, never that there will be none; snow, thunder and
+freezing rain by their names. Open-Meteo's chance is of the hour before its
+time, so rain by its figure for ten o'clock is rain from nine. Under it, how
+warm it will be in gold, the warmest and the coldest said, and a bar in your
+accent for each hour's chance of rain, where any is 25% or more. An older brain
+sends no hours, and one that has been away leaves too few after six; then there
+is neither. The weather has ten marks of its own
+([`weather.ts`](src/shared/weather.ts)), one for whatever it is and a plain one
+for a code none of them knows, on the card's head and on his circle's node.
 
 A card shows once its widget has said something, and explains
 itself in words, never by fading (plan 22, R25): the agenda and the inbox

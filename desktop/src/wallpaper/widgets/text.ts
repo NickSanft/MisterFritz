@@ -42,7 +42,7 @@ export function parseClockFormat(v: unknown): ClockFormat {
   return out;
 }
 
-/** The most formatters kept: the cards write in four ways between them, in
+/** The most formatters kept: the cards write in five ways between them, in
  * the clock's zone, so this is several zones' or languages' worth. */
 const KEPT_MOST = 16;
 const kept = new Map<string, Intl.DateTimeFormat>();
@@ -78,7 +78,7 @@ function hourAs(v: string, digits?: 1 | 2): string {
  * clock's hours as an hourCycle, not hour12, which Chromium has written
  * midnight with as "24:05"; the hour's digits set by hand, since ICU
  * chooses them by locale ("3:41" in en-GB, "03:41" in en-US on 24 hours). */
-function timeParts(when: Date, fmt: ClockFormat, zone?: string): Intl.DateTimeFormatPart[] | null {
+export function timeParts(when: Date, fmt: ClockFormat, zone?: string): Intl.DateTimeFormatPart[] | null {
   try {
     return formatter(fmt.locale, {
       hour: "numeric",
@@ -93,8 +93,23 @@ function timeParts(when: Date, fmt: ClockFormat, zone?: string): Intl.DateTimeFo
   }
 }
 
+/** The hour, 0 to 23, and the minute it is at `at` in `zone` (the page's own
+ * when absent); null when the zone can't be read, or `at` is no time. */
+export function hourIn(at: number, zone?: string): [number, number] | null {
+  try {
+    const parts = formatter("en-US", {
+      hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...(zone === undefined ? {} : { timeZone: zone }),
+    }).formatToParts(new Date(at));
+    const part = (type: string): number => Number(parts.find((p) => p.type === type)?.value ?? NaN);
+    const [h, m] = [part("hour"), part("minute")];
+    return Number.isInteger(h) && Number.isInteger(m) ? [h, m] : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The same as one word: "3:41 PM". */
-const hoursAndMinutes = (when: Date, fmt: ClockFormat, zone?: string): string | null =>
+export const hoursAndMinutes = (when: Date, fmt: ClockFormat, zone?: string): string | null =>
   timeParts(when, fmt, zone)?.map((p) => p.value).join("") ?? null;
 
 const DAY_MS = 24 * 60 * 60_000;

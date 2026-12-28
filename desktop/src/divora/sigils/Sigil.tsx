@@ -18,7 +18,8 @@
 // gets fresh nodes.
 
 import type { JSX } from "solid-js";
-import { Show } from "solid-js";
+import { For, Show } from "solid-js";
+import { SKY_PATHS, type SkySigil } from "../../shared/weather";
 
 export type SigilName =
   | "pitch" | "formant" | "reverb" | "eq" | "robot" | "distortion" | "echo" | "gate"
@@ -35,7 +36,16 @@ export type SigilName =
   | "shield" | "ab" | "bolt" | "wave" | "eye" | "keyboard" | "refresh"
   | "pencil"
   // Fritz's own.
-  | "butler" | "desk" | "calendar" | "inbox" | "weather" | "listening" | "thinking" | "speaking" | "unlinked" | "quiet" | "badge" | "chat" | "unseen" | "clock";
+  | "butler" | "desk" | "calendar" | "inbox" | "listening" | "thinking" | "speaking" | "unlinked" | "quiet" | "badge" | "chat" | "unseen" | "clock"
+  // The weather's (shared/weather.ts).
+  | SkySigil;
+
+/** One of the weather's marks, drawn as the rest are. */
+const sky = (name: SkySigil) => (): JSX.Element => (
+  <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+    <For each={SKY_PATHS[name]}>{(d) => <path d={d} />}</For>
+  </g>
+);
 
 const SIGILS: Record<SigilName, () => JSX.Element> = {
   // ---------- EFFECTS ----------
@@ -447,13 +457,7 @@ const SIGILS: Record<SigilName, () => JSX.Element> = {
     </g>
   ),
   // weather: a small sun beside a cloud, the two apart.
-  weather: () => (
-    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-      <circle cx="7.5" cy="7.5" r="2.6" />
-      <path d="M7.5 2.5 V3.4 M2.5 7.5 H3.4 M3.95 3.95 L4.6 4.6 M11.05 3.95 L10.4 4.6 M3.95 11.05 L4.6 10.4" />
-      <path d="M9.5 19 H17.5 A3.5 3.5 0 0 0 17.5 12 A4.5 4.5 0 0 0 9.8 13.2 A2.9 2.9 0 0 0 9.5 19 Z" />
-    </g>
-  ),
+  ...(Object.fromEntries((Object.keys(SKY_PATHS) as SkySigil[]).map((name) => [name, sky(name)])) as Record<SkySigil, () => JSX.Element>),
   // listening: an ear, and the sound coming to it.
   listening: () => (
     <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">

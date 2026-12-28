@@ -353,6 +353,18 @@ export interface ClockPayload {
 }
 
 /**
+ * One hour of the forecast: `at`, ISO 8601 with the place's offset, the
+ * temperature then, and the WMO code and the `chance` of rain or snow, in
+ * percent (null when it isn't known), of the hour BEFORE it.
+ */
+export interface WeatherHour {
+  at: string;
+  temperature: number;
+  chance: number | null;
+  code: number;
+}
+
+/**
  * Now and today at the brain's WEATHER_LATITUDE and WEATHER_LONGITUDE,
  * from Open-Meteo. `code` is the WMO weather code and `summary` its words;
  * `observed_at` is Open-Meteo's time for `now`, ISO 8601 with the place's
@@ -366,6 +378,10 @@ export interface ClockPayload {
  * in percent. Never when the sun rises or sets there: a few days of that,
  * to the minute, place a town far nearer than a degree does. The desk works
  * its own out from the degree.
+ *
+ * `hours` are the forecast's next ones (plan 28, F10), from the hour under
+ * way: null when Open-Meteo sent none that can be read, and an older brain
+ * leaves them out.
  */
 export interface WeatherPayload {
   temperature: number;
@@ -383,6 +399,7 @@ export interface WeatherPayload {
   latitude?: number | null;
   longitude?: number | null;
   cloud?: number | null;
+  hours?: WeatherHour[] | null;
 }
 
 /**
@@ -552,7 +569,7 @@ export function isServerFrame(x: unknown): x is ServerFrame {
 /** Each widget's payload's fields, by the widget's name. */
 const PAYLOAD_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["clock", shape({ now: str, zone: str })],
-  ["weather", shape({ temperature: num, feels_like: num, high: num, low: num, unit: oneOf(["F", "C"]), code: int, summary: str, wind: num, wind_unit: oneOf(["mph", "km/h"]), is_day: bool, observed_at: str, place: orMissing(orNull(str)), latitude: orMissing(orNull(int)), longitude: orMissing(orNull(int)), cloud: orMissing(orNull(int)) })],
+  ["weather", shape({ temperature: num, feels_like: num, high: num, low: num, unit: oneOf(["F", "C"]), code: int, summary: str, wind: num, wind_unit: oneOf(["mph", "km/h"]), is_day: bool, observed_at: str, place: orMissing(orNull(str)), latitude: orMissing(orNull(int)), longitude: orMissing(orNull(int)), cloud: orMissing(orNull(int)), hours: orMissing(orNull(listOf(shape({ at: str, temperature: num, chance: orNull(int), code: int })))) })],
   ["desk", shape({ last: orNull(shape({ asked: str, answered: str, mood: orNull(oneOf(MOOD_NAME_VALUES)), at: str })), note: orNull(shape({ text: str, at: str })) })],
   ["agenda", shape({ day: str, events: listOf(shape({ title: str, start: str, end: str, all_day: bool })), more: bool, read_at: orMissing(orNull(str)) })],
   ["inbox", shape({ unread: int, more: bool, subjects: listOf(str), read_at: orMissing(orNull(str)) })],

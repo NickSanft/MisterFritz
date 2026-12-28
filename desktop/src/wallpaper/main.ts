@@ -38,8 +38,9 @@ import { POWER_EVENT, afterAsking, fetchDisplayOn, parseDisplay } from "../avata
 import { watchTheme } from "../divora/theme";
 import { HOTKEYS_BOUND_CMD, HOTKEYS_BOUND_EVENT, promptKeyOf } from "../shared/keys";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
-import type { WeatherPayload } from "../shared/protocol";
+import { isWidgetPayload, type WeatherPayload } from "../shared/protocol";
 import { ALL_CARDS, GET_SETTINGS_CMD, SETTINGS_EVENT, cardsOf, sceneOf, textScale, type Cards, type Scene } from "../shared/settings";
+import { skyOf, type SkySigil } from "../shared/weather";
 import { glowAt, paint, rampOf, untilLight, type Ramp } from "./backdrop";
 import {
   NODES, SPIN_S, circleReach, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, spinWait, threadLong,
@@ -132,6 +133,8 @@ let met = false;
  * what it was, so a cover's coming or going never blinks it. */
 let snapNext = false;
 const glyphs = makeGlyphs();
+/** The weather's node's mark, as it last was. */
+let sky: SkySigil = "weather";
 const follow = new Follow();
 const portal = new Portal();
 const spark = new Spark();
@@ -303,13 +306,14 @@ function grainOver(c: CanvasRenderingContext2D): void {
 
 /** The circle's nodes as things are now, none for a card the owner has
  * hidden, and which are lit. */
-const nodesNow = (): Pick<CircleFrame["nodes"][number], "name" | "lit">[] =>
-  nodesShown((n) => fresh.known(n)).filter((n) => cards[n]).map((name) => ({ name, lit: fresh.lit(name, performance.now(), online) }));
+const nodesNow = (): Omit<CircleFrame["nodes"][number], "angle">[] =>
+  nodesShown((n) => fresh.known(n)).filter((n) => cards[n])
+    .map((name) => ({ name, lit: fresh.lit(name, performance.now(), online), sigil: name === "weather" ? sky : name }));
 
 /** Whether the circle drawn isn't as things are now: a node come or gone, a
- * thread lit or dark. Never so with none drawn. */
+ * thread lit or dark, the weather another. Never so with none drawn. */
 function nodesChanged(): boolean {
-  const told = (nodes: ReturnType<typeof nodesNow>): string => nodes.map((n) => `${n.name} ${n.lit}`).join();
+  const told = (nodes: ReturnType<typeof nodesNow>): string => nodes.map((n) => `${n.name} ${n.lit} ${n.sigil}`).join();
   return circled !== null && told(circled.nodes) !== told(nodesNow());
 }
 
@@ -533,7 +537,9 @@ function heard(name: string, payload: unknown, ageMs: number, now: number): void
   if (!isWidget(name)) return;
   widgets.hear(name, payload, now - ageMs);
   if (name === "clock") tickClock();
-  if (name === "weather" && room?.hear(payload as WeatherPayload, now - ageMs) && scene === "study") redrawSoon();
+  if (name !== "weather") return;
+  if (isWidgetPayload(name, payload)) sky = skyOf(payload);
+  if (room?.hear(payload as WeatherPayload, now - ageMs) && scene === "study") redrawSoon();
 }
 
 /** The grain's noise as a pattern, one noise pixel to a device pixel. */

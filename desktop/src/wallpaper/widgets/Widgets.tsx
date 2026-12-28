@@ -19,11 +19,13 @@
  * have the three that hold their own words say less (plan 28, F9).
  */
 import { For, Show, createMemo, mergeProps, onCleanup, type JSX } from "solid-js";
-import { isWidgetPayload, type WidgetPayloads } from "../../shared/protocol";
+import { isWidgetPayload, type WeatherPayload, type WidgetPayloads } from "../../shared/protocol";
 import { Sigil } from "../../divora/sigils/Sigil";
+import { skyOf } from "../../shared/weather";
 import type { Cards } from "../../shared/settings";
 import type { Screen } from "../screen";
 import { WIDGETS, cssPlace, firstPlaces, placeOf, type Place, type WidgetName } from "./layout";
+import { CURVE, curveOf, outlookText, type Curve, type Label } from "./forecast";
 import { held, largeOnes } from "./measure";
 import {
   agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, weatherText, type ClockFormat,
@@ -201,21 +203,48 @@ function Clock(props: { widgets: CardProps }): JSX.Element {
   );
 }
 
+/** A drawing's words, each at its place on it. */
+const Labels = (props: { of: readonly Label[]; class: string }): JSX.Element => (
+  <For each={props.of}>
+    {(l) => (
+      <text class={props.class} x={l.x} y={l.y} text-anchor={l.anchor}>
+        {l.text}
+      </text>
+    )}
+  </For>
+);
+
+/** The next twelve hours: how warm, and the chance of rain where there is
+ * some. */
+const Hours = (props: { curve: Curve }): JSX.Element => (
+  <svg class="drawing weather-hours" width={CURVE.width} height={CURVE.height} aria-hidden="true">
+    <For each={props.curve.bars}>{(b) => <rect class="weather-bar" x={b.x} y={b.y} width={b.width} height={b.height} rx="1.5" />}</For>
+    <path class="weather-line" d={props.curve.path} />
+    <circle class="weather-dot" cx={props.curve.now.x} cy={props.curve.now.y} r="3.2" />
+    <Labels of={props.curve.marks} class="drawing-figure" />
+    <Labels of={props.curve.hours} class="drawing-hour" />
+  </svg>
+);
+
 function Weather(props: { widgets: CardProps }): JSX.Element {
   const large = () => props.widgets.large.has("weather");
-  const text = () => {
-    const p = payloadOf(props.widgets, "weather");
-    return p ? weatherText(p, props.widgets.format, zoneOf(props.widgets), brainNow(props.widgets)) : null;
+  const payload = () => payloadOf(props.widgets, "weather");
+  const said = <T,>(how: (p: WeatherPayload, now: number | null, fmt: ClockFormat, zone?: string) => T): T | null => {
+    const p = payload();
+    return p ? how(p, brainNow(props.widgets), props.widgets.format, zoneOf(props.widgets)) : null;
   };
+  const text = () => said((p, now, fmt, zone) => weatherText(p, fmt, zone, now));
   return (
     <Show when={text()}>
       {(t) => (
         <Card name="weather" widgets={props.widgets}>
           <div class="widget-head">
-            <Sigil name="weather" size={16} />
+            <Sigil name={skyOf(payload())} size={16} />
             <span class="widget-title weather-title">
-              Weather
-              <Show when={t().town}>{(town) => <span class="weather-town"> · {town()}</span>}</Show>
+              {/* The time takes the room beside a large one's town. */}
+              <Show when={large() && t().town} fallback={<>Weather<Show when={t().town}>{(town) => <span class="weather-town"> · {town()}</span>}</Show></>}>
+                {(town) => town()}
+              </Show>
             </span>
             <Show when={large() && t().at}>{(at) => <span class="widget-small mono weather-at">{at()}</span>}</Show>
           </div>
@@ -242,6 +271,10 @@ function Weather(props: { widgets: CardProps }): JSX.Element {
           <div class="widget-small mono">
             <span>{t().feels}</span> · <span>{t().range}</span> · <span>{t().wind}</span>
           </div>
+          <Show when={large()}>
+            <Show when={said(outlookText)}>{(outlook) => <div class="weather-outlook">{outlook()}</div>}</Show>
+            <Show when={said(curveOf)}>{(curve) => <Hours curve={curve()} />}</Show>
+          </Show>
         </Card>
       )}
     </Show>

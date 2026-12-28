@@ -376,6 +376,16 @@ class ClockPayload(BaseModel):
     zone: str
 
 
+class WeatherHour(BaseModel):
+    """One hour of the forecast: `at`, ISO 8601 with the place's offset, the
+    temperature then, and the WMO code and the `chance` of rain or snow, in
+    percent (null when it isn't known), of the hour BEFORE it."""
+    at: str
+    temperature: float
+    chance: int | None
+    code: int
+
+
 class WeatherPayload(BaseModel):
     """Now and today at the brain's WEATHER_LATITUDE and WEATHER_LONGITUDE,
     from Open-Meteo. `code` is the WMO weather code and `summary` its words;
@@ -389,7 +399,11 @@ class WeatherPayload(BaseModel):
     where the sun and moon stand, and `cloud`, how much of the sky it covers,
     in percent. Never when the sun rises or sets there: a few days of that,
     to the minute, place a town far nearer than a degree does. The desk works
-    its own out from the degree."""
+    its own out from the degree.
+
+    `hours` are the forecast's next ones (plan 28, F10), from the hour under
+    way: null when Open-Meteo sent none that can be read, and an older brain
+    leaves them out."""
     temperature: float
     feels_like: float
     high: float
@@ -405,6 +419,7 @@ class WeatherPayload(BaseModel):
     latitude: int | None = None
     longitude: int | None = None
     cloud: int | None = None
+    hours: list[WeatherHour] | None = None
 
 
 class DeskExchange(BaseModel):

@@ -122,6 +122,7 @@ class TestWhatIsGenerated(unittest.TestCase):
         this it would lose each of them whole."""
         self.assertEqual(gen.ADDED, {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place"),
                                      ("WeatherPayload", "latitude"), ("WeatherPayload", "longitude"), ("WeatherPayload", "cloud"),
+                                     ("WeatherPayload", "hours"),
                                      ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"),
                                      ("Reminder", "once"), ("Error", "silent"), ("Done", "by_then")},
                          "only these: each weakens the desk's check of its frame or payload")
@@ -140,6 +141,7 @@ class TestWhatIsGenerated(unittest.TestCase):
         it would lose the card whole."""
         self.assertIn("  place?: string | null;", self.ts)
         self.assertIn("  latitude?: number | null;", self.ts)
+        self.assertIn("  hours?: WeatherHour[] | null;", self.ts)
         self.assertIn("observed_at: str, place: orMissing(orNull(str)), latitude: orMissing(orNull(int)),", self.ts)
         full = gen.valid_frame(cp.WeatherPayload)
         base = {k: v for k, v in full.items() if k != "place"}
@@ -147,6 +149,10 @@ class TestWhatIsGenerated(unittest.TestCase):
         invalid = [e["payload"] for e in self.fixtures["widgets"]["invalid"] if e["name"] == "weather"]
         self.assertIn(base, valid)
         self.assertNotIn(base, invalid)
+        # Nor one with no hours (plan 28, F10); one with an hour that isn't
+        # one is refused.
+        self.assertIn({k: v for k, v in full.items() if k != "hours"}, valid)
+        self.assertEqual(list(full["hours"][0]), ["at", "temperature", "chance", "code"])
         # Its other fields are still required.
         self.assertIn({k: v for k, v in full.items() if k != "observed_at"}, invalid)
 

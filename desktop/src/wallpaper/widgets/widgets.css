@@ -230,6 +230,52 @@
   color: var(--text-hi);
 }
 
+/* What the next hours have falling, over their drawing. */
+.weather-outlook {
+  margin-top: 7px;
+}
+
+/* A drawing on a large card, across its words' width: lines in his gold,
+   what is likely or taken in the accent, its figures in the card's inks. */
+.drawing {
+  display: block;
+  overflow: visible;
+  fill: none;
+}
+
+.drawing text {
+  font-family: var(--font-mono);
+  stroke: none;
+}
+
+.drawing-figure {
+  font-size: 11px;
+  fill: var(--text-hi);
+}
+
+.drawing-hour {
+  font-size: 10px;
+  fill: var(--text-mid);
+}
+
+.weather-hours {
+  margin-top: 5px;
+}
+
+.weather-line {
+  stroke: var(--gold);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.weather-dot {
+  fill: var(--gold);
+}
+
+.weather-bar {
+  fill: var(--accent-ink);
+}
+
 .widget[data-widget="desk"] {
   width: 300px;
 }

@@ -12,6 +12,7 @@
  * Pure geometry and drawing on a 2D context, for the paced loop in
  * main.ts: nothing here keeps time or listens.
  */
+import { SKY_PATHS, type SkySigil } from "../shared/weather";
 import type { Box } from "./due";
 
 /** The colours it is drawn in, from the page's own tokens. */
@@ -184,8 +185,12 @@ export interface CircleFrame {
   /** The ring's turn, in radians. */
   spin: number;
   /** Each node's angle on the ring, and whether its thread is lit. */
-  nodes: { name: NodeName; angle: number; lit: boolean }[];
+  nodes: { name: NodeName; angle: number; lit: boolean; sigil: Sigils }[];
 }
+
+/** What a node may have in it: its own sigil, or for the weather's the one
+ * of what it is (shared/weather.ts). */
+export type Sigils = Exclude<NodeName, "weather"> | SkySigil;
 
 /** The part of a 2D context the circle uses, so tests can watch it. */
 export interface CirclePainter {
@@ -211,7 +216,7 @@ export interface CirclePainter {
 
 /** A node's glyph as a path in its sigil's 24-unit box, or null where
  * paths can't be made (a test). */
-export type Glyphs = (name: NodeName) => { stroke: Path2D; fill: Path2D | null } | null;
+export type Glyphs = (name: Sigils) => { stroke: Path2D; fill: Path2D | null } | null;
 
 /** A node's radius, and its glyph's size within it. */
 export const NODE_R = 11;
@@ -328,7 +333,7 @@ export function drawCircle(ctx: CirclePainter, f: CircleFrame, ink: Ink, glyphs:
     ctx.beginPath();
     ctx.arc(at.x, at.y, NODE_R, 0, TAU);
     ctx.stroke();
-    const g = glyphs(n.name);
+    const g = glyphs(n.sigil);
     if (!g) continue;
     ctx.save();
     ctx.translate(at.x - 12 * GLYPH_SCALE, at.y - 12 * GLYPH_SCALE);
@@ -350,20 +355,13 @@ export function drawCircle(ctx: CirclePainter, f: CircleFrame, ink: Ink, glyphs:
 
 /** The nodes' sigils as SVG path data, in the 24-unit box of
  * src/divora/sigils/Sigil.tsx: its own `clock`, `calendar` (the agenda's),
- * `inbox`, `weather` and `desk`, every path as it is there (its circles and
+ * `inbox` and `desk`, every path as it is there (its circles and
  * its rounded rectangles written as paths). Stroked as the set
- * strokes them, 1.5 wide with round ends and corners. */
-export const GLYPH_PATHS: Readonly<Record<NodeName, { stroke: string[]; fill: string[] }>> = {
+ * strokes them, 1.5 wide with round ends and corners. The weather's are
+ * shared/weather.ts's. */
+export const GLYPH_PATHS: Readonly<Record<Exclude<NodeName, "weather">, { stroke: string[]; fill: string[] }>> = {
   clock: {
     stroke: ["M20 12 A8 8 0 1 1 4 12 A8 8 0 1 1 20 12 Z", "M12 7.5 V12 L15 14"],
-    fill: [],
-  },
-  weather: {
-    stroke: [
-      "M10.1 7.5 A2.6 2.6 0 1 1 4.9 7.5 A2.6 2.6 0 1 1 10.1 7.5 Z",
-      "M7.5 2.5 V3.4 M2.5 7.5 H3.4 M3.95 3.95 L4.6 4.6 M11.05 3.95 L10.4 4.6 M3.95 11.05 L4.6 10.4",
-      "M9.5 19 H17.5 A3.5 3.5 0 0 0 17.5 12 A4.5 4.5 0 0 0 9.8 13.2 A2.9 2.9 0 0 0 9.5 19 Z",
-    ],
     fill: [],
   },
   desk: {
@@ -392,10 +390,10 @@ export const GLYPH_PATHS: Readonly<Record<NodeName, { stroke: string[]; fill: st
 
 /** The glyphs as Path2D, made once, in a page that has Path2D. */
 export function makeGlyphs(make: (d: string) => Path2D = (d) => new Path2D(d)): Glyphs {
-  const made = new Map<NodeName, { stroke: Path2D; fill: Path2D | null }>();
-  for (const name of NODES) {
-    const { stroke, fill } = GLYPH_PATHS[name];
+  const made = new Map<string, { stroke: Path2D; fill: Path2D | null }>();
+  for (const [name, { stroke, fill }] of Object.entries(GLYPH_PATHS)) {
     made.set(name, { stroke: make(stroke.join(" ")), fill: fill.length ? make(fill.join(" ")) : null });
   }
+  for (const [name, stroke] of Object.entries(SKY_PATHS)) made.set(name, { stroke: make(stroke.join(" ")), fill: null });
   return (name) => made.get(name) ?? null;
 }

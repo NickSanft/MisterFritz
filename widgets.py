@@ -46,7 +46,7 @@ import httpx
 
 import fritz_utils
 import google_mcp
-from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskExchange, DeskNote, DeskPayload, WeatherPayload
+from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskExchange, DeskNote, DeskPayload, WeatherHour, WeatherPayload
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +61,9 @@ RETRY_S = 120.0
 SLACK_S = 1.0
 WEATHER_TIMEOUT_S = 10.0
 OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
+# How many hours of the forecast the card is sent, the first the one under
+# way: twelve whole ones after now, with a fetch or two late.
+WEATHER_HOURS = 14
 
 # How long each widget's news holds, in seconds (0: until the next); the
 # weather's and Google's are sent with what they have left of it.
@@ -133,6 +136,8 @@ def weather_params(place: tuple[float, float]) -> dict:
         "longitude": f"{place[1]:.2f}",
         "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day,cloud_cover",
         "daily": "temperature_2m_max,temperature_2m_min",
+        "hourly": "temperature_2m,precipitation_probability,weather_code",
+        "forecast_hours": str(WEATHER_HOURS),
         "temperature_unit": "fahrenheit" if fahrenheit else "celsius",
         "wind_speed_unit": "mph" if fahrenheit else "kmh",
         "timezone": "auto",
@@ -140,12 +145,35 @@ def weather_params(place: tuple[float, float]) -> dict:
     }
 
 
+def parse_hours(data: dict, zone: timezone) -> list[WeatherHour] | None:
+    """The forecast's next hours, those that can be read; None for none. A
+    card without its drawing is worth more than none at all."""
+    hourly = data.get("hourly")
+    if not isinstance(hourly, dict):
+        return None
+    columns = [hourly.get(name) for name in ("time", "temperature_2m", "precipitation_probability", "weather_code")]
+    if not all(isinstance(column, list) for column in columns):
+        return None
+    hours = []
+    for at, temperature, chance, code in list(zip(*columns))[:WEATHER_HOURS]:
+        try:
+            hours.append(WeatherHour(
+                at=datetime.fromisoformat(at).replace(tzinfo=zone).isoformat(timespec="minutes"),
+                temperature=float(temperature),
+                chance=None if chance is None else round(chance),
+                code=int(code),
+            ))
+        except (TypeError, ValueError):
+            continue
+    return hours or None
+
+
 def parse_weather(data: dict) -> WeatherPayload:
     """Open-Meteo's answer as the widget's payload. ValueError (or KeyError,
     TypeError) for one missing what the widget needs."""
     current, daily = data["current"], data["daily"]
-    offset = timedelta(seconds=int(data.get("utc_offset_seconds", 0)))
-    observed = datetime.fromisoformat(current["time"]).replace(tzinfo=timezone(offset))
+    zone = timezone(timedelta(seconds=int(data.get("utc_offset_seconds", 0))))
+    observed = datetime.fromisoformat(current["time"]).replace(tzinfo=zone)
     fahrenheit = fritz_utils.WEATHER_UNIT == "fahrenheit"
     code = int(current["weather_code"])
     place, cloud = fritz_utils.weather_place(), current.get("cloud_cover")
@@ -165,6 +193,7 @@ def parse_weather(data: dict) -> WeatherPayload:
         latitude=round(place[0]) if place else None,
         longitude=round(place[1]) if place else None,
         cloud=round(cloud) if cloud is not None else None,
+        hours=parse_hours(data, zone),
     )
 
 

@@ -2465,7 +2465,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -2486,7 +2494,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -2507,7 +2523,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -2528,7 +2552,15 @@
           "place": null,
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -2548,7 +2580,15 @@
           "observed_at": "2026-11-26T21:15-06:00",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -2569,7 +2609,15 @@
           "place": "place",
           "latitude": null,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -2589,7 +2637,15 @@
           "observed_at": "2026-11-26T21:15-06:00",
           "place": "place",
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -2610,7 +2666,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": null,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -2630,7 +2694,15 @@
           "observed_at": "2026-11-26T21:15-06:00",
           "place": "place",
           "latitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -2651,7 +2723,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": null
+          "cloud": null,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -2671,7 +2751,58 @@
           "observed_at": "2026-11-26T21:15-06:00",
           "place": "place",
           "latitude": 1,
-          "longitude": 1
+          "longitude": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
+        }
+      },
+      {
+        "why": "weather with hours null",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "hours": null
+        }
+      },
+      {
+        "why": "weather from a brain older than hours",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1
         }
       },
       {
@@ -2938,7 +3069,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -2959,7 +3098,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -2980,7 +3127,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3000,7 +3155,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3021,7 +3184,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3042,7 +3213,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3062,7 +3241,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3083,7 +3270,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3104,7 +3299,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3124,7 +3327,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3145,7 +3356,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3166,7 +3385,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3186,7 +3413,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3207,7 +3442,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3228,7 +3471,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3249,7 +3500,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3269,7 +3528,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3290,7 +3557,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3311,7 +3586,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3332,7 +3615,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3352,7 +3643,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3373,7 +3672,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3394,7 +3701,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3414,7 +3729,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3435,7 +3758,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3456,7 +3787,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3476,7 +3815,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3497,7 +3844,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3518,7 +3873,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3539,7 +3902,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3559,7 +3930,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3580,7 +3959,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3601,7 +3988,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3622,7 +4017,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3642,7 +4045,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3663,7 +4074,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3684,7 +4103,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3705,7 +4132,15 @@
           "place": 1,
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3726,7 +4161,15 @@
           "place": "place",
           "latitude": "1",
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3747,7 +4190,15 @@
           "place": "place",
           "latitude": 1.5,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3768,7 +4219,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": "1",
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3789,7 +4248,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1.5,
-          "cloud": 1
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3810,7 +4277,15 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": "1"
+          "cloud": "1",
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -3831,7 +4306,85 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1.5
+          "cloud": 1.5,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
+        }
+      },
+      {
+        "why": "weather: hours: a string for a list",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "hours": "x"
+        }
+      },
+      {
+        "why": "weather: hours: a list holding null where null isn't allowed",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "hours": [
+            null
+          ]
+        }
+      },
+      {
+        "why": "weather: hours: a list holding a string for an object",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "hours": [
+            "x"
+          ]
         }
       },
       {
@@ -3853,7 +4406,15 @@
             "place": "place",
             "latitude": 1,
             "longitude": 1,
-            "cloud": 1
+            "cloud": 1,
+            "hours": [
+              {
+                "at": "2026-11-26T22:00-06:00",
+                "temperature": 12.5,
+                "chance": 60,
+                "code": 61
+              }
+            ]
           }
         ]
       },

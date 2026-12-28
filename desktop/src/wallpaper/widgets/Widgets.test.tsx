@@ -170,6 +170,35 @@ describe("the widgets on the scene", () => {
     expect(large({ saved, heard: { ...everything(), clock: undefined } }).names).toEqual(["weather", "desk", "agenda", "inbox"]);
   });
 
+  it("has the next twelve hours on a large weather card: a sentence, and their drawing (plan 28, F10)", () => {
+    const start = Date.parse("2026-11-29T21:00:00-06:00");
+    const hours = Array.from({ length: 14 }, (_, i) => ({ at: new Date(start + i * 3_600_000).toISOString(), temperature: 50 - i, chance: i === 5 ? 70 : 0, code: i === 5 ? 63 : 3 }));
+    const heard = (more: object = {}) => ({ clock: { payload: CLOCK, at: 0 }, weather: { payload: { ...WEATHER, observed_at: "2026-11-29T21:30-06:00", hours, ...more }, at: 0 } });
+    const drawn = (more: Partial<WidgetsProps> = {}) => {
+      const { container, unmount } = render(() => <Widgets {...props({ heard: heard(), cards: ALL_CARDS, ...more })} />);
+      const w = card(container, "weather")!;
+      const out = {
+        outlook: w.querySelector(".weather-outlook")?.textContent ?? null, bars: w.querySelectorAll(".weather-bar").length,
+        words: [...w.querySelectorAll("svg.weather-hours text")].map((t) => t.textContent), hidden: w.querySelector("svg.weather-hours")?.getAttribute("aria-hidden") ?? null,
+        mark: w.querySelector(".widget-head .sigil")!.innerHTML,
+      };
+      unmount();
+      return out;
+    };
+    const now = drawn();
+    expect(now.outlook).toBe("Rain from about one");
+    expect(now).toMatchObject({ bars: 1, hidden: "true", words: ["51°", "37°", "now", "1 AM", "5 AM", "9 AM"] });
+    // By the clock as it keeps the time, between the weather's quarter hours.
+    expect(drawn({ tick: 4 * 60 * MIN }).outlook).toBe("Rain until about two");
+    // A small one has neither; nor one by an older brain, which sends none.
+    expect(drawn({ cards: SMALL })).toMatchObject({ outlook: null, bars: 0, words: [], hidden: null });
+    expect(drawn({ heard: heard({ hours: undefined }) })).toMatchObject({ outlook: null, words: [] });
+    // Its head's mark is the weather it is, large or small.
+    const marks = [2, 3, 63].map((code) => drawn({ cards: SMALL, heard: heard({ code }) }).mark);
+    expect(new Set(marks).size).toBe(3);
+    expect(marks[0]).toBe(now.mark);
+  });
+
   it("are plates: a second edge with its corners cut back, and a mark in each (plan 28, F8)", () => {
     const { container } = render(() => <Widgets {...props({ heard: everything() })} />);
     for (const n of WIDGETS) {

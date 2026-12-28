@@ -240,7 +240,7 @@ const INK = { line: "a", lineStrong: "b", glow: "c", accent: "d", dim: "e" };
 
 describe("the small canvases are large enough", () => {
   it("for the circle: its nodes' far edges, and their lines", () => {
-    const nodes = (["clock", "agenda", "inbox", "weather", "desk"] as const).map((name, i) => ({ name, angle: i - 2, lit: i % 2 === 0 }));
+    const nodes = (["clock", "agenda", "inbox", "weather", "desk"] as const).map((name, i) => ({ name, angle: i - 2, lit: i % 2 === 0, sigil: name }));
     for (const r of [120, 397, 560]) {
       const f: CircleFrame = { x: 300, y: 200, r, presence: 1, spin: 1, nodes };
       const m = measure(f.x, f.y);
