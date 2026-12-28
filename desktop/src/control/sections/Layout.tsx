@@ -53,7 +53,7 @@ import { clockText, type ClockFormat } from "../../wallpaper/widgets/text";
 import { MIN_SCALE, WIDGETS, placeOf, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Toggle } from "../../divora/components/Toggle";
-import { ALL_CARDS, type Cards } from "../../shared/settings";
+import { CARDS_AT_FIRST, type Cards } from "../../shared/settings";
 import type { CardStates, CardWords, LayoutView } from "../api";
 import { CARD_NAMES, absentFor, cardLine, cardsLine, type HisBrain, type Known } from "../cardStates";
 import { Act, Row, Section } from "../layout";
@@ -98,11 +98,14 @@ export const THE: Readonly<Record<WidgetName, string>> = {
   desk: "his desk",
   agenda: "your agenda",
   inbox: "your inbox",
+  bells: "his bells",
+  omen: "the omen",
+  tyria: "Tyria",
 };
 
 /** The cards that hold the owner's own words, and the two ways each says
  * them: whole, or less. */
-const SAYS: Partial<Record<WidgetName, { key: "deskWords" | "agendaTitles" | "inboxSubjects"; title: string; desc: string; all: string; less: string }>> = {
+const SAYS: Partial<Record<WidgetName, { key: "deskWords" | "agendaTitles" | "inboxSubjects" | "bellWords"; title: string; desc: string; all: string; less: string }>> = {
   desk: {
     key: "deskWords",
     title: "What his desk says",
@@ -123,6 +126,13 @@ const SAYS: Partial<Record<WidgetName, { key: "deskWords" | "agendaTitles" | "in
     desc: "By its count alone, nobody reads what your mail is about.",
     all: "Subjects",
     less: "Count only",
+  },
+  bells: {
+    key: "bellWords",
+    title: "What his bells say",
+    desc: "By their times alone, nobody reads what your reminders are.",
+    all: "Words",
+    less: "Times only",
   },
 };
 type Much = "all" | "less";
@@ -569,7 +579,7 @@ export function Layout(props: LayoutProps): JSX.Element {
   };
 
   /** Whether the owner has a card. */
-  const shown = (name: WidgetName): boolean => props.cards?.[name] !== false;
+  const shown = (name: WidgetName): boolean => (props.cards ?? CARDS_AT_FIRST)[name];
   /** What is known of how they stand; nothing of a scene that is off. */
   const known = (): Known => ({ states: props.sceneOn === true ? props.states : null, online: props.online, his: props.his });
   /** Why the scene has no card where a chip is; null when it has. */
@@ -697,7 +707,7 @@ export function Layout(props: LayoutProps): JSX.Element {
     <Section
       id="layout"
       line="Where his widgets sit"
-      desc="The clock, the weather, his desk, and your agenda and inbox (on your own desk, with Google on), on the study scene of your main screen."
+      desc="The clock, the weather, his desk, and your agenda and inbox (on your own desk, with Google on), and three more once you turn them on, on the study scene of your main screen."
       onKeyDown={onAnyKey}
       onKeyUp={onKeyUp}
     >
@@ -725,7 +735,7 @@ export function Layout(props: LayoutProps): JSX.Element {
                 layer={1 + WIDGETS.filter(undrawn).length}
                 places={places()}
                 settled={props.saved ?? {}}
-                cards={props.cards ?? ALL_CARDS}
+                cards={props.cards ?? CARDS_AT_FIRST}
                 words={props.words}
                 online={props.online}
                 askKey={props.askKey}
@@ -825,7 +835,7 @@ export function Layout(props: LayoutProps): JSX.Element {
         {(name) => (
           <>
             <Row title={CARD_NAMES[name]} desc={standing(name)} act={`cards.${name}`}>
-              <Toggle ariaLabel={`Show ${THE[name]}`} on={props.cards?.[name] ?? true} disabled={!props.cards} onChange={(on) => props.set(`cards.${name}`, on)} />
+              <Toggle ariaLabel={`Show ${THE[name]}`} on={shown(name)} disabled={!props.cards} onChange={(on) => props.set(`cards.${name}`, on)} />
             </Row>
             <Show when={shown(name) && SAYS[name]}>
               {(says) => (

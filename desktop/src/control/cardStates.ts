@@ -19,6 +19,9 @@ export const CARD_NAMES: Readonly<Record<WidgetName, string>> = {
   desk: "His desk",
   agenda: "Agenda",
   inbox: "Inbox",
+  bells: "Bells",
+  omen: "Omen",
+  tyria: "Tyria",
 };
 
 /** What each is for. */
@@ -28,15 +31,23 @@ const FOR: Readonly<Record<WidgetName, string>> = {
   desk: "The note he leaves you, and what was last said.",
   agenda: "What is left of your day, from your Google calendar.",
   inbox: "Your unread mail.",
+  bells: "What he will remind you of next, and the last reminder that came.",
+  omen: "Your card of the day, out of his old deck: the one /oracle deals you on Discord, if this desk is linked to you there.",
+  tyria: "How far your day's vault in Guild Wars 2 is. While this shows, he looks at your account there by himself, every 15 minutes.",
 };
 
-/** What each says once it is hidden: his brain isn't asked for it then. */
+/** What each says once it is hidden: his brain isn't asked for it then. The
+ * last three are at first, so theirs say what they are, and Tyria's what
+ * turning it on has him do. */
 const HIDDEN: Readonly<Record<WidgetName, string>> = {
   clock: "Hidden.",
   weather: "Hidden.",
   desk: "Hidden.",
   agenda: "Hidden: he doesn't look at your calendar for it.",
   inbox: "Hidden: he doesn't look at your mail for it.",
+  bells: "Hidden. It has what he will remind you of next, and the last reminder that came.",
+  omen: "Hidden. It has your card of the day, out of his old deck.",
+  tyria: "Hidden. It has how far your day's vault in Guild Wars 2 is. While it shows, he looks at your account there by himself, every 15 minutes.",
 };
 
 /** What Settings knows of a brain Fritz runs himself. */
@@ -50,11 +61,13 @@ export interface HisBrain {
 
 /** Why the brain doesn't feed this desk a card: the weather with no place
  * it is for, the owner's two with Google off or on someone else's desk
- * (widgets.py's `fed_to`, which feeds both or neither); any other, a brain
+ * (widgets.py's `fed_to`, which feeds both or neither), and Tyria with the
+ * game off; any other, a brain
  * that doesn't know it. */
 function unfed(name: WidgetName, his: HisBrain): string {
   if (name === "weather") return his.here ? "Needs a town (Settings › About you)." : "Needs a place, in his brain's own settings file.";
   if (name === "agenda" || name === "inbox") return "Needs Google, on your own desk.";
+  if (name === "tyria") return his.here ? "Needs You play Guild Wars 2 on (Settings › About you)." : "Needs Guild Wars 2 on, in his brain's own settings file.";
   return "Not sent by this brain.";
 }
 
@@ -67,6 +80,7 @@ const signedOut = (name: WidgetName, his: HisBrain): boolean =>
 function awaited(name: WidgetName): string {
   if (name === "weather") return "Nothing from there yet.";
   if (name === "agenda" || name === "inbox") return "Nothing from Google yet.";
+  if (name === "tyria") return "Nothing from the game yet.";
   return "Not in yet.";
 }
 
@@ -113,6 +127,7 @@ export function absentFor(name: WidgetName, cards: Cards | null, { states, onlin
   if (!states?.fed || online !== true) return null;
   if (states.fed.includes(name)) return signedOut(name, his) && !states.heard[name] ? "needs a sign-in" : null;
   if (name === "weather") return his.here ? "needs a town" : "needs a place";
+  if (name === "tyria") return "needs the game on";
   return name === "agenda" || name === "inbox" ? "needs Google" : "not sent";
 }
 

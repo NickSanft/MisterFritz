@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ALL_CARDS } from "../../shared/settings";
+import { CARDS_AT_FIRST } from "../../shared/settings";
 import { DRYING_MS, WET_MS } from "./ink";
 import { boxOf, mountWidgets } from "./mount";
 
@@ -118,12 +118,12 @@ describe("the widgets' state on the page", () => {
     w.hear("clock", CLOCK, 0);
     w.hear("inbox", { unread: 2, more: false, subjects: ["Tea", "Post"] }, 0);
     const drawn = () => [...el.querySelectorAll<HTMLElement>(".widget")].map((c) => c.dataset.widget);
-    w.setCards({ ...ALL_CARDS, clock: false });
+    w.setCards({ ...CARDS_AT_FIRST, clock: false });
     expect(drawn()).toEqual(["inbox"]);
     expect(w.clockAt()).toBe(0);
-    w.setCards({ ...ALL_CARDS, clock: false, inboxSubjects: false });
+    w.setCards({ ...CARDS_AT_FIRST, clock: false, inboxSubjects: false });
     expect(el.textContent).not.toContain("Tea");
-    w.setCards(ALL_CARDS);
+    w.setCards(CARDS_AT_FIRST);
     expect(drawn()).toEqual(["clock", "inbox"]);
     expect(el.textContent).toContain("Tea");
   });
@@ -549,7 +549,7 @@ describe("the cards' boxes, for the circle's nodes", () => {
       w.setSaved({ clock: { x: 40, y: 40, scale: 1 } });
       expect(moves, "put elsewhere").toBe(4);
       // Which cards show, and how much they say: the rest go round them.
-      w.setCards({ ...ALL_CARDS, spread: false });
+      w.setCards({ ...CARDS_AT_FIRST, spread: false });
       expect(moves, "the first places").toBe(5);
       w.forget("clock", 1);
       expect(el.querySelectorAll(".widget")).toHaveLength(0);

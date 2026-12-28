@@ -117,18 +117,20 @@ describe("Settings › Layout's arithmetic", () => {
     expect(USUAL_PX.desk.height).toBe(Math.ceil(tallest));
   });
 
-  it("has the agenda's and the inbox's usual sizes from their cards' lines at their most", () => {
+  it("has the agenda's, the inbox's and the last three's usual sizes from their cards' lines at their most", () => {
     // widgets.css, as his desk's: a 1-pixel border, 12 pixels of padding
     // top and bottom, and the head (--t-h3, 16 pixels) and 6 below it; the
     // agenda's five events a line each (--t-sm, 12.5), and 4 above its
     // line saying there are more (.widget-small, 12); the inbox's three
     // subjects a line each, its count in its head, where when each was last
     // heard goes too, so neither grows as it goes stale; both as wide as
-    // his desk, a long title or subject cut short on its line.
+    // his desk, a long title or subject cut short on its line. So are his
+    // bells, the next and the last a line each, and the omen's two lines;
+    // Tyria has one, and room over.
     const css = readFileSync(join(process.cwd(), "src", "wallpaper", "widgets", "widgets.css"), "utf8");
     const rule = (sel: string): string =>
       [...css.matchAll(new RegExp(`(?:^|\\n)${sel.replace(".", "\\.")} \\{([^}]*)\\}`, "g"))].map((m) => m[1]).join("\n");
-    expect(css).toMatch(/\.widget\[data-widget="agenda"\],\s*\.widget\[data-widget="inbox"\] \{\s*width: 300px;\s*\}/);
+    expect(css).toMatch(/\.widget\[data-widget="agenda"\],\s*\.widget\[data-widget="inbox"\],\s*\.widget\[data-widget="bells"\],\s*\.widget\[data-widget="omen"\],\s*\.widget\[data-widget="tyria"\] \{\s*width: 300px;\s*\}/);
     expect(css).toMatch(/\.agenda-title,\s*\.inbox-subject \{\s*white-space: nowrap;\s*overflow: hidden;\s*text-overflow: ellipsis;\s*\}/);
     expect(rule(".agenda-more")).toMatch(/margin-top: 4px;/);
     expect(rule(".widget-small")).toMatch(/font-size: var\(--card-small\);/);
@@ -138,6 +140,12 @@ describe("Settings › Layout's arithmetic", () => {
     const head = 2 * 1 + 2 * 12 + 16 * line + 6;
     expect(USUAL_PX.agenda).toEqual({ width: 300, height: Math.ceil(head + 5 * 12.5 * line + 4 + 12 * line) });
     expect(USUAL_PX.inbox).toEqual({ width: 300, height: Math.ceil(head + 3 * 12.5 * line) });
+    expect(rule(".bell-words")).toMatch(/overflow: hidden;\s*text-overflow: ellipsis;\s*white-space: nowrap;/);
+    expect(rule(".omen-says")).toMatch(/-webkit-line-clamp: 2;/);
+    for (const [name, lines] of [["bells", 2], ["omen", 2], ["tyria", 1]] as const) {
+      expect(USUAL_PX[name].width, name).toBe(300);
+      expect(USUAL_PX[name].height, name).toBeGreaterThanOrEqual(Math.ceil(head + lines * 12.5 * line));
+    }
   });
 
   it("never sizes a card past the screen", () => {

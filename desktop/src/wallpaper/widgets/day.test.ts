@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AgendaEvent, AgendaPayload, ClockPayload, WeatherPayload } from "../../shared/protocol";
-import { ARC, RULER, arcOf, inText, moonPath, rulerOf } from "./day";
+import { ARC, RULER, arcOf, moonPath, rulerOf } from "./day";
+import { inText } from "./text";
 
 const GB = { locale: "en-GB" };
 const US = { locale: "en-US" };

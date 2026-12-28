@@ -2,13 +2,13 @@
  * Ink that dries (plan 28, F13): what is new on the cards since they were
  * last told, so each has a mark beside it for a few seconds. By the fact, not
  * the card: a new event, a new subject, his note, the last exchange, the
- * weather when it is another. Figures that move of themselves aren't news,
+ * weather when it is another, a reminder that has come. Figures that move of themselves aren't news,
  * nor what only comes into view: an event the brain left out before, or a
  * mail under one that has been read.
  *
  * Pure: mount.tsx keeps the time.
  */
-import { isWidgetPayload, type AgendaPayload, type DeskPayload, type InboxPayload } from "../../shared/protocol";
+import { isWidgetPayload, type AgendaPayload, type BellsPayload, type DeskPayload, type InboxPayload } from "../../shared/protocol";
 import type { WidgetName } from "./layout";
 
 /** How long a mark is whole, and how long it is an outline after that,
@@ -24,6 +24,7 @@ export type Ink = ReadonlyMap<string, "wet" | "drying">;
 export const WEATHER = "weather";
 export const NOTE = "note";
 export const EXCHANGE = "exchange";
+export const RANG = "rang";
 export const eventKey = (e: { title: string; start: string; end: string }): string => `event ${e.start} ${e.end} ${e.title}`;
 export const mailKeys = (subjects: readonly string[]): string[] =>
   subjects.map((s, i) => `mail ${subjects.slice(i + 1).filter((o) => o === s).length} ${s}`);
@@ -32,6 +33,8 @@ const deskNews = (was: DeskPayload, is: DeskPayload): string[] => [
   ...(is.note && (is.note.at !== was.note?.at || is.note.text !== was.note.text) ? [NOTE] : []),
   ...(is.last && is.last.at !== was.last?.at ? [EXCHANGE] : []),
 ];
+
+const bellsNews = (was: BellsPayload, is: BellsPayload): string[] => (is.last && is.last.at !== was.last?.at ? [RANG] : []);
 
 function agendaNews(was: AgendaPayload, is: AgendaPayload): string[] {
   // Another day's are all new, which says nothing.
@@ -86,6 +89,8 @@ export function newsIn(name: WidgetName, was: unknown, is: unknown): string[] {
       return isWidgetPayload(name, was) && isWidgetPayload(name, is) ? agendaNews(was, is) : [];
     case "inbox":
       return isWidgetPayload(name, was) && isWidgetPayload(name, is) ? inboxNews(was, is) : [];
+    case "bells":
+      return isWidgetPayload(name, was) && isWidgetPayload(name, is) ? bellsNews(was, is) : [];
     default:
       return [];
   }

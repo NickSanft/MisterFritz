@@ -16,6 +16,7 @@ from datetime import datetime, timedelta, timezone
 
 import discord
 
+import bells
 import fritz_utils
 import scheduler
 from bot_adapters import run_blocking
@@ -110,11 +111,12 @@ class ReminderButton(discord.ui.DynamicItem[discord.ui.Button],
             line = line[:_MOST_SHOWN - 1].rstrip() + "…"
         again = _ANSWERS[self.answer][1]
         METRICS.increment(f"discord_reminders.{self.answer}")
+        who = fritz_utils.resolve_identity(fritz_utils.canonical_user_id("discord", self.asker))
+        bells.answered(who, words)
         if again is None:
             return DONE.format(seal=mark("done"), words=line)
         at = again(datetime.now(timezone.utc))
         # As his tool keeps one: under whom they are linked to.
-        who = fritz_utils.resolve_identity(fritz_utils.canonical_user_id("discord", self.asker))
         _keeper().schedule_once(channel_id, who, at, words, mention=self.asker)
         return PUT_OFF.format(seal=mark("bell"), when=discord.utils.format_dt(at, "f"), words=line)
 

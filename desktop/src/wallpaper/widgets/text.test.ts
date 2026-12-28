@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import fixtures from "../../shared/protocol.fixtures.json";
 import wire from "../../avatar/wire.fixture.json";
 import {
-  isWidgetPayload, type AgendaPayload, type ClockPayload, type DeskPayload, type InboxPayload, type WeatherPayload,
+  isWidgetPayload, type AgendaPayload, type BellPayload, type BellsPayload, type ClockPayload, type DeskPayload, type InboxPayload, type OmenPayload,
+  type TyriaPayload, type WeatherPayload,
 } from "../../shared/protocol";
 import {
-  CLOCK_FORMAT_CMD, NEW_MS, agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, parseClockFormat,
-  untilNextMinute, weatherText, whenText,
+  CLOCK_FORMAT_CMD, NEW_MS, RANG_MS, agendaText, asOfText, awayText, bellsText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, omenText,
+  parseClockFormat, tyriaText, untilNextMinute, weatherText, whenText,
 } from "./text";
+import { WIDGETS } from "./layout";
 
 const CLOCK: ClockPayload = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
 
@@ -417,6 +419,88 @@ describe("the inbox's words", () => {
   });
 });
 
+describe("his bells (plan 28, F14)", () => {
+  // Monday 7 December 2026, 3 PM in Chicago.
+  const NOW = Date.parse("2026-12-07T15:00:20-06:00");
+  const US = { locale: "en-US" };
+  const bell = (at: string, words = "Tea", again = false): BellPayload => ({ at, words, again });
+  const say = (p: Partial<BellsPayload>, now: number | null = NOW, words = true) => bellsText({ next: null, last: null, ...p }, now, US, "America/Chicago", words);
+
+  it("say when the next is, by its day where that isn't today", () => {
+    const when = (at: string) => say({ next: bell(at) }).next!.when;
+    expect(when("2026-12-07T22:30:00Z")).toBe("4:30 PM");
+    expect(when("2026-12-08T05:59:00Z")).toBe("11:59 PM");
+    expect(when("2026-12-08T06:00:00Z")).toBe("Tue 12:00 AM");
+    expect(when("2026-12-13T15:00:00Z")).toBe("Sun 9:00 AM");
+    expect(when("2026-12-14T15:00:00Z")).toBe("Dec 14");
+    expect(say({ next: bell("2026-12-07T22:30:00Z", "Take the bread out") })).toEqual({ next: { when: "4:30 PM", words: "Take the bread out" }, last: null, empty: null });
+  });
+
+  it("say one that hasn't come though its time has was due, a minute on", () => {
+    const next = bell("2026-12-07T20:59:21Z");
+    expect(say({ next }).next!.when).toBe("2:59 PM");
+    expect(say({ next: bell("2026-12-07T20:59:20Z") }).next!.when).toBe("due 2:59 PM");
+    expect(say({ next: bell("2026-12-05T20:59:20Z") }).next!.when).toBe("due Dec 5");
+  });
+
+  it("have the last that came, for half a day", () => {
+    const last = bell("2026-12-07T20:05:00Z", "Ring the bank");
+    expect(say({ last })).toEqual({ next: null, last: { when: "came 2:05 PM", words: "Ring the bank" }, empty: "Nothing more to come." });
+    const came = Date.parse(last.at);
+    expect(say({ last }, came + RANG_MS - 1).last).not.toBeNull();
+    expect(say({ last }, came + RANG_MS)).toEqual({ next: null, last: null, empty: "Nothing to remind you of." });
+  });
+
+  it("say when alone, and whether it comes again, where their words aren't to be said", () => {
+    const both = { next: bell("2026-12-07T22:30:00Z", "The clinic", true), last: bell("2026-12-07T20:05:00Z", "Ring the bank") };
+    const said = say(both, NOW, false);
+    expect([said.next, said.last]).toEqual([{ when: "4:30 PM", words: "One that comes again" }, { when: "came 2:05 PM", words: "A reminder" }]);
+  });
+
+  it("say what they can before the clock has spoken, and nothing of what is no time", () => {
+    expect(say({ next: bell("2026-12-14T15:00:00Z"), last: bell("2026-12-01T20:05:00Z") }, null)).toMatchObject({ next: { when: "9:00 AM" }, last: { when: "came 2:05 PM" } });
+    expect(say({ next: bell("soon"), last: bell("") })).toEqual({ next: null, last: null, empty: "Nothing to remind you of." });
+  });
+});
+
+describe("the day's omen (plan 28, F14)", () => {
+  const star: OmenPayload = { day: "2026-12-07", number: "XVII", name: "The Star", reversed: false, says: "Hope, and a clear night for it. Hold out your cup.", picture: "UklG" };
+  it("is its name, how it lies, and what it says, short and whole", () => {
+    const now = Date.parse("2026-12-07T23:59:59-06:00");
+    expect(omenText(star, now, "America/Chicago")).toEqual({ name: "The Star", reversed: false, short: "Hope, and a clear night for it.", says: star.says });
+    expect(omenText({ ...star, reversed: true, says: "One" }, null)).toEqual({ name: "The Star", reversed: true, short: "One", says: "One" });
+  });
+
+  it("is nobody's on another day", () => {
+    expect(omenText(star, Date.parse("2026-12-08T00:00:00-06:00"), "America/Chicago")).toBeNull();
+  });
+});
+
+describe("the day in Tyria (plan 28, F14)", () => {
+  const NOW = Date.parse("2026-12-07T15:00:00-06:00");
+  const day: TyriaPayload = { done: 2, of: 4, claimed: false, why: null, resets_at: "2026-12-08T00:00:00Z", read_at: "2026-12-07T20:55:00Z" };
+  it("is how many are done of how many, and when the day there resets", () => {
+    expect(tyriaText(day, NOW)).toEqual({ pips: { done: 2, of: 4 }, says: "2 of 4 done", resets: "resets in 3 hours" });
+    expect(tyriaText({ ...day, done: 4 }, NOW).says).toBe("Done, not claimed yet.");
+    expect(tyriaText({ ...day, done: 6 }, NOW).pips).toEqual({ done: 4, of: 4 });
+    expect(tyriaText({ ...day, done: 4, claimed: true }, NOW).says).toBe("The vault is claimed.");
+    expect(tyriaText({ ...day, done: 0, of: 0 }, NOW).says).toBe("0 of 0 done");
+    expect(tyriaText(day, null).resets).toBeNull();
+  });
+
+  it("says why he can't look", () => {
+    const why = (w: TyriaPayload["why"]) => tyriaText({ ...day, done: 0, of: 0, why: w }, NOW);
+    expect(why("key")).toEqual({ pips: null, says: "Needs your key: Settings › About you.", resets: "resets in 3 hours" });
+    expect([why("permission").says, why("refused").says]).toEqual(["Your key lacks “progression”.", "ArenaNet refused your key lately."]);
+  });
+
+  it("is over once it has reset, with no new look yet", () => {
+    const reset = Date.parse(day.resets_at);
+    expect(tyriaText({ ...day, claimed: true }, reset - 1).says).toBe("The vault is claimed.");
+    expect(tyriaText({ ...day, claimed: true }, reset)).toEqual({ pips: null, says: "A new day there. He hasn't looked yet.", resets: null });
+  });
+});
+
 describe("the brain's own samples", () => {
   it("are what the cards read", () => {
     const valid = fixtures.widgets.valid as { why: string; name: string; payload: unknown }[];
@@ -434,7 +518,12 @@ describe("the brain's own samples", () => {
         }
       }
       if (name === "inbox") expect(() => inboxText(payload as InboxPayload), why).not.toThrow();
+      for (const now of [null, Date.parse(CLOCK.now)]) {
+        if (name === "bells") expect(() => bellsText(payload as BellsPayload, now, {}, CLOCK.zone), why).not.toThrow();
+        if (name === "omen") expect(() => omenText(payload as OmenPayload, now, CLOCK.zone), why).not.toThrow();
+        if (name === "tyria") expect(() => tyriaText(payload as TyriaPayload, now), why).not.toThrow();
+      }
     }
-    expect(new Set(valid.map((v) => v.name))).toEqual(new Set(["clock", "weather", "desk", "agenda", "inbox"]));
+    expect(new Set(valid.map((v) => v.name))).toEqual(new Set(WIDGETS));
   });
 });

@@ -7,14 +7,19 @@ the identity's last exchange, cut short, told to whoever watches, and
 forgotten with the conversation.
 """
 import asyncio
+import base64
+import io
 import json
 import logging
 import unittest
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
+
+from PIL import Image
 
 import fritz_utils
 import google_mcp
+import oracle
 import widgets
 from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskPayload, InboxPayload, WeatherHour, WeatherPayload
 
@@ -591,7 +596,7 @@ class TestWhatEachHolds(unittest.TestCase):
         weather = widgets.parse_weather(OPEN_METEO_ANSWER)
         with patch.object(widgets.WEATHER, "get", AsyncMock(return_value=weather)), \
                 patch.object(widgets.WEATHER, "ttl_left", lambda: 1234):
-            for name in widgets.WIDGETS - set(widgets.OWNERS):
+            for name in widgets.WIDGETS - set(widgets.OWNERS) - {"bells", "omen", "tyria"}:
                 payload, ttl = run(widgets.widget(name, "desktop-x"))
                 self.assertIsInstance(payload, WIDGET_PAYLOADS[name], name)
                 self.assertEqual(ttl, 1234 if name == "weather" else widgets.TTL_S[name])
@@ -601,8 +606,8 @@ class TestWhatEachHolds(unittest.TestCase):
 
     def test_the_brain_feeds_what_the_protocol_lists(self):
         self.assertEqual(widgets.WIDGETS, set(WIDGET_PAYLOADS))
-        self.assertEqual(widgets.WIDGETS, {"clock", "weather", "desk", "agenda", "inbox"})
-        self.assertEqual(set(widgets.TTL_S), widgets.WIDGETS)
+        self.assertEqual(widgets.WIDGETS, {"clock", "weather", "desk", "agenda", "inbox", "bells", "omen", "tyria"})
+        self.assertEqual(set(widgets.TTL_S), widgets.WIDGETS - {"omen", "tyria"}, "those hold for their day")
         self.assertLessEqual(set(widgets.TIMED), widgets.WIDGETS)
 
     def test_when_each_is_offered_again(self):
@@ -610,6 +615,54 @@ class TestWhatEachHolds(unittest.TestCase):
             self.assertEqual((widgets.next_in("clock"), widgets.next_in("weather")), (60.0, 900.0))
             with patch.object(widgets.WEATHER, "next_in", lambda: 7.5):
                 self.assertEqual(widgets.next_in("weather"), 7.5)
+        with patch.object(widgets.gw2_card, "next_in", {"discord-1": 30.0}.get):
+            self.assertEqual(widgets.next_in("tyria", "discord-1"), 31.0)
+
+
+class TestTheDaysCard(unittest.TestCase):
+    """What /oracle deals them on Discord, on the desk (plan 28, F14)."""
+
+    DAY = date(2026, 12, 28)
+
+    def setUp(self):
+        for p in (patch.object(oracle, "today", lambda: self.DAY),):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_it_is_the_same_card(self):
+        payload = widgets.omen_payload("discord-1")
+        dealt = oracle.of_the_day("discord-1", self.DAY)
+        self.assertEqual((payload.day, payload.number, payload.name, payload.reversed, payload.says),
+                         ("2026-12-28", dealt.card.number, dealt.card.name, dealt.reversed, dealt.says))
+
+    def test_with_its_picture_small_and_the_right_way_up(self):
+        """Every one of them, well within what the desk keeps of a widget."""
+        for card in oracle.CARDS:
+            kept = widgets._picture(card.file)
+            self.assertLess(len(kept), 32 * 1024)
+            with Image.open(io.BytesIO(base64.b64decode(kept))) as picture:
+                self.assertEqual((picture.format, picture.size), ("WEBP", (224, 385)))
+
+    def test_it_holds_until_midnight_and_the_next_comes_just_after(self):
+        at = oracle.next_at(self.DAY)
+        with patch.object(widgets.time, "time", lambda: at - 3600.0):
+            self.assertEqual(run(widgets.widget("omen", "discord-1"))[1], 3600)
+            self.assertEqual(widgets.next_in("omen"), 3601.0)
+        with patch.object(widgets.time, "time", lambda: at + 5.0):
+            self.assertEqual(widgets.next_in("omen"), 1.0)
+
+
+class TestWhoIsFedWhat(unittest.TestCase):
+    def test_the_games_card_while_he_may_look_at_it(self):
+        for on in (True, False):
+            with patch.object(fritz_utils, "GW2_ENABLED", on):
+                self.assertEqual(widgets.fed_to("tyria", "discord-1"), on)
+        with patch.object(fritz_utils, "GW2_ENABLED", False), patch.object(widgets.gw2_card, "get") as looked:
+            self.assertIsNone(run(widgets.widget("tyria", "discord-1")))
+        looked.assert_not_called()
+
+    def test_no_reminders_before_there_is_a_scheduler(self):
+        self.assertIsNone(run(widgets.widget("bells", "discord-1")))
 
 
 class TestTheOwnersGlances(unittest.TestCase):

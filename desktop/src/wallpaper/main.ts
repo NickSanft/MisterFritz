@@ -39,7 +39,7 @@ import { watchTheme } from "../divora/theme";
 import { HOTKEYS_BOUND_CMD, HOTKEYS_BOUND_EVENT, promptKeyOf } from "../shared/keys";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
 import { isWidgetPayload, type WeatherPayload } from "../shared/protocol";
-import { ALL_CARDS, GET_SETTINGS_CMD, SETTINGS_EVENT, cardsOf, sceneOf, textScale, type Cards, type Scene } from "../shared/settings";
+import { CARDS_AT_FIRST, GET_SETTINGS_CMD, SETTINGS_EVENT, cardsOf, sceneOf, textScale, type Cards, type Scene } from "../shared/settings";
 import { skyOf, type SkySigil } from "../shared/weather";
 import { glowAt, paint, rampOf, untilLight, type Ramp } from "./backdrop";
 import {
@@ -99,7 +99,7 @@ const flare = new Overlay(ringCanvas, ringCanvas.getContext("2d"));
 /** Which scene it is; null until the owner's settings have said. */
 let scene: Scene | null = null;
 /** Which cards the owner has: the circle has a node for each. */
-let cards: Cards = ALL_CARDS;
+let cards: Cards = CARDS_AT_FIRST;
 /** Everything the page asks as it starts has been answered: the study is
  * drawn then, and not twice, its candles out and then lit. */
 let briefed = false;

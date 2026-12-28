@@ -9,7 +9,7 @@
  */
 import { createEffect, createSignal, on } from "solid-js";
 import { render } from "solid-js/web";
-import { ALL_CARDS, type Cards } from "../../shared/settings";
+import { CARDS_AT_FIRST, type Cards } from "../../shared/settings";
 import type { Box } from "../due";
 import type { Screen } from "../screen";
 import { DRYING_MS, WET_MS, newsIn, type Ink } from "./ink";
@@ -70,7 +70,7 @@ export function mountWidgets(
 ): WidgetState {
   const [screen, setScreen] = createSignal<Screen | null>(null);
   const [saved, setSaved] = createSignal<Partial<Record<WidgetName, Place>>>({});
-  const [shown, setShown] = createSignal<Cards>(ALL_CARDS);
+  const [shown, setShown] = createSignal<Cards>(CARDS_AT_FIRST);
   const [heard, setHeard] = createSignal<Partial<Record<WidgetName, Heard>>>({});
   const gone = new Map<WidgetName, number>();
   const [lit, setLit] = createSignal<Partial<Record<WidgetName, boolean>>>({});

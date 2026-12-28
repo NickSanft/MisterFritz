@@ -13,7 +13,9 @@
  * by the day after that (`whenText`). Pure: the caller passes the clock.
  */
 import { winNamed } from "../../shared/keys";
-import type { AgendaEvent, AgendaPayload, ClockPayload, DeskPayload, InboxPayload, WeatherPayload } from "../../shared/protocol";
+import type {
+  AgendaEvent, AgendaPayload, BellPayload, BellsPayload, ClockPayload, DeskPayload, InboxPayload, OmenPayload, TyriaPayload, WeatherPayload,
+} from "../../shared/protocol";
 
 /** The shell's word on how the owner writes the time. */
 export const CLOCK_FORMAT_CMD = "wallpaper_clock";
@@ -382,4 +384,113 @@ export function inboxText(p: InboxPayload, subjects = true): InboxText {
   if (!(p.unread > 0)) return { count: null, figure: null, subjects: [], empty: "Nothing unread." };
   const figure = `${p.unread}${p.more ? "+" : ""}`;
   return { count: `${figure} unread`, figure, subjects: subjects ? p.subjects.slice(0, 3) : [], empty: null };
+}
+
+/** How long the last reminder that came stays on the card, for somebody who
+ * was away from the PC then. */
+export const RANG_MS = 12 * 60 * 60_000;
+
+export interface BellRow {
+  /** When it is for, or that it came and when. */
+  when: string;
+  words: string;
+}
+
+export interface BellsText {
+  next: BellRow | null;
+  /** The last that came, while that is worth saying. */
+  last: BellRow | null;
+  /** What the card says where the next would be; null when there is one. */
+  empty: string | null;
+}
+
+/** When something to come is, as the card says it at `now`: its time, with
+ * the weekday on another day ("Wed 9:00 AM"), or its day alone from a week
+ * on ("Jan 4"). Null when `at` is no time. */
+export function whenNext(at: number, now: number | null, fmt: ClockFormat = {}, zone?: string): string | null {
+  if (!Number.isFinite(at)) return null;
+  const when = new Date(at);
+  const time = hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt);
+  const [today, day] = [now === null ? null : dayIn(now, zone), dayIn(at, zone)];
+  const days = today && day ? (Date.parse(day) - Date.parse(today)) / DAY_MS : 0;
+  if (time === null || days < 1) return time;
+  if (days >= 7) return formatter(fmt.locale, { month: "short", day: "numeric", timeZone: zone }).format(when);
+  return `${formatter(fmt.locale, { weekday: "short", timeZone: zone }).format(when)} ${time}`;
+}
+
+/** His reminders as the card says them at `now`, the brain's time: the next,
+ * and the last that came, for `RANG_MS`. Without their `words`, when they are
+ * and no more. One whose time has gone by with nothing come of it (he is
+ * without his brain, or it is late) is still the next, and was due then. */
+export function bellsText(p: BellsPayload, now: number | null, fmt: ClockFormat = {}, zone?: string, words = true): BellsText {
+  const said = (b: BellPayload): string => (words ? b.words : b.again ? "One that comes again" : "A reminder");
+  const row = (b: BellPayload, when: string | null): BellRow | null => (when === null ? null : { when, words: said(b) });
+  const { next, last } = p;
+  const at = next ? Date.parse(next.at) : Number.NaN;
+  const late = now !== null && now - at >= 60_000;
+  const due = next && row(next, late ? whenText(at, now, fmt, zone) : whenNext(at, now, fmt, zone));
+  const came = last ? Date.parse(last.at) : Number.NaN;
+  const rang = last && !(now !== null && now - came >= RANG_MS) ? row(last, whenText(came, now, fmt, zone)) : null;
+  return {
+    next: due && (late ? { ...due, when: `due ${due.when}` } : due),
+    last: rang && { ...rang, when: `came ${rang.when}` },
+    empty: due ? null : rang ? "Nothing more to come." : "Nothing to remind you of.",
+  };
+}
+
+export interface OmenText {
+  name: string;
+  /** It lies the wrong way up. */
+  reversed: boolean;
+  /** The whole of what it says as it lies, and the first of it. */
+  says: string;
+  short: string;
+}
+
+/** The day's card at `now`; null once it is another day's, with no new one
+ * in. */
+export function omenText(p: OmenPayload, now: number | null, zone?: string): OmenText | null {
+  const today = now === null ? null : dayIn(now, zone);
+  if (today !== null && p.day !== today) return null;
+  return { name: p.name, reversed: p.reversed, says: p.says, short: /^[^.]*\./.exec(p.says)?.[0] ?? p.says };
+}
+
+/** How long until `at`, by the minutes the clock's face shows (a begun one
+ * whole): to the minute for an hour, to five for three, then to the hour. */
+export function inText(at: number, now: number): string {
+  const minutes = Math.ceil((at - now) / 60_000);
+  if (minutes < 60) return `in ${minutes} min`;
+  if (minutes >= 180) return `in ${Math.round(minutes / 60)} hours`;
+  const fives = Math.round(minutes / 5) * 5;
+  const [h, m] = [Math.floor(fives / 60), fives % 60];
+  return m === 0 ? `in ${h} h` : `in ${h} h ${m} min`;
+}
+
+export interface TyriaText {
+  /** How many of the day's objectives are done, of how many; null where he
+   * can't say, or doesn't yet. */
+  pips: { done: number; of: number } | null;
+  says: string;
+  /** How long until the day resets there; null when it has. */
+  resets: string | null;
+}
+
+/** What he says where he can't look at the account. */
+const NO_LOOK: Readonly<Record<NonNullable<TyriaPayload["why"]>, string>> = {
+  key: "Needs your key: Settings › About you.",
+  permission: "Your key lacks “progression”.",
+  refused: "ArenaNet refused your key lately.",
+};
+
+/** The game's day at `now`: how far its vault is, and how long is left of
+ * it. */
+export function tyriaText(p: TyriaPayload, now: number | null): TyriaText {
+  const reset = Date.parse(p.resets_at);
+  const left = now === null ? Number.NaN : reset - now;
+  if (left <= 0) return { pips: null, says: "A new day there. He hasn't looked yet.", resets: null };
+  const resets = Number.isFinite(left) ? `resets ${inText(reset, now!)}` : null;
+  if (p.why) return { pips: null, says: NO_LOOK[p.why], resets };
+  const pips = { done: Math.min(p.done, p.of), of: p.of };
+  const says = p.claimed ? "The vault is claimed." : p.of > 0 && p.done >= p.of ? "Done, not claimed yet." : `${pips.done} of ${p.of} done`;
+  return { pips, says, resets };
 }

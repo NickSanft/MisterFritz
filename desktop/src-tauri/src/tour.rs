@@ -654,7 +654,9 @@ mod tests {
             f["widgetLayout"]["widgets"].as_array().unwrap().iter().map(|w| w.as_str().unwrap()).collect();
         let s = steps();
         let rung: Vec<&str> = s.iter().flat_map(|s| s.cards.iter().map(String::as_str)).collect();
-        assert_eq!(rung, widgets, "every card rung, once each, in their order");
+        // The last three wait to be asked for (plan 28, F14).
+        let at_first: Vec<&str> = widgets.iter().copied().filter(|w| f["cardsDefaults"][w] == Value::Bool(true)).collect();
+        assert_eq!(rung, at_first, "every card there is at first rung, once each, in their order");
         let hops: Vec<&str> = s.iter().filter_map(|s| s.hop.as_deref()).collect();
         assert_eq!(hops, ["desk"]);
         assert!(widgets.contains(&hops[0]));

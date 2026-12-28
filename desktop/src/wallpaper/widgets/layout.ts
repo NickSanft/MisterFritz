@@ -5,7 +5,8 @@
  * the taskbar), in percent, and a scale; a widget with no saved place has
  * a default, in two columns at the left, away from Fritz's corner: the
  * clock, the weather and his desk down the first, the owner's agenda and
- * inbox down the second, the first clear of the desktop's icons, which
+ * inbox down the second, and under those the three that are off at first
+ * (plan 28, F14); the first clear of the desktop's icons, which
  * draw over the scene (`firstPlaces`; plan 22, R6). The size of
  * everything follows the monitor's height as well (`cardScale`): on one
  * taller than 960 CSS pixels a widget is the same share of it as on one of
@@ -16,7 +17,10 @@
  * A card is drawn in one of two sizes (plan 28, F8): small, as they all were
  * once, or large, with its figures bigger and its drawing on it, where it has
  * the room (measure.ts's `largeOnes`). On a work area `LARGE_FROM` tall or
- * more, in a card's own pixels, the defaults leave each room to be large. On a landscape screen 1280 CSS pixels wide or more
+ * more, in a card's own pixels, the defaults leave the first five room to be
+ * large, and the last three on one 917 tall (1920x1080). On one under 672,
+ * the omen has no room of its own beside all the rest, and starts over his
+ * desk's foot. On a landscape screen 1280 CSS pixels wide or more
  * they keep every card apart, on the screen, and clear of Fritz at his
  * first spot and of his circle's nodes. On a narrower one (1920x1080 at
  * 175%, 1366x768 at 125%) there is no room for two columns, him and his
@@ -34,7 +38,7 @@ import type { Area } from "../screen";
 
 /** The widgets drawn, in the protocol's order, which the shell's list
  * keeps too (settings.rs; wire.fixture.json holds both). */
-export const WIDGETS = ["clock", "weather", "desk", "agenda", "inbox"] as const;
+export const WIDGETS = ["clock", "weather", "desk", "agenda", "inbox", "bells", "omen", "tyria"] as const;
 export type WidgetName = (typeof WIDGETS)[number];
 
 export interface Place {
@@ -55,6 +59,9 @@ export const DEFAULTS: Readonly<Record<WidgetName, Place>> = {
   desk: { x: 3, y: 50, scale: 1 },
   agenda: { x: 30, y: 3, scale: 1 },
   inbox: { x: 30, y: 38, scale: 1 },
+  bells: { x: 30, y: 62, scale: 1 },
+  omen: { x: 3, y: 85.3, scale: 1 },
+  tyria: { x: 30, y: 82.5, scale: 1 },
 };
 
 /** The same on a screen with the room for the large ones. */
@@ -64,13 +71,14 @@ export const LARGE_DEFAULTS: Readonly<Record<WidgetName, Place>> = {
   desk: { x: 3, y: 59.6, scale: 1 },
   agenda: { x: 30, y: 3, scale: 1 },
   inbox: { x: 30, y: 38, scale: 1 },
+  bells: { x: 30, y: 57.4, scale: 1 },
+  omen: { x: 30, y: 84.8, scale: 1 },
+  tyria: { x: 30, y: 73.5, scale: 1 },
 };
 /** How tall a work area is, at the least, that they are for: in the pixels of
  * a card at scale 1. */
 export const LARGE_FROM = 709;
 
-/** The first column's cards and the second's. */
-const FIRST: readonly WidgetName[] = ["clock", "weather", "desk"];
 /** A card at its widest (widgets.css's max-width), and the least it is kept
  * from the icons and from the next column, in CSS pixels at the monitor's
  * scale. */
@@ -111,7 +119,7 @@ export function firstPlaces(
   const x2 = Math.max(two, Math.min(last, past((x1 * width) / 100 + column)));
   const places = placesAt(x1, x2);
   return Object.fromEntries(
-    WIDGETS.map((n) => [n, { ...places[n], x: FIRST.includes(n) ? x1 : x2 }]),
+    WIDGETS.map((n) => [n, { ...places[n], x: places[n].x === one ? x1 : x2 }]),
   ) as Record<WidgetName, Place>;
 }
 

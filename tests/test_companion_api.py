@@ -27,6 +27,7 @@ import time
 import unittest
 import wave
 from types import SimpleNamespace
+from datetime import datetime, timedelta, timezone
 from unittest.mock import ANY, MagicMock, patch
 
 from langchain.agents import create_agent
@@ -38,10 +39,12 @@ from starlette.testclient import TestClient
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 import admin_panel
+import bells
 import companion_api
 import discord_banner
 import fritz_utils
 import google_mcp
+import gw2_card
 import gw2_client
 import gw2_store
 import gw2_tools
@@ -49,7 +52,7 @@ import identity_store
 import mister_fritz
 import stt
 import widgets
-from companion_protocol import InboxPayload, WeatherPayload
+from companion_protocol import BellPayload, BellsPayload, InboxPayload, TyriaPayload, WeatherPayload
 from fritz_utils import MessageSource
 from ollama_recovery import ModelMissing, OllamaAway
 
@@ -1793,6 +1796,68 @@ class TestWidgets(CompanionTest):
         self.use(FakeAskStuff(deltas=("Quite.",)))
         self.turn(ws, "w8", "and now")
         self.assertTrue(wait_for(lambda: "desktop-nick-pc" in widgets._LAST))
+
+    def test_his_reminders_come_anew_as_each_is_set_and_comes(self):
+        """Plan 28, F14: no cadence. Read again at each change, for the desks
+        of whoever it is for."""
+        import scheduler
+        self.stack.enter_context(patch.dict(bells._LAST, clear=True))
+        folder = self.stack.enter_context(tempfile.TemporaryDirectory(ignore_cleanup_errors=True))
+        self.stack.enter_context(patch.object(scheduler, "SCHEDULE_DB", os.path.join(folder, "fritz.db")))
+        client = self.client()
+        manager = client.app.state.schedule_manager = scheduler.ScheduleManager(None)
+        manager.scheduler = MagicMock()
+        ws, _ = self.desk(client)
+        self.subscribe(ws, "bells")
+        first = self.widget(ws)
+        self.assertEqual((first["payload"], first["ttl_s"]), ({"next": None, "last": None}, 0))
+        at = datetime.now(timezone.utc) + timedelta(hours=1)
+        manager.remind("discord-2", at, "Somebody else's")
+        sid = manager.remind("desktop-nick-pc", at, "The kettle")
+        self.assertEqual(self.widget(ws)["payload"]["next"]["words"], "The kettle")
+        manager.shown(sid)
+        came = self.widget(ws)["payload"]
+        self.assertEqual((came["next"], came["last"]["words"]), (None, "The kettle"))
+        self.subscribe(ws)
+        self.assertEqual(self.fed(ws)[0], [])
+        manager.remind("desktop-nick-pc", at, "Nobody asks")
+        ws.send_json({"type": "ping", "t": 1})
+        self.assertEqual(receive(ws)["type"], "pong", "not once it is let go of")
+
+    def test_of_two_changes_close_together_the_last_is_what_it_is_left_with(self):
+        client = self.client()
+        client.app.state.schedule_manager = object()
+        ws, _ = self.desk(client)
+        slow, reads = threading.Event(), []
+
+        def read(identity, schedules):
+            reads.append(len(reads))
+            if len(reads) == 2:
+                slow.wait(5)
+            return BellsPayload(next=None, last=BellPayload(at="2026-12-28T09:00:00+00:00", words=str(reads[-1]), again=False))
+
+        with patch.object(widgets, "bells_payload", read):
+            self.subscribe(ws, "bells")
+            self.widget(ws)
+            bells.changed("desktop-nick-pc")
+            self.assertTrue(wait_for(lambda: len(reads) == 2))
+            bells.changed("desktop-nick-pc")
+            time.sleep(0.05)
+            self.assertEqual(len(reads), 2, "the next is read once this one is sent")
+            slow.set()
+            self.assertEqual([self.widget(ws)["payload"]["last"]["words"] for _ in range(2)], ["1", "2"])
+
+    def test_the_games_card_is_read_again_when_their_key_changes(self):
+        says = iter(("key", None))
+        self.stack.enter_context(patch.object(fritz_utils, "GW2_ENABLED", True))
+        self.stack.enter_context(patch.object(gw2_card, "get", lambda who: TyriaPayload(
+            done=0, of=4, claimed=False, why=next(says), resets_at="2026-12-29T00:00:00+00:00", read_at="2026-12-28T09:00:00+00:00")))
+        ws, _ = self.desk()
+        self.subscribe(ws, "tyria")
+        self.assertEqual(self.widget(ws)["payload"]["why"], "key")
+        gw2_store._changed("discord-2")
+        gw2_store._changed("desktop-nick-pc")
+        self.assertIsNone(self.widget(ws)["payload"]["why"])
 
     def test_a_widget_that_fails_leaves_the_rest_fed(self):
         async def broken():

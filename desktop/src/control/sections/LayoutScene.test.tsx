@@ -5,7 +5,7 @@ import { createSignal } from "solid-js";
 import { render } from "@solidjs/testing-library";
 import { ADRIFT_AFTER_MS } from "../../avatar/adrift";
 import { radiusFor } from "../../wallpaper/circle";
-import { ALL_CARDS, type Cards } from "../../shared/settings";
+import { CARDS_AT_FIRST, type Cards } from "../../shared/settings";
 import type { Place, WidgetName } from "../../wallpaper/widgets/layout";
 import type { CardWords, LayoutView } from "../api";
 import { CardsOnCopy, HimOnCopy, LEAST_TITLE_PX, TITLE_PX, himOn, readable, smallBy } from "./LayoutScene";
@@ -68,7 +68,7 @@ describe("what the copy draws of the study (plan 22, R27)", () => {
     const [words, setWords] = createSignal<CardWords>(init.words ?? {});
     const r = render(() => (
       <CardsOnCopy
-        view={init.view ?? VIEW} by={0.25} layer={3} places={init.places ?? {}} settled={init.settled ?? {}} cards={{ ...ALL_CARDS, ...init.cards }} words={words()} online={online()} askKey="Ctrl+Alt+F"
+        view={init.view ?? VIEW} by={0.25} layer={3} places={init.places ?? {}} settled={init.settled ?? {}} cards={{ ...CARDS_AT_FIRST, ...init.cards }} words={words()} online={online()} askKey="Ctrl+Alt+F"
         format={{ locale: "en-US", hour12: true, hourDigits: 1 }} tick={tick()}
       />
     ));

@@ -64,6 +64,7 @@ from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.date import DateTrigger
 from apscheduler.triggers.interval import IntervalTrigger
 
+import bells
 import cards
 import daily_lock
 import fritz_utils
@@ -642,11 +643,14 @@ class ScheduleManager:
             return True
 
     def _let_go(self, schedule_id: str) -> None:
-        """A one-off reminder is done with: it is kept no longer."""
+        """A one-off reminder has come, and is kept no longer."""
         with sqlite3.connect(SCHEDULE_DB) as conn:
-            conn.execute("DELETE FROM schedules WHERE id = ? AND schedule_expr LIKE ?", (schedule_id, _ONCE + "%"))
+            rows = conn.execute("DELETE FROM schedules WHERE id = ? AND schedule_expr LIKE ? "
+                                "RETURNING user_id, prompt, schedule_expr", (schedule_id, _ONCE + "%")).fetchall()
             conn.commit()
         self._set_since.discard(schedule_id)
+        for user_id, words, expr in rows:
+            bells.rang(resolve_identity(user_id), bells.Bell(due(expr) or datetime.now(timezone.utc), words))
 
     async def _run_task(self, schedule_id: str, user_id: str, channel_id: int, prompt: str,
                         mention: int | None = None):
@@ -655,7 +659,8 @@ class ScheduleManager:
         from mister_fritz import ask_stuff
 
         logger.info("Running scheduled task %s for %s", schedule_id, user_id)
-        identity = resolve_identity(user_id)
+        identity, began = resolve_identity(user_id), datetime.now(timezone.utc)
+        bells.changed(identity)         # it has its next moment already
         sinks = self._sinks(channel_id, mention)
         ready, away = await self._who_can_take_it(schedule_id, identity, sinks)
         loop = asyncio.get_running_loop()
@@ -718,6 +723,8 @@ class ScheduleManager:
 
         # Those that were ready, and those that look again as they deliver.
         await self._post(schedule_id, goes, one)
+        if self._is_kept(schedule_id):
+            bells.rang(identity, bells.Bell(began, self._called(schedule_id) or prompt, again=True))
 
     @staticmethod
     async def _who_can_take_it(schedule_id: str, identity: str, sinks) -> tuple[list, list]:
@@ -750,6 +757,7 @@ class ScheduleManager:
         schedule_id = self._keep_once(user_id, THE_DESK, words, at)
         self._book_reminder(schedule_id, user_id, at, words)
         logger.info("Reminder %s for %s at the desk", schedule_id, user_id)
+        bells.changed(resolve_identity(user_id))
         return schedule_id
 
     @staticmethod
@@ -862,6 +870,7 @@ class ScheduleManager:
             misfire_grace_time=STILL_RUN_S,
         )
         logger.info("Added schedule %s for %s: %s (%s)", schedule_id, user_id, schedule_expr, zone)
+        bells.changed(resolve_identity(user_id))
         return schedule_id
 
     def remove_schedule(self, schedule_id: str, user_id: str) -> bool:
@@ -882,12 +891,33 @@ class ScheduleManager:
         except Exception:
             pass
         logger.info("Removed schedule %s", schedule_id)
+        bells.changed(resolve_identity(user_id))
         return True
 
     def next_run(self, schedule_id: str) -> datetime | None:
         """When a schedule next runs. None for one that won't: gone, or never
         restored; and until the scheduler has started."""
         return getattr(self.scheduler.get_job(schedule_id), "next_run_time", None)
+
+    def next_bell(self, identity: str) -> bells.Bell | None:
+        """What comes to a desk of `identity` next, for its card: of all that
+        does (CompanionSink), whichever account of theirs it was set under."""
+        now, coming = datetime.now(timezone.utc), []
+        with sqlite3.connect(SCHEDULE_DB) as conn:
+            rows = conn.execute("SELECT id, user_id, prompt, description, schedule_expr FROM schedules").fetchall()
+        for schedule_id, user_id, prompt, description, expr in rows:
+            if resolve_identity(user_id) == identity:
+                once = due(expr)
+                at = once or self.next_run(schedule_id)
+                if at is not None and at > now:
+                    coming.append(bells.Bell(at, description or prompt, again=once is None))
+        return min(coming, key=lambda bell: bell.at, default=None)
+
+    @staticmethod
+    def _called(schedule_id: str) -> str | None:
+        with sqlite3.connect(SCHEDULE_DB) as conn:
+            row = conn.execute("SELECT description FROM schedules WHERE id = ?", (schedule_id,)).fetchone()
+        return row[0] if row else None
 
     def list_schedules(self, user_id: str) -> list[dict]:
         """Return all schedules belonging to user_id."""
@@ -934,6 +964,7 @@ class ScheduleManager:
             except Exception as e:
                 logger.debug("remove_job(%s) raised on bulk removal: %s", sid, e)
 
+        bells.forget(resolve_identity(user_id))
         return len(ids)
 
     def list_all_schedules(self) -> list[dict]:
@@ -970,6 +1001,7 @@ class ScheduleManager:
         self._set_since.add(schedule_id)
         self._book_once(schedule_id, user_id, channel_id, prompt, mention, at)
         logger.info("One-shot task %s for %s at %s", schedule_id, user_id, at.isoformat(timespec="minutes"))
+        bells.changed(resolve_identity(user_id))
         return schedule_id
 
     def _book_once(self, schedule_id: str, user_id: str, channel_id: int, words: str, mention: int | None,
@@ -1036,6 +1068,7 @@ class ScheduleManager:
 
         if self._started:
             logger.info("Scheduler: %d job(s) restored", restored)
+            self._tell_all(rows)
             return
 
         # Internal daily job to keep the WAL file from growing unbounded.
@@ -1056,6 +1089,12 @@ class ScheduleManager:
         self.scheduler.start()
         self._started = True
         logger.info("Scheduler started, %d job(s) restored", restored)
+        self._tell_all(rows)
+
+    @staticmethod
+    def _tell_all(rows) -> None:
+        for identity in {resolve_identity(row[1]) for row in rows}:
+            bells.changed(identity)
 
     def _nightly(self) -> None:
         """What is done while nobody is about. Called daily by an internal

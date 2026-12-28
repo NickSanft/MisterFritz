@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgendaEvent, AgendaPayload, DeskPayload, InboxPayload, WeatherPayload } from "../../shared/protocol";
-import { EXCHANGE, NOTE, WEATHER, eventKey, mailKeys, newsIn } from "./ink";
+import { EXCHANGE, NOTE, RANG, WEATHER, eventKey, mailKeys, newsIn } from "./ink";
 import { WIDGETS } from "./layout";
 
 const event = (title: string, start: string, end = "2026-12-07T23:00:00-06:00"): AgendaEvent => ({ title, start: `2026-12-07T${start}:00-06:00`, end, all_day: false });
@@ -10,6 +10,7 @@ const RAID = event("Raid", "20:00");
 const agenda = (events: AgendaEvent[], more = false, day = "2026-12-07"): AgendaPayload => ({ day, events, more });
 const inbox = (unread: number, subjects: string[], more = false): InboxPayload => ({ unread, more, subjects });
 const last = { asked: "Tea?", answered: "At four.", mood: "pleased" as const, at: "2026-12-07T15:00:00-06:00" };
+const bell = { at: "2026-12-07T21:00:00Z", words: "The kettle", again: false };
 const note = { text: "The parcel.", at: "2026-12-07T15:00:00-06:00" };
 const desk = (more: Partial<DeskPayload> = {}): DeskPayload => ({ last, note, ...more });
 const weather = (code: number, temperature = 38): WeatherPayload => ({
@@ -104,13 +105,25 @@ describe("what is new on a card (plan 28, F13)", () => {
     expect(news(desk(), desk())).toEqual([]);
   });
 
+  it("is a reminder that has come, not one set or taken off", () => {
+    const next = { ...bell, at: "2026-12-07T22:00:00Z" };
+    const news = (was: unknown, is: unknown) => newsIn("bells", was, is);
+    expect(news({ next, last: null }, { next: null, last: bell })).toEqual([RANG]);
+    expect(news({ next: null, last: bell }, { next: null, last: { ...bell, at: next.at } })).toEqual([RANG]);
+    expect(news({ next: null, last: bell }, { next, last: bell })).toEqual([]);
+    expect(news({ next, last: bell }, { next: null, last: null })).toEqual([]);
+  });
+
   it("is the weather when it is another, not a degree of it", () => {
     expect(newsIn("weather", weather(3), weather(61))).toEqual([WEATHER]);
     expect(newsIn("weather", weather(3), weather(3, 52))).toEqual([]);
   });
 
   it("is nothing by a first word, one that can't be read, or the clock", () => {
-    const words = { clock: { now: "2026-12-07T15:00:00-06:00", zone: "America/Chicago" }, weather: weather(3), desk: desk(), agenda: agenda([TEA]), inbox: inbox(1, ["a"]) };
+    const words = { clock: { now: "2026-12-07T15:00:00-06:00", zone: "America/Chicago" }, weather: weather(3), desk: desk(), agenda: agenda([TEA]), inbox: inbox(1, ["a"]),
+      bells: { next: null, last: bell }, omen: { day: "2026-12-07", number: "XVII", name: "The Star", reversed: false, says: "Hope.", picture: "UklG" },
+      tyria: { done: 1, of: 4, claimed: false, why: null, resets_at: "2026-12-08T00:00:00Z", read_at: "2026-12-07T21:00:00Z" },
+    };
     for (const name of WIDGETS) for (const other of [undefined, null, "soon", {}]) {
       expect(newsIn(name, other, words[name]), name).toEqual([]);
       expect(newsIn(name, words[name], other), name).toEqual([]);

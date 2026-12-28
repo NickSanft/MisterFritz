@@ -18,7 +18,8 @@
  * brain then reads neither the owner's Google nor the weather for this
  * desk; nor for a card the owner has hidden (`settings.cards`, Settings ›
  * Layout), but for the clock, whose time and zone the others go by, and the
- * weather while his study's window shows it. Turned on again, it asks
+ * weather while his study's window shows it. So he looks at the owner's
+ * Guild Wars 2 account by himself only while its card is on. Turned on again, it asks
  * again, and each comes at once (Google's from the brain's last look while
  * that is fresh). The brain answers each
  * ask with the widgets it feeds this desk (`fed`), handed to the shell
@@ -30,14 +31,14 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { afterAsking } from "../shared/asking";
 import type { CompanionClient } from "../shared/companion";
-import { GET_SETTINGS_CMD, SETTINGS_EVENT, cardsOf, sceneOf } from "../shared/settings";
+import { CARDS_AT_FIRST, GET_SETTINGS_CMD, SETTINGS_EVENT, cardsOf, sceneOf } from "../shared/settings";
 import { WIDGETS } from "../wallpaper/widgets/layout";
 
 export const WIDGET_CMD = "companion_widget";
 export const FED_CMD = "companion_widgets_fed";
-/** What this desk asks for with every card shown: the widgets its scene
- * draws (each one the brain feeds: layout.test.ts). */
-export const WANTED: readonly string[] = WIDGETS;
+/** What this desk asks for until its settings say: the cards there are at
+ * first (each one the brain feeds: layout.test.ts). */
+export const WANTED: readonly string[] = WIDGETS.filter((n) => CARDS_AT_FIRST[n]);
 /** What it asks for while the scene is off. */
 const NONE: readonly string[] = [];
 

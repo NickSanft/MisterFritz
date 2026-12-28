@@ -475,6 +475,57 @@ export interface InboxPayload {
   read_at?: string | null;
 }
 
+/**
+ * A reminder: when it is for (UTC, to the second), its words, or what a
+ * schedule was called, on one short line, and whether it comes `again`.
+ */
+export interface BellPayload {
+  at: string;
+  words: string;
+  again: boolean;
+}
+
+/**
+ * What he will remind this desk's identity of `next`, wherever it is to
+ * come, and the `last` that came since the brain started, unless it was
+ * answered on Discord (plan 28, F14). Sent as either changes.
+ */
+export interface BellsPayload {
+  next: BellPayload | null;
+  last: BellPayload | null;
+}
+
+/**
+ * The identity's card of the `day` (the brain's own, a date), which is
+ * the one /oracle deals them on Discord: its `number` in Roman numerals (0
+ * for the Fool), its name, what it says as it lies, and its `picture` the
+ * right way up, a small WebP in base64 (plan 28, F14).
+ */
+export interface OmenPayload {
+  day: string;
+  number: string;
+  name: string;
+  reversed: boolean;
+  says: string;
+  picture: string;
+}
+
+/**
+ * How far the identity's Guild Wars 2 day is (plan 28, F14): `done` of
+ * the `of` objectives the day's Wizard's Vault wants for its reward, and
+ * whether that is `claimed`; and when the day resets (UTC). `why`, where he
+ * can't look: there is no `key` he can use, it lacks the `permission`, or
+ * ArenaNet has `refused` it lately. `read_at` is when he looked.
+ */
+export interface TyriaPayload {
+  done: number;
+  of: number;
+  claimed: boolean;
+  why: "key" | "permission" | "refused" | null;
+  resets_at: string;
+  read_at: string;
+}
+
 /** Each widget's payload, by its name (a Widget frame's `name`). */
 export interface WidgetPayloads {
   clock: ClockPayload;
@@ -482,6 +533,9 @@ export interface WidgetPayloads {
   desk: DeskPayload;
   agenda: AgendaPayload;
   inbox: InboxPayload;
+  bells: BellsPayload;
+  omen: OmenPayload;
+  tyria: TyriaPayload;
 }
 /** Every widget the server may feed. */
 export const WIDGET_NAMES = [
@@ -490,6 +544,9 @@ export const WIDGET_NAMES = [
   "desk",
   "agenda",
   "inbox",
+  "bells",
+  "omen",
+  "tyria",
 ] as const satisfies readonly (keyof WidgetPayloads)[];
 
 export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | BannerAsk | Ping | Pong;
@@ -573,6 +630,9 @@ const PAYLOAD_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["desk", shape({ last: orNull(shape({ asked: str, answered: str, mood: orNull(oneOf(MOOD_NAME_VALUES)), at: str })), note: orNull(shape({ text: str, at: str })) })],
   ["agenda", shape({ day: str, events: listOf(shape({ title: str, start: str, end: str, all_day: bool })), more: bool, read_at: orMissing(orNull(str)) })],
   ["inbox", shape({ unread: int, more: bool, subjects: listOf(str), read_at: orMissing(orNull(str)) })],
+  ["bells", shape({ next: orNull(shape({ at: str, words: str, again: bool })), last: orNull(shape({ at: str, words: str, again: bool })) })],
+  ["omen", shape({ day: str, number: str, name: str, reversed: bool, says: str, picture: str })],
+  ["tyria", shape({ done: int, of: int, claimed: bool, why: orNull(oneOf(["key", "permission", "refused"])), resets_at: str, read_at: str })],
 ]);
 
 /** Whether `payload` is widget `name`'s, every field there, of its type.

@@ -94,7 +94,22 @@ _CHECKPOINT_PAUSE_S = 0.1
 # Set by the host command: fritz.db must already be there. The brain's own
 # connections may make it, as every other store's do.
 _MUST_EXIST = False
+_WATCHERS: list = []
 
+
+def watch(callback) -> None:
+    """`callback(user_id)` whenever a resolved id's key is saved, forgotten,
+    moved, given up or taken back: from any thread."""
+    _WATCHERS.append(callback)
+
+
+def _changed(*user_ids: str) -> None:
+    for callback in list(_WATCHERS):
+        for user_id in user_ids:
+            try:
+                callback(user_id)
+            except Exception as e:
+                logger.error("gw2: a watcher of the keys failed: %s", type(e).__name__)
 
 
 def _keys_table(name: str) -> str:
@@ -379,6 +394,7 @@ def save(typed_id: str, key: str, *, account_guid: str, account_name: str,
     if unlinked:
         logger.warning("gw2: a key registered through a link that no longer holds was replaced")
         audit_log("gw2_unlinked_key_replaced", user_id=user_id, typed_id=unlinked)
+    _changed(user_id)
     return _row(row)
 
 
@@ -550,6 +566,7 @@ def refused(user_id: str, row: Row) -> str | None:
     if state == REJECTED:
         METRICS.increment("gw2.key.rejected")
         audit_log("gw2_key_rejected", user_id=user_id, result="refused_for_a_day")
+        _changed(user_id)
     return state
 
 
@@ -594,6 +611,7 @@ def ask_again(user_id: str) -> bool:
                          "checked_at = ?, updated_at = ? WHERE user_id = ?",
                          (ACTIVE, _take_rev(conn), now, now, user_id))
     audit_log("gw2_key_taken_back", user_id=user_id, result="ok")
+    _changed(user_id)
     return True
 
 
@@ -653,6 +671,7 @@ def forget(typed_id: str) -> Forgot:
         clean = _checkpoint(conn) if dropped or goal else True
     if dropped:
         audit_log("gw2_key_forgotten", user_id=resolve_identity(typed_id), result="dropped")
+        _changed(*ids)
     if not clean:
         METRICS.increment("gw2.forget.wal_busy")
         logger.warning("gw2: a reader kept the WAL from being truncated after a forget; "
@@ -799,6 +818,7 @@ def move(alias: str, primary: str, *, keep: str | None = None) -> Moved:
     # After the commit, as save()'s: never a line for a move that rolled back.
     if outcome != MOVE_NOTHING:
         audit_log("gw2_key_moved", user_id=primary, from_user_id=alias, result=outcome)
+        _changed(alias, primary)
     if not clean:
         METRICS.increment("gw2.move.wal_busy")
     return Moved(outcome, clean)

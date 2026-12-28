@@ -1675,7 +1675,9 @@ class FritzCommands(commands.Cog):
             # there, or the cards would be: what comes after is for everybody.
             word = await say(interaction, "I lay them out.", ephemeral=True)
         day = oracle.today() if many == 1 else None
-        dealt = (await run_blocking(oracle.of_the_day, _identity(interaction), day),) if day else oracle.laid(many)
+        # Under whom they are linked to, as a desk of theirs shows it (widgets).
+        who = fritz_utils.resolve_identity(_identity(interaction))
+        dealt = (await run_blocking(oracle.of_the_day, who, day),) if day else oracle.laid(many)
         table = await asyncio.to_thread(partial(
             discord_games.Oracle, dealt, interaction.user.id, _display(interaction), question=question, kind=kind, day=day,
             alone=alone, ephemeral=ephemeral, ask=ask, tell=self._tell_cards))

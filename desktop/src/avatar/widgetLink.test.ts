@@ -79,7 +79,9 @@ function harness(answer?: Promise<unknown>) {
 
 describe("the widgets, for the study scene", () => {
   it("are the widgets the scene draws, asked for by name", () => {
-    expect([...WANTED]).toEqual([...WIDGETS]);
+    // Until the settings say, those there are at first: nobody's game is
+    // looked at for a card they haven't asked for.
+    expect([...WANTED]).toEqual(WIDGETS.filter((n) => fixture.cardsDefaults[n]));
     expect([...WANTED].sort()).toEqual(["agenda", "clock", "desk", "inbox", "weather"]);
     for (const name of WANTED) expect(WIDGET_NAMES).toContain(name);
     expect(WIDGET_CMD).toBe(fixture.commands.companionWidget.name);

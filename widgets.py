@@ -27,6 +27,11 @@ subscribes, each made by plain Python, never the model.
   reads the same (his own ask looks whenever none is fresh). Fed to the owner's desks alone (fed_to), with Google on; while
   Google can't be read (not loaded, not signed in, a failure), the last
   that came while it holds, then nothing.
+- bells, omen and tyria (plan 28, F14), which a desk asks for only once its
+  owner has switched them on: what he will remind the identity of next, and the
+  last that came (scheduler.next_bell, bells), sent as either changes; its card
+  of the day (oracle), sent anew at midnight; and its Guild Wars 2 day
+  (gw2_card), while he may look at the game at all.
 
 companion_api runs the feed (next_in says when to offer a widget again);
 this module only says what each widget holds (widget).
@@ -34,19 +39,37 @@ this module only says what each widget holds (widget).
 from __future__ import annotations
 
 import asyncio
+import base64
+import functools
+import io
 import logging
 import re
 import string
 import threading
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import httpx
 
+import bells
 import fritz_utils
 import google_mcp
-from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskExchange, DeskNote, DeskPayload, WeatherHour, WeatherPayload
+import gw2_card
+import oracle
+from companion_protocol import (
+    WIDGET_PAYLOADS,
+    BellPayload,
+    BellsPayload,
+    ClockPayload,
+    DeskExchange,
+    DeskNote,
+    DeskPayload,
+    OmenPayload,
+    WeatherHour,
+    WeatherPayload,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -66,13 +89,14 @@ OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
 WEATHER_HOURS = 14
 
 # How long each widget's news holds, in seconds (0: until the next); the
-# weather's and Google's are sent with what they have left of it.
-TTL_S = {"clock": 120, "weather": 1800, "desk": 0,
+# weather's and Google's are sent with what they have left of it, and the
+# card's and the game's hold for their day.
+TTL_S = {"clock": 120, "weather": 1800, "desk": 0, "bells": 0,
          "agenda": int(2 * google_mcp.AGENDA_EVERY_S), "inbox": int(2 * google_mcp.INBOX_EVERY_S)}
 # Every widget the brain feeds (the protocol's list), those fed on a
-# cadence, and the one fed on events.
+# cadence; the others are fed on events.
 WIDGETS = frozenset(WIDGET_PAYLOADS)
-TIMED = ("clock", "weather", "agenda", "inbox")
+TIMED = ("clock", "weather", "agenda", "inbox", "omen", "tyria")
 # The owner's alone (fed_to).
 OWNERS = ("agenda", "inbox")
 
@@ -80,6 +104,10 @@ ASKED_MAX_CHARS = 200
 ANSWERED_MAX_CHARS = 400
 # His note: a short line, which the card shows whole, on three lines at most.
 NOTE_MAX_CHARS = 80
+# A reminder's words, on two lines of its card.
+BELL_MAX_CHARS = 100
+# His card's picture there, in pixels: twice what the card draws it at.
+OMEN_WIDTH = 224
 
 # The WMO weather codes Open-Meteo reports, in words.
 WMO = {
@@ -96,13 +124,18 @@ WMO = {
 }
 
 
-def next_in(name: str) -> float:
+def next_in(name: str, identity: str = "") -> float:
     """How long until a timed widget is offered again: the clock every
     minute, the weather every quarter hour, or sooner while fetches fail,
-    and Google's just after their next look is due (within seconds while
-    Google's tools are being loaded)."""
+    Google's just after their next look is due (within seconds while
+    Google's tools are being loaded), the day's card just after midnight,
+    and the game's just after its next look."""
     if name in OWNERS:
         return google_mcp.GLANCES[name].next_in() + SLACK_S
+    if name == "omen":
+        return _to_midnight() + SLACK_S
+    if name == "tyria":
+        return gw2_card.next_in(identity) + SLACK_S
     return CLOCK_EVERY_S if name == "clock" else WEATHER.next_in()
 
 
@@ -110,9 +143,12 @@ def fed_to(name: str, identity: str) -> bool:
     """Whether widget `name` is fed to a desk of `identity` (resolved, as a
     desk's is): the agenda and the inbox to the owner's alone, with Google
     on; the weather while there is a place it is for, so that a desk lets go
-    of what it had of one; the rest to every desk."""
+    of what it had of one; the game's while he may look at it; the rest to
+    every desk."""
     if name == "weather":
         return fritz_utils.weather_place() is not None
+    if name == "tyria":
+        return gw2_card.fed()
     return name not in OWNERS or google_mcp.for_identity(identity)
 
 
@@ -551,9 +587,49 @@ def forget(identity: str) -> None:
             _changed(identity)
 
 
-async def widget(name: str, identity: str):
+# ── his reminders, and the day's card ─────────────────────────────────────────
+
+def _bell(bell: bells.Bell | None) -> BellPayload | None:
+    if bell is None:
+        return None
+    from scheduler import unstamped         # apscheduler and discord at import
+    return BellPayload(at=bell.at.astimezone(timezone.utc).isoformat(timespec="seconds"),
+                       words=_cut(plain(unstamped(bell.words)), BELL_MAX_CHARS) or "A reminder", again=bell.again)
+
+
+def bells_payload(identity: str, schedules) -> BellsPayload:
+    """What `schedules` (the brain's ScheduleManager) has for `identity`.
+    Not for the event loop."""
+    return BellsPayload(next=_bell(schedules.next_bell(identity)), last=_bell(bells.last(identity)))
+
+
+def _to_midnight() -> float:
+    return max(0.0, oracle.next_at(oracle.today()) - time.time())
+
+
+@functools.lru_cache(maxsize=2)
+def _picture(name: str) -> str:
+    from PIL import Image
+    with Image.open(Path(__file__).resolve().parent / "discord_art/oracle" / f"{name}.webp") as whole:
+        small = whole.convert("RGB").resize((OMEN_WIDTH, round(whole.height * OMEN_WIDTH / whole.width)), Image.Resampling.LANCZOS)
+    kept = io.BytesIO()
+    small.save(kept, "WEBP", quality=82, method=6)
+    return base64.b64encode(kept.getvalue()).decode("ascii")
+
+
+def omen_payload(identity: str) -> OmenPayload:
+    """Today's card of `identity`, which /oracle deals them too. Not for the
+    event loop."""
+    day = oracle.today()
+    dealt = oracle.of_the_day(identity, day)
+    return OmenPayload(day=day.isoformat(), number=dealt.card.number, name=dealt.card.name, reversed=dealt.reversed,
+                       says=dealt.says, picture=_picture(dealt.card.file))
+
+
+async def widget(name: str, identity: str, schedules=None):
     """Widget `name` for a desk of `identity` now, as (payload, ttl_s), or
-    None when there is none to give (no weather to be had)."""
+    None when there is none to give (no weather to be had). `schedules` is
+    the brain's ScheduleManager, once there is one."""
     if name == "clock":
         return clock_payload(), TTL_S["clock"]
     if name == "weather":
@@ -568,4 +644,11 @@ async def widget(name: str, identity: str):
         # On a thread: a look waits on Google (and on any other call).
         payload = await asyncio.to_thread(glance.get)
         return None if payload is None else (payload, glance.ttl_left())
+    if name == "bells" and schedules is not None:
+        return await asyncio.to_thread(bells_payload, identity, schedules), TTL_S["bells"]
+    if name == "omen":
+        return await asyncio.to_thread(omen_payload, identity), max(1, int(_to_midnight()))
+    if name == "tyria" and gw2_card.fed():
+        payload = await asyncio.to_thread(gw2_card.get, identity)
+        return None if payload is None else (payload, gw2_card.ttl_left(identity))
     return None

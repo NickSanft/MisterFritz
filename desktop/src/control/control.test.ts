@@ -680,7 +680,7 @@ describe("the control window's wire", () => {
       quiet: { withWindows: true },
       tour: { spoken: true, offered: false },
       widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25 } },
-      cards: { clock: true, weather: true, desk: true, agenda: true, inbox: false, deskWords: true, agendaTitles: false, inboxSubjects: true, drawings: true, spread: true },
+      cards: { clock: true, weather: true, desk: true, agenda: true, inbox: false, bells: false, omen: false, tyria: false, deskWords: true, agendaTitles: false, inboxSubjects: true, bellWords: true, drawings: true, spread: true },
     });
     for (const name of Object.keys(fixture.cardsDefaults)) {
       for (const bad of [undefined, "yes", 1]) expect(parseSettings({ ...settings, cards: { ...fixture.cardsDefaults, [name]: bad } }), name).toBeNull();

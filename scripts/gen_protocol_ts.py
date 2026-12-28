@@ -138,6 +138,17 @@ SAMPLE_BY_MODEL = {
     ("DeskNote", "at"): "2026-11-27T03:20:00+00:00",
     ("AgendaPayload", "read_at"): "2026-11-27T03:10:00+00:00",
     ("InboxPayload", "read_at"): "2026-11-27T03:14:00+00:00",
+    ("BellPayload", "at"): "2026-11-27T22:00:00+00:00",
+    ("BellPayload", "words"): "Take the bread out.",
+    ("OmenPayload", "day"): "2026-11-27",
+    ("OmenPayload", "number"): "XVIII",
+    ("OmenPayload", "name"): "The Moon",
+    ("OmenPayload", "picture"): "UklGRiQAAABXRUJQ",
+    ("TyriaPayload", "done"): 3,
+    ("TyriaPayload", "of"): 4,
+    ("TyriaPayload", "why"): None,
+    ("TyriaPayload", "resets_at"): "2026-11-28T00:00:00+00:00",
+    ("TyriaPayload", "read_at"): "2026-11-27T03:12:00+00:00",
 }
 
 

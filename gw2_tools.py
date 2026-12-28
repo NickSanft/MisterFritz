@@ -1850,11 +1850,11 @@ def _shop_lines(listings) -> list[str]:
     return lines
 
 
-def _last_save(key: str, taken) -> datetime | None:
+def _last_save(key: str, taken, background: bool = False) -> datetime | None:
     """When the game last saved the account (/v2/account's last_modified),
     or None when ArenaNet can't say."""
     try:
-        data = gw2_client.get("/v2/account", key=key).data
+        data = gw2_client.get("/v2/account", key=key, background=background).data
     except (gw2_client.Unavailable, gw2_client.Disabled, gw2_client.NotFound, gw2_client.Refused,
             gw2_client.ScopeMissing, httpx.HTTPError):
         return None

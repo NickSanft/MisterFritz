@@ -36,7 +36,7 @@ export const SHARING_DESC =
   "What you share, record or take a screenshot of shows what is behind him instead: himself and his bubble, the Ask Fritz "
   + "box, What he said and the tour's panel. A remote control app won't show him either. His voice is still heard, and "
   + "Settings, his menu and the study scene still show: its cards, and the copy of them in Settings › Layout, have his last "
-  + "answer, your agenda and your inbox's subjects on them (Settings › Appearance turns the scene off, and the copy then only names them).";
+  + "answer, your agenda, your inbox's subjects and your reminders on them (Settings › Appearance turns the scene off, and the copy then only names them).";
 /** Windows refused one of his windows as he started, or as it was made. */
 export const SHARING_REFUSED =
   "Windows is letting screen shares show some of him all the same. Turn this off and on again, or start him again.";
@@ -282,12 +282,16 @@ export const CHANGES = {
   "brain.url": "his brain's address",
   "cards.agenda": "whether your agenda shows",
   "cards.agendaTitles": "how much your agenda says",
+  "cards.bells": "whether his bells show",
+  "cards.bellWords": "how much his bells say",
   "cards.clock": "whether the clock shows",
   "cards.desk": "whether his desk shows",
   "cards.deskWords": "how much his desk says",
   "cards.inbox": "whether your inbox shows",
   "cards.inboxSubjects": "how much your inbox says",
   "cards.drawings": "the drawings on the cards",
+  "cards.omen": "whether the omen shows",
+  "cards.tyria": "whether Tyria shows",
   "cards.weather": "whether the weather shows",
   "diagnostics.foregroundLog": "whether he records which app has the keyboard",
   "quiet.withWindows": "whether he's quiet when you're busy",

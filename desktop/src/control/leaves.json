@@ -50,7 +50,7 @@
       "id": "gw2",
       "title": "Guild Wars 2",
       "short": "Guild Wars 2",
-      "text": "Only if you give him a key: it goes to ArenaNet, the game's makers, each time he looks at your account. The game's items, prices and achievements come from there too; so do, with no key, the day's dailies and the pieces of its map that a Discord server asks him for.",
+      "text": "Only if you give him a key: it goes to ArenaNet, the game's makers, each time he looks at your account. He looks when you ask, and by himself every 15 minutes while you have the Tyria card on your desktop. The game's items, prices and achievements come from there too; so do, with no key, the day's dailies and the pieces of its map that a Discord server asks him for.",
       "tools": [
         "gw2_account", "gw2_achievements", "gw2_find_item", "gw2_goal", "gw2_legendary", "gw2_prices", "gw2_stats", "gw2_trading_post",
         "gw2_wallet"

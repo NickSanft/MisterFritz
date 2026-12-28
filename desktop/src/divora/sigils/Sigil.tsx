@@ -36,7 +36,7 @@ export type SigilName =
   | "shield" | "ab" | "bolt" | "wave" | "eye" | "keyboard" | "refresh"
   | "pencil"
   // Fritz's own.
-  | "butler" | "desk" | "calendar" | "inbox" | "listening" | "thinking" | "speaking" | "unlinked" | "quiet" | "badge" | "chat" | "unseen" | "clock"
+  | "butler" | "desk" | "calendar" | "inbox" | "listening" | "thinking" | "speaking" | "unlinked" | "quiet" | "badge" | "chat" | "unseen" | "clock" | "bell" | "deck" | "laurel"
   // The weather's (shared/weather.ts).
   | SkySigil;
 
@@ -440,6 +440,29 @@ const SIGILS: Record<SigilName, () => JSX.Element> = {
     <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
       <circle cx="12" cy="12" r="8" />
       <path d="M12 7.5 V12 L15 14" />
+    </g>
+  ),
+  // bell: his reminders'.
+  bell: () => (
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M5 17 C6.6 15.6 6.8 13.6 6.8 11 A5.2 5.2 0 0 1 17.2 11 C17.2 13.6 17.4 15.6 19 17 Z M12 3.6 V5.8" />
+      <path d="M10.2 19.4 A2 2 0 0 0 13.8 19.4" />
+    </g>
+  ),
+  // deck: his old cards, one drawn from behind another.
+  deck: () => (
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="9" y="4" width="10" height="16" rx="1.8" />
+      <path d="M6.2 6.6 L4.9 7 A1.2 1.2 0 0 0 4.1 8.5 L6.9 18" />
+      <path d="M14 9 L16 12 L14 15 L12 12 Z" />
+    </g>
+  ),
+  // laurel: a wreath, for the game.
+  laurel: () => (
+    <g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M9.5 19.5 C5.5 17.5 4 12.5 6.5 6 M14.5 19.5 C18.5 17.5 20 12.5 17.5 6" />
+      <path d="M5.4 13 L3 11.6 M5.9 9.4 L4 7.4 M7 16.6 L4.4 16.4 M18.6 13 L21 11.6 M18.1 9.4 L20 7.4 M17 16.6 L19.6 16.4" />
+      <path d="M12 8.5 L14 11.5 L12 14.5 L10 11.5 Z" />
     </g>
   ),
   // calendar: a page with its rings and today marked.

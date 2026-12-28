@@ -6,11 +6,20 @@ import { WIDGET_NAMES } from "../../shared/protocol";
 import { USUAL_PX } from "../../control/layoutEdit";
 import { NODES, NODE_R, nodeAngles, nodeAt, openArc, radiusFor } from "../circle";
 import { LARGE_PX, largeOnes, sizeOf } from "./measure";
+import { CARDS_AT_FIRST } from "../../shared/settings";
 import { DEFAULTS, LARGE_DEFAULTS, LARGE_FROM, MAX_SCALE, MIN_SCALE, WIDGETS, cardScale, cssPlace, firstPlaces, placeOf, savedLayout, uiScale, type WidgetName } from "./layout";
 
 /** The default columns, top to bottom: the clock, the weather and his desk
  * down the first, the owner's agenda and inbox down the second. */
 const COLUMNS: readonly (readonly WidgetName[])[] = [["clock", "weather", "desk"], ["agenda", "inbox"]];
+/** With the three that wait to be asked for (plan 28, F14): where there is
+ * the room, all under the inbox; on a shorter screen the omen under his desk. */
+const LONGER: Readonly<Record<"short" | "tall", readonly (readonly WidgetName[])[]>> = {
+  short: [["clock", "weather", "desk", "omen"], ["agenda", "inbox", "bells", "tyria"]],
+  tall: [["clock", "weather", "desk"], ["agenda", "inbox", "bells", "tyria", "omen"]],
+};
+/** The cards there are at first. */
+const FIVE = WIDGETS.filter((n) => CARDS_AT_FIRST[n]);
 
 describe("the widgets laid out", () => {
   it("are the brain's widgets", () => {
@@ -18,9 +27,10 @@ describe("the widgets laid out", () => {
   });
 
   it("sit in two columns at the left by default, apart, away from his corner", () => {
-    expect(COLUMNS.flat().sort()).toEqual([...WIDGETS].sort());
-    for (const places of [DEFAULTS, LARGE_DEFAULTS]) {
-      for (const column of COLUMNS) {
+    expect(COLUMNS.flat().sort()).toEqual([...FIVE].sort());
+    for (const [places, columns] of [[DEFAULTS, LONGER.short], [LARGE_DEFAULTS, LONGER.tall]] as const) {
+      expect(columns.flat().sort()).toEqual([...WIDGETS].sort());
+      for (const column of columns) {
         const ys = column.map((n) => places[n].y);
         expect([...ys].sort((a, b) => a - b)).toEqual(ys);
         for (const n of column) {
@@ -54,6 +64,22 @@ describe("the widgets laid out", () => {
     }
   });
 
+  it("leave room for the three that wait to be asked for: small, and large on 1920x1080 (plan 28, F14)", () => {
+    const apart = (work: number, places: typeof DEFAULTS, columns: readonly (readonly WidgetName[])[], tall: (n: WidgetName) => number) => {
+      for (const column of columns) for (const [i, n] of column.entries()) {
+        const below = column[i + 1];
+        const foot = (places[n].y * work) / 100 + tall(n);
+        expect(foot, `the ${n} on ${work}`).toBeLessThanOrEqual(below ? (places[below].y * work) / 100 - 8 : work);
+      }
+    };
+    const small = (n: WidgetName) => USUAL_PX[n].height;
+    // On the shortest there is room for all but the omen, which starts over
+    // his desk's foot; from 672 (1280x720) there is for it too.
+    for (const work of [480, 569, 672, 720, 912]) apart(work, DEFAULTS, [work < 672 ? LONGER.short[0]!.slice(0, 3) : LONGER.short[0]!, LONGER.short[1]!], small);
+    for (const work of [LARGE_FROM, 816, 917]) apart(work, LARGE_DEFAULTS, LONGER.tall, (n) => (FIVE.includes(n) ? LARGE_PX[n].height : small(n)));
+    for (const work of [917, 921, 2000]) apart(work, LARGE_DEFAULTS, LONGER.tall, (n) => LARGE_PX[n].height);
+  });
+
   it("leave room for each to be large on a taller one (plan 28, F8)", () => {
     for (const work of [LARGE_FROM, 720, 816, 917, 2000]) {
       for (const column of COLUMNS) {
@@ -83,7 +109,7 @@ describe("the widgets laid out", () => {
         const size = sizeOf(USUAL_PX[n], work, 1, height + 48, text)!;
         return { l: places[n].x, t: places[n].y, r: places[n].x + size.w, b: places[n].y + size.h };
       };
-      return WIDGETS.flatMap((n, i) => WIDGETS.slice(i + 1).filter((m) => {
+      return FIVE.flatMap((n, i) => FIVE.slice(i + 1).filter((m) => {
         const [a, b] = [box(n), box(m)];
         return a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
       }).map((m) => `${n} ${m}`));
@@ -131,7 +157,7 @@ describe("the widgets laid out", () => {
       const scale = cardScale(height, text);
       const first = firstPlaces({ width, height: work }, columns * 76, 1, height, text, true);
       const large = largeOnes(WIDGETS, first, { x: 0, y: 0, width, height: work }, 1, height, text);
-      if (work / scale >= LARGE_FROM) expect([...large], on).toEqual([...WIDGETS]);
+      if (work / scale >= LARGE_FROM) expect([...large], on).toEqual(work / scale >= 916 ? [...WIDGETS] : expect.arrayContaining([...FIVE]));
       const cards = WIDGETS.map((n): [WidgetName, Box] => {
         const [l, t] = [(first[n].x * width) / 100, (first[n].y * work) / 100];
         const px = (large.has(n) ? LARGE_PX : USUAL_PX)[n];
@@ -154,7 +180,9 @@ describe("the widgets laid out", () => {
           const node = { l: p.x - NODE_R, t: p.y - NODE_R, r: p.x + NODE_R, b: p.y + NODE_R };
           expect(meet(c, node), `the ${n} and a node ${on}`).toBe(false);
         }
-        for (const [o, d] of cards) if (o !== n) expect(meet(c, d), `the ${n} and the ${o} ${on}`).toBe(false);
+        // But for the omen, which has none of its own on the shortest.
+        const crowded = work / scale < 672;
+        for (const [o, d] of cards) if (o !== n && !(crowded && (o === "omen" || n === "omen"))) expect(meet(c, d), `the ${n} and the ${o} ${on}`).toBe(false);
       }
     }
   });
@@ -173,7 +201,7 @@ describe("the widgets laid out", () => {
     for (const [large, places] of [[true, LARGE_DEFAULTS], [false, DEFAULTS]] as const) {
       const moved = firstPlaces({ width: 3840, height: 2304 }, 4 * 152, 2, 1200, 1, large);
       for (const n of WIDGETS) {
-        expect(moved[n]).toEqual({ ...places[n], x: COLUMNS[0]!.includes(n) ? 16.4 : 36.5 });
+        expect(moved[n]).toEqual({ ...places[n], x: LONGER[large ? "tall" : "short"][0]!.includes(n) ? 16.4 : 36.5 });
       }
     }
     // A narrow icon column, already clear: as they were.

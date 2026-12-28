@@ -483,12 +483,58 @@ class InboxPayload(BaseModel):
     read_at: str | None = None
 
 
+class BellPayload(BaseModel):
+    """A reminder: when it is for (UTC, to the second), its words, or what a
+    schedule was called, on one short line, and whether it comes `again`."""
+    at: str
+    words: str
+    again: bool
+
+
+class BellsPayload(BaseModel):
+    """What he will remind this desk's identity of `next`, wherever it is to
+    come, and the `last` that came since the brain started, unless it was
+    answered on Discord (plan 28, F14). Sent as either changes."""
+    next: BellPayload | None
+    last: BellPayload | None
+
+
+class OmenPayload(BaseModel):
+    """The identity's card of the `day` (the brain's own, a date), which is
+    the one /oracle deals them on Discord: its `number` in Roman numerals (0
+    for the Fool), its name, what it says as it lies, and its `picture` the
+    right way up, a small WebP in base64 (plan 28, F14)."""
+    day: str
+    number: str
+    name: str
+    reversed: bool
+    says: str
+    picture: str
+
+
+class TyriaPayload(BaseModel):
+    """How far the identity's Guild Wars 2 day is (plan 28, F14): `done` of
+    the `of` objectives the day's Wizard's Vault wants for its reward, and
+    whether that is `claimed`; and when the day resets (UTC). `why`, where he
+    can't look: there is no `key` he can use, it lacks the `permission`, or
+    ArenaNet has `refused` it lately. `read_at` is when he looked."""
+    done: int
+    of: int
+    claimed: bool
+    why: Literal["key", "permission", "refused"] | None
+    resets_at: str
+    read_at: str
+
+
 WIDGET_PAYLOADS: dict[str, type[BaseModel]] = {
     "clock": ClockPayload,
     "weather": WeatherPayload,
     "desk": DeskPayload,
     "agenda": AgendaPayload,
     "inbox": InboxPayload,
+    "bells": BellsPayload,
+    "omen": OmenPayload,
+    "tyria": TyriaPayload,
 }
 
 

@@ -16,10 +16,13 @@
  * fresh ("as of 10:20 PM"; the weather and his desk always say when theirs
  * is from, and the clock keeps time by itself), and while he is without his
  * brain one card, his desk's, says so. The owner may hide any of them, and
- * have the three that hold their own words say less (plan 28, F9).
+ * have those that hold their own words say less (plan 28, F9). Three more
+ * are off until they are asked for (F14): his bells, the reminders to come
+ * and the last that did; the day's omen, the card /oracle deals them on
+ * Discord; and how far their day in Guild Wars 2 is.
  */
 import { For, Show, createMemo, mergeProps, onCleanup, type JSX } from "solid-js";
-import { isWidgetPayload, type WeatherPayload, type WidgetPayloads } from "../../shared/protocol";
+import { isWidgetPayload, type OmenPayload, type WeatherPayload, type WidgetPayloads } from "../../shared/protocol";
 import { Sigil } from "../../divora/sigils/Sigil";
 import { skyOf } from "../../shared/weather";
 import type { Cards } from "../../shared/settings";
@@ -27,10 +30,11 @@ import type { Screen } from "../screen";
 import { WIDGETS, cssPlace, firstPlaces, placeOf, type Place, type WidgetName } from "./layout";
 import { ARC, RULER, arcOf, rulerOf, type Arc, type Ruler } from "./day";
 import { CURVE, curveOf, outlookText, type Curve, type Label } from "./forecast";
-import { EXCHANGE, NOTE, WEATHER, eventKey, mailKeys, type Ink } from "./ink";
+import { EXCHANGE, NOTE, RANG, WEATHER, eventKey, mailKeys, type Ink } from "./ink";
 import { AWAY_PX, LARGE_PX, USUAL_PX, held, largeOnes } from "./measure";
 import {
-  agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, weatherText, type ClockFormat,
+  agendaText, asOfText, awayText, bellsText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, omenText, tyriaText, weatherText,
+  type ClockFormat,
 } from "./text";
 import { PlateMarks } from "../../shared/Plate";
 import "./widgets.css";
@@ -107,11 +111,11 @@ function brainAt(w: WidgetsProps, at: number): number | null {
 
 const zoneOf = (w: WidgetsProps): string | undefined => payloadOf(w, "clock")?.zone;
 
-/** "as of 10:20 PM", when `name` was read from Google, while it isn't
- * fresh; null while it is. The brain says when, since one it kept through
+/** "as of 10:20 PM", when `name` was read from Google, or from the game,
+ * while it isn't fresh; null while it is. The brain says when, since one it kept through
  * a look that failed comes again as new; by an older brain, which doesn't,
  * when it was last heard, once the clock has spoken. */
-function asOf(w: WidgetsProps, name: "agenda" | "inbox"): string | null {
+function asOf(w: WidgetsProps, name: "agenda" | "inbox" | "tyria"): string | null {
   const h = w.heard[name];
   if (!h || w.lit[name] === true) return null;
   const read = Date.parse(payloadOf(w, name)?.read_at ?? "");
@@ -149,13 +153,16 @@ const New = (props: { widgets: WidgetsProps; fact: string }): JSX.Element => (
   <Show when={props.widgets.ink?.get(props.fact)}>{(dry) => <i class="ink" classList={{ drying: dry() === "drying" }} aria-hidden="true" />}</Show>
 );
 
+/** The large cards that leave their drawing out for that line. */
+const GIVES_UP: readonly WidgetName[] = ["clock", "weather", "agenda"];
+
 /** How much taller than it is kept on the screen by `name`'s card is while it
  * says he is without his brain. His desk's sizes have the line in them, and a
  * large card with a drawing gives that up for it. */
 function moreOf(w: CardProps, name: WidgetName): number {
   if (name === "desk" || awayOn(w, name) === null) return 0;
   if (!w.large.has(name)) return AWAY_PX;
-  return name === "inbox" ? LARGE_PX.inbox.height - USUAL_PX.inbox.height + AWAY_PX : 0;
+  return GIVES_UP.includes(name) ? 0 : LARGE_PX[name].height - USUAL_PX[name].height + AWAY_PX;
 }
 
 /** Where `name`'s card is drawn: CSS pixels from the page's corner, and its
@@ -477,12 +484,140 @@ function Inbox(props: { widgets: CardProps }): JSX.Element {
   );
 }
 
+/** What he will remind the owner of next, and the last that came. */
+function Bells(props: { widgets: CardProps }): JSX.Element {
+  const text = () => {
+    const p = payloadOf(props.widgets, "bells");
+    return p ? bellsText(p, brainNow(props.widgets), props.widgets.format, zoneOf(props.widgets), props.widgets.cards.bellWords) : null;
+  };
+  return (
+    <Show when={text()}>
+      {(t) => (
+        <Card name="bells" widgets={props.widgets}>
+          <div class="widget-head">
+            <Sigil name="bell" size={16} />
+            <span class="widget-title">Bells</span>
+          </div>
+          <Show when={t().empty}>{(e) => <div class="bells-empty">{e()}</div>}</Show>
+          <Show when={t().next}>
+            {(b) => (
+              <div class="bell">
+                <span class="bell-when mono">{b().when}</span>
+                <span class="bell-words">{b().words}</span>
+              </div>
+            )}
+          </Show>
+          <Show when={t().last}>
+            {(b) => (
+              <div class="bell came">
+                <New widgets={props.widgets} fact={RANG} />
+                <span class="mono">{b().when}</span>
+                <span class="bell-words">{b().words}</span>
+              </div>
+            )}
+          </Show>
+        </Card>
+      )}
+    </Show>
+  );
+}
+
+/** The picture is the brain's own, but only what is base64 goes in a page. */
+const pictureOf = (p: OmenPayload): string | null => (/^[A-Za-z0-9+/]+={0,2}$/.test(p.picture) ? `data:image/webp;base64,${p.picture}` : null);
+
+/** The owner's card of the day, out of his old deck. */
+function Omen(props: { widgets: CardProps }): JSX.Element {
+  const payload = () => payloadOf(props.widgets, "omen");
+  const large = () => props.widgets.large.has("omen");
+  const text = () => {
+    const p = payload();
+    return p ? omenText(p, brainNow(props.widgets), zoneOf(props.widgets)) : null;
+  };
+  const picture = createMemo(() => {
+    const p = payload();
+    return p && text() ? pictureOf(p) : null;
+  });
+  return (
+    <Show when={payload()}>
+      {(p) => (
+        <Card name="omen" widgets={props.widgets}>
+          <Show when={large() && picture()}>
+            {(src) => <img class="omen-picture" classList={{ reversed: p().reversed }} src={src()} width="56" height="96" alt="" />}
+          </Show>
+          <div class="widget-head">
+            {/* Its picture says what it is, and a long name has the room. */}
+            <Show when={!(large() && picture())}>
+              <Sigil name="deck" size={16} />
+            </Show>
+            <span class="widget-title">{(large() && text()?.name) || "Today's omen"}</span>
+            <Show when={large() && text()?.reversed}>
+              <span class="widget-small">reversed</span>
+            </Show>
+          </div>
+          <Show when={text()} fallback={<div class="omen-says omen-empty">Today's isn't drawn yet.</div>}>
+            {(t) => (
+              <div class="omen-says">
+                <Show when={large()} fallback={<><span class="omen-name">{t().name}{t().reversed && ", reversed"}.</span> {t().short}</>}>
+                  {t().says}
+                </Show>
+              </div>
+            )}
+          </Show>
+        </Card>
+      )}
+    </Show>
+  );
+}
+
+/** Each of the day's objectives there, done or not. */
+const Pips = (props: { done: number; of: number }): JSX.Element => (
+  <svg class="pips" viewBox={`0 0 ${props.of * 16} 14`} aria-hidden="true">
+    <For each={Array.from({ length: props.of }, (_, i) => i)}>
+      {(i) => <path class="pip" classList={{ done: i < props.done }} d={`M${i * 16 + 7} 1.5 L${i * 16 + 12.5} 7 L${i * 16 + 7} 12.5 L${i * 16 + 1.5} 7 Z`} />}
+    </For>
+  </svg>
+);
+/** As many as stand in a row on a card; the game asks four. */
+const PIPS_MOST = 8;
+
+/** How far the owner's day in Guild Wars 2 is. */
+function Tyria(props: { widgets: CardProps }): JSX.Element {
+  const text = () => {
+    const p = payloadOf(props.widgets, "tyria");
+    return p ? tyriaText(p, brainNow(props.widgets)) : null;
+  };
+  const pips = () => {
+    const p = text()?.pips;
+    return p && p.of > 0 && p.of <= PIPS_MOST ? p : null;
+  };
+  return (
+    <Show when={text()}>
+      {(t) => (
+        <Card name="tyria" widgets={props.widgets}>
+          <div class="widget-head">
+            <Sigil name="laurel" size={16} />
+            <span class="widget-title">Tyria</span>
+            <Show when={(t().resets && asOf(props.widgets, "tyria")) ?? t().resets}>{(at) => <span class="widget-small mono widget-as-of">{at()}</span>}</Show>
+          </div>
+          <div class="tyria-day">
+            <Show when={pips()}>{(p) => <Pips done={p().done} of={p().of} />}</Show>
+            <span classList={{ "tyria-none": !t().pips }}>{t().says}</span>
+          </div>
+        </Card>
+      )}
+    </Show>
+  );
+}
+
 const CARDS: Record<WidgetName, (props: { widgets: CardProps }) => JSX.Element> = {
   clock: Clock,
   weather: Weather,
   desk: Desk,
   agenda: Agenda,
   inbox: Inbox,
+  bells: Bells,
+  omen: Omen,
+  tyria: Tyria,
 };
 
 /** Every widget's card the owner has, on the primary monitor only. */

@@ -5,7 +5,7 @@ import { createSignal } from "solid-js";
 import { fireEvent, render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { DEFAULTS, LARGE_DEFAULTS, WIDGETS, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
-import { ALL_CARDS, type Cards } from "../../shared/settings";
+import { CARDS_AT_FIRST, type Cards } from "../../shared/settings";
 import type { CardStates, CardWords, LayoutView } from "../api";
 import { sizeAt } from "../layoutEdit";
 import { CARD_NAMES } from "../cardStates";
@@ -15,7 +15,7 @@ import { waits } from "../waits";
 type Saved = Partial<Record<WidgetName, Place>> | null;
 
 /** Every card, small: their first places are `DEFAULTS`. */
-const SMALL: Cards = { ...ALL_CARDS, drawings: false, spread: false };
+const SMALL: Cards = { ...CARDS_AT_FIRST, drawings: false, spread: false };
 
 /** A save the test answers when it likes. */
 interface Asked {
@@ -797,10 +797,11 @@ describe("Settings › Layout", () => {
       const switches = t.getAllByRole("switch");
       expect(switches.map((s) => [s.getAttribute("aria-label"), s.getAttribute("aria-checked")])).toEqual([
         ["Show the clock", "true"], ["Show the weather", "true"], ["Show his desk", "true"], ["Show your agenda", "true"], ["Show your inbox", "false"],
-        ["Drawings on the cards", "false"],
+        ["Show his bells", "false"], ["Show the omen", "false"], ["Show Tyria", "false"], ["Drawings on the cards", "false"],
       ]);
       for (const s of switches) fireEvent.click(s);
-      expect(t.set.mock.calls).toEqual([["cards.clock", false], ["cards.weather", false], ["cards.desk", false], ["cards.agenda", false], ["cards.inbox", true], ["cards.drawings", true]]);
+      expect(t.set.mock.calls).toEqual([["cards.clock", false], ["cards.weather", false], ["cards.desk", false], ["cards.agenda", false], ["cards.inbox", true],
+        ["cards.bells", true], ["cards.omen", true], ["cards.tyria", true], ["cards.drawings", true]]);
       // As the settings say, not as it was pressed.
       expect(toggle(t, "Show the clock").getAttribute("aria-checked")).toBe("true");
       t.setCards({ clock: false });
@@ -817,6 +818,11 @@ describe("Settings › Layout", () => {
       expect(chosen()).toEqual(["Titles"]);
       t.setCards({ deskWords: false });
       expect(chosen(), "kept while it was hidden").toEqual(["His note only", "Titles", "Subjects"]);
+      // His bells have one too, once they are there.
+      t.setCards({ bells: true });
+      expect(chosen()).toEqual(["All of it", "Titles", "Subjects", "Words"]);
+      fireEvent.click(t.getAllByRole("radio").filter((r) => r.textContent === "Times only").at(-1)!);
+      expect(t.set.mock.calls.at(-1)).toEqual(["cards.bellWords", false]);
     });
 
     it("has their drawings, and the first places that leave room for them (plan 28, F8)", () => {
@@ -845,7 +851,8 @@ describe("Settings › Layout", () => {
       expect(t.chip("inbox").classList.contains("absent")).toBe(true);
       expect(t.chip("inbox").getAttribute("aria-label")).toBe("Inbox: 30% across, 4% down, not on your desktop: hidden");
       expect(t.container.querySelector(".layout-chip.over")).toBeNull();
-      expect(t.container.querySelectorAll(".layout-chip.absent")).toHaveLength(1);
+      // The three that wait to be asked for are hidden as it is.
+      expect(t.container.querySelectorAll(".layout-chip.absent")).toHaveLength(4);
       // It is still placed, for when it is back.
       fireEvent.keyDown(t.chip("inbox"), { key: "ArrowDown" });
       vi.advanceTimersByTime(SAVE_AFTER_MS);

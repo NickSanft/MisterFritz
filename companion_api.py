@@ -121,6 +121,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import collections
 import importlib.util
 import ipaddress
 import json
@@ -137,6 +138,7 @@ from dataclasses import dataclass, field
 from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocket
 
+import bells
 import companion_tts
 import discord_banner
 import fritz_utils
@@ -295,6 +297,8 @@ class _Session:
         # The widgets it asked for (`subscribe`), and the tasks feeding them.
         self.widgets: frozenset[str] = frozenset()
         self.feed: list[asyncio.Task] = []
+        # Each is read and sent one at a time (_send_widget).
+        self.reading: collections.defaultdict[str, asyncio.Lock] = collections.defaultdict(asyncio.Lock)
         # Settings › About you (G8): whether a key may come over this
         # connection, and whether a request of its is still being answered.
         self.private = _private_link(ws)
@@ -647,20 +651,23 @@ async def _tick(session: _Session, name: str) -> None:
     session asks for others or goes."""
     while True:
         await _send_widget(session, name)
-        await asyncio.sleep(widgets.next_in(name))
+        await asyncio.sleep(widgets.next_in(name, session.identity))
 
 
 async def _send_widget(session: _Session, name: str) -> None:
-    try:
-        got = await widgets.widget(name, session.identity)
-    except asyncio.CancelledError:
-        raise
-    except Exception:
-        logger.exception("companion: widget %s failed", name)
-        return
-    if got is not None:
-        payload, ttl_s = got
-        session.send(Widget(name=name, payload=payload.model_dump(mode="json"), ttl_s=ttl_s))
+    """Widget `name`, read now. In turn: of two changes close together, the
+    last is what the desk is left with."""
+    async with session.reading[name]:
+        try:
+            got = await widgets.widget(name, session.identity, getattr(session.ws.app.state, "schedule_manager", None))
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logger.exception("companion: widget %s failed", name)
+            return
+        if got is not None and name in session.widgets:
+            payload, ttl_s = got
+            session.send(Widget(name=name, payload=payload.model_dump(mode="json"), ttl_s=ttl_s))
 
 
 # ── Settings › About you: Guild Wars 2 (plan 15 G8) ──────────────────────────
@@ -774,6 +781,28 @@ def _desk_changed(identity: str) -> None:
 
 
 widgets.watch(_desk_changed)
+
+
+def _anew(name: str, identity: str) -> None:
+    """Every desk of `identity` that wants widget `name` is sent it again,
+    read anew: from any thread."""
+    with _SESSIONS_LOCK:
+        targets = [s for s in _SESSIONS if s.identity == identity and name in s.widgets]
+    for s in targets:
+        try:
+            s.loop.call_soon_threadsafe(_begin_anew, s, name)
+        except RuntimeError:
+            pass        # its loop has closed, as in send_from_thread
+
+
+def _begin_anew(session: _Session, name: str) -> None:
+    task = asyncio.create_task(_send_widget(session, name))
+    _TURN_TASKS.add(task)
+    task.add_done_callback(_TURN_TASKS.discard)
+
+
+bells.watch(lambda identity: _anew("bells", identity))
+gw2_store.watch(lambda identity: _anew("tyria", identity))
 
 
 def _desks(identity: str) -> list[_Session]:

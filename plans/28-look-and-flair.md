@@ -472,6 +472,17 @@ the brand violet is only 3.3 to 3.9:1 on dark cards.
    your Guild Wars 2 account by itself every so often, which nothing does today,
    so its switch must say that.
 
+> **Built 2026-12-28** (`bells.py`, `gw2_card.py`, `widgets.py`, and on the desk
+> `widgets/`). Off, each says in Settings what it is, and Tyria's that he then
+> looks at the account by himself every fifteen minutes; no more that day once
+> the reward is claimed, and none while no desk has the card on. *Bells* keeps
+> the last reminder in memory only: it goes when one of its buttons is pressed on
+> Discord, and after half a day. Its words can be left out, as the agenda's can.
+> A large *Omen* has the card's picture, 14 to 20 KB sent once a day; `/oracle`
+> now goes by whom the asker is linked to, so the two agree. None has a node on
+> his circle, whose ring has five. They sit under the inbox, and all eight stand
+> apart on a screen from 1280x720 up.
+
 ### C. His mark, Settings and the first run
 
 **F15 ◐ One mark everywhere** (M; this is S1, corrected). White on the brand

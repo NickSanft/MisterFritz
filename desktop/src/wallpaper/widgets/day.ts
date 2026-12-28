@@ -9,7 +9,7 @@
 import type { AgendaPayload, ClockPayload, WeatherPayload } from "../../shared/protocol";
 import { days, phase, placeOf, standing, sun, type Place } from "../../shared/sky";
 import { HOUR_MS, type Label } from "./forecast";
-import { dayIn, hourIn, timeParts, untilText, type ClockFormat } from "./text";
+import { dayIn, hourIn, inText, timeParts, untilText, type ClockFormat } from "./text";
 
 const MIN_MS = 60_000;
 const tenth = (v: number): number => Math.round(v * 10) / 10;
@@ -152,17 +152,6 @@ export interface Ruler {
 }
 
 export const RULER = { width: 262, height: 18, event: { y: 4.5, height: 9, least: 3 } } as const;
-
-/** How long until `at`, by the minutes the clock's face shows (a begun one
- * whole): to the minute for an hour, to five for three, then to the hour. */
-export function inText(at: number, now: number): string {
-  const minutes = Math.ceil((at - now) / MIN_MS);
-  if (minutes < 60) return `in ${minutes} min`;
-  if (minutes >= 180) return `in ${Math.round(minutes / 60)} hours`;
-  const fives = Math.round(minutes / 5) * 5;
-  const [h, m] = [Math.floor(fives / 60), fives % 60];
-  return m === 0 ? `in ${h} h` : `in ${h} h ${m} min`;
-}
 
 /** Midnight in `zone`, `at` being when it is on a day of twenty-four hours:
  * an hour from there on the night the clocks change; and `at` itself where

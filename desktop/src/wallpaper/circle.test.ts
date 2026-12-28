@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { WIDGET_NAMES } from "../shared/protocol";
+import { CARDS_AT_FIRST } from "../shared/settings";
 import { LOOKS, token } from "../shared/testContrast";
 import { SKY_PATHS } from "../shared/weather";
 import { WIDGETS } from "./widgets/layout";
@@ -91,7 +92,8 @@ describe("the ring", () => {
 describe("the nodes", () => {
   it("are the brain's widgets, each one the scene draws", () => {
     for (const name of NODES) expect(WIDGET_NAMES).toContain(name);
-    expect([...NODES].sort()).toEqual([...WIDGETS].sort());
+    // Those there are at first: the three that aren't have none (plan 28, F14).
+    expect([...NODES].sort()).toEqual(WIDGETS.filter((n) => CARDS_AT_FIRST[n]).sort());
   });
 
   it("are the owner's agenda and inbox only once the brain has fed them", () => {

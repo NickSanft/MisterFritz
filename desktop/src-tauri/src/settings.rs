@@ -457,9 +457,10 @@ impl Default for WidgetPos {
     }
 }
 
-/// Which of the study scene's cards are drawn, and how much is said on the
-/// three that hold the owner's own words (Settings › Layout; settings.ts
-/// `Cards`). All of it until the owner says otherwise.
+/// Which of the study scene's cards are drawn, and how much is said on
+/// those that hold the owner's own words (Settings › Layout; settings.ts
+/// `Cards`). The last three are off until the owner says otherwise (plan 28,
+/// F14), and the rest on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Cards {
@@ -468,6 +469,9 @@ pub struct Cards {
     pub desk: bool,
     pub agenda: bool,
     pub inbox: bool,
+    pub bells: bool,
+    pub omen: bool,
+    pub tyria: bool,
     /// What was last asked of him, and his answer, on his desk; else his note
     /// alone.
     pub desk_words: bool,
@@ -475,6 +479,8 @@ pub struct Cards {
     pub agenda_titles: bool,
     /// The newest subjects on the inbox; else how many are unread alone.
     pub inbox_subjects: bool,
+    /// His reminders' words on the bells; else when they are alone.
+    pub bell_words: bool,
     /// Those with the room are drawn large, with their drawings; else every
     /// one small.
     pub drawings: bool,
@@ -493,9 +499,13 @@ impl Default for Cards {
             desk: true,
             agenda: true,
             inbox: true,
+            bells: false,
+            omen: false,
+            tyria: false,
             desk_words: true,
             agenda_titles: true,
             inbox_subjects: true,
+            bell_words: true,
             drawings: true,
             spread: true,
         }
@@ -515,6 +525,9 @@ impl Cards {
             "desk" => self.desk,
             "agenda" => self.agenda,
             "inbox" => self.inbox,
+            "bells" => self.bells,
+            "omen" => self.omen,
+            "tyria" => self.tyria,
             _ => false,
         }
     }
@@ -1149,7 +1162,7 @@ pub fn set(path: &str, value: Value, announce: impl FnOnce(&Settings)) -> Result
 /// The study scene's widgets, which Settings › Layout places by name (the
 /// scene's `WIDGETS`, src/wallpaper/widgets/layout.ts; the fixture's
 /// `widgetLayout` holds both).
-pub const WIDGETS: [&str; 5] = ["clock", "weather", "desk", "agenda", "inbox"];
+pub const WIDGETS: [&str; 8] = ["clock", "weather", "desk", "agenda", "inbox", "bells", "omen", "tyria"];
 /// How far across or down the work area a widget's top-left corner may be
 /// put, in percent: never past 99, so some of the card is on the screen.
 pub const PLACE_MAX: f64 = 99.0;
@@ -1512,13 +1525,18 @@ mod tests {
         assert_eq!(before.cards, Cards { spread: false, ..Cards::default() });
         let some: Settings = serde_json::from_value(json!({"cards": {"inbox": false}})).unwrap();
         assert_eq!(some.cards, Cards { inbox: false, ..Cards::default() });
+        // The last three wait to be asked for.
+        let at_first: Vec<&str> = WIDGETS.into_iter().filter(|n| Cards::default().shows(n)).collect();
+        assert_eq!(at_first, WIDGETS[..5].to_vec());
         for name in WIDGETS {
-            assert!(Cards::default().shows(name), "{name}");
-            let next = with_value(&Settings::default(), &format!("cards.{name}"), Value::Bool(false)).unwrap();
-            let shown: Vec<&str> = WIDGETS.into_iter().filter(|n| next.cards.shows(n)).collect();
-            assert_eq!(shown, WIDGETS.into_iter().filter(|n| *n != name).collect::<Vec<_>>());
+            let was = Cards::default().shows(name);
+            let next = with_value(&Settings::default(), &format!("cards.{name}"), Value::Bool(!was)).unwrap();
+            for n in WIDGETS {
+                assert_eq!(next.cards.shows(n), Cards::default().shows(n) != (n == name), "{n}, with {name} turned over");
+            }
         }
         for (path, on) in [("cards.deskWords", "deskWords"), ("cards.agendaTitles", "agendaTitles"), ("cards.inboxSubjects", "inboxSubjects"),
+                           ("cards.bellWords", "bellWords"),
                            ("cards.drawings", "drawings")] {
             let next = with_value(&Settings::default(), path, Value::Bool(false)).unwrap();
             assert_eq!(serde_json::to_value(&next.cards).unwrap()[on], json!(false), "{path}");

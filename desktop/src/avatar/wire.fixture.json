@@ -1164,9 +1164,13 @@
     "desk": true,
     "agenda": true,
     "inbox": true,
+    "bells": false,
+    "omen": false,
+    "tyria": false,
     "deskWords": true,
     "agendaTitles": true,
     "inboxSubjects": true,
+    "bellWords": true,
     "drawings": true,
     "spread": true
   },
@@ -1176,7 +1180,10 @@
       "weather",
       "desk",
       "agenda",
-      "inbox"
+      "inbox",
+      "bells",
+      "omen",
+      "tyria"
     ],
     "placeMax": 99,
     "scaleMin": 0.5,

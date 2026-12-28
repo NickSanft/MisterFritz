@@ -2645,6 +2645,7 @@ describe("the first run in the control window", () => {
       answers.autostart_status = () => AUTOSTART_OFF;
       answers.update_status = () => fixture.updateSamples.newest;
       answers.voice_status = () => VOICE_THERE;
+      answers.get_settings = () => ({ ...SETTINGS, cards: { ...SETTINGS.cards, bells: true } });
       const rows: Record<Exclude<Change, "tour.spoken" | "brain.url">, [title: string, choice?: string]> = {
         "audio.inputDevice": ["Your microphone", "Microphone (USB)"],
         "audio.readTyped": ["Read typed answers aloud"],
@@ -2654,12 +2655,16 @@ describe("the first run in the control window", () => {
         "avatar.lookatCursor": ["His eyes follow the cursor"],
         "cards.agenda": ["Agenda"],
         "cards.agendaTitles": ["What your agenda says", "Times only"],
+        "cards.bells": ["Bells"],
+        "cards.bellWords": ["What his bells say", "Times only"],
         "cards.clock": ["Clock"],
         "cards.desk": ["His desk"],
         "cards.deskWords": ["What his desk says", "His note only"],
         "cards.inbox": ["Inbox"],
         "cards.inboxSubjects": ["What your inbox says", "Count only"],
         "cards.drawings": ["Drawings on the cards"],
+        "cards.omen": ["Omen"],
+        "cards.tyria": ["Tyria"],
         "cards.weather": ["Weather"],
         "diagnostics.foregroundLog": ["Record which app has the keyboard"],
         "quiet.withWindows": ["Quiet when you're busy"],

@@ -2993,6 +2993,106 @@
             "subjects"
           ]
         }
+      },
+      {
+        "why": "bells",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells with next null",
+        "name": "bells",
+        "payload": {
+          "next": null,
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells with last null",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": null
+        }
+      },
+      {
+        "why": "omen",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": true,
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "tyria",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria with why null",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria with why permission",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": "permission",
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria with why refused",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": "refused",
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
       }
     ],
     "invalid": [
@@ -5140,6 +5240,880 @@
               "subjects"
             ],
             "read_at": "2026-11-27T03:14:00+00:00"
+          }
+        ]
+      },
+      {
+        "why": "bells: without next",
+        "name": "bells",
+        "payload": {
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: next: a string for an object",
+        "name": "bells",
+        "payload": {
+          "next": "x",
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: without next.at",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: next.at: null where null isn't allowed",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": null,
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: next.at: a number for a string",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": 1,
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: without next.words",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: next.words: null where null isn't allowed",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": null,
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: next.words: a number for a string",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": 1,
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: without next.again",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out."
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: next.again: null where null isn't allowed",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": null
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: next.again: a string for a bool",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": "true"
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: next.again: a number for a bool",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": 1
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: without last",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: last: a string for an object",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": "x"
+        }
+      },
+      {
+        "why": "bells: without last.at",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: last.at: null where null isn't allowed",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": null,
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: last.at: a number for a string",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": 1,
+            "words": "Take the bread out.",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: without last.words",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: last.words: null where null isn't allowed",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": null,
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: last.words: a number for a string",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": 1,
+            "again": true
+          }
+        }
+      },
+      {
+        "why": "bells: without last.again",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out."
+          }
+        }
+      },
+      {
+        "why": "bells: last.again: null where null isn't allowed",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": null
+          }
+        }
+      },
+      {
+        "why": "bells: last.again: a string for a bool",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": "true"
+          }
+        }
+      },
+      {
+        "why": "bells: last.again: a number for a bool",
+        "name": "bells",
+        "payload": {
+          "next": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": true
+          },
+          "last": {
+            "at": "2026-11-27T22:00:00+00:00",
+            "words": "Take the bread out.",
+            "again": 1
+          }
+        }
+      },
+      {
+        "why": "bells: not an object",
+        "name": "bells",
+        "payload": [
+          {
+            "next": {
+              "at": "2026-11-27T22:00:00+00:00",
+              "words": "Take the bread out.",
+              "again": true
+            },
+            "last": {
+              "at": "2026-11-27T22:00:00+00:00",
+              "words": "Take the bread out.",
+              "again": true
+            }
+          }
+        ]
+      },
+      {
+        "why": "omen: without day",
+        "name": "omen",
+        "payload": {
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": true,
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: day: null where null isn't allowed",
+        "name": "omen",
+        "payload": {
+          "day": null,
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": true,
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: day: a number for a string",
+        "name": "omen",
+        "payload": {
+          "day": 1,
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": true,
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: without number",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "name": "The Moon",
+          "reversed": true,
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: number: null where null isn't allowed",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": null,
+          "name": "The Moon",
+          "reversed": true,
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: number: a number for a string",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": 1,
+          "name": "The Moon",
+          "reversed": true,
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: without name",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "reversed": true,
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: name: null where null isn't allowed",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": null,
+          "reversed": true,
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: name: a number for a string",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": 1,
+          "reversed": true,
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: without reversed",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": "The Moon",
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: reversed: null where null isn't allowed",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": null,
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: reversed: a string for a bool",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": "true",
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: reversed: a number for a bool",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": 1,
+          "says": "says",
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: without says",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": true,
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: says: null where null isn't allowed",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": true,
+          "says": null,
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: says: a number for a string",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": true,
+          "says": 1,
+          "picture": "UklGRiQAAABXRUJQ"
+        }
+      },
+      {
+        "why": "omen: without picture",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": true,
+          "says": "says"
+        }
+      },
+      {
+        "why": "omen: picture: null where null isn't allowed",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": true,
+          "says": "says",
+          "picture": null
+        }
+      },
+      {
+        "why": "omen: picture: a number for a string",
+        "name": "omen",
+        "payload": {
+          "day": "2026-11-27",
+          "number": "XVIII",
+          "name": "The Moon",
+          "reversed": true,
+          "says": "says",
+          "picture": 1
+        }
+      },
+      {
+        "why": "omen: not an object",
+        "name": "omen",
+        "payload": [
+          {
+            "day": "2026-11-27",
+            "number": "XVIII",
+            "name": "The Moon",
+            "reversed": true,
+            "says": "says",
+            "picture": "UklGRiQAAABXRUJQ"
+          }
+        ]
+      },
+      {
+        "why": "tyria: without done",
+        "name": "tyria",
+        "payload": {
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: done: null where null isn't allowed",
+        "name": "tyria",
+        "payload": {
+          "done": null,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: done: a string for an int",
+        "name": "tyria",
+        "payload": {
+          "done": "1",
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: done: a fraction for an int",
+        "name": "tyria",
+        "payload": {
+          "done": 1.5,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: without of",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: of: null where null isn't allowed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": null,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: of: a string for an int",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": "1",
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: of: a fraction for an int",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 1.5,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: without claimed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: claimed: null where null isn't allowed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": null,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: claimed: a string for a bool",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": "true",
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: claimed: a number for a bool",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": 1,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: without why",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: why: a value not in its Literal",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": "nonsense",
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: why: a number for a Literal",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": 1,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: without resets_at",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: resets_at: null where null isn't allowed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": null,
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: resets_at: a number for a string",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": 1,
+          "read_at": "2026-11-27T03:12:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: without read_at",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00"
+        }
+      },
+      {
+        "why": "tyria: read_at: null where null isn't allowed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": null
+        }
+      },
+      {
+        "why": "tyria: read_at: a number for a string",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": 1
+        }
+      },
+      {
+        "why": "tyria: not an object",
+        "name": "tyria",
+        "payload": [
+          {
+            "done": 3,
+            "of": 4,
+            "claimed": true,
+            "why": null,
+            "resets_at": "2026-11-28T00:00:00+00:00",
+            "read_at": "2026-11-27T03:12:00+00:00"
           }
         ]
       }

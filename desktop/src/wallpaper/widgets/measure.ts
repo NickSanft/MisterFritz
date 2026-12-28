@@ -124,7 +124,8 @@ export function sameSizes(a: Sizes, b: Sizes): boolean {
  * one is cut); his desk at its tallest, his note at three lines under its
  * label, its question at one, his answer at three and its line saying he is
  * without his brain; the agenda at its five events and its line saying there are more;
- * the inbox at its three subjects (the last three each as wide as his desk, fixed). Words
+ * the inbox at its three subjects; his bells with the next and the last; the
+ * omen in two lines; Tyria (each from the agenda on as wide as his desk, fixed). Words
  * longer than these can still widen the clock or the weather. */
 export const USUAL_PX: Readonly<Record<WidgetName, { width: number; height: number }>> = {
   clock: { width: 200, height: 81 },
@@ -132,6 +133,9 @@ export const USUAL_PX: Readonly<Record<WidgetName, { width: number; height: numb
   desk: { width: 300, height: 229 },
   agenda: { width: 300, height: 159 },
   inbox: { width: 300, height: 105 },
+  bells: { width: 300, height: 90 },
+  omen: { width: 300, height: 90 },
+  tyria: { width: 300, height: 72 },
 };
 
 /** Each large card's size at scale 1 in CSS pixels, with the most it says
@@ -143,6 +147,9 @@ export const LARGE_PX: Readonly<Record<WidgetName, { width: number; height: numb
   desk: { width: 300, height: 273 },
   agenda: { width: 300, height: 230 },
   inbox: { width: 300, height: 129 },
+  bells: { width: 300, height: 136 },
+  omen: { width: 300, height: 130 },
+  tyria: { width: 300, height: 92 },
 };
 
 /** Which of the `drawn` cards are drawn large (plan 28, F8): each in turn

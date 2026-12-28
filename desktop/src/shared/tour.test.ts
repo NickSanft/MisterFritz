@@ -9,6 +9,7 @@ import { ACT_NAMES } from "../avatar/acts";
 import { BUBBLE_MAX_WIDTH } from "../avatar/bubble";
 import fixture from "../avatar/wire.fixture.json";
 import { WIDGETS } from "../wallpaper/widgets/layout";
+import { CARDS_AT_FIRST } from "./settings";
 import {
   BUBBLE_LINE_CHARS, BUBBLE_MAX_LINES, GAP, KEY_GAPS, TOUR, TOUR_PHASES, TOUR_STOPS, WHYS, asWhy, bubbleLines, daypart, fallbackCaption,
   fallbackSeconds, fill, mends, stepSeconds, wordsSeconds,
@@ -63,7 +64,8 @@ describe("the tour's script", () => {
   });
 
   it("rings each of his cards once, with a line each, and visits his desk card", () => {
-    expect(steps.flatMap((s) => s.cards ?? [])).toEqual([...WIDGETS]);
+    // The five there are at first; not the three that wait to be asked for.
+    expect(steps.flatMap((s) => s.cards ?? [])).toEqual(WIDGETS.filter((n) => CARDS_AT_FIRST[n]));
     for (const s of steps.filter((s) => s.cards)) {
       expect(Object.keys(s.cardCaptions ?? {}), s.id).toEqual(s.cards);
     }

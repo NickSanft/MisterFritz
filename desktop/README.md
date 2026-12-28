@@ -1415,8 +1415,8 @@ banding a big dark gradient can show.
 
 The widgets come from the brain over the one connection his window holds
 ([`widgetLink.ts`](src/avatar/widgetLink.ts)): on each welcome from a brain
-that offers them, it asks for all five while the study scene is on, but for
-those of cards you have hidden (Settings › Layout; the clock always, as the
+that offers them, it asks while the study scene is on for those whose cards
+you have there, the first five until you say otherwise (Settings › Layout; the clock always, as the
 others go by its time and zone, and the weather while the study's window shows
 it), and for none while it is off (Settings › Appearance; turned on again, or a
 card shown again, it asks again, and they come at once), and hands each that comes to the
@@ -1430,7 +1430,9 @@ Google on (the brain's README, *Google, read-only, yours alone*); asking
 for them has the brain read your calendar at most every five minutes and
 your inbox every two while one of your desks is connected with its scene
 on, a fullscreen window over it or not (one read, whoever asks, and his own
-*what's on today* reads the same).
+*what's on today* reads the same). Asking for Tyria has it look at your Guild
+Wars 2 account every fifteen minutes, which nothing else does by itself, so
+nothing asks for it until you turn its card on, whose switch says so.
 
 On the primary monitor, the widgets themselves sit on the scene
 ([`src/wallpaper/widgets/`](src/wallpaper/widgets)): the clock (the brain's
@@ -1581,11 +1583,20 @@ you see the scene behind it: two seconds at least, thirty at most, and two
 once a finger or a pen lifts from it ([`peek.rs`](src-tauri/src/peek.rs)); other apps' windows stay
 where they are. *Move his cards…*, on the tray's menu and his, opens Settings
 here.
-Each card has a switch there (`settings.cards`; plan 28, F9). One you hide is
+Each card has a switch there (`settings.cards`; plan 28, F9). Three are off
+until you turn them on, and have no node on his circle (plan 28, F14): *Bells*,
+the next thing he will remind you of, by its day if that isn't today, and the
+last reminder that came, for half a day; *Omen*, your card of the day out of
+his old deck, on a large card with its picture, upside down when it lies so;
+and *Tyria*, the day's vault in Guild Wars 2 as a pip an objective, and how
+long until the day resets there. They sit under your inbox at first, small on
+a screen with no room for more, and on a short one the omen goes under his
+desk. One you hide is
 nowhere on the desktop, its node goes from his circle, and he isn't asked for
 it (but for the clock, which the others go by, and the weather while the room's
-window shows it). Three can say less: his desk *His note only*, the agenda *Times only*
-(each until when, and how many are all day), the inbox *Count only*. The chip
+window shows it). Four can say less: his desk *His note only*, the agenda *Times only*
+(each until when, and how many are all day), the inbox *Count only*, his bells *Times
+only*. The chip
 of a card that isn't on the desktop has a broken edge and says why, *hidden* or
 *needs Google*.
 Press a chip to choose it (or

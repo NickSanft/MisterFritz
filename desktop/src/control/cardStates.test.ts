@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CardStates } from "./api";
-import { ALL_CARDS } from "../shared/settings";
+import { CARDS_AT_FIRST } from "../shared/settings";
 import { WIDGETS, type WidgetName } from "../wallpaper/widgets/layout";
 import { absentFor, ago, cardLine, cardsLine, type Known } from "./cardStates";
 
@@ -9,6 +9,8 @@ const NOW = 100 * MIN;
 /** A brain Fritz runs, signed in to Google. */
 const HERE = { here: true, signedIn: true };
 const ALL = ["clock", "weather", "desk", "agenda", "inbox"];
+/** The cards there are at first. */
+const FIVE = WIDGETS.filter((n) => CARDS_AT_FIRST[n]);
 const heard = (more: CardStates["heard"] = {}): CardStates["heard"] => ({
   clock: { ttlS: 120, at: NOW - MIN }, weather: { ttlS: 1800, at: NOW - 10 * MIN }, desk: { ttlS: 0, at: 0 },
   agenda: { ttlS: 600, at: NOW - 5 * MIN }, inbox: { ttlS: 240, at: NOW - MIN }, ...more,
@@ -17,17 +19,17 @@ const heard = (more: CardStates["heard"] = {}): CardStates["heard"] => ({
 /** What each row says of how its card stands, after what it is for. */
 const stands = (known: Partial<Known>) => {
   const k: Known = { states: null, online: true, his: HERE, ...known };
-  return Object.fromEntries(WIDGETS.map((n) => [n, cardLine(n, ALL_CARDS, k, NOW, false).slice(cardLine(n, ALL_CARDS, { ...k, states: null }, NOW, false).length).trim()]));
+  return Object.fromEntries(FIVE.map((n) => [n, cardLine(n, CARDS_AT_FIRST, k, NOW, false).slice(cardLine(n, CARDS_AT_FIRST, { ...k, states: null }, NOW, false).length).trim()]));
 };
-const chips = (known: Partial<Known>, cards = ALL_CARDS) =>
-  Object.fromEntries(WIDGETS.map((n) => [n, absentFor(n, cards, { states: null, online: true, his: HERE, ...known })]).filter(([, why]) => why));
+const chips = (known: Partial<Known>, cards = CARDS_AT_FIRST) =>
+  Object.fromEntries(FIVE.map((n) => [n, absentFor(n, cards, { states: null, online: true, his: HERE, ...known })]).filter(([, why]) => why));
 const FRESH = "Up to date.";
 
 describe("how the study's cards stand, in Settings \u203a Layout (plan 22, R25)", () => {
   it("is said on each one's row, after what it is for", () => {
     const states = { fed: ALL, heard: heard() };
     expect(stands({ states })).toEqual({ clock: FRESH, weather: FRESH, desk: FRESH, agenda: FRESH, inbox: FRESH });
-    expect(cardLine("clock", ALL_CARDS, { states, online: true, his: HERE }, NOW, true)).toBe("The time and the date. Up to date.");
+    expect(cardLine("clock", CARDS_AT_FIRST, { states, online: true, his: HERE }, NOW, true)).toBe("The time and the date. Up to date.");
     expect(chips({ states })).toEqual({});
   });
 
@@ -86,9 +88,9 @@ describe("how the study's cards stand, in Settings \u203a Layout (plan 22, R25)"
   });
 
   it("says a card is hidden before anything else of it (plan 28, F9)", () => {
-    const none = { ...ALL_CARDS, clock: false, weather: false, desk: false, agenda: false, inbox: false };
+    const none = { ...CARDS_AT_FIRST, clock: false, weather: false, desk: false, agenda: false, inbox: false };
     for (const known of [{ states: { fed: ALL, heard: heard() }, online: true, his: HERE }, { states: null, online: null, his: HERE }]) {
-      const said = Object.fromEntries(WIDGETS.map((n) => [n, cardLine(n, none, known, NOW, false)]));
+      const said = Object.fromEntries(FIVE.map((n) => [n, cardLine(n, none, known, NOW, false)]));
       expect(said).toEqual({
         clock: "Hidden.", weather: "Hidden.", desk: "Hidden.",
         agenda: "Hidden: he doesn't look at your calendar for it.", inbox: "Hidden: he doesn't look at your mail for it.",
@@ -98,10 +100,29 @@ describe("how the study's cards stand, in Settings \u203a Layout (plan 22, R25)"
       expect(cardLine("agenda", none, known, NOW, true)).toBe(said.agenda);
       expect(chips(known, none)).toEqual({ clock: "hidden", weather: "hidden", desk: "hidden", agenda: "hidden", inbox: "hidden" });
     }
-    expect(chips({ states: { fed: ALL, heard: heard() } }, { ...ALL_CARDS, inbox: false })).toEqual({ inbox: "hidden" });
+    expect(chips({ states: { fed: ALL, heard: heard() } }, { ...CARDS_AT_FIRST, inbox: false })).toEqual({ inbox: "hidden" });
     // Not where he sends none, with no town set.
     const line = (fed: WidgetName[] | null) => cardLine("weather", none, { states: { fed, heard: {} }, online: true, his: HERE }, NOW, true);
     expect([line(["clock"]), line(null)]).toEqual(["Hidden.", "Hidden. His study's window still shows the weather."]);
+  });
+
+  it("says what each of the three that aren't there at first is, before it is turned on, and what Tyria has him do (plan 28, F14)", () => {
+    const known = (more: Partial<Known>): Known => ({ states: { fed: ALL, heard: heard() }, online: true, his: HERE, ...more });
+    const line = (n: WidgetName, on: boolean, more: Partial<Known> = {}) => cardLine(n, { ...CARDS_AT_FIRST, [n]: on }, known(more), NOW, false);
+    expect([CARDS_AT_FIRST.bells, CARDS_AT_FIRST.omen, CARDS_AT_FIRST.tyria]).toEqual([false, false, false]);
+    expect(line("bells", false)).toBe("Hidden. It has what he will remind you of next, and the last reminder that came.");
+    expect(line("omen", false)).toBe("Hidden. It has your card of the day, out of his old deck.");
+    // By himself, and how often: before, and while it shows.
+    for (const on of [false, true]) expect(line("tyria", on)).toContain("he looks at your account there by himself, every 15 minutes.");
+    const all = { fed: [...WIDGETS], heard: { bells: { ttlS: 0, at: 0 }, omen: { ttlS: 3600, at: NOW }, tyria: { ttlS: 900, at: NOW - 20 * MIN } } };
+    expect((["bells", "omen", "tyria"] as const).map((n) => line(n, true, { states: all }).split(". ").at(-1))).toEqual(["Up to date.", "Up to date.", "Last heard 20 min ago."]);
+    expect(line("tyria", true, { states: { fed: [...WIDGETS], heard: {} } })).toMatch(/Nothing from the game yet\.$/);
+    // With the game off at his brain, and by a brain from before them.
+    expect(line("tyria", true)).toMatch(/Needs You play Guild Wars 2 on \(Settings › About you\)\.$/);
+    expect(line("tyria", true, { his: { here: false, signedIn: null } })).toMatch(/Needs Guild Wars 2 on, in his brain's own settings file\.$/);
+    expect(line("bells", true)).toMatch(/Not sent by this brain\.$/);
+    const chip = (n: WidgetName, on = true) => absentFor(n, { ...CARDS_AT_FIRST, [n]: on }, known({}));
+    expect([chip("tyria"), chip("omen"), chip("bells", false)]).toEqual(["needs the game on", "not sent", "hidden"]);
   });
 
   it("says he is without his brain, for all of them at once", () => {

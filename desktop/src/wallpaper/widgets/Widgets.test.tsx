@@ -3,15 +3,18 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
-import { ALL_CARDS } from "../../shared/settings";
+import { CARDS_AT_FIRST } from "../../shared/settings";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen, type Screen } from "../screen";
-import { EXCHANGE, NOTE, WEATHER as WEATHER_INK, eventKey, mailKeys, type Ink } from "./ink";
+import { EXCHANGE, NOTE, RANG, WEATHER as WEATHER_INK, eventKey, mailKeys, type Ink } from "./ink";
 import { DEFAULTS, LARGE_DEFAULTS, WIDGETS, cssPlace, firstPlaces } from "./layout";
 import { AWAY_PX, USUAL_PX } from "./measure";
 import { Widgets, type WidgetsProps } from "./Widgets";
 
 /** Every card, small whatever room it has. */
-const SMALL = { ...ALL_CARDS, drawings: false, spread: false };
+const SMALL = { ...CARDS_AT_FIRST, drawings: false, spread: false };
+/** Those that wait to be asked for among them (plan 28, F14). */
+const ASKED = { bells: true, omen: true, tyria: true };
+const FIVE = WIDGETS.filter((n) => CARDS_AT_FIRST[n]);
 const PRIMARY: Screen = { primary: true, work: { x: 0, y: 0, width: 1920, height: 1032 }, icons: 0 };
 const CLOCK = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
 const WEATHER = {
@@ -35,6 +38,12 @@ const AGENDA = {
   more: false,
 };
 const INBOX = { unread: 4, more: false, subjects: ["Tea at four", "Invoice 1042", "Re: the boiler"] };
+const BELLS = {
+  next: { at: "2026-12-07T22:30:00Z", words: "Take the bread out", again: false },
+  last: { at: "2026-12-07T15:05:00Z", words: "Ring the bank", again: false },
+};
+const OMEN = { day: "2026-12-07", number: "XVII", name: "The Star", reversed: false, says: "Hope, and a clear night for it. Hold out your cup.", picture: "UklGRg==" };
+const TYRIA = { done: 2, of: 4, claimed: false, why: null, resets_at: "2026-12-08T00:00:00Z", read_at: "2026-12-07T15:55:00Z" };
 const cells = (c: HTMLElement) => [...card(c, "agenda")!.querySelectorAll(".agenda-list > span")].map((s) => s.textContent);
 
 function props(more: Partial<WidgetsProps> = {}): WidgetsProps {
@@ -62,6 +71,10 @@ const MIN = 60_000;
 const everything = (): WidgetsProps["heard"] => ({
   clock: { payload: MORNING, at: 0 }, weather: { payload: WEATHER, at: MIN }, desk: { payload: DESK, at: MIN },
   agenda: { payload: AGENDA, at: MIN }, inbox: { payload: INBOX, at: 2 * MIN },
+});
+/** And the three that wait to be asked for. */
+const everyone = (): WidgetsProps["heard"] => ({
+  ...everything(), bells: { payload: BELLS, at: MIN }, omen: { payload: OMEN, at: MIN }, tyria: { payload: TYRIA, at: MIN },
 });
 /** Each card saying when it was last heard, and what. */
 const asOfs = (c: HTMLElement) =>
@@ -112,10 +125,13 @@ describe("the widgets on the scene", () => {
   it("are only those the owner has, the others going by the clock's time all the same (plan 28, F9)", () => {
     const names = (c: HTMLElement) => [...c.querySelectorAll<HTMLElement>(".widget")].map((e) => e.dataset.widget);
     for (const name of WIDGETS) {
-      const { container, unmount } = render(() => <Widgets {...props({ heard: everything(), tick: 2 * MIN, cards: { ...SMALL, [name]: false } })} />);
+      const { container, unmount } = render(() => <Widgets {...props({ heard: everyone(), tick: 2 * MIN, cards: { ...SMALL, ...ASKED, [name]: false } })} />);
       expect(names(container), name).toEqual(WIDGETS.filter((n) => n !== name));
       unmount();
     }
+    // Heard or not, the last three wait to be asked for (plan 28, F14).
+    const first = render(() => <Widgets {...props({ heard: everyone(), tick: 2 * MIN })} />);
+    expect(names(first.container)).toEqual(FIVE);
     const { container } = render(() => <Widgets {...props({ heard: everything(), tick: 2 * MIN, cards: { ...SMALL, clock: false } })} />);
     expect(cells(container).slice(0, 2)).toEqual(["now", "Design review"]);
     // Without his brain, the first there says so.
@@ -140,16 +156,17 @@ describe("the widgets on the scene", () => {
 
   it("are drawn large where there is the room, with the same facts on them (plan 28, F8)", () => {
     const large = (more: Partial<WidgetsProps>) => {
-      const { container, unmount } = render(() => <Widgets {...props({ heard: everything(), tick: 2 * MIN, cards: ALL_CARDS, ...more })} />);
-      const out = { names: [...container.querySelectorAll<HTMLElement>(".widget.large")].map((e) => e.dataset.widget), html: container.innerHTML, tops: WIDGETS.map((n) => card(container, n)?.style.top) };
+      const { container, unmount } = render(() => <Widgets {...props({ heard: everything(), tick: 2 * MIN, cards: CARDS_AT_FIRST, ...more })} />);
+      const out = { names: [...container.querySelectorAll<HTMLElement>(".widget.large")].map((e) => e.dataset.widget), html: container.innerHTML, tops: FIVE.map((n) => card(container, n)?.style.top) };
       unmount();
       return out;
     };
     const all = large({});
-    expect(all.names).toEqual([...WIDGETS]);
+    expect(all.names).toEqual(FIVE);
+    expect(large({ heard: everyone(), cards: { ...CARDS_AT_FIRST, ...ASKED } }).names).toEqual([...WIDGETS]);
     // Its figures and their marks apart, its day whole, and what the weather
     // is beside its reading, with when it was read in its head.
-    const { container } = render(() => <Widgets {...props({ cards: ALL_CARDS })} />);
+    const { container } = render(() => <Widgets {...props({ cards: CARDS_AT_FIRST })} />);
     const [clock, weather] = [card(container, "clock")!, card(container, "weather")!];
     expect([...clock.querySelectorAll(".clock-time > span")].map((s) => [s.textContent, s.className])).toEqual([["9:41", ""], ["PM", "clock-half"]]);
     expect(clock.querySelector(".clock-date")!.textContent).toBe("Sunday, November 29");
@@ -168,7 +185,7 @@ describe("the widgets on the scene", () => {
     // One hidden, or with nothing to say, is in no other's way.
     const saved = { clock: { x: 60, y: 3, scale: 1 }, weather: { x: 60, y: 3, scale: 1 } };
     expect(large({ saved }).names).toEqual(["desk", "agenda", "inbox"]);
-    expect(large({ saved, cards: { ...ALL_CARDS, weather: false } }).names).toEqual(["clock", "desk", "agenda", "inbox"]);
+    expect(large({ saved, cards: { ...CARDS_AT_FIRST, weather: false } }).names).toEqual(["clock", "desk", "agenda", "inbox"]);
     expect(large({ saved, heard: { ...everything(), clock: undefined } }).names).toEqual(["weather", "desk", "agenda", "inbox"]);
   });
 
@@ -177,7 +194,7 @@ describe("the widgets on the scene", () => {
     const hours = Array.from({ length: 14 }, (_, i) => ({ at: new Date(start + i * 3_600_000).toISOString(), temperature: 50 - i, chance: i === 5 ? 70 : 0, code: i === 5 ? 63 : 3 }));
     const heard = (more: object = {}) => ({ clock: { payload: CLOCK, at: 0 }, weather: { payload: { ...WEATHER, observed_at: "2026-11-29T21:30-06:00", hours, ...more }, at: 0 } });
     const drawn = (more: Partial<WidgetsProps> = {}) => {
-      const { container, unmount } = render(() => <Widgets {...props({ heard: heard(), cards: ALL_CARDS, ...more })} />);
+      const { container, unmount } = render(() => <Widgets {...props({ heard: heard(), cards: CARDS_AT_FIRST, ...more })} />);
       const w = card(container, "weather")!;
       const out = {
         outlook: w.querySelector(".weather-outlook")?.textContent ?? null, bars: w.querySelectorAll(".weather-bar").length,
@@ -207,7 +224,7 @@ describe("the widgets on the scene", () => {
       clock: { payload: MORNING, at: 0 }, agenda: { payload: AGENDA, at: 0 }, ...(weather ? { weather: { payload: weather, at: 0 } } : {}),
     });
     const drawn = (more: Partial<WidgetsProps> = {}) => {
-      const { container, unmount } = render(() => <Widgets {...props({ heard: heard(), lit: { agenda: true }, cards: ALL_CARDS, ...more })} />);
+      const { container, unmount } = render(() => <Widgets {...props({ heard: heard(), lit: { agenda: true }, cards: CARDS_AT_FIRST, ...more })} />);
       const [clock, agenda] = [card(container, "clock")!, card(container, "agenda")!];
       const out = {
         day: [...clock.querySelectorAll("svg.clock-day text")].map((t) => t.textContent), up: clock.querySelector(".day-sun")?.classList.contains("up") ?? null,
@@ -232,12 +249,12 @@ describe("the widgets on the scene", () => {
     // Another day's agenda says so, and nothing else.
     expect(drawn({ heard: { ...heard(), agenda: { payload: { ...AGENDA, day: "2026-12-06" }, at: 0 } } })).toMatchObject({ events: 0, soon: null, rows: [] });
     // Without their names, the drawing still says when.
-    expect(drawn({ cards: { ...ALL_CARDS, agendaTitles: false } })).toMatchObject({ events: 2, soon: ten.soon });
+    expect(drawn({ cards: { ...CARDS_AT_FIRST, agendaTitles: false } })).toMatchObject({ events: 2, soon: ten.soon });
   });
 
   it("have the count in wax on a large inbox, beside the words, while it holds and there is one (plan 28, F12)", () => {
     const inbox = (more: Partial<WidgetsProps>, payload: object = INBOX) => {
-      const { container, unmount } = render(() => <Widgets {...props({ heard: { clock: { payload: MORNING, at: 0 }, inbox: { payload, at: 0 } }, lit: { inbox: true }, cards: ALL_CARDS, ...more })} />);
+      const { container, unmount } = render(() => <Widgets {...props({ heard: { clock: { payload: MORNING, at: 0 }, inbox: { payload, at: 0 } }, lit: { inbox: true }, cards: CARDS_AT_FIRST, ...more })} />);
       const c = card(container, "inbox")!;
       const out = [c.querySelector("svg.seal[aria-hidden=true] .seal-figure")?.textContent ?? null, c.querySelector(".inbox-count")?.textContent ?? null, c.querySelector(".widget-as-of")?.textContent ?? null];
       const long = c.querySelector(".seal-figure")?.classList.contains("long") ?? null;
@@ -251,14 +268,14 @@ describe("the widgets on the scene", () => {
     expect(inbox({ cards: SMALL })).toEqual([null, "4 unread", null, null]);
     expect(inbox({ lit: {} })).toEqual([null, "4 unread", "as of 10:00 AM", null]);
     // By the count alone, it still has its seal.
-    expect(inbox({ cards: { ...ALL_CARDS, inboxSubjects: false } })[0]).toBe("4");
+    expect(inbox({ cards: { ...CARDS_AT_FIRST, inboxSubjects: false } })[0]).toBe("4");
   });
 
   it("have a mark beside each new fact, and beside no other (plan 28, F13)", () => {
     const review = AGENDA.events.find((e) => e.title === "Design review")!;
     const all: [string, "wet" | "drying"][] = [[WEATHER_INK, "wet"], [NOTE, "wet"], [EXCHANGE, "drying"], [eventKey(review), "drying"], [mailKeys(INBOX.subjects)[1]!, "wet"]];
     const heard = Object.fromEntries(Object.entries({ clock: MORNING, weather: WEATHER, desk: { ...DESK, note: { text: "The parcel.", at: "2026-12-07T09:50:00-06:00" } }, agenda: AGENDA, inbox: INBOX }).map(([n, payload]) => [n, { payload, at: 0 }]));
-    const marks = (ink: Ink | undefined, cards = ALL_CARDS) => {
+    const marks = (ink: Ink | undefined, cards = CARDS_AT_FIRST) => {
       const { container, unmount } = render(() => <Widgets {...props({ heard, cards, ink })} />);
       const out = [...container.querySelectorAll<HTMLElement>(".ink")].map((i) => {
         expect(i.getAttribute("aria-hidden")).toBe("true");
@@ -268,7 +285,7 @@ describe("the widgets on the scene", () => {
       unmount();
       return out;
     };
-    for (const cards of [ALL_CARDS, SMALL]) {
+    for (const cards of [CARDS_AT_FIRST, SMALL]) {
       const found = marks(new Map(all), cards);
       expect(found.map((f) => [f[0], f[2]])).toEqual([["weather", false], ["desk", false], ["desk", true], ["agenda", true], ["inbox", false]]);
       expect(found[1]![1]).toMatch(/[Nn]ote/);
@@ -279,11 +296,11 @@ describe("the widgets on the scene", () => {
       expect(marks(undefined, cards)).toEqual([]);
     }
     // With the names unsaid: an event's line keeps its mark, a mail has no line.
-    expect(marks(new Map(all), { ...ALL_CARDS, agendaTitles: false, inboxSubjects: false }).map((f) => f[0])).toEqual(["weather", "desk", "desk", "agenda"]);
+    expect(marks(new Map(all), { ...CARDS_AT_FIRST, agendaTitles: false, inboxSubjects: false }).map((f) => f[0])).toEqual(["weather", "desk", "desk", "agenda"]);
   });
 
   it("are plates: a second edge with its corners cut back, and a mark in each (plan 28, F8)", () => {
-    const { container } = render(() => <Widgets {...props({ heard: everything() })} />);
+    const { container } = render(() => <Widgets {...props({ heard: everyone(), cards: { ...SMALL, ...ASKED } })} />);
     for (const n of WIDGETS) {
       const marks = card(container, n)!.querySelector(":scope > svg.plate-marks")!;
       expect(marks.getAttribute("aria-hidden"), n).toBe("true");
@@ -379,7 +396,7 @@ describe("the widgets on the scene", () => {
   it("give up a drawing for that line where it is on a large card, and are kept on the screen with it (plan 28)", () => {
     const heard = { ...everything(), weather: { payload: { ...WEATHER, latitude: 36, longitude: -86, hours: Array.from({ length: 14 }, (_, i) => ({ at: new Date(Date.parse("2026-12-07T10:00:00-06:00") + i * 60 * MIN).toISOString(), temperature: 50, chance: 0, code: 3 })) }, at: 0 } };
     const drawings = (cards: object, away: boolean) => {
-      const { container, unmount } = render(() => <Widgets {...props({ heard, lit: {}, away, tick: 5 * MIN, cards: { ...ALL_CARDS, ...cards } })} />);
+      const { container, unmount } = render(() => <Widgets {...props({ heard, lit: {}, away, tick: 5 * MIN, cards: { ...CARDS_AT_FIRST, ...cards } })} />);
       const out = [aways(container), [...container.querySelectorAll("svg.drawing")].map((s) => s.closest<HTMLElement>(".widget")!.dataset.widget)] as const;
       unmount();
       return out;
@@ -392,7 +409,7 @@ describe("the widgets on the scene", () => {
     // At the screen's foot: drawn in by the line, and back without it.
     const foot = (name: "clock" | "inbox" | "desk", cards: object, away: boolean) => {
       const saved = { [name]: { x: 40, y: 91, scale: 1 } };
-      const { container, unmount } = render(() => <Widgets {...props({ heard, lit: {}, away, saved, cards: { ...ALL_CARDS, ...cards } })} />);
+      const { container, unmount } = render(() => <Widgets {...props({ heard, lit: {}, away, saved, cards: { ...CARDS_AT_FIRST, ...cards } })} />);
       const top = Number.parseFloat(card(container, name)!.style.top);
       unmount();
       return top;
@@ -407,7 +424,7 @@ describe("the widgets on the scene", () => {
 
   it("have the seal under the inbox's edge where the screen ends at it (plan 28, F12)", () => {
     const low = (y: number, scale = 1, more: object = {}) => {
-      const { container, unmount } = render(() => <Widgets {...props({ heard: everything(), lit: { inbox: true }, cards: ALL_CARDS, saved: { inbox: { x: 60, y, scale } }, ...more })} />);
+      const { container, unmount } = render(() => <Widgets {...props({ heard: everything(), lit: { inbox: true }, cards: CARDS_AT_FIRST, saved: { inbox: { x: 60, y, scale } }, ...more })} />);
       const seal = card(container, "inbox")!.querySelector(".seal")!.classList.contains("low");
       unmount();
       return seal;
@@ -419,7 +436,7 @@ describe("the widgets on the scene", () => {
   });
 
   it("are never faded, the clock least of all, and their small print can be read", () => {
-    const { container } = render(() => <Widgets {...props({ heard: everything(), lit: {}, away: true, cards: ALL_CARDS })} />);
+    const { container } = render(() => <Widgets {...props({ heard: everyone(), lit: {}, away: true, cards: { ...CARDS_AT_FIRST, ...ASKED } })} />);
     for (const n of WIDGETS) {
       expect([...card(container, n)!.classList], n).toEqual(["widget", "plate", "large"]);
       expect(card(container, n)!.style.opacity, n).toBe("");
@@ -545,7 +562,7 @@ describe("the widgets on the scene", () => {
 
   it("go to the places large ones have room in, unless one was placed before there were any, drawn or not (plan 28, F8)", () => {
     const tops = (cards: object) => {
-      const { container, unmount } = render(() => <Widgets {...props({ heard: everything(), lit: {}, cards: { ...ALL_CARDS, ...cards } })} />);
+      const { container, unmount } = render(() => <Widgets {...props({ heard: everything(), lit: {}, cards: { ...CARDS_AT_FIRST, ...cards } })} />);
       const all = ["weather", "desk"].map((n) => Number.parseFloat(card(container, n)!.style.top) - PRIMARY.work.y);
       unmount();
       return all.map((y) => Math.round((y / PRIMARY.work.height) * 1000) / 10);
@@ -608,6 +625,70 @@ describe("the widgets on the scene", () => {
     const none = render(() => <Widgets {...props({ heard: { inbox: { payload: { unread: 0, more: false, subjects: [] }, at: 0 } } })} />);
     expect(card(none.container, "inbox")?.querySelector(".inbox-empty")?.textContent).toBe("Nothing unread.");
     expect(card(none.container, "inbox")?.querySelector(".inbox-count")).toBeNull();
+  });
+
+  /** The last three alone, at 10:02 AM by the clock. */
+  const three = (more: Partial<WidgetsProps> = {}, off: object = { drawings: false, spread: false }) => {
+    const cards = { ...CARDS_AT_FIRST, ...ASKED, ...off };
+    return render(() => <Widgets {...props({ heard: everyone(), tick: 2 * MIN, lit: { clock: true, bells: true, omen: true, tyria: true }, cards, ...more })} />).container;
+  };
+
+  it("have what he will remind them of next, and the last reminder that came (plan 28, F14)", () => {
+    const words = (c: HTMLElement) => [...card(c, "bells")!.querySelectorAll(".bell > span")].map((s) => s.textContent);
+    expect(words(three())).toEqual(["4:30 PM", "Take the bread out", "came 9:05 AM", "Ring the bank"]);
+    expect(words(three({}, { bellWords: false }))).toEqual(["4:30 PM", "A reminder", "came 9:05 AM", "A reminder"]);
+    const none = three({ heard: { ...everyone(), bells: { payload: { next: null, last: null }, at: MIN } } });
+    expect(card(none, "bells")!.textContent).toBe("BellsNothing to remind you of.");
+    // One that has come is new, by the line that says so.
+    const inked = card(three({ ink: new Map([[RANG, "wet"]]) }), "bells")!;
+    expect(inked.querySelectorAll(".ink")).toHaveLength(1);
+    expect(inked.querySelector(".bell.came > .ink")).not.toBeNull();
+  });
+
+  it("have the day's omen: in a line or two, or with its picture and the whole of it (plan 28, F14)", () => {
+    expect(card(three(), "omen")!.textContent).toBe("Today's omenThe Star. Hope, and a clear night for it.");
+    expect(card(three(), "omen")!.querySelector("img")).toBeNull();
+    const omen = (more: object, w: Partial<WidgetsProps> = {}) => card(three({ heard: { ...everyone(), omen: { payload: { ...OMEN, ...more }, at: MIN } }, ...w }, {}), "omen")!;
+    const large = omen({});
+    expect(large.textContent).toBe(`The Star${OMEN.says}`);
+    const picture = large.querySelector("img")!;
+    expect([picture.getAttribute("src"), picture.getAttribute("alt"), picture.classList.contains("reversed")]).toEqual(["data:image/webp;base64,UklGRg==", "", false]);
+    const over = omen({ reversed: true });
+    expect(over.querySelector(".widget-head")!.textContent).toBe("The Starreversed");
+    expect(card(three({ heard: { ...everyone(), omen: { payload: { ...OMEN, reversed: true }, at: MIN } } }), "omen")!.querySelector(".omen-name")!.textContent).toBe("The Star, reversed.");
+    expect(over.querySelector("img")!.classList.contains("reversed")).toBe(true);
+    // Only a picture in base64 is put in the page; and yesterday's omen is
+    // nobody's today.
+    expect(omen({ picture: 'x" onerror="alert(1)' }).querySelector("img")).toBeNull();
+    const old = omen({ day: "2026-12-06" });
+    expect([old.textContent, old.querySelector("img")]).toEqual(["Today's omenToday's isn't drawn yet.", null]);
+  });
+
+  it("have how far their day in Guild Wars 2 is, a pip an objective (plan 28, F14)", () => {
+    const tyria = (more: object, w: Partial<WidgetsProps> = {}) => card(three({ heard: { ...everyone(), tyria: { payload: { ...TYRIA, ...more }, at: MIN } }, ...w }), "tyria")!;
+    const pips = (c: HTMLElement) => [...c.querySelectorAll(".pip")].map((p) => p.classList.contains("done"));
+    expect(tyria({}).textContent).toBe("Tyriaresets in 8 hours2 of 4 done");
+    expect(pips(tyria({}))).toEqual([true, true, false, false]);
+    expect(tyria({}).querySelector("svg.pips")!.getAttribute("aria-hidden")).toBe("true");
+    expect(pips(tyria({ done: 4, claimed: true }))).toEqual([true, true, true, true]);
+    // No row of them where there is none to draw, or more than a card has
+    // room for.
+    for (const of of [0, 9]) expect(tyria({ of }).querySelector(".pips")).toBeNull();
+    const why = tyria({ why: "key", done: 0, of: 0 });
+    expect([why.textContent, why.querySelector(".pips")]).toEqual(["Tyriaresets in 8 hoursNeeds your key: Settings › About you.", null]);
+    // While it isn't fresh, when he looked; and nothing of a day that is over.
+    expect(tyria({}, { lit: {} }).querySelector(".widget-as-of")!.textContent).toBe("as of 9:55 AM");
+    const over = tyria({}, { lit: {}, tick: 9 * 60 * MIN });
+    expect(over.textContent).toBe("TyriaA new day there. He hasn't looked yet.");
+  });
+
+  it("are kept on the screen with the line that he is without his brain, where it is on one of the three", () => {
+    const low = { bells: { x: 30, y: 90, scale: 1 } };
+    const alone = { ...Object.fromEntries(FIVE.map((n) => [n, false])), drawings: false, spread: false };
+    const top = (away: boolean) => Number.parseFloat(card(three({ away, saved: low }, alone), "bells")!.style.top);
+    expect(aways(three({ away: true, saved: low }, alone))).toHaveProperty("bells");
+    expect(top(false)).toBeCloseTo(PRIMARY.work.height * 0.9, 0);
+    expect(top(true)).toBeLessThanOrEqual(PRIMARY.work.height - USUAL_PX.bells.height - AWAY_PX + 0.5);
   });
 
   it("draw the owner's cards only once the brain has fed them", () => {

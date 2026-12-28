@@ -384,7 +384,10 @@
    card grows past its five events and a line saying there are more, or
    its three subjects. */
 .widget[data-widget="agenda"],
-.widget[data-widget="inbox"] {
+.widget[data-widget="inbox"],
+.widget[data-widget="bells"],
+.widget[data-widget="omen"],
+.widget[data-widget="tyria"] {
   width: 300px;
 }
 
@@ -497,6 +500,123 @@
 }
 
 .agenda-empty,
-.inbox-empty {
+.inbox-empty,
+.bells-empty,
+.omen-empty,
+.tyria-none {
   color: var(--text-mid);
+}
+
+/* The three that are off until they are asked for (plan 28, F14). A reminder
+   to a line: when, and what, which has two lines on a large card. The last
+   that came is smaller, under the next. */
+.bell {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.bell .mono {
+  flex: none;
+}
+
+.bell-words {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bell.came {
+  font-size: var(--card-small);
+  color: var(--text-mid);
+}
+
+.widget.large .bell-when {
+  color: var(--gold);
+}
+
+.widget.large .bell:not(.came) .bell-words {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.widget.large .bell.came {
+  margin-top: 3px;
+}
+
+/* The omen: its name and what it means, or, on a large one, its picture with
+   all of what it says beside it. */
+.omen-says {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.omen-name {
+  color: var(--gold);
+}
+
+.widget.large[data-widget="omen"] {
+  min-height: 128px;
+  padding: 14px 16px 12px 90px;
+  font-size: var(--t-sm);
+}
+
+.omen-picture {
+  position: absolute;
+  top: 15px;
+  left: 20px;
+  border-radius: 3px;
+}
+
+.omen-picture.reversed {
+  transform: rotate(180deg);
+}
+
+.widget.large[data-widget="omen"] .widget-head {
+  gap: 7px;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.widget.large[data-widget="omen"] .widget-title {
+  font-size: 15px;
+}
+
+.widget.large .omen-says {
+  -webkit-line-clamp: 5;
+}
+
+/* The game's day: a pip an objective. */
+.tyria-day {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pips {
+  flex: none;
+  height: 12px;
+}
+
+.widget.large .pips {
+  height: 17px;
+}
+
+.pip {
+  fill: none;
+  stroke: var(--gold-line);
+  stroke-width: 1.4;
+}
+
+.pip.done {
+  fill: var(--gold);
+  stroke: var(--gold);
 }
