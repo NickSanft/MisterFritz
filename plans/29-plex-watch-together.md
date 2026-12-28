@@ -2,19 +2,23 @@
 
 [← back to index](README.md) · [plan 19: one installer](19-one-installer.md) · [plan 25: Google in the installer](25-google-in-the-installer.md) · [plan 28: look and flair](28-look-and-flair.md) (F40, `/watch`) · [decisions](DECISIONS.md)
 
-_Written 27 December 2026, from the tree at `e53cfe2`. The owner asked for research into something that installs a Plex server and Plex's Watch Together and ties both to Fritz, so that he can look for a video on the server and share a link that everyone can watch together. Two readers went through Plex's and Discord's documentation, forums and source: one for the server's install, sign-in and API, one for Watch Together and every other way to watch in step. I read the findings that decide the design again on Plex's and Discord's own pages. The owner answered seven questions that day, and added a point of their own ([Your answers](#your-answers)). Nothing here is built, and nothing was installed or downloaded to write it. The slices are C0 to C10 (C for cinema). Plan 14's build conventions hold: tests in scratch, one commit at a time, the owner's review before each push._
+_Written 27 December 2026, from the tree at `e53cfe2`. The owner asked for research into something that installs a Plex server and Plex's Watch Together and ties both to Fritz, so that he can look for a video on the server and share a link that everyone can watch together. Two readers went through Plex's and Discord's documentation, forums and source: one for the server's install, sign-in and API, one for Watch Together and every other way to watch in step. I read the findings that decide the design again on Plex's and Discord's own pages. The owner answered seven questions that day, and added two points of their own ([Your answers](#your-answers))._
+
+_A second round the same evening, by three more readers (the tree by then at `6ac49b5`), went into what the owner asked next: how best to share a Watch Together link in Discord, and then any other way of watching in step from a link. It changed the second half of this plan: a room at a link now comes before a room of our own inside Discord. Nothing here is built, and nothing was installed or downloaded to write it. The slices are C0 to C10 (C for cinema). Plan 14's build conventions hold: tests in scratch, one commit at a time, the owner's review before each push._
 
 ---
 
 ## The short version
 
-- **What was asked for, as worded, doesn't exist.** Plex's Watch Together has no link. A session is started by hand inside a Plex app, with friends picked from a list. Every viewer needs a Plex account, has to be the host's Plex friend, and needs a share of the library. Plex offers no public link to a film either, and never has.
+- **What was asked for, as worded, doesn't exist.** Plex's Watch Together has no link. A session is started by hand inside a Plex app, with friends picked from a list. Every viewer needs a Plex account, has to be the host's Plex friend, and needs a share of the library. The apps Plex brought back in December 2026 add no link either, and Plex offers no public link to a film.
 - **Your friends use only Discord,** so Plex's own Watch Together can serve the people in your home and nobody else you named.
-- **So the plan has two stages.**
-  - **Stage 1 (C0 to C5): Plex, with Fritz as the finder.** His setup installs Plex Media Server on this PC, signs it in and makes its library. Asked for a film in a server, he posts a card with a button that opens it in Plex. At home, one of you plays it, or starts Watch Together there. All of it uses Plex's documented API. Size: about a plan 25.
-  - **Stage 2 (C6 to C10): a screening room inside Discord.** A button under his card opens a room of our own in the voice channel, and everybody in it watches in step with nothing but Discord. This is the one that gives your friends what you asked for. It is much bigger, it opens a door from the internet to this PC, and it shows films outside Plex's own sharing. It starts with a small trial (C6) that decides whether it is built at all.
-- **Access is by name, in each server.** You switch Plex on for a server and name who may ask there, about ten people in the larger one. The same list is who may enter the room later.
-- **Money.** Stage 1 at home costs nothing. A Plex Pass ($6.99 a month, $69.99 a year) buys watching from outside the home in Plex's apps for everybody you share with, and the graphics card's help in converting video. A lifetime pass has cost $749.99 since July 2026.
+- **A link that everybody can press does exist, outside Plex.** Watch-party sites make a room at a plain address: no account, nothing to install, play in step. A program can make such a room and post its link.
+- **So the plan has three stages.**
+  - **Stage 1 (C0 to C5): Plex, with Fritz as finder and usher.** His setup installs Plex Media Server on this PC, signs it in and makes its library. Asked for a film in a server, he posts a card with a button that opens it in Plex. For friends elsewhere, from the first day: you share your screen in a voice channel, and he posts a button that takes people there the moment you start. Nothing on this PC is opened to the internet.
+  - **Stage 2 (C6 to C9): a room at a link.** He makes a room at a watch-party site and posts its link to the people you named. Either your browser sends the film, which opens nothing on this PC, or each friend's browser fetches a copy he converted beforehand, which is sharper and needs somewhere on the internet to fetch it from. A trial by hand (C6) picks.
+  - **Stage 3 (C10): a room of our own inside Discord.** Only if that is still wanted after stage 2. It is the biggest build by far.
+- **Access is by name, in each server.** You switch Plex on for a server and name who may ask there, about ten people in the larger one. A room's link goes into a private thread with those people.
+- **Money.** Stage 1 costs nothing. Stage 2 costs between nothing and about $6 a month. A Plex Pass ($6.99 a month, $69.99 a year) buys watching from outside the home in Plex's apps for everybody you share with, and the graphics card's help in converting video. A lifetime pass has cost $749.99 since July 2026.
 - **One correction to what I told you while asking:** Plex's Remote Watch Pass is $2.99 a month, not $1.99. That was its launch price.
 
 ## Your answers
@@ -25,12 +29,13 @@ Asked and answered on 27 December 2026.
 |---|---|---|
 | Do you already run a Plex server? | No, new to Plex | Setup installs the server here and makes the library (C3). |
 | Do you have a Plex Pass? | No, but I'd get one | Nothing in stage 1 needs it at home. C3 shows whether the account has one, and what it would add. |
-| Who would watch with you? | People in my home, and friends with Discord only | Stage 1 serves the home. Only stage 2 reaches the friends. |
-| Which way should the plan go? | Plex first, Discord room later | Two stages, the second built only if you still want it then. |
-| Who may ask him what is in the library? | People in my servers | Asked in a server, not in private messages with others. Narrowed by the last row. |
-| How big are the servers? | One has 25 or more | Discord's limit on unverified Activities bites there (see [Discord's side](#discords-side)). |
+| Who would watch with you? | People in my home, and friends with Discord only | Plex's own Watch Together serves the home. The friends need a shared screen, or a room at a link. |
+| Which way should the plan go? | Plex first, Discord room later | Stages in that order, each built only if you still want it then. |
+| Who may ask him what is in the library? | People in my servers | Asked in a server, not in private messages with others. Narrowed by the row after next. |
+| How big are the servers? | One has 25 or more | Discord's limit on unverified Activities bites there (see [Discord's side](#discords-side)). A room at a link isn't touched by it. |
 | Should he help invite people to your Plex library? | No, leave it out | No invitations, and no undocumented call to plex.tv. |
-| *(yours, unasked)* | Allow individuals per server: the large one has over 25, about 10 would be allowed | Access is a list of named people for each server (C2), and the room's list too (C9). |
+| *(yours, unasked)* | Allow individuals per server: the large one has over 25, about 10 would be allowed | Access is a list of named people for each server (C2). A room's link goes to them alone (C9). |
+| *(yours, later that day)* | Open to ways other than Plex's Watch Together | Stage 2 became the smallest thing that gives your friends a link. The room inside Discord moved last. |
 
 ## What there is now (read from `e53cfe2`)
 
@@ -40,14 +45,15 @@ Asked and answered on 27 December 2026.
 - **Optional parts are switches.** `GW2_ENABLED`, `GOOGLE_MCP_ENABLED`, `RELAY_AGENT_TOOL_ENABLED`. Every setting needs a line in `.env.example`, a row in the README and a place in `bring_over.py`'s lists; tests hold all three.
 - **Secrets are sealed, not written as text.** `secret_box.py` seals the Guild Wars 2 keys with Windows' own protection.
 - **Tools go by place.** Polls and events are offered to the model only in a server channel (`discord_polls.Here`). His cards on Discord come from one kit, each with a plain twin for phones (`discord_cards.py`). He already makes server events (`discord_events.py`).
+- **He already hears who is in a voice channel.** He asks Discord for voice states and acts on them (`on_voice_state_update`, `bot_commands.py`). A voice state says whether its member is sharing their screen.
 - **He has small clients of his own** for outside services (`gw2_client.py`), tried against stand-ins, with no network in the tests.
 - **discord.py is 2.7.1,** which can answer a button by opening an Activity (`launch_activity`, new in 2.6).
-- **ffmpeg isn't on this PC.** His log says so at every start. Stage 2 may need it.
+- **ffmpeg isn't on this PC.** His log says so at every start. Stage 2's sharper kind needs it.
 - **The brain already serves pages** (the admin panel and the web chat, on uvicorn and starlette) and a WebSocket for the desk.
 
 ## What the research found
 
-Each line says how sure it is: **(Plex)** or **(Discord)** means their own page, read on 27 December 2026; **(reported)** means users or other projects say so and nobody official does; **(untried)** means it has to be seen on a real install.
+Each line says how sure it is. **(Plex)** or **(Discord)** means their own page. **(its own)** means that service's or project's own page or source. **(reported)** means users or other projects say so and nobody official does. **(untried)** means it has to be seen on a real install. All were read on 27 December 2026. Of the second round I read these again myself: Cloudflare's terms on video, Discord's limits on a shared screen, WatchParty's and Watch2Gether's ways of making a room, the Plex employee's words, and Discord's rule for buttons that open an Activity.
 
 ### Watch Together today
 
@@ -57,19 +63,42 @@ Each line says how sure it is: **(Plex)** or **(Discord)** means their own page,
 - Nobody can be invited once a session has started, by Plex's page. Two third-party clients say otherwise. **(sources disagree)**
 - Every viewer is a Plex friend of the host and has the library shared. Friendship alone isn't enough. **(Plex)**
 - There is no number for how many can join: it is what the PC and the line can serve at once. **(Plex)**
+- An invited phone gets a notification from Plex, and tapping it is said to open the session's lobby. Televisions get none. **(reported;** Plex's page on it refused a second read**)**
+- Since the return, some invitations don't show on the invited person's Home screen. Unresolved on 16 December. **(reported**, Plex's forum**)**
+- A Plex employee, 16 December 2026: a room needs two accounts to start, and the team is "going through the other Watch Together feature requests". **(Plex's forum)**
 
 ### No link, and no documented way to start one
 
 - No link, deep link, code or address joins a session. An invitation appears as a row inside the invited person's Plex app. **(not found anywhere)**
+- The apps that returned in December add no link, code or share sheet: release notes 2026.24.0 to the 2027.0.0 beta. **(Plex's forum)**
+- A request to "send a link or a code" was closed in 2022 as previously rejected. **(Plex's forum)**
+- Nobody has published the address of a lobby. Those who studied the rooms service say it has no address to share, and that a room refuses an account that wasn't invited. **(reported)**
+- Plex's music app got rooms with a link on 25 December 2026: "send the link to whoever you like". Nothing of the kind is announced for video. **(Plex's forum)**
 - Plex's published API (developer.plex.tv, 218 paths, since September 2025) has nothing for Watch Together, friends, invitations or sharing. **(Plex)**
 - Plex has no public or guest link to a film in a personal library. People have asked since 2018. **(reported)**
-- An undocumented service does exist (`together.plex.tv`), and three hobby clients drove it in late 2026. See [not taken](#considered-and-not-taken), 1.
+- An undocumented service does exist (`together.plex.tv`). Three hobby clients drove it in late 2026, and a Discord bot (Mazi, 2022 to 2024) made rooms with it for members who had each tied a Plex account to the bot. See [not taken](#considered-and-not-taken), 1.
 
 ### A link to one title
 
 - `https://app.plex.tv/desktop/#!/server/<the server's id>/details?key=%2Flibrary%2Fmetadata%2F<the title's key>` opens that title's page in Plex's web app, for a signed-in account that has the library. It is the form python-plexapi builds, not one Plex documents. **(reported)**
-- What somebody without access sees there: not written anywhere. Expect Plex's sign-in. **(untried)**
+- It opens a browser, never the phone app: `app.plex.tv` publishes no list of links for its apps. **(Plex's own files)**
+- `https://watch.plex.tv/` and `https://watch.plex.tv/movie/<slug>` are on the list Plex publishes for its phone apps, so they open the app. The film's page there is Plex's catalogue page, with a picture when posted in Discord. On an iPhone it is reported to offer playing from your server. **(Plex's own files; reported)**
+- Discord's app on an iPhone is reported not to hand a link on to another app. **(untried)**
+- What somebody without access sees: not written anywhere. Expect Plex's sign-in. **(untried)**
 - The Share button in Plex's apps gives a link to Plex's own catalogue page for the film, not to your copy. **(reported)**
+- `plex://` can't be a button or a link in a message: Discord takes http, https and discord. **(reported;** Discord's page lists no schemes**)**
+- An event's location holds 100 characters. **(Discord)** The title's link is about 120; a `watch.plex.tv` film link usually fits.
+
+### What a message in Discord can do for a Plex session
+
+By how few taps the invited person has, fewest first:
+
+1. **A ping at the moment you invite.** Plex's own notification on their phone is the one-tap way in. His part is the ping that makes them look.
+2. **A button that opens Plex:** `https://watch.plex.tv/` on a phone, `https://app.plex.tv/desktop/` on a computer. Then Home, the Watch Together row, Join.
+3. **Words,** for somebody on a television.
+
+- He can know a film is playing. The server lists who is playing what at the moment (`GET /status/sessions`). **(Plex)** It doesn't say whether that is a Watch Together session. Several people on one title at once is the sign. **(my reading; untried)**
+- Plex tells nobody outside that a session began: no webhook, and nothing in Tautulli. **(reported)**
 
 ### Money
 
@@ -97,6 +126,7 @@ Each line says how sure it is: **(Plex)** or **(Discord)** means their own page,
 ### Searching
 
 - `GET /hubs/search?query=…` searches every library, forgives spelling, matches parts of words and is built to be called as somebody types. A result has its key, title, year, kind, summary, length and the path of its poster. **(Plex)**
+- A title in full names the file it is on disk, and the title's short name in Plex's catalogue (`slug`). **(Plex)**
 - A poster is a path on your server that needs your token, so it can't be linked in a message. It has to be fetched and sent as a file.
 - python-plexapi (4.18.3, September 2026, BSD-3-Clause, alive) wraps all of this, and the undocumented plex.tv calls as well. It is unofficial and blocking.
 - Plex matches films by how the files are named: `Movies\Alien (1979)\Alien (1979).mkv`, `TV Shows\Show (2001)\Season 01\Show (2001) - s01e01.mkv`. Films and shows want a library each. **(Plex)**
@@ -106,23 +136,71 @@ Each line says how sure it is: **(Plex)** or **(Discord)** means their own page,
 - Remote Access needs the server signed in, and a way in: the router opens a port by itself (UPnP), or you forward one to 32400. **(Plex)**
 - Behind a provider's shared address (carrier-grade NAT) no forwarded port works. Only Relay does, at 2 Mbps. **(Plex)**
 - The server says which of these is the case (`GET /myplex/account`), in words a program can read. **(Plex)**
-- Stage 1 at home needs none of it.
+- Stage 1 needs none of it.
+
+### Sharing your screen
+
+- Everybody can share at 720p and 30 frames a second. Nitro goes up to 4K at 60. At most 50 people watch one stream. **(Discord)**
+- A boosted server raises it for everybody in it: 720p at 60 frames at level 1, 1080p at 60 at level 2. Nitro, at $9.99 a month, brings two boosts, which is level 1. **(reported** from Discord's pages**)**
+- Sharing an application's window sends that application's sound alone. Sharing the whole screen sends every sound. **(reported)**
+- Your line sends one stream however many watch, because Discord passes it on. Sound and subtitles are one choice for all.
+- A black picture usually goes with Discord's or the player's hardware acceleration switched the other way. A screen in HDR looks washed out to the viewers. **(reported)**
+- How well it looks on a phone isn't written anywhere. **(untried)**
+- A bot is told who is sharing a screen (`VoiceState.self_stream`). **(discord.py)** A voice channel has an ordinary `https://discord.com/channels/…` address, which a button can hold.
+
+### Rooms that open from a link
+
+A film reaches the people in a room in one of two ways that matter here. Either **the host's browser sends it** as a live picture, and this PC serves nothing. Or **each viewer's browser fetches it** from an address, so something on the internet has to hold a copy that browsers can play.
+
+- **WatchParty** (watchparty.me; MIT, one author, changes up to 19 December 2026):
+  - Viewers need no account and install nothing. **(its own)**
+  - Its own Discord bot makes a room with one call, `POST https://backend.watchparty.me/createRoom`, with a video's address if wanted, and answers with the link. No key. It isn't offered as an API to others. **(its source; untried from another program)**
+  - **File:** the host picks a file in the browser and the browser sends it. Free: straight to each viewer, 5 Mbps of upload for each, about five viewers. Plus, at $5 a month: through their relay, 5 Mbps in all, "100+" viewers, about three seconds behind. A tick box converts in the browser what browsers can't play. **(its source)** How it copes with HEVC, DTS or several sound tracks: **(untried)**.
+  - **URL:** a file or an HLS address. Each viewer's browser fetches it. Play, pause and seek are shared, and anybody in the room may use them unless the owner signs in and locks the room. **(its source)**
+  - Its terms end accounts for "sharing illegal or infringing content". It says it keeps no record of what rooms played. **(its own)**
+  - It can be run on one's own machine too.
+- **Watch2Gether** (w2g.tv): the one documented way for a program to make a room, with the key of a free account and an address to load. **(its own)** A direct address has to be HTTPS and end in .mp4, .webm, .m3u8 or .mpd. No subtitles. Free rooms carry advertising. **(its staff's posts, 2021 to 2024)**
+- **OpenTogetherTube** (AGPL, 0.15.0 in June 2026, changes up to 26 December): rooms by API with no key, on its own site or run oneself. It plays MP4, HLS and DASH, and a list of its own that allows subtitles. Its server has to reach the address. Using its site from a program isn't promised. **(its repository)**
+- **A front end on this PC,** with a second media server behind it: emby-watchparty (Jellyfin or Emby; guests join by a code with only a name; MIT, 67 stars, 3.1.0 in November 2026) and guest-link plugins for Jellyfin that are weeks old. Each wants Jellyfin or Emby beside Plex, and a door to this PC. **(their own)**
+- **Kosmi:** rooms at a link, guests without accounts, local files. No way for a program to make one was found, so it is by hand only. **(its own)**
+- **Hyperbeam:** a rented browser in the cloud that everybody sees: 10,000 minutes a month free, then $0.007 a minute for each person. The film still has to be served to it. **(its own)**
+- **These don't fit:** Syncplay (everybody needs the file), Teleparty, Scener and Metastream (for streaming sites), Rave (an app and an account), CyTube and SyncTube (no room per film, no conversion), Jellyfin's SyncPlay by itself (accounts, and no link).
+- **Nobody offers a verified Activity that plays one's own file inside Discord.** And a bot's button opens only that bot's own Activity. **(none found; Discord)**
+
+### How a copy of the film leaves this PC
+
+Only the sharper kind of room, and a room of our own, need this.
+
+- **What every browser plays:** H.264 picture at 8 bits with stereo AAC sound, cut into pieces (HLS). HEVC, 10-bit picture, AC-3 and DTS sound and MKV files don't play everywhere. Text subtitles go along as a file of their own. Subtitles that are pictures have to be drawn into the film. **(reported**, from the browser makers' tables**)**
+- **One conversion serves everybody.** Converted once, all viewers fetch the same pieces, so ten cost what one does. A media server converts once for each viewer: Jellyfin by design, and Plex's description doesn't say. **(Jellyfin's source; Plex)**
+- **ffmpeg does the converting.** Builds for Windows are linked from ffmpeg.org (gyan.dev's, under the GPL; winget `Gyan.FFmpeg`). Like Plex's installer it would be fetched at setup and never carried. **(ffmpeg.org;** the reading on carrying is mine**)**
+- **What it costs this laptop:** its card is reported to convert 1080p many times faster than it plays, so a two-hour film takes about ten minutes for each quality. Done before the evening, nothing runs beside his model during the film. Memory beside his model: **(untried)**.
+- **Size:** two qualities, 1080p at 5 Mbps and 720p at 2.5, come to about 7 GB for two hours.
+- **Your line.** Ten viewers take about 33 Mbps of upload at 720p and about 67 at 1080p, with a quarter of the line left free. Fibre carries both. Ordinary cable, at 36 to 48 Mbps up, carries ten at 720p only. Older cable and fixed wireless carry three to six. **(2026 reports, second-hand)** Your own line's speed isn't known here.
+- **Doors, from the internet to the copy:**
+  - **Cloudflare Tunnel, free: not for the film.** Cloudflare's terms want its paid services for video, its help page says a tunnel's public address falls under them, and it may limit or redirect what breaks them. **(Cloudflare)** It remains fine for a page and for the messages that keep people in step. The first version of this plan named it as a candidate, wrongly.
+  - **A small rented server as a relay.** This PC reaches out to it, it keeps the pieces it has fetched, and the friends fetch from it. $4 to $6 a month, a steady address, your home address hidden, and your line sends about one stream. **(the hosts' own pages)**
+  - **The copy uploaded for the evening,** so this PC serves nothing. Cloudflare's R2 charges nothing for traffic and stores 10 GB free, and needs a domain of yours. **(Cloudflare)** Every host of this kind requires that you hold the rights to what you put there. **(their terms)**
+  - **A port forwarded on your router,** with a certificate. Free, shows your home address, and can't work behind a provider's shared address.
+  - **Tailscale Funnel:** free, a steady name, no guard, and a speed limit it doesn't state; one user reports about 1 Mbps. **(its own; reported)**
+  - **ngrok:** 1 GB a month free, with a warning page in front. Paid, an evening comes to about $12 to $15. **(its own)**
+- **Discord's proxy,** which a room of our own would pass through: no limit on size or speed for video is written, and no report was found either way. **(Discord; not found)**
 
 ### Discord's side
 
-- Discord's own Watch Together is YouTube only. Nobody offers a ready-made Plex Activity. **(Discord; not found)**
+- Discord's own Watch Together is YouTube only. **(Discord)**
 - A bot can't send video into a voice channel. The programs that do it run on a user's account, which Discord's guidelines forbid (rule 14, in force since 29 September 2025). **(Discord)**
-- An Activity is a web page of ours in a frame inside Discord, on desktop, phone and web. A button under a bot's message can open it. **(Discord)**
-- All of an Activity's traffic goes through Discord's proxy, to hosts named in the Developer Portal. Ordinary web requests and WebSockets work. WebRTC doesn't. So video has to be plain HTTPS from a host the internet can reach. What Discord's proxy allows in size and speed for video isn't written. **(Discord; the limits not found)**
+- An Activity is a web page of ours in a frame inside Discord, on desktop, phone and web. A button under a bot's message can open it, and only its own: "the Activity associated with the app". **(Discord)**
+- All of an Activity's traffic goes through Discord's proxy, to hosts named in the Developer Portal. Ordinary web requests and WebSockets work. WebRTC doesn't. So video has to be plain HTTPS from a steady host the internet can reach. **(Discord)**
 - **An unverified Activity "can only be launched in servers with fewer than 25 members".** The same page gives two ways to let people in before that: members of the developer team, and **up to 50 App Testers**. A tester has to be your Discord friend, accepts an invitation by e-mail, and may have to switch on *Application Test Mode* with the app's ID. **(Discord)**
-- Whether a tester can open it in a server of 25 or more isn't said in so many words. **(untried: C6 sees it first)**
+- Whether a tester can open it in a server of 25 or more isn't said in so many words. **(untried)**
 - Verifying the app would lift the limit. It needs your identity, and **a verified app can't switch Public Bot off (Discord)**, which Fritz warns about at every start. So verifying is out.
-- The owner sharing their screen works today with no building: up to 50 viewers, about 720p on a free account, one choice of sound and subtitles for all. **(Discord, from excerpts)**
 
 ### What others have built
 
 - **SyncLounge** (MIT) gave Plex rooms with a short link. Its last release is from December 2024, its hosted site is gone, and every viewer signs in with Plex anyway.
 - **Rooms in front of Plex, in a browser or as a Discord Activity:** Playdarr, uburoom, Plex Discord Theater, drocsid, movie-night. All are months old with next to no users, most say of themselves that they were written by a model and never audited, and each wants a door from the internet to the PC. They show the shape works: the room asks the media server for a stream with one credential and hands it to people who never sign in to Plex.
+- **A Discord bot with a player of its own** for a folder of films (howwedoit2112/watchparty; MIT, September 2026, no users yet): one link, converting on the graphics card, no accounts for viewers. A design to read, not a part to depend on.
 - **Jellyfin's SyncPlay** has no paywall, but needs an account on the server for each viewer and has no link either.
 
 ### The rules
@@ -133,18 +211,34 @@ Each line says how sure it is: **(Plex)** or **(Discord)** means their own page,
   - No taking apart or reverse-engineering.
   - No "replicating any exclusive Plex Pass functionality", and none without a valid pass. No service that "performs substantially the same functionality".
   - Others may use your Plex as "Authorized Users", which the terms define as immediate family. Plex's help pages say family and close personal friends.
-- **Discord:** nothing forbids an Activity that shows video. Its copyright page forbids giving "unauthorized access to copyrighted material, including through live-streams".
-- **My reading, not a lawyer's.** Stage 1 is what Plex built its API for. Stage 2 hands your stream to people outside Plex's sharing, which Plex documents nowhere and which its terms can be read against, pass or no pass. Whether showing a given film to friends is allowed is a matter of that film's licence, whatever the tool. That call is yours, and C6 is where it is made.
+- **Discord:** nothing forbids showing video, by a shared screen or an Activity. Its copyright page forbids giving "unauthorized access to copyrighted material, including through live-streams".
+- **Watch-party sites and hosts:** each forbids infringing material, and each host wants you to hold the rights to what you upload.
+- **My reading, not a lawyer's.** Stage 1 is what Plex built its API for. In stage 2 Plex is only the catalogue: he reads from it which file a title is, and the copy is made from your file by ffmpeg, not by Plex's converter. That keeps clear of the lines on Plex Pass functions. Whether showing a given film to friends is allowed is a matter of that film's licence, whatever the tool: a shared screen, a room at a link and a room of our own stand the same there. That call is yours.
+
+## The ways, side by side
+
+For ten friends who have Discord and nothing else, and for people who do have Plex.
+
+| Way | A friend needs | A friend does | Picture | Opens this PC | Cost | To build |
+|---|---|---|---|---|---|---|
+| Plex's Watch Together, with his ping | A Plex account, your friendship, a share of the library. Away from home: your Plex Pass. | Taps Plex's notification, or opens Plex and the row | The file itself; own subtitles and sound | Only as Plex's own remote access | Nothing at home | Small (C5) |
+| You share your screen, he ushers | Discord | Presses his button, then *Watch stream* | 720p at 30 frames; more with Nitro or boosts; your subtitles | No | Nothing; Nitro $9.99 a month for more | Small (C5) |
+| A room at a link, your browser sends | A browser | Presses the link | Made anew by your browser, about 5 Mbps; a live picture, yours to pause | No | Nothing up to about five viewers; $5 a month beyond | Small to medium (C6, C9) |
+| A room at a link, a copy fetched | A browser | Presses the link | What he converted, up to 1080p; play and pause shared | A relay, an upload or a port | Nothing to $6 a month | Medium to large (C7 to C9) |
+| A room of our own in Discord | Discord, and to be named a tester | Presses his button in a voice channel | As the row above, inside Discord | As the row above | As the row above | Very large (C10) |
+
+**What I'd do.** Build the usher with stage 1: it gives your friends a button from the first evening and opens nothing. Then try a room at a link by hand with a real film and two friends (C6), before any code. If the picture your browser sends is good enough, stage 2 is small and this PC stays shut. If it isn't, the copy that is fetched is the answer, and your line's speed picks its door. A room of our own inside Discord adds only the frame and a stricter guest list, for several times the work.
 
 ## What is hard, and what isn't
 
-- **Not hard:** finding a title and posting a card. A dozen documented calls.
+- **Not hard:** finding a title and posting a card. A dozen documented calls. Noticing that you began sharing your screen, and posting a button.
 - **Fiddly, and seen only on a real install:** the quiet install, the claim, and which of two forms the server takes for a new library. C0 is a morning that settles all three.
 - **Not ours to fix:** Plex's model is accounts and shares. No amount of building gives Plex a link.
-- **Hard:** stage 2. A page that plays in step for ten people, a server that hands each of them a stream, a door to the internet that lets in nobody else, and Discord's gate for testers.
-- **This PC is a laptop.** Films play only while it is on, awake and you are signed in. Each viewer outside is a stream going up your line. Fritz's own model sits on the same graphics card.
+- **Somebody else's:** a watch-party site can change, slow down or refuse a program. He has to fail politely and fall back to the shared screen.
+- **Hard:** a copy on the internet that only your guests can fetch, and above all a room of our own.
+- **This PC is a laptop.** Films play only while it is on, awake and you are signed in. Fritz's own model sits on the same graphics card.
 
-## Design, stage 1: Plex, with Fritz as the finder
+## Design, stage 1: Plex, with Fritz as finder and usher
 
 ### C0. Tried on this PC first (S, with your say: it downloads and installs Plex)
 
@@ -153,14 +247,15 @@ A morning, before any code of his is written. Each answer picks a branch below.
 1. **The quiet install.** Fetch today's installer from Plex's address, check it, run it with the three switches. See: does Windows ask once, does the server start by itself, does a browser open, who signed the file.
 2. **The claim.** With your token from the PIN sign-in: does `POST /myplex/claim` claim the fresh server from this PC? If not, does opening the server's own claim page (`/myplex/launch`, what its tray opens) do it with the same browser sign-in?
 3. **A library by API.** Which form the server takes: `POST /library/sections/all` as Plex's description has it, or `/library/sections` as python-plexapi sends it.
-4. **The link.** Does the title's link open the film in a browser at home, for you and for a second account in your Plex Home? What does somebody with no access see?
-5. **His servers, counted.** He says how many members each has.
+4. **The links.** Does the title's link open the film in a browser at home, for you and for a second account in your Plex Home? What does somebody with no access see? Do `https://watch.plex.tv/` and a film's page there open the Plex app when pressed in Discord on an iPhone and on an Android phone, and on which screen?
+5. **A session, seen from outside.** With two accounts in a Watch Together session: does the invited phone get Plex's notification, how soon does the row show, and what does the server's list of playbacks say about the two?
+6. **His servers, counted.** He says how many members each has.
 
 It leaves Plex installed and signed in on your PC, which is where stage 1 wants it anyway.
 
 ### C1. The brain talks to the server (M)
 
-- **A small client of his own, `plex_client.py`,** over the documented API alone, as `gw2_client.py` is for Guild Wars 2: identity, search, one title in full, a poster, libraries (list, make, scan), the account's state, updates.
+- **A small client of his own, `plex_client.py`,** over the documented API alone, as `gw2_client.py` is for Guild Wars 2: identity, search, one title in full, a poster, libraries (list, make, scan), who is playing what, the account's state, updates.
   - Why not python-plexapi: he needs a dozen calls of the two hundred, it blocks, and half of what it adds is the undocumented plex.tv side this plan stays off. It is the reference to read while writing.
   - It names itself as Plex asks (`X-Plex-Product: Mister Fritz`, an identifier made once and kept) and asks for the API version it was written for.
   - It expects 503 while the server starts, a server that isn't running, and a token that was taken back, and says each in plain words.
@@ -181,7 +276,8 @@ It leaves Plex installed and signed in on your PC, which is where stage 1 wants 
 - **The card,** from the kit, with its plain twin:
   - the poster (fetched from the server and attached), title, year, length, rating, and a description cut short, placed by code and never read by the model;
   - a button **Open in Plex**, the title's link, with a line saying it opens for those with a share of the library;
-  - a button **Watch together**, which answers only the presser with the steps: open it, *More*, *Watch Together*, pick who.
+  - a button **In the Plex app**, the film's page at `watch.plex.tv`, if C0 saw it open the app from Discord;
+  - a button **Watch together**, which answers only the presser with what there is: the steps for Plex's own, and for you the ways of C5 and C9.
 - **What he may show:** the libraries his setup made. A library you add in Plex yourself is his to search only once you tick it (C3).
 - The card is seen by everybody in the channel it is posted in, on the list or not. Where he posts is your choice of channel.
 
@@ -209,96 +305,141 @@ A section **Settings › Plex** in the desktop app, after Google, built as plan 
 - **Not there.** Server stopped, PC asleep, signed out, token taken back: `/watch` and the tool say which, in a line, and what to do.
 - **Diagnostics** gains a Plex line. Preflight says when Plex is switched on and nothing answers.
 
-### C5. Film night (S to M)
+### C5. Film night: the event, the usher, and Plex's own (M)
 
 - **With the events he already makes.** "Film night on Friday at 8, Alien" becomes a server event with the poster as its picture, and at eight he posts the card where it was asked.
-- **Until stage 2 exists,** friends elsewhere watch the way that works today: you play it and share your screen in the voice channel. The card can say who is hosting and where.
-- **At home,** the *Watch together* button's steps are all there is to it.
+- **The usher, for friends who have only Discord.**
+  - On the card, for you alone: **I'll show it**. He asks in which voice channel, offering the one you are in.
+  - The card then says where, with a button **Join** that holds that channel's address.
+  - The moment you start sharing your screen there, he posts once that it has begun, with the same button, and pings the people you named who aren't in the channel yet. When you stop, the card says it is over.
+  - He never joins the channel for this, and plays nothing.
+  - Settings › Plex gets a short page on showing a film well: share the player's window so only its sound goes out, what a black picture means, HDR off for the evening, what Nitro or a boosted server adds.
+- **Plex's own Watch Together, for people who have Plex.**
+  - You start it in Plex and pick who. Then, on the card: **Call them**. He pings those you choose, with two buttons, *Plex on a phone* and *Plex on a computer*, and the words: Home, the Watch Together row, Join.
+  - If C0 saw the server's list of playbacks show it, the card says who has joined.
+- **None of this opens this PC** to anybody, and none of it needs a pass at home.
 
-## Design, stage 2: the screening room in Discord (later, and only if C6 says yes)
+## Design, stage 2: a room at a link
 
-### What it is
+A link in a private thread. The people you named press it and watch in a browser, with no account, while talking in the voice channel.
 
-A button **Watch here** under his card. Whoever presses it in a voice channel gets the room, an Activity of his: the film, a clock everybody follows, and whoever started it holding play, pause and seek. Nobody needs Plex.
+### C6. Tried by hand first (S, nothing built and nothing opened)
 
-### C6. Ten seconds of film in a room (M, with your say: it opens a door to this PC for the trial)
+An evening's worth of answers, with one real film and two friends, one of them on a phone.
 
-A trial, with a clip of your own making and two accounts. It answers:
+1. **Your line.** Its upload speed, measured. Whether your provider shares your address, which Plex's own status says after C0.
+2. **A room where your browser sends the film.** At WatchParty, by hand: a room, *File*, one of your own MKV files. Does it play, with *Convert* if it must? Which sound track and which subtitles get through? How does 5 Mbps look? Can a friend pause? How far behind is the picture? How does the link open from Discord on a phone?
+3. **The same film as a shared screen,** at your Discord tier, for the comparison.
+4. **Whether its room-making call answers a program** that isn't its own bot: one polite call. If not: its own bot in your server, the site's maker asked, or the site run on a machine of ours.
 
-1. **Discord's gate.** Can a named tester open the Activity in the server of 25 or more? If not, the room lives in a small server of its own for film nights, which ten people fit in.
-2. **The door.** Which way in from the internet is steady, free and narrow enough: Cloudflare Tunnel or Tailscale Funnel are the candidates. Neither was researched here, nor their terms on video.
-3. **The stream.** Where the video comes from: Plex's own converter, asked by the room with your token; or ffmpeg, with Plex only as the catalogue; or Jellyfin beside Plex. The first is least work and sits worst with Plex's terms. ffmpeg isn't installed here.
-4. **The numbers.** Time to first picture, drift between two viewers, what ten streams take of this line and this graphics card with his model loaded.
-5. **Your call on the rules,** with all of the above in hand ([the rules](#the-rules)).
+What it decides:
 
-No to any of 1, 2 or 5 ends stage 2 there, and nothing else of it has been built.
+- **Your browser's picture is good enough:** C9 with *File*. C7 and C8 aren't built. Past about five viewers it wants WatchParty Plus, $5 a month.
+- **It isn't, or shared pausing matters:** C7 and C8, then C9 with an address.
+- **Neither is worth it over a shared screen:** stage 2 ends here, with the usher doing the job.
 
-### C7. The room's server (L)
+### C7. A copy for the evening (M)
 
-A part of the brain with its own port and no other page on it: rooms by Discord's own instance of the Activity, one clock per room, a stream for each viewer. It knows who somebody is from Discord's sign-in for Activities, checked on our side, never from what the page says. It lets in only those on that server's list (C2). Stream addresses are signed and short-lived. Plex's token never leaves the brain.
+- **A converter, fetched like Plex's installer.** A row in Settings › Plex fetches an ffmpeg build from its maker at your click, checks it, and keeps it in a folder of his own. Never carried in Fritz's installer.
+- **On the card, for you alone: Make it ready.** He reads from Plex which file the title is, and converts it once: H.264 with stereo sound, in two qualities, the sound track you pick, text subtitles alongside.
+- **Before the evening, never during it,** and only when asked. The card shows how far it is and how long it took. He holds off on battery.
+- **Kept small.** A folder of his own with a cap on its size. A copy goes when its evening is over, or after three days unused.
+- Tried in tests with a stand-in for the converter, and once for real on this PC: its time, and the card's memory beside his model.
 
-### C8. The page (L)
+### C8. Where the copy is fetched from (M to L, with your say: this is the door)
 
-The player, the clock, subtitles and sound of each viewer's own, and his look. It keeps step by nudging speed, and jumps only when far off.
+By C6's numbers, one of:
 
-### C9. Discord's side (M)
+- **A small rented relay,** if you want your home address hidden or your line is thin. This PC reaches out to it; nothing reaches in.
+- **An upload for the evening,** if you would rather this PC served nothing at all. It wants a domain of yours, and the host's terms on rights apply.
+- **A forwarded port,** if your line is strong, your address is your own and you accept showing it.
 
-The **Watch here** button (`launch_activity`), offered only where the room can open and to those on the list. Settings › Plex gains the room: its switch, the door's state, and for each named person whether Discord has them as a tester yet. Adding a tester is done by you in Discord's Developer Portal; he can only say who is missing.
+Whichever it is:
 
-### C10. Made safe, and one real evening (M)
+- An address is long and random, made for one evening, and dead when it ends.
+- It serves the pieces of that one copy. Nothing else of the brain is reachable through it: not the panel, not the web chat, not the desk's socket.
+- Limits on how much and how fast. What was fetched, and from where, goes in the audit log.
+- **Said plainly:** whoever holds the address can fetch the film while it lives, and the room's site sees it. A room at a link is guarded by where the link is posted, not by who presses it.
 
-- The door serves the room's addresses and nothing else of the brain: not the panel, not the web chat, not the desk's socket.
-- Limits on tries, on rooms and on streams. Everything let in or turned away goes in the audit log, by Discord ID, never by what was watched.
-- A review of the whole of stage 2 by somebody who didn't write it, before any friend is let in.
-- Then one film night with the ten, and what it taught.
+### C9. The room and its link (M)
+
+- **On the card, for you alone: A room at a link.** He makes the room, opens a private thread for the evening with the people you named, and posts the link there as a button.
+  - With *File*: he tells you alone the three steps in the room, and waits.
+  - With an address: the room opens with the film loaded.
+  - He needs Discord's leave to make private threads in that server. Being added to one tells each person.
+- **Sites behind one shape:** WatchParty first, Watch2Gether's documented call as the second, others if wanted. Which one is a setting.
+- **When the site says no,** he says so in a line and offers the shared screen.
+- **Afterwards** the copy and its address go, and the thread is closed.
+- **Before the first real evening:** the whole of stage 2 read by somebody who didn't write it. Then one film night with the ten, and what it taught.
+
+## Design, stage 3: a room of our own inside Discord
+
+### C10. Only if it is still wanted (very large)
+
+A button **Watch here** under his card opens an Activity of his in the voice channel: the film, a clock everybody follows, play and pause for whoever started it.
+
+- **What it adds to C9:** the film sits inside Discord, and the guest list is checked by who somebody is on Discord, not by who holds a link.
+- **What it needs on top of C7 and C8:** a page with a player that keeps step; a part of the brain that runs rooms and knows guests from Discord's sign-in for Activities; a steady host for Discord's proxy to reach; each guest named a tester in the Developer Portal, by you; and a trial first of whether a tester can open it in the server of 25 or more, and whether Discord's proxy carries two hours of film.
+- **Its own review** before any friend is let in.
+
+It is planned no further than this until stage 2 has been lived with.
 
 ## Slices
 
 | Slice | What | Size | Needs |
 |---|---|---|---|
-| C0 | Install, claim, library and link tried on this PC | S | Your say (a download, an install) |
+| C0 | Install, claim, library, links and a session tried on this PC | S | Your say (a download, an install) |
 | C1 | The brain's client and settings | M | C0 |
 | C2 | Who may ask; `find_to_watch`; `/watch`; the card | M | C1 |
 | C3 | Settings › Plex: install, sign in, claim, library, lists | L | C0, C1 |
 | C4 | Updates, being away, diagnostics | S | C3 |
-| C5 | Film night with events; F40 under the same command | S to M | C2 |
-| C6 | The room's trial | M | C2; your say (a door to this PC) |
-| C7 to C10 | The room | L, L, M, M | C6 saying yes |
+| C5 | Film night: the event, the usher, Plex's own; F40 under the same command | M | C2 |
+| C6 | A room at a link, tried by hand | S | Two friends and an evening |
+| C7 | A copy for the evening | M | C6 choosing it; your say (a download) |
+| C8 | Where the copy is fetched from | M to L | C7; your say (a door) |
+| C9 | The room and its link | M | C6; C8 if a copy is fetched |
+| C10 | A room of our own inside Discord | XL | C9 lived with |
 
-C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages exist.
+C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages exist. C5's usher needs nothing of Plex but a title, and C6 needs nothing built at all.
 
 ## Considered and not taken
 
-1. **Starting Watch Together rooms for you through `together.plex.tv`.** It would put a room in each invited person's Plex app. It is undocumented, one call it leans on was withdrawn in 2026, Plex's terms forbid finding such things out, and your friends have no Plex accounts.
+1. **Starting Watch Together rooms for you through `together.plex.tv`.** It would put a room in each invited person's Plex app, as the Mazi bot did. It is undocumented, one call it leans on was withdrawn in 2026, its relay is reported to check no token, Plex's terms forbid finding such things out, and your friends have no Plex accounts.
 2. **A bot that plays the film into a voice channel.** Bots can't send video, and the programs that do run on a user's account, against Discord's rules.
 3. **SyncLounge.** Barely kept alive, and every viewer needs Plex all the same.
-4. **Running one of the young watch-party projects.** Each opens this PC to the internet with code that, by its own word, nobody has audited. They are worth reading before C7.
-5. **Jellyfin in Plex's place.** No paywall, but accounts for everyone and no link either, and you asked for Plex. It stays a candidate for C6's stream.
-6. **Carrying Plex's installer in Fritz's.** Plex's terms forbid it, and a carried copy would age past Plex's security fixes.
+4. **Running one of the young rooms-in-front-of-Plex projects.** Each opens this PC to the internet with code that, by its own word, nobody has audited. They are worth reading before C10.
+5. **Jellyfin or Emby beside Plex, with a guest-link front end.** A second media server to keep, a door to this PC, and one conversion for each viewer. You asked for Plex.
+6. **Carrying Plex's installer, or ffmpeg, in Fritz's.** Plex's terms forbid the first, and a carried copy of either would age.
 7. **Inviting people to your library by program.** Your answer, and the call isn't documented.
 8. **Plex as a Windows service,** so it runs when nobody is signed in. Only by other people's wrappers, which break Plex's own updater.
 9. **Letting the model read descriptions.** They are other people's words from the internet.
 10. **Verifying the Activity with Discord.** It would force Public Bot on.
 11. **python-plexapi as a dependency.** See C1.
+12. **Cloudflare's free tunnel for the film.** Against its terms.
+13. **Plex's own converter as the source of the copy.** It converts for each viewer, and it would hand Plex's stream to people outside Plex's sharing.
+14. **A rented browser in the cloud** (Hyperbeam, WatchParty's own). The film still has to be served to it, and it costs by the minute.
+15. **A page of ours that redirects to `plex://`,** to open the Plex app from Discord. It needs a public page, and no such form opened a title on an iPhone.
 
 ## What this plan doesn't do
 
 - Get films. He searches what is in your folders, and nothing here downloads, requests or records anything.
 - Music, photos, live television.
 - Plex accounts, shares or a Plex Home for other people.
-- Remote Access for Plex's own apps. If you later give somebody a share, C4's status can grow a line for it; nothing here opens a port.
+- Remote Access for Plex's own apps. If you later give somebody a share, C4's status can grow a line for it; nothing here opens a port for Plex.
 - Telegram and the web chat. `/watch` is Discord's and the desk's.
 
 ## Risks, ranked
 
-1. **Stage 2 opens a door to this PC.** It is the one part where a mistake costs more than a broken feature. C6 decides, C10 reviews, and the door never reaches the rest of the brain.
-2. **Stage 2 and the rules.** Outside what Plex documents; the film's own licence aside. Yours to decide at C6, not before.
-3. **Plex changes under us.** It changed its prices, its apps and its sign-in in two years. Stage 1 uses only the published API, and the title link is the one borrowed form: if it stops opening, the card says "look for it in Plex" instead.
-4. **The quiet install or the claim can't be done by a program.** Then each costs you one more click on a page of Plex's. C0 finds out before anything is built on it.
-5. **The laptop.** Asleep or shut, there is no film. He says so. A film night is a reason for *keep awake*.
-6. **Your library's titles are seen** by those you name, and by whoever reads the channel a card lands in.
-7. **Titles as text.** A file's name becomes a title he reads. They are kept short and handed to the model as quoted data, as item names from Guild Wars 2 are.
-8. **Discord's tester gate** may not open in the larger server. Then the room gets a small server of its own.
+1. **A copy on the internet (C8).** It is the one part where a mistake costs more than a broken feature. An address that lives one evening and serves one film bounds it. It is never the brain's own port.
+2. **The rules.** A film's own licence, whatever the tool. Yours to decide, before C6's evening.
+3. **A link is open to whoever holds it.** It goes into a private thread with the named, and dies with the evening. Only C10 checks who is pressing.
+4. **Somebody else's site.** WatchParty's room-making call isn't promised to other programs, and any site can change. Two sites behind one shape, and the shared screen as the fallback.
+5. **Plex changes under us.** It changed its prices, its apps and its sign-in in two years. Stage 1 uses only the published API, and the title's links are the borrowed forms: if they stop opening, the card says "look for it in Plex" instead.
+6. **The quiet install or the claim can't be done by a program.** Then each costs you one more click on a page of Plex's. C0 finds out before anything is built on it.
+7. **The laptop.** Asleep or shut, there is no film. He says so. A film night is a reason for *keep awake*.
+8. **Your library's titles are seen** by those you name, and by whoever reads the channel a card lands in.
+9. **Titles as text.** A file's name becomes a title he reads. They are kept short and handed to the model as quoted data, as item names from Guild Wars 2 are.
+10. **Pings that annoy.** He pings once, the named only, and only when you pressed a button that evening.
 
 ## Questions still open, with the defaults I'd take
 
@@ -306,22 +447,30 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 2. **Films only, or shows too?** Default: both, a library each.
 3. **`/watch` for YouTube as well (plan 28's F40)?** Default: yes, the one command.
 4. **The newer Plex sign-in or the older?** Default: the newer if his packages can sign it, else the older, which still works.
-5. **A Plex Pass, and when.** Default: not for stage 1. C3 shows what it would add once the server runs, and the graphics card's help in converting is the first reason to want it.
-6. **Where the room's video comes from, and which door.** Default: C6 decides, with the numbers.
+5. **A Plex Pass, and when.** Default: not for stage 1. C3 shows what it would add once the server runs.
+6. **Which room for your friends.** Default: the order above. The usher first, then C6's evening decides between your browser sending the film and a copy that is fetched.
+7. **WatchParty Plus, $5 a month,** if your browser sends the film to more than about five. Default: only after C6 shows the free kind falling short.
+8. **The door for a copy (C8).** No default: it waits for C6's numbers and your word.
 
 ## Decisions to record (proposed for `DECISIONS.md`, after plan 28's 79 to 86)
 
-- **87.** Fritz never carries or mirrors Plex. Setup fetches the installer from Plex, at the owner's click, at the version Plex names that day.
+- **87.** Fritz never carries or mirrors Plex, nor a converter. Setup fetches each from its maker, at the owner's click, at the version named that day.
 - **88.** He uses Plex's published API and nothing else of Plex's: no rooms service, no invitations, no call found by taking something apart.
 - **89.** What a library's descriptions say never reaches the model. Cards are placed by code.
 - **90.** People may ask what is in the library only in a server the owner switched on, and only if named there, unless the owner set that server to everyone.
-- **91.** The screening room is for named people in the owner's own servers. The app stays unverified and private.
+- **91.** A room's link goes only to the people the owner named, in a private thread. A copy's address lives one evening and serves that one film.
+- **92.** A film is converted before the evening, at the owner's word, never during it.
+- **93.** He pings for a film only when the owner pressed for it that evening, once, and only the named.
+- **94.** An Activity of his stays unverified and private.
 
 ## Sources (read 27 December 2026)
 
 Plex:
 - Watch Together returns: <https://forums.plex.tv/t/watch-together-is-back-what-else-did-we-ship-in-2026/947326> (15 December 2026)
 - Watch Together's questions and answers: <https://support.plex.tv/articles/frequently-asked-questions-watch-together/> (25 February 2025)
+- A Plex employee on rooms and requests: <https://forums.plex.tv/t/947376/8> (16 December 2026); the request for a link or a code, closed: <https://forums.plex.tv/t/789994> (2022)
+- Plexamp 5 and its rooms with a link: <https://forums.plex.tv/t/947816> (25 December 2026)
+- The links that open Plex's phone apps: <https://watch.plex.tv/.well-known/apple-app-site-association>
 - Remote playback's requirements: <https://support.plex.tv/articles/requirements-for-remote-playback-of-personal-media/> (10 April 2026)
 - Plans and prices: <https://www.plex.tv/plans/>; the lifetime price: <https://forums.plex.tv/t/new-lifetime-plex-pass-pricing/938910> (18 May 2026)
 - Terms of service: <https://www.plex.tv/about/privacy-legal/plex-terms-of-service/> (revised 30 October 2025)
@@ -334,14 +483,28 @@ Plex:
 Discord:
 - How Activities work, and their network rules: <https://docs.discord.com/developers/activities/how-activities-work>, <https://docs.discord.com/developers/activities/development-guides/networking>
 - Who can open an unverified Activity: <https://support-dev.discord.com/hc/en-us/articles/21204493235991-How-Can-Users-Discover-and-Play-My-Activity>
+- A button that opens the app's own Activity: <https://docs.discord.com/developers/interactions/receiving-and-responding>; buttons' links: <https://docs.discord.com/developers/components/reference>; an event's location: <https://docs.discord.com/developers/resources/guild-scheduled-event>
+- Sharing a screen: <https://support.discord.com/hc/en-us/articles/360040816151>; Nitro's prices: <https://discord.com/nitro>
 - Community guidelines, rule 14: <https://discord.com/guidelines>; copyright: <https://discord.com/safety/copyright-trademark-policy-explainer>
-- discord.py's `launch_activity`: <https://discordpy.readthedocs.io/en/stable/interactions/api.html>
+- discord.py's `launch_activity` and voice states: <https://discordpy.readthedocs.io/en/stable/interactions/api.html>, <https://discordpy.readthedocs.io/en/stable/api.html>
+
+Rooms:
+- WatchParty: <https://github.com/howardchung/watchparty> (its README, `server/discordBot.ts`, `src/components/Modal/FileShareModal.tsx`, `SubscribeModal.tsx`)
+- Watch2Gether's API: <https://community.w2g.tv/t/watch2gether-api-documentation/133767>
+- OpenTogetherTube: <https://github.com/dyc3/opentogethertube>
+- emby-watchparty: <https://github.com/Oratorian/emby-watchparty>; Kosmi: <https://kosmi.io/>; Hyperbeam: <https://hyperbeam.com/>
+
+The copy and its door:
+- Cloudflare on video: <https://www.cloudflare.com/service-specific-terms-application-services/> (14 December 2026), <https://developers.cloudflare.com/fundamentals/reference/policies-compliances/delivering-videos-with-cloudflare/>; R2's prices: <https://developers.cloudflare.com/r2/pricing/>
+- Tailscale Funnel: <https://tailscale.com/kb/1223/funnel>
+- ffmpeg's builds for Windows: <https://ffmpeg.org/download.html>
+- Jellyfin's streams and conversions: <https://github.com/jellyfin/jellyfin>
 
 Others:
 - python-plexapi: <https://github.com/pushingkarmaorg/python-plexapi>; its open request for Watch Together: <https://github.com/pkkid/python-plexapi/issues/502>
-- The rooms service, as others found it: <https://gist.github.com/JonnyWong16/ad81a420e8f1f87fc0622d935520e410>; <https://github.com/pannal/plex-for-kodi/pull/300>
+- The rooms service, as others found it: <https://gist.github.com/JonnyWong16/ad81a420e8f1f87fc0622d935520e410>; <https://github.com/pannal/plex-for-kodi/pull/300>; the Mazi bot: <https://github.com/Wamy-Dev/Mazi>
 - SyncLounge: <https://github.com/synclounge/synclounge>
 - Rooms in front of Plex: <https://github.com/playdarr/Playdarr>, <https://github.com/radbot44/uburoom>, <https://github.com/MonkeyGoneWIld/plex-discord-theater>
 - The quiet install's switches: <https://silentinstallhq.com/plex-media-server-silent-install-how-to-guide/> (12 October 2025)
 
-Not read, and said so above: Cloudflare's and Tailscale's terms, and anything that needs a running Plex. Plex's help pages refuse some automated reads; the two this plan rests on most (Watch Together's, and remote playback's) I read in a browser.
+Not read, and said so above: anything that needs a running Plex, and your line's speed. Plex's help pages refuse some automated reads; the two this plan rests on most (Watch Together's, and remote playback's) I read in a browser in the first round, and the site refused every read in the second.
