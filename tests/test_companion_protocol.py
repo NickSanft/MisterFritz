@@ -176,6 +176,43 @@ class TestTheGw2Frames(unittest.TestCase):
             cp.Gw2Said(ask_id="gw2-1", text="x", enabled=True)   # held must be said, null or not
 
 
+class TestThePlexFrames(unittest.TestCase):
+    """Settings › Plex (plan 29, C3): each action with what it needs."""
+
+    VALUES = {"kind": "shows", "folder": "D:\\Shows", "library": "2", "place": "1088", "who": "everyone", "words": "zo", "person": "discord-20"}
+
+    def plex(self, action, **fields) -> str:
+        return json.dumps({"type": "plex", "ask_id": "plex-1", "action": action, **fields})
+
+    def test_each_action_with_what_it_needs_and_nothing_else(self):
+        self.assertLessEqual(set(cp.PLEX_NEEDS), set(typing.get_args(cp.PlexAction)))
+        for action in typing.get_args(cp.PlexAction):
+            needs = {name: self.VALUES[name] for name in cp.PLEX_NEEDS.get(action, ())}
+            frame = parse_client_frame(self.plex(action, **needs))
+            self.assertEqual({name: getattr(frame, name) for name in self.VALUES}, {name: needs.get(name) for name in self.VALUES}, action)
+            for name, value in self.VALUES.items():
+                given = {k: v for k, v in needs.items() if k != name} if name in needs else {**needs, name: value}
+                with self.subTest(action, changed=name), self.assertRaises(BadFrame) as caught:
+                    parse_client_frame(self.plex(action, **given))
+                self.assertEqual(caught.exception.turn_id, "plex-1")
+
+    def test_what_each_may_be(self):
+        for name, action, wrong in (
+                ("kind", "add_library", ("music", 1)), ("folder", "add_library", ("", "x" * 1001)), ("library", "scan", ("", "1/refresh", "-1", "1" * 19, 1)),
+                ("place", "place", ("", "x", "1" * 21, 1088)), ("who", "place", ("nobody", True)), ("words", "find", ("", "x" * 101)),
+                ("person", "allow", ("20", "web-20", "discord-", "discord-20\n", "discord-" + "1" * 21))):
+            needs = {one: self.VALUES[one] for one in cp.PLEX_NEEDS[action]}
+            for value in wrong:
+                with self.subTest(name, value=value), self.assertRaises(BadFrame) as caught:
+                    parse_client_frame(self.plex(action, **{**needs, name: value}))
+                self.assertNotIn("Shows", str(caught.exception))
+
+    def test_a_number_no_double_holds(self):
+        """A server's is a string on the wire: a page would round it."""
+        self.assertEqual(cp.PlexPlace.model_fields["place"].annotation, str)
+        self.assertEqual(parse_client_frame(self.plex("place", place="1234567890123456789", who="off")).place, "1234567890123456789")
+
+
 class TestBadFrames(unittest.TestCase):
     def test_what_is_not_a_client_frame(self):
         for raw in ("", "not json", "[]", "null", "42", '{"type":"nope"}', '{"no":"type"}',
@@ -290,7 +327,7 @@ class TestTheUnions(unittest.TestCase):
     def test_every_frame_model_is_in_a_union(self):
         listed = union_members(cp.ClientFrame) | union_members(cp.ServerFrame)
         self.assertEqual(sorted(m.__name__ for m in self.FRAMES - listed), [])
-        self.assertEqual(len(self.FRAMES), 27)
+        self.assertEqual(len(self.FRAMES), 29)
 
     def test_ping_and_pong_go_both_ways(self):
         """The server pings and the client mirrors it (§ 2.2)."""

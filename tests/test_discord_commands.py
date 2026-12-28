@@ -399,6 +399,9 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         banner = patch.object(main_discord.discord_banner, "keep", MagicMock())
         self.banner_kept = banner.start()
         self.addCleanup(banner.stop)
+        films = patch.object(main_discord.discord_plex, "keep", MagicMock())
+        self.films_kept = films.start()
+        self.addCleanup(films.stop)
         # His own asks the Ollama of whoever runs the tests.
         status = patch.object(main_discord.discord_status, "LINE", MagicMock())
         self.status = status.start()
@@ -429,6 +432,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         self.tidied.assert_awaited_once_with(self.client)
         self.put_up.assert_called_once_with(self.client)
         self.banner_kept.assert_called_once_with(self.client)
+        self.films_kept.assert_called_once_with(self.client)
 
 
 class TestTheGuildWars2Cog(OnReadyCase):

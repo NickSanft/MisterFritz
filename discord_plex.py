@@ -5,6 +5,9 @@ A card is for everybody in the channel and for good: what is under it is two
 links, and one button that works once he is started anew. What Plex says of a
 film goes on it as text alone, and nowhere near the model.
 
+Settings › Plex at the desk does most of the same: it asks here who is in his
+servers (Servers, plex_desk).
+
 It reaches nothing that reaches the agent.
 """
 from __future__ import annotations
@@ -21,6 +24,7 @@ import discord_cards
 import discord_seals
 import fritz_utils
 import plex_client
+import plex_desk
 import plex_guests
 import relay_format
 from bot_adapters import fritz_error, why_not
@@ -413,6 +417,64 @@ async def libraries(interaction: discord.Interaction) -> None:
         await say(interaction, NO_LIBRARIES, ephemeral=True)
         return
     await say(interaction, TICK, ephemeral=True, view=_Libraries(server, there, ticked))
+
+
+# --- Settings › Plex ------------------------------------------------------------
+
+# How long Discord may take to say who is there, and how many of those whose name
+# begins so are offered.
+_LOOKS_S, _MOST_FOUND = 8.0, 10
+
+
+def _plain(name: str) -> str:
+    """Somebody's own name for themselves, for a page: in one line, and nothing
+    in it that turns the line round."""
+    return " ".join("".join(c if c.isprintable() else " " for c in name).split())[:80]
+
+
+class Servers:
+    """His servers and who is in them, for plex_desk, which asks from a thread
+    of its own. He isn't told who is in a server by himself (the intent for that
+    is one he goes without): Discord is asked for those named, or for those whose
+    name begins so."""
+
+    def __init__(self, client) -> None:
+        self._client, self._loop = client, asyncio.get_running_loop()
+
+    def _said(self, asked):
+        return asyncio.run_coroutine_threadsafe(asked, self._loop).result(_LOOKS_S + 2)
+
+    def names(self) -> list[tuple[int, str]]:
+        async def all_of_them() -> list[tuple[int, str]]:
+            return sorted(((guild.id, _plain(guild.name)) for guild in self._client.guilds), key=lambda one: one[1].casefold())
+        return self._said(all_of_them())
+
+    async def _members(self, guild_id: int, **asked) -> list[discord.Member] | None:
+        guild = self._client.get_guild(guild_id)
+        try:
+            return None if guild is None else await asyncio.wait_for(guild.query_members(cache=False, **asked), _LOOKS_S)
+        except (OSError, asyncio.TimeoutError, RuntimeError, discord.DiscordException) as e:      # RuntimeError: no connection just now
+            logger.warning("who is in a server couldn't be asked: %s", type(e).__name__)
+            return None
+
+    def people(self, accounts: dict[int, list[str]]) -> dict[tuple[int, str], tuple[str, str]]:
+        async def all_of_them() -> dict[tuple[int, str], tuple[str, str]]:
+            # A hundred at most are answered at a time, and no list here is near that.
+            found = await asyncio.gather(*(
+                self._members(guild_id, user_ids=[int(fritz_utils.split_user_id(one)[1]) for one in those][:100], limit=100)
+                for guild_id, those in accounts.items()))
+            return {(guild_id, _account(member)): (_plain(member.display_name), member.name)
+                    for guild_id, members in zip(accounts, found) for member in members or []}
+        return self._said(all_of_them())
+
+    def find(self, guild_id: int, words: str) -> list[tuple[str, str, str]] | None:
+        found = self._said(self._members(guild_id, query=words, limit=_MOST_FOUND))
+        return found and [(_account(member), _plain(member.display_name), member.name) for member in found if not member.bot]
+
+
+def keep(client) -> None:
+    """He has logged in (main_discord). Again at each login."""
+    plex_desk.servers = plex_desk.servers or Servers(client)
 
 
 def install(client) -> None:

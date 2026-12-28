@@ -126,6 +126,12 @@ class PlexHouse:
             return httpx.Response(201)
         if path.endswith("/refresh") and method == "POST":
             return httpx.Response(200)
+        if len(parts := path.split("/")) == 5 and parts[1:3] == ["library", "sections"] and parts[4] == "all":
+            kind = {"1": "movie", "2": "show"}[asked["type"]]
+            held = [f for f in self.films if f["type"] == kind and str(f["librarySectionID"]) == parts[3]
+                    and ("unmatched" not in asked or f.get("guid", "plex://").startswith("local://"))]
+            first = int(asked["X-Plex-Container-Start"])
+            return self.held(totalSize=len(held), Metadata=held[first:first + int(asked["X-Plex-Container-Size"])])
         if path == "/status/sessions":
             return self.held(Metadata=self.watching) if self.watching else self.held(size=0)
         if path == "/myplex/account":
@@ -307,6 +313,19 @@ class TestLettingHimIn(PlexCase):
         self.house.tv_status["/api/v2/pins/77"] = 404
         self.assertFalse(begun.wait())
         self.assertEqual(len(self.waits), 1)
+
+    def test_one_that_was_stopped_asks_no_more(self):
+        begun = plex_client.SignIn()
+        self.house.approved = True
+
+        def while_it_waits(seconds: float) -> None:
+            begun.stop()
+        with patch.object(plex_client, "_wait", while_it_waits):
+            self.assertFalse(begun.wait())
+        self.assertEqual(self.house.to("tv", "/api/v2/pins/"), [])
+        self.assertIsNone(plex_keys.load())
+        self.assertFalse(begun.check(), "asked already as it was stopped, he isn't let in either")
+        self.assertIsNone(plex_keys.load())
 
     def test_with_nowhere_to_keep_it_plex_isnt_asked(self):
         with patch.object(fritz_utils, "GW2_KEY_SECRET", None), patch.object(secret_box, "_WINDOWS", False):
@@ -665,6 +684,24 @@ class TestWhatHeReads(PlexCase):
         self.assertEqual(plex_client.make_library(" Old \n Shows " + "x" * 300, "shows", "C:\\Old").name, ("Old Shows " + "x" * 300)[:200])
         plex_client.scan(shows.key)
         self.assertEqual([r.method for r in self.house.to("here", "/library/sections/2/refresh")], ["POST"])
+
+    def test_what_a_library_comes_to_and_what_plex_couldnt_match(self):
+        films, = plex_client.libraries()
+        self.assertEqual(plex_client.holds(films), plex_client.Holds(titles=1, unmatched=0))
+        for n in range(3):
+            file = {"Part": [{"file": f"C:\\Films\\GOPR{n}.mkv"}]}
+            self.house.films.append(_film(str(n + 2), f"Gopr{n}", guid=f"local://{n + 2}", Media=[file]))
+        self.house.films.append(_film("9", "The Long Way", type="show", guid="local://9", Media=None))
+        held = plex_client.holds(films, 2)
+        self.assertEqual((held.titles, held.unmatched, held.called), (4, 3, ("GOPR0.mkv", "GOPR1.mkv")))
+        self.assertEqual([r.url.params["X-Plex-Container-Size"] for r in self.house.to("here", "/library/sections/1/all")[-2:]], ["0", "2"],
+                         "a big library is counted, not sent")
+        self.assertNotIn("GOPR", repr(held))
+        # A show is no file: it is called as Plex calls it.
+        shows = plex_client.Library(key="1", name="Shows", kind="shows")
+        self.assertEqual(plex_client.holds(shows), plex_client.Holds(1, 1, ("The Long Way",)))
+        self.house.films[1]["Media"] = [{"Part": [{"file": "/films/on another PC.mkv"}]}]
+        self.assertEqual(plex_client.holds(films, 1).called, ("on another PC.mkv",))
 
     def test_who_is_watching_and_not_from_where(self):
         self.assertEqual(plex_client.playing(), [])

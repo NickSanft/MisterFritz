@@ -130,6 +130,15 @@ class TestWhatHeShows(HouseCase):
         plex_guests.tick(SERVER_ID, ["2"])
         self.assertEqual([one.name for one in plex_guests.find("sin", 9)], ["Since we moved"])
 
+    def test_one_library_more_or_less(self):
+        plex_guests.show(SERVER_ID, "2", True)
+        plex_guests.show(SERVER_ID, "1", True)
+        plex_guests.show(SERVER_ID, "1", True)
+        self.assertEqual(plex_guests.ticked(SERVER_ID), {"1", "2"})
+        plex_guests.show(SERVER_ID, "1", False)
+        plex_guests.show("another", "2", False)
+        self.assertEqual(plex_guests.ticked(SERVER_ID), {"2"})
+
     def test_what_is_buried_under_what_he_may_not_show(self):
         """He doesn't say that a film isn't there when he hasn't seen all."""
         home = [_film(str(n), f"Christmas at home {n}", librarySectionID=2) for n in range(100, 149)]

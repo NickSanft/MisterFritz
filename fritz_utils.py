@@ -573,9 +573,9 @@ GW2_IN_PUBLIC: bool = os.environ.get("GW2_IN_PUBLIC", "false").lower() in ("1", 
 GW2_WEB_ENABLED: bool = os.environ.get("GW2_WEB_ENABLED", "false").lower() in ("1", "true", "yes")
 
 # ── Plex (plan 29) ─────────────────────────────────────────────────────────
-# Fritz and the Plex server on this PC (plex_client.py). So far (C1) he can be
-# let into it, and with this on he says in the log how it stands as he starts;
-# what he does with it comes with C2.
+# Fritz and the Plex server on this PC (plex_client.py). With this on he finds
+# films there, for his owner and those they name (plex_guests.py), and says in
+# the log how it stands as he starts. Off, he asks nothing of it.
 PLEX_ENABLED: bool = os.environ.get("PLEX_ENABLED", "false").lower() in ("1", "true", "yes")
 # Where the server answers. The key to it goes there with every call.
 PLEX_URL: str = os.environ.get("PLEX_URL", "").strip().rstrip("/") or "http://127.0.0.1:32400"
@@ -600,6 +600,16 @@ def _plex_url_problem(url: str) -> str | None:
             return ("is on another PC, over http: the key to your Plex server crosses the network as it is, "
                     "for anyone on it to read. Use the https address Plex gives it, which ends in plex.direct")
     return None
+
+
+def plex_is_here() -> bool:
+    """Whether that server is on the PC he runs on himself, so that a folder of
+    his is one of its. From a container, whose own PC that is, it never is."""
+    try:
+        host = urllib.parse.urlsplit(PLEX_URL).hostname or ""
+        return not os.environ.get("FRITZ_DOCKER_HOST") and (host == "localhost" or ipaddress.ip_address(host).is_loopback)
+    except ValueError:
+        return False
 
 
 # Under this, GW2_KEY_SECRET is warned about: a password-length secret is

@@ -420,6 +420,198 @@
         }
       },
       {
+        "why": "plex_said",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said with state null",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": null,
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said with places null",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": null,
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said with people null",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": null
+        }
+      },
+      {
         "why": "ping",
         "frame": {
           "type": "ping",
@@ -2219,6 +2411,1074 @@
         }
       },
       {
+        "why": "plex_said without ask_id",
+        "frame": {
+          "type": "plex_said",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said.ask_id: null where null isn't allowed",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": null,
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said.ask_id: a number for a string",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": 1,
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said without text",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said.text: null where null isn't allowed",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": null,
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said.text: a number for a string",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": 1,
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said without done",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said.done: null where null isn't allowed",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": null,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said.done: a string for a bool",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": "true",
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said.done: a number for a bool",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": 1,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said without state",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said.state: a string for an object",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": "x",
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said without places",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said.places: a string for a list",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": "x",
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said.places: a list holding null where null isn't allowed",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            null
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said.places: a list holding a string for an object",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            "x"
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said without people",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      {
+        "why": "plex_said.people: a string for a list",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": "x"
+        }
+      },
+      {
+        "why": "plex_said.people: a list holding null where null isn't allowed",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            null
+          ]
+        }
+      },
+      {
+        "why": "plex_said.people: a list holding a string for an object",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            "x"
+          ]
+        }
+      },
+      {
         "why": "ping without t",
         "frame": {
           "type": "ping"
@@ -2426,6 +3686,18 @@
         "type": "banner",
         "ask_id": "banner-3",
         "action": "status"
+      },
+      "plex": {
+        "type": "plex",
+        "ask_id": "plex-4",
+        "action": "find",
+        "kind": null,
+        "folder": null,
+        "library": null,
+        "place": "1088",
+        "who": null,
+        "words": "zo",
+        "person": null
       },
       "ping": {
         "type": "ping",

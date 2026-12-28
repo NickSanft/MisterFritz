@@ -613,6 +613,7 @@ async def on_ready():
         _catching_up = asyncio.create_task(relay_router.catch_up(client))
     discord_seals.put_up(client)
     discord_banner.keep(client)
+    discord_plex.keep(client)
     discord_table.CLOCK.keep(client)
     if client.get_cog("FritzCommands") is None:
         await client.add_cog(FritzCommands(client, schedule_manager, _answer_command))

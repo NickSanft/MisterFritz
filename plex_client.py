@@ -19,7 +19,8 @@ server first (C0). Nothing here is a tool of the model's.
   lays out, never for the model.
 - Every call blocks: from an event loop, through bot_adapters.run_blocking.
 
-Run as a script, this is the host command, until setup has a page for it (C3):
+Run as a script, this is the host command, for whoever has no desk to do it at
+(plex_desk.py):
 `python plex_client.py sign-in|status|find <words>|sign-out`.
 """
 from __future__ import annotations
@@ -216,6 +217,16 @@ class Library:
     kind: str                   # "films", "shows", or Plex's own word for another
     folders: tuple[str, ...] = field(default=(), repr=False)
     scanning: bool = False
+
+
+@dataclass(frozen=True)
+class Holds:
+    """What a library comes to, and what of it Plex couldn't match: those have
+    no year and no story, and are called as their file is."""
+
+    titles: int
+    unmatched: int
+    called: tuple[str, ...] = field(default=(), repr=False)     # the first few: a film's file, a show's name
 
 
 @dataclass(frozen=True)
@@ -470,6 +481,8 @@ class SignIn:
         self._key = Ed25519PrivateKey.generate()
         self._client, self._kid = plex_keys.client_id(), uuid.uuid4().hex
         self._keys: plex_keys.Keys | None = None        # once he is let in
+        self.stopped = False
+        self._ending = threading.Lock()     # stopped or kept, whichever came first
         jwk = {"kty": "OKP", "crv": "Ed25519", "x": _b64(self._key.public_key().public_bytes_raw()),
                "kid": self._kid, "use": "sig", "alg": "EdDSA"}
         response = _tv("POST", "/api/v2/pins", client=self._client, body={"jwk": jwk, "strong": True})
@@ -484,14 +497,19 @@ class SignIn:
         self.until = _now() + lasts
         self.url = APPROVE + urlencode({"clientID": self._client, "code": code, "context[device][product]": PRODUCT})
 
+    def _keep(self) -> bool:
+        with self._ending:
+            if not self.stopped:
+                plex_keys.save(self._keys)
+            return not self.stopped
+
     def check(self) -> bool:
         """Whether the owner has let him in: asked of plex.tv once, and kept
-        if so. PlexTvAway when it was asked too often, or isn't there. If it
+        if so, unless it was stopped meanwhile. PlexTvAway when it was asked too often, or isn't there. If it
         couldn't be kept (sqlite3.Error), the next call only tries that again:
         plex.tv hands the token out once."""
         if self._keys is not None:
-            plex_keys.save(self._keys)
-            return True
+            return self._keep()
         response = _tv("GET", f"/api/v2/pins/{self._pin}", client=self._client,
                        params={"deviceJWT": _proof(self._client, self._kid, self._key)})
         if response.status_code == 404:
@@ -504,8 +522,13 @@ class SignIn:
             return False
         self._keys = plex_keys.Keys(client=self._client, kid=self._kid, account=token,
                                     seed=self._key.private_bytes_raw().hex())
-        plex_keys.save(self._keys)
-        return True
+        return self._keep()
+
+    def stop(self) -> None:
+        """Nobody waits for it any more: wait() ends, from another thread, and
+        doesn't ask again. Once this is back nothing more is kept of it."""
+        with self._ending:
+            self.stopped = True
 
     def wait(self) -> bool:
         """check() until he is let in or the sign-in has run out: every
@@ -514,6 +537,8 @@ class SignIn:
         every = ASK_EVERY_S
         while _now() < self.until:
             _wait(every)
+            if self.stopped:
+                break
             try:
                 if self.check():
                     return True
@@ -665,6 +690,20 @@ def make_library(name: str, kind: str, folder: str) -> Library:
     if not made:
         raise Failing()
     return max(made, key=lambda one: int(one.key) if one.key.isdigit() else 0)
+
+
+def holds(library: Library, most: int = 5) -> Holds:
+    """How many titles that library of films or shows has, and what of it Plex
+    couldn't match, the first `most` by name. Just after a scan that is
+    whatever it hasn't come to yet."""
+    path, kind = f"/library/sections/{_key(library.key)}/all", {"type": _MAKES[library.kind][0], "X-Plex-Container-Start": 0}
+    every = _get(path, {**kind, "X-Plex-Container-Size": 0})
+    without = _get(path, {**kind, "unmatched": 1, "X-Plex-Container-Size": most})
+    called = []
+    for one in _list(without, "Metadata"):
+        file = next((file.path for file in _files(one)), "")
+        called.append(re.split(r"[\\/]", file)[-1][:200] or _str(one, "title"))
+    return Holds(titles=_int(every, "totalSize") or 0, unmatched=_int(without, "totalSize") or 0, called=tuple(called))
 
 
 def scan(key: str) -> None:

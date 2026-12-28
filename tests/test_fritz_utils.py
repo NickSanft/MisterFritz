@@ -1141,8 +1141,8 @@ class TestGuildWars2Knobs(unittest.TestCase):
         self.assertIn("privately with /gw2 register", fu.GW2_REGISTER_POINTER)
 
     def test_who_reads_them(self):
-        """secret_box reads the secret, and the store and Plex's host command
-        name it when there is none; the store, /gw2's commands, the desk's form (companion_api),
+        """secret_box reads the secret, and the store, Plex's host command and
+        its page at the desk name it when there is none; the store, /gw2's commands, the desk's form (companion_api),
         the cog's boot, the executor's tool helper, the item and
         achievement indexes' jobs, and what a Discord server may have of the
         game without a key (discord_almanac, discord_parlour) read GW2_ENABLED; only the gate
@@ -1150,7 +1150,7 @@ class TestGuildWars2Knobs(unittest.TestCase):
         do; and nothing outside the store calls its save(): registration is register()."""
         allowed = {"GW2_ENABLED": ("bot_commands.py:", "companion_api.py:", "discord_almanac.py:", "discord_parlour.py:", "gw2_achievements.py:",
                                    "gw2_card.py:", "gw2_items.py:", "gw2_store.py:", "main_discord.py:", "mister_fritz.py:"),
-                   "GW2_KEY_SECRET": ("secret_box.py:", "gw2_store.py:", "plex_client.py:"),
+                   "GW2_KEY_SECRET": ("secret_box.py:", "gw2_store.py:", "plex_client.py:", "plex_desk.py:"),
                    "GW2_IN_PUBLIC": ("gw2_tools.py:",), "GW2_WEB_ENABLED": ("gw2_tools.py:",)}
         for knob in self.KNOBS:
             with self.subTest(knob=knob):

@@ -290,6 +290,7 @@ py-modules = [
     "ollama_recovery",
     "oracle",
     "plex_client",
+    "plex_desk",
     "plex_guests",
     "plex_keys",
     "preflight",

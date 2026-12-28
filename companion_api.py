@@ -116,6 +116,10 @@ he is saying is stopped, the desk's thread is deleted with its card, and an
 Settings › Discord (plan 28): a `banner` asks after the moon on his Discord
 profile, puts it up or takes it down (discord_banner), for his owner's desks
 alone, and is answered by a `banner_said` with the picture.
+
+Settings › Plex (plan 29): a `plex` asks how the Plex server by the brain
+stands and who may ask him for a film, or changes something of it (plex_desk),
+for his owner's desks alone, one at a time per desk.
 """
 from __future__ import annotations
 
@@ -145,12 +149,13 @@ import fritz_utils
 import gw2_client
 import gw2_store
 import identity_store
+import plex_desk
 import privacy
 from bot_adapters import fritz_error, run_blocking, why_not
 import widgets
 from companion_protocol import (CLOSE_BAD_FRAME, CLOSE_BAD_TOKEN, CLOSE_FULL, CLOSE_GONE_QUIET,
                                 CLOSE_NO_HELLO, CLOSE_UNSUPPORTED, PROTOCOL_VERSION, Afresh, AfreshSaid, AudioEnd, BadFrame,
-                                BannerAsk, BannerSaid, Cancel, Done, Error, Fed, Gw2, Gw2Said, Hello, Mood, Ping, Pong, Progress,
+                                BannerAsk, BannerSaid, Cancel, Done, Error, Fed, Gw2, Gw2Said, Hello, Mood, Ping, PlexAsk, PlexSaid, Pong, Progress,
                                 Say, Shown, Speak, Reminder, State, Stt, Subscribe, Token, Welcome, Widget,
                                 parse_client_frame)
 from fritz_utils import MessageSource, canonical_user_id, resolve_identity
@@ -305,6 +310,7 @@ class _Session:
         self.gw2_busy = False
         self.afresh_busy = False        # the same of its `afresh`
         self.banner_busy = False        # and of its `banner`
+        self.plex_busy = False          # and of its `plex`
 
     def send(self, frame) -> None:
         """Queue a frame for the sender task. On the event loop only."""
@@ -549,8 +555,8 @@ def _dispatch(session: _Session, raw: str) -> None:
         task = asyncio.create_task(_begin_afresh(session, frame))
         _TURN_TASKS.add(task)
         task.add_done_callback(_TURN_TASKS.discard)
-    elif isinstance(frame, BannerAsk):
-        task = asyncio.create_task(_banner(session, frame))
+    elif isinstance(frame, (BannerAsk, PlexAsk)):
+        task = asyncio.create_task(_banner(session, frame) if isinstance(frame, BannerAsk) else _plex(session, frame))
         _TURN_TASKS.add(task)
         task.add_done_callback(_TURN_TASKS.discard)
     else:   # a second hello
@@ -611,6 +617,32 @@ async def _banner(session: _Session, frame: BannerAsk) -> None:
     if frame.action != "status":
         audit_log("companion_banner", user_id=session.identity, action=frame.action, up=said.up)
     say(said.text, said.up, picture)
+
+
+async def _plex(session: _Session, frame: PlexAsk) -> None:
+    """His owner's films. On the pool: he waits for Plex and Discord there."""
+    def no(text: str) -> None:
+        session.send(PlexSaid(ask_id=frame.ask_id, text=text, done=False, state=None, places=None, people=None))
+
+    if session.identity != fritz_utils.ROOT_USER:
+        no(_COPY_PLEX_NOT_YOURS)
+        return
+    if session.plex_busy:
+        no(_COPY_PLEX_BUSY)
+        return
+    session.plex_busy = True
+    try:
+        said = await run_blocking(plex_desk.answer, frame)
+    except Exception as e:
+        # By its type alone: what failed may name a folder of theirs.
+        logger.error("companion: a Plex %s failed: %s", frame.action, type(e).__name__)
+        no(_COPY_PLEX_FAILED)
+        return
+    finally:
+        session.plex_busy = False
+    if frame.action not in ("status", "places", "find"):
+        audit_log("companion_plex", user_id=session.identity, action=frame.action, done=said.done)
+    session.send(said)
 
 
 def _banner_answer(action: str) -> tuple[discord_banner.Said, bytes]:
@@ -681,6 +713,10 @@ _COPY_BANNER_NOT_YOURS = ("My banner on Discord is for my owner to choose, and I
                           "Whose it is stands in IDENTITY_LINKS, in my settings.")
 _COPY_BANNER_BUSY = "One moment: I am still at it."
 _COPY_BANNER_FAILED = "I could not see to my banner just now. My log says why."
+_COPY_PLEX_NOT_YOURS = ("The films are my owner's to see to, and I don't know this desk as theirs. "
+                        "Who it is to me is IDENTITY_LINKS, in my settings.")
+_COPY_PLEX_BUSY = "One moment: I am still at it."
+_COPY_PLEX_FAILED = "I could not see to that just now. My log says why."
 _COPY_GW2_OFF = "Guild Wars 2 is off on my side (GW2_ENABLED), so I keep no key here."
 _COPY_GW2_BUSY = "One moment: I am still at your last Guild Wars 2 request."
 _COPY_GW2_NOT_PRIVATE = ("I take a key only over a private link: from a desk on the machine I run "

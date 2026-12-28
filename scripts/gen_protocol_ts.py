@@ -26,7 +26,7 @@ How Python's types are read:
   number (an integer for int, any finite one for float), boolean,
   Record<string, unknown>, X[], X | null and a union of literals.
   Anything else stops the script, so a new kind of field is decided here.
-- The module's Literal aliases (Cap, TurnState, ErrorCode, MoodName, ToolAct)
+- The module's Literal aliases (Cap, TurnState, ErrorCode, MoodName, ToolAct, …)
   become type aliases.
 - A server frame's fields are all required: the server sends model_dump_json,
   defaults included. But for ADDED's, which a brain from before them doesn't
@@ -61,7 +61,7 @@ FIXTURES_FILE = "protocol.fixtures.json"
 # The module's own Literal aliases, emitted as named types.
 ALIASES = {"Cap": cp.Cap, "TurnState": cp.TurnState, "ErrorCode": cp.ErrorCode,
            "MoodName": cp.MoodName, "ToolAct": cp.ToolAct, "Gw2Action": cp.Gw2Action,
-           "BannerAction": cp.BannerAction}
+           "BannerAction": cp.BannerAction, "PlexAction": cp.PlexAction, "PlexKind": cp.PlexKind, "PlexWho": cp.PlexWho}
 # Server frames' and widget payloads' fields that came after the first
 # desks, by model: an older brain's frame or payload hasn't them, and refused
 # for that it would be lost whole.
@@ -123,6 +123,29 @@ SAMPLE_BY_MODEL = {
     ("BannerSaid", "ask_id"): "banner-3",
     ("BannerSaid", "text"): "It is up, with the full moon.",
     ("BannerSaid", "picture"): "iVBORw0KGgo=",
+    # With what a find needs, and nothing else.
+    ("PlexAsk", "ask_id"): "plex-4",
+    ("PlexAsk", "action"): "find",
+    ("PlexAsk", "place"): "1088",
+    ("PlexAsk", "words"): "zo",
+    **{("PlexAsk", name): None for name in ("kind", "folder", "library", "who", "person")},
+    ("PlexSaid", "ask_id"): "plex-4",
+    ("PlexSaid", "text"): "",
+    ("PlexLibrary", "key"): "1",
+    ("PlexLibrary", "name"): "Films",
+    ("PlexLibrary", "folders"): ["D:\\Films"],
+    ("PlexLibrary", "titles"): 12,
+    ("PlexLibrary", "called"): ["GOPR0042.mkv"],
+    ("PlexState", "version"): "1.43.6.11212",
+    ("PlexState", "why"): "",
+    ("PlexState", "page"): "",
+    ("PlexState", "account"): "Zojja",
+    ("PlexState", "newer"): "",
+    ("PlexPerson", "person"): "discord-20",
+    ("PlexPerson", "name"): "Zojja",
+    ("PlexPerson", "handle"): "zojja",
+    ("PlexPlace", "place"): "1088",
+    ("PlexPlace", "name"): "Rata Sum",
     ("ClockPayload", "now"): "2026-11-26T21:15:00-06:00",
     ("ClockPayload", "zone"): "America/Chicago",
     ("WeatherPayload", "code"): 2,

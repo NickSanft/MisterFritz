@@ -41,6 +41,12 @@ export type Gw2Action = "register" | "status" | "forget";
 export const GW2_ACTION_VALUES: readonly Gw2Action[] = ["register", "status", "forget"];
 export type BannerAction = "status" | "put_up" | "take_down";
 export const BANNER_ACTION_VALUES: readonly BannerAction[] = ["status", "put_up", "take_down"];
+export type PlexAction = "status" | "sign_in" | "stop_sign_in" | "sign_out" | "add_library" | "scan" | "show" | "hide" | "places" | "place" | "find" | "allow" | "remove";
+export const PLEX_ACTION_VALUES: readonly PlexAction[] = ["status", "sign_in", "stop_sign_in", "sign_out", "add_library", "scan", "show", "hide", "places", "place", "find", "allow", "remove"];
+export type PlexKind = "films" | "shows";
+export const PLEX_KIND_VALUES: readonly PlexKind[] = ["films", "shows"];
+export type PlexWho = "off" | "named" | "everyone";
+export const PLEX_WHO_VALUES: readonly PlexWho[] = ["off", "named", "everyone"];
 
 // ── Client to server ────────────────────────────────────────────────────────
 
@@ -130,6 +136,26 @@ export interface BannerAsk {
   type: "banner";
   ask_id: string;
   action: BannerAction;
+}
+
+/**
+ * Settings › Plex (plan 29): how it stands, or something done about it,
+ * with what PLEX_NEEDS says. `folder` is one on the brain's own PC,
+ * `library` Plex's number for one, `place` a Discord server's, `person` an
+ * account there, and `words` the beginning of somebody's name. Answered by a
+ * plex_said with the same ask_id.
+ */
+export interface PlexAsk {
+  type: "plex";
+  ask_id: string;
+  action: PlexAction;
+  kind?: PlexKind | null;
+  folder?: string | null;
+  library?: string | null;
+  place?: string | null;
+  who?: PlexWho | null;
+  words?: string | null;
+  person?: string | null;
 }
 
 // ── Server to client ────────────────────────────────────────────────────────
@@ -323,6 +349,87 @@ export interface BannerSaid {
   text: string;
   up: boolean | null;
   picture: string;
+}
+
+/**
+ * One of the Plex server's libraries of films or shows. `titles` is how
+ * many it has (null when Plex wouldn't say), `unmatched` how many of those
+ * Plex couldn't tell what they are, `called` the first few of them, and
+ * `shown` whether he may show what is in it.
+ */
+export interface PlexLibrary {
+  key: string;
+  name: string;
+  kind: PlexKind;
+  folders: string[];
+  titles: number | null;
+  unmatched: number;
+  called: string[];
+  scanning: boolean;
+  shown: boolean;
+}
+
+/**
+ * How the Plex server by the brain stands. With `enabled` false
+ * (PLEX_ENABLED) nothing is asked of it, and the rest says nothing.
+ * `beside`: the server is on the brain's own PC, and can be given a folder
+ * there. `server` is "away" when it doesn't answer and "unclaimed" while it has no
+ * owner; `why`, what is in the way, in his words, "" for nothing; `sign_in`,
+ * whether he is let in, or waits for his owner to do so at `page`, on Plex's
+ * site. The rest is known once he is in: whose the server is, whether that
+ * account has a Plex Pass, whether plex.tv says it can be reached from
+ * outside, and a version newer than its own.
+ */
+export interface PlexState {
+  enabled: boolean;
+  beside: boolean;
+  server: "up" | "unclaimed" | "away";
+  version: string;
+  why: string;
+  sign_in: "out" | "waiting" | "in";
+  page: string;
+  account: string;
+  plex_pass: boolean;
+  open_outside: boolean;
+  newer: string;
+  libraries: PlexLibrary[];
+}
+
+/**
+ * An account on Discord, as `person` names it. `name` is what they are
+ * called in that server, "" when he can't find them there.
+ */
+export interface PlexPerson {
+  person: string;
+  name: string;
+  handle: string;
+}
+
+/**
+ * A Discord server he is in, who may ask for films there, and those
+ * named, whether or not it is by name just now.
+ */
+export interface PlexPlace {
+  place: string;
+  name: string;
+  who: PlexWho;
+  people: PlexPerson[];
+}
+
+/**
+ * The brain's answer to a plex: his words on what was asked, "" for none,
+ * and whether it was done; then how things stand after it: `state`, or
+ * `places` (null for the other half, and where he couldn't tell); and to a
+ * find, the `people` it found.
+ */
+export interface PlexSaid {
+  type: "plex_said";
+  ask_id: string;
+  text: string;
+  done: boolean;
+  state: PlexState | null;
+  places: PlexPlace[] | null;
+  people: PlexPerson[] | null;
 }
 
 // ── Both ways: either side pings, and the other answers ─────────────────────
@@ -553,8 +660,8 @@ export const WIDGET_NAMES = [
   "tyria",
 ] as const satisfies readonly (keyof WidgetPayloads)[];
 
-export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | BannerAsk | Ping | Pong;
-export type ServerFrame = Welcome | State | Stt | Token | MoodFrame | Progress | Speech | Speak | Done | ErrorFrame | Widget | Fed | Reminder | Gw2Said | AfreshSaid | BannerSaid | Ping | Pong;
+export type ClientFrame = Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | BannerAsk | PlexAsk | Ping | Pong;
+export type ServerFrame = Welcome | State | Stt | Token | MoodFrame | Progress | Speech | Speak | Done | ErrorFrame | Widget | Fed | Reminder | Gw2Said | AfreshSaid | BannerSaid | PlexSaid | Ping | Pong;
 
 /** Every `type` the server sends. */
 export const SERVER_FRAME_TYPES = [
@@ -574,6 +681,7 @@ export const SERVER_FRAME_TYPES = [
   "gw2_said",
   "afresh_said",
   "banner_said",
+  "plex_said",
   "ping",
   "pong",
 ] as const satisfies readonly ServerFrame["type"][];
@@ -613,6 +721,7 @@ const SERVER_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["gw2_said", shape({ type: oneOf(["gw2_said"]), ask_id: str, text: str, enabled: bool, held: orNull(bool) })],
   ["afresh_said", shape({ type: oneOf(["afresh_said"]), ask_id: str, text: str, done: bool })],
   ["banner_said", shape({ type: oneOf(["banner_said"]), ask_id: str, text: str, up: orNull(bool), picture: str })],
+  ["plex_said", shape({ type: oneOf(["plex_said"]), ask_id: str, text: str, done: bool, state: orNull(shape({ enabled: bool, beside: bool, server: oneOf(["up", "unclaimed", "away"]), version: str, why: str, sign_in: oneOf(["out", "waiting", "in"]), page: str, account: str, plex_pass: bool, open_outside: bool, newer: str, libraries: listOf(shape({ key: str, name: str, kind: oneOf(PLEX_KIND_VALUES), folders: listOf(str), titles: orNull(int), unmatched: int, called: listOf(str), scanning: bool, shown: bool })) })), places: orNull(listOf(shape({ place: str, name: str, who: oneOf(PLEX_WHO_VALUES), people: listOf(shape({ person: str, name: str, handle: str })) }))), people: orNull(listOf(shape({ person: str, name: str, handle: str }))) })],
   ["ping", shape({ type: oneOf(["ping"]), t: int })],
   ["pong", shape({ type: oneOf(["pong"]), t: int })],
 ]);

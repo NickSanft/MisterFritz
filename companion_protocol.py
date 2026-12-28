@@ -65,6 +65,11 @@ Where this differs from the plan's sketch, and why:
   a gw2 is, an older brain's refusal included.
 - banner and banner_said (plan 28) are Settings › Discord's: his banner on
   Discord, seen, put up and taken down. Asked and answered the same way.
+- plex and plex_said (plan 29) are Settings › Plex's, asked and answered the
+  same way too: how the Plex server by the brain stands, his sign-in to it,
+  the owner's libraries, and who may ask him for a film in which server. What
+  each action takes is PLEX_NEEDS, and nothing more may come with it. An
+  answer says how things stand after it, in the half it is about.
 
 Most models are declared ahead of the server code that sends or reads them,
 so the generated types are whole from the start. Which frames the server
@@ -108,6 +113,14 @@ WIDGETS_MAX = 8
 Gw2Action = Literal["register", "status", "forget"]
 # What is done with his banner on Discord (plan 28).
 BannerAction = Literal["status", "put_up", "take_down"]
+# What Settings › Plex asks (plan 29): the first nine are about the server and
+# answered with a PlexState, the rest about his servers on Discord and answered
+# with PlexPlaces.
+PlexAction = Literal["status", "sign_in", "stop_sign_in", "sign_out", "add_library", "scan", "show", "hide",
+                     "places", "place", "find", "allow", "remove"]
+PlexKind = Literal["films", "shows"]
+# Who may ask in a server: nobody, those named, or everybody.
+PlexWho = Literal["off", "named", "everyone"]
 # A GW2 key is 72 characters; a paste may bring white space with it (as
 # Discord's form allows).
 GW2_KEY_MAX = 100
@@ -195,6 +208,37 @@ class BannerAsk(BaseModel):
     type: Literal["banner"] = "banner"
     ask_id: TurnId
     action: BannerAction
+
+
+# What each action comes with, and has to.
+PLEX_NEEDS: dict[str, tuple[str, ...]] = {
+    "add_library": ("kind", "folder"), "scan": ("library",), "show": ("library",), "hide": ("library",),
+    "place": ("place", "who"), "find": ("place", "words"), "allow": ("place", "person"), "remove": ("place", "person")}
+
+
+class PlexAsk(BaseModel):
+    """Settings › Plex (plan 29): how it stands, or something done about it,
+    with what PLEX_NEEDS says. `folder` is one on the brain's own PC,
+    `library` Plex's number for one, `place` a Discord server's, `person` an
+    account there, and `words` the beginning of somebody's name. Answered by a
+    plex_said with the same ask_id."""
+    type: Literal["plex"] = "plex"
+    ask_id: TurnId
+    action: PlexAction
+    kind: PlexKind | None = None
+    folder: str | None = Field(default=None, min_length=1, max_length=1000)
+    library: str | None = Field(default=None, pattern=r"^[0-9]{1,18}$")
+    place: str | None = Field(default=None, pattern=r"^[0-9]{1,20}$")
+    who: PlexWho | None = None
+    words: str | None = Field(default=None, min_length=1, max_length=100)
+    person: str | None = Field(default=None, pattern=r"^discord-[0-9]{1,20}$")
+
+    @model_validator(mode="after")
+    def _with_what_it_needs(self) -> "PlexAsk":
+        given = {name for name in type(self).model_fields if getattr(self, name) is not None} - {"type", "ask_id", "action"}
+        if given != set(PLEX_NEEDS.get(self.action, ())):
+            raise ValueError("an action comes with what it needs, and nothing else")
+        return self
 
 
 class Ping(BaseModel):
@@ -364,6 +408,77 @@ class BannerSaid(BaseModel):
     text: str
     up: bool | None
     picture: str
+
+
+class PlexLibrary(BaseModel):
+    """One of the Plex server's libraries of films or shows. `titles` is how
+    many it has (null when Plex wouldn't say), `unmatched` how many of those
+    Plex couldn't tell what they are, `called` the first few of them, and
+    `shown` whether he may show what is in it."""
+    key: str
+    name: str
+    kind: PlexKind
+    folders: list[str]
+    titles: int | None
+    unmatched: int
+    called: list[str]
+    scanning: bool
+    shown: bool
+
+
+class PlexState(BaseModel):
+    """How the Plex server by the brain stands. With `enabled` false
+    (PLEX_ENABLED) nothing is asked of it, and the rest says nothing.
+    `beside`: the server is on the brain's own PC, and can be given a folder
+    there. `server` is "away" when it doesn't answer and "unclaimed" while it has no
+    owner; `why`, what is in the way, in his words, "" for nothing; `sign_in`,
+    whether he is let in, or waits for his owner to do so at `page`, on Plex's
+    site. The rest is known once he is in: whose the server is, whether that
+    account has a Plex Pass, whether plex.tv says it can be reached from
+    outside, and a version newer than its own."""
+    enabled: bool
+    beside: bool
+    server: Literal["up", "unclaimed", "away"]
+    version: str
+    why: str
+    sign_in: Literal["out", "waiting", "in"]
+    page: str
+    account: str
+    plex_pass: bool
+    open_outside: bool
+    newer: str
+    libraries: list[PlexLibrary]
+
+
+class PlexPerson(BaseModel):
+    """An account on Discord, as `person` names it. `name` is what they are
+    called in that server, "" when he can't find them there."""
+    person: str
+    name: str
+    handle: str
+
+
+class PlexPlace(BaseModel):
+    """A Discord server he is in, who may ask for films there, and those
+    named, whether or not it is by name just now."""
+    place: str
+    name: str
+    who: PlexWho
+    people: list[PlexPerson]
+
+
+class PlexSaid(BaseModel):
+    """The brain's answer to a plex: his words on what was asked, "" for none,
+    and whether it was done; then how things stand after it: `state`, or
+    `places` (null for the other half, and where he couldn't tell); and to a
+    find, the `people` it found."""
+    type: Literal["plex_said"] = "plex_said"
+    ask_id: str
+    text: str
+    done: bool
+    state: PlexState | None
+    places: list[PlexPlace] | None
+    people: list[PlexPerson] | None
 
 
 # ── widget payloads (PR 14) ──────────────────────────────────────────────────
@@ -554,10 +669,10 @@ class Reminder(BaseModel):
     once: bool = False
 
 
-ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Shown, Gw2, Afresh, BannerAsk, Ping, Pong],
+ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Shown, Gw2, Afresh, BannerAsk, PlexAsk, Ping, Pong],
                         Field(discriminator="type")]
 ServerFrame = Annotated[Union[Welcome, State, Stt, Token, Mood, Progress, Speech, Speak, Done,
-                              Error, Widget, Fed, Reminder, Gw2Said, AfreshSaid, BannerSaid, Ping, Pong],
+                              Error, Widget, Fed, Reminder, Gw2Said, AfreshSaid, BannerSaid, PlexSaid, Ping, Pong],
                         Field(discriminator="type")]
 
 _CLIENT_FRAME: TypeAdapter = TypeAdapter(ClientFrame)
@@ -579,7 +694,7 @@ class BadFrame(ValueError):
 
 
 def parse_client_frame(
-        raw: str | bytes) -> Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | BannerAsk | Ping | Pong:
+        raw: str | bytes) -> Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | BannerAsk | PlexAsk | Ping | Pong:
     """One client frame from its JSON, or BadFrame."""
     try:
         return _CLIENT_FRAME.validate_json(raw)
@@ -602,10 +717,10 @@ def _reason(error: ValidationError) -> str:
 
 def _turn_id_of(raw: str | bytes) -> str | None:
     """The frame's own turn_id when well formed; the ask_id of a gw2, an
-    afresh or a banner stands in for it."""
+    afresh, a banner or a plex stands in for it."""
     try:
         obj = json.loads(raw)
-        candidate = obj.get("ask_id") if obj.get("type") in ("gw2", "afresh", "banner") else obj.get("turn_id")
+        candidate = obj.get("ask_id") if obj.get("type") in ("gw2", "afresh", "banner", "plex") else obj.get("turn_id")
         return _TURN_ID.validate_python(candidate, strict=True)
     except (ValueError, TypeError, AttributeError, RecursionError, ValidationError):
         return None

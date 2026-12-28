@@ -50,9 +50,10 @@ import gw2_store
 import gw2_tools
 import identity_store
 import mister_fritz
+import plex_desk
 import stt
 import widgets
-from companion_protocol import BellPayload, BellsPayload, InboxPayload, TyriaPayload, WeatherPayload
+from companion_protocol import BellPayload, BellsPayload, InboxPayload, PlexSaid, TyriaPayload, WeatherPayload
 from fritz_utils import MessageSource
 from ollama_recovery import ModelMissing, OllamaAway
 
@@ -2554,6 +2555,90 @@ class TestHisBanner(CompanionTest):
         refused = receive(ws)
         self.assertEqual((refused["type"], refused["code"], refused["turn_id"]), ("error", "bad_frame", "banner-1"))
         self.asked.assert_not_called()
+
+
+class TestTheFilms(CompanionTest):
+    """Settings › Plex (plan 29, C3)."""
+
+    ASKED = {"type": "plex", "ask_id": "plex-1", "action": "allow", "place": "1088", "person": "discord-20"}
+
+    def setUp(self):
+        super().setUp()
+        self.answer = MagicMock(side_effect=lambda asked: PlexSaid(ask_id=asked.ask_id, text="", done=True, state=None, places=[], people=None))
+        self.stack.enter_context(patch.object(plex_desk, "answer", self.answer))
+        self.stack.enter_context(patch.object(fritz_utils, "ROOT_USER", "desktop-nick-pc"))
+
+    def said(self, text="", done=True, places=(), ask_id="plex-1"):
+        return {"type": "plex_said", "ask_id": ask_id, "text": text, "done": done, "state": None,
+                "places": None if places is None else list(places), "people": None}
+
+    def test_the_owner_asks_and_is_answered(self):
+        ws, _ = self.desk()
+        ws.send_json(self.ASKED)
+        self.assertEqual(receive(ws), self.said())
+        asked, = self.answer.call_args.args
+        self.assertEqual((asked.action, asked.place, asked.person, asked.folder), ("allow", "1088", "discord-20", None))
+        self.audit.assert_any_call("companion_plex", user_id="desktop-nick-pc", action="allow", done=True)
+        self.assertEqual(self.fake.calls, [], "it is no turn")
+
+    def test_to_look_is_no_matter_for_the_audit(self):
+        ws, _ = self.desk()
+        self.audit.reset_mock()
+        for more in ({"action": "status"}, {"action": "places"}, {"action": "find", "place": "1088", "words": "zo"}):
+            ws.send_json({"type": "plex", "ask_id": "plex-1", **more})
+            self.assertEqual(receive(ws), self.said())
+        self.audit.assert_not_called()
+
+    def test_anybody_elses_desk_may_not(self):
+        for owner in ("discord-1", None):
+            with self.subTest(owner), patch.object(fritz_utils, "ROOT_USER", owner):
+                ws, _ = self.desk()
+                for asked in (self.ASKED, {"type": "plex", "ask_id": "plex-1", "action": "status"}):
+                    ws.send_json(asked)
+                    self.assertEqual(receive(ws), self.said(companion_api._COPY_PLEX_NOT_YOURS, False, None))
+        self.answer.assert_not_called()
+
+    def test_one_at_a_time_and_talk_goes_on(self):
+        inside, gate, answers = threading.Event(), threading.Event(), self.answer.side_effect
+        self.addCleanup(gate.set)
+
+        def slow(asked):
+            inside.set()
+            gate.wait(10)
+            return answers(asked)
+        self.answer.side_effect = slow
+        ws, _ = self.desk()
+        ws.send_json(self.ASKED)
+        self.assertTrue(inside.wait(5))
+        ws.send_json({**self.ASKED, "ask_id": "plex-2"})
+        self.assertEqual(receive(ws), self.said(companion_api._COPY_PLEX_BUSY, False, None, "plex-2"))
+        ws.send_json({"type": "ping", "t": 5})
+        self.assertEqual(receive(ws), {"type": "pong", "t": 5})
+        gate.set()
+        self.assertEqual(receive(ws), self.said())
+        ws.send_json({**self.ASKED, "ask_id": "plex-3"})
+        self.assertEqual(receive(ws), self.said(ask_id="plex-3"))
+
+    def test_what_went_wrong_is_for_the_log_and_names_no_folder(self):
+        answers, self.answer.side_effect = self.answer.side_effect, OSError("D:\\Films")
+        ws, _ = self.desk()
+        with self.assertLogs(level="ERROR") as logged:
+            ws.send_json(self.ASKED)
+            self.assertEqual(receive(ws), self.said(companion_api._COPY_PLEX_FAILED, False, None))
+        self.assertNotIn("Films", str(logged.output))
+        self.answer.side_effect = answers
+        ws.send_json(self.ASKED)
+        self.assertEqual(receive(ws), self.said())
+
+    def test_a_broken_one_is_refused_under_its_id(self):
+        ws, _ = self.desk()
+        for more in ({"action": "burn"}, {"person": None}, {"folder": "D:\\Films"}, {"action": "status"}, {"person": "discord-20 "},
+                     {"place": "../1"}):
+            with self.subTest(more):
+                ws.send_json({**self.ASKED, **more})
+                refused = receive(ws)
+                self.assertEqual((refused["type"], refused["code"], refused["turn_id"]), ("error", "bad_frame", "plex-1"))
+        self.answer.assert_not_called()
 
 
 class TestAPrivateLink(unittest.TestCase):

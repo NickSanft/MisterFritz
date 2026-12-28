@@ -125,6 +125,13 @@ def tick(server: str, libraries) -> None:
         conn.executemany("INSERT OR IGNORE INTO plex_shown VALUES (?, ?)", [(server, library) for library in libraries])
 
 
+def show(server: str, library: str, on: bool) -> None:
+    """That one of its libraries, or not that one any more."""
+    with _db() as conn:
+        conn.execute("INSERT OR IGNORE INTO plex_shown VALUES (?, ?)" if on else
+                     "DELETE FROM plex_shown WHERE server = ? AND library = ?", (server, library))
+
+
 def _may_show(server: str) -> set[str]:
     if shown := ticked(server):
         return shown
