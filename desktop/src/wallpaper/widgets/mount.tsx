@@ -185,9 +185,9 @@ export function mountWidgets(
   render(() => {
     // Another monitor, a new scale or work area: the same cards are
     // another share of the screen. Moved, they are somewhere else.
-    createEffect(on([screen, view, saved], measure, { defer: true }));
+    createEffect(on([screen, view, saved, shown], measure, { defer: true }));
     // Moved, or another share of the screen: the nodes clear them anew.
-    if (moved) createEffect(on([screen, view, saved], () => moved(), { defer: true }));
+    if (moved) createEffect(on([screen, view, saved, shown], () => moved(), { defer: true }));
     return (
       <Widgets
         screen={screen()}

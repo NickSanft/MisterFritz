@@ -4,6 +4,7 @@ import { ARC, RULER, arcOf, inText, moonPath, rulerOf } from "./day";
 
 const GB = { locale: "en-GB" };
 const US = { locale: "en-US" };
+const HOUR = 3_600_000;
 
 describe("the day on the clock card (plan 28, F11)", () => {
   /** Paris, to the nearest degree, as the brain tells it. */
@@ -70,10 +71,22 @@ describe("the day on the clock card (plan 28, F11)", () => {
     expect(light.path).toContain(`L${ARC.width} `);
     const dark = north("2026-12-21T12:00:00+01:00");
     expect(dark).toMatchObject({ path: "", marks: [], times: [], sun: { up: false, y: ARC.horizon } });
-    // A very short one's two times lean apart, and stay on the card.
-    const brief = arc("2026-12-21T12:00:00+01:00", weather({ latitude: 67, longitude: 15, observed_at: "2026-12-21T12:00+01:00" }))!;
-    if (brief.times.length === 2) expect(brief.times.map((t) => t.anchor)).toEqual(["end", "start"]);
-    for (const a of [light, dark, brief, arc(JUNE)!]) for (const t of a.times) expect(t.x >= 0 && t.x <= ARC.width).toBe(true);
+  });
+
+  it("says when it rises and sets apart from one another, on the card, and in their order, all year far north too", () => {
+    let near = 0;
+    for (const latitude of [49, 65, 66, 68, 70, -78]) for (let day = 0; day < 365; day++) {
+      const now = new Date(Date.parse("2026-01-01T12:00:00Z") + day * 24 * HOUR).toISOString().replace(".000Z", "+00:00");
+      const a = arc(now, weather({ latitude, longitude: 0, observed_at: now }), GB, "UTC")!;
+      a.times.forEach((t, i) => {
+        // The widest are some 30 pixels.
+        expect(t.x >= 16 && t.x <= ARC.width - 16, `${latitude}, day ${day}`).toBe(true);
+        if (i > 0) expect(t.x - a.times[i - 1]!.x, `${latitude}, day ${day}`).toBeGreaterThanOrEqual(35.9);
+      });
+      if (a.marks.length === 2 && a.marks[1]! - a.marks[0]! < 36) near += 1;
+      else if (a.marks.length === 2 && a.marks[0]! > 16 && a.marks[1]! < ARC.width - 16) expect(a.times.map((t) => t.x), "else each under its own").toEqual(a.marks);
+    }
+    expect(near).toBeGreaterThan(5);
   });
 
   it("isn't drawn without a place, or where the clock's zone isn't that place's", () => {
@@ -135,6 +148,36 @@ describe("what is left of today on the agenda (plan 28, F11)", () => {
     expect(said).toEqual([
       "in 1 min", "in 59 min", "in 1 h", "in 1 h", "in 1 h 5 min", "in 2 h", "in 2 h 5 min", "in 3 h", "in 3 hours", "in 3 hours", "in 4 hours", "in 10 hours",
     ]);
+  });
+
+  it("says until which day, of one that ends on another", () => {
+    const till = (end: string): AgendaEvent => ({ ...event("09:00", "09:00"), end });
+    const wed = till("2026-12-09T17:00:00-06:00");
+    expect(ruler([wed])!.soon).toBe("until Wed");
+    expect(ruler([till("2026-12-13T17:00:00-06:00")])!.soon).toBe("until Sun");
+    expect(ruler([till("2026-12-14T17:00:00-06:00")])!.soon).toBe("until Dec 14");
+    // At midnight, it is still today's.
+    expect(ruler([till("2026-12-08T00:00:00-06:00")])!.soon).toBe("until 12:00 AM");
+    // One of today's says when it ends before one that goes on.
+    expect(ruler([wed, event("18:00", "19:30")])!.soon).toBe("until 7:30 PM");
+  });
+
+  it("doesn't say how long it goes on where there is more than it was told of", () => {
+    expect(ruler([event("18:00", "19:30")], NOW, true)).toMatchObject({ soon: "more later", left: "1+ left today" });
+    expect(ruler([event("18:00", "19:30"), event("20:00", "21:00")], NOW, true)!.soon).toBe("in 1 h 20 min");
+  });
+
+  it("ends at midnight on the nights the clocks change too", () => {
+    const on = (day: string, offset: string, now: string, start: string, end: string) => rulerOf(
+      { day, events: [{ title: "x", start: `${day}T${start}:00${offset}`, end: `${day}T${end}:00${offset}`, all_day: false }], more: false }, Date.parse(now), US, ZONE);
+    // Twenty-five hours from midnight, by the change at two.
+    const back = on("2026-11-01", "-06:00", "2026-11-01T00:30:00-05:00", "23:15", "23:45")!;
+    expect(back.hours).toHaveLength(26);
+    expect(back.events[0]!.x).toBeCloseTo((24.25 / 25) * RULER.width, 0);
+    // Twenty-three.
+    const on_ = on("2026-03-08", "-05:00", "2026-03-08T00:30:00-06:00", "23:00", "23:59")!;
+    expect(on_.hours).toHaveLength(24);
+    expect(on_.events[0]!.x).toBeCloseTo((22 / 23) * RULER.width, 0);
   });
 
   it("counts those left at a time of day, and says when there are more", () => {

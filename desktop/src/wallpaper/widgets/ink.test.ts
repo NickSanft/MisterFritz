@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgendaEvent, AgendaPayload, DeskPayload, InboxPayload, WeatherPayload } from "../../shared/protocol";
-import { EXCHANGE, NOTE, WEATHER, eventKey, mailKey, newsIn } from "./ink";
+import { EXCHANGE, NOTE, WEATHER, eventKey, mailKeys, newsIn } from "./ink";
 import { WIDGETS } from "./layout";
 
 const event = (title: string, start: string, end = "2026-12-07T23:00:00-06:00"): AgendaEvent => ({ title, start: `2026-12-07T${start}:00-06:00`, end, all_day: false });
@@ -33,21 +33,51 @@ describe("what is new on a card (plan 28, F13)", () => {
   it("is no event that the brain may have left out before", () => {
     // Five of them told, more to come: one over, the next moves up.
     expect(newsIn("agenda", agenda([TEA, CALL], true), agenda([CALL, RAID]))).toEqual([]);
+    // Nor one that begins with the last told of.
+    const also = event("Also at eight", "20:00");
+    expect(newsIn("agenda", agenda([TEA, RAID], true), agenda([RAID, also], true))).toEqual([]);
     // Among those told of, it is new.
     expect(newsIn("agenda", agenda([TEA, RAID], true), agenda([TEA, CALL], true))).toEqual([eventKey(CALL)]);
   });
 
-  it("is a mail on top of those there were, as many as there are more unread", () => {
-    const news = (was: InboxPayload, is: InboxPayload) => newsIn("inbox", was, is);
-    expect(news(inbox(2, ["b", "a"]), inbox(3, ["c", "b", "a"]))).toEqual([mailKey("c")]);
-    expect(news(inbox(0, []), inbox(2, ["b", "a"]))).toEqual([mailKey("b"), mailKey("a")]);
-    expect(news(inbox(4, ["d", "c", "b"]), inbox(6, ["f", "e", "d"]))).toEqual([mailKey("f"), mailKey("e")]);
-    // One read, the one under it comes into view: nothing new.
-    expect(news(inbox(4, ["d", "c", "b"]), inbox(3, ["c", "b", "a"]))).toEqual([]);
-    expect(news(inbox(4, ["d", "c", "b"]), inbox(1, ["a"]))).toEqual([]);
-    expect(news(inbox(4, ["d", "c", "b"]), inbox(4, ["d", "c", "b"]))).toEqual([]);
-    // Past the brain's count, which stands still.
-    expect(news(inbox(25, ["c", "b", "a"], true), inbox(25, ["d", "c", "b"], true))).toEqual([mailKey("d")]);
+  /** Which lines of `is`, from the top, are marked as new. */
+  const mails = (was: InboxPayload, is: InboxPayload): number => {
+    const news = newsIn("inbox", was, is);
+    expect(news, "the newest, in order").toEqual(mailKeys(is.subjects).slice(0, news.length));
+    return news.length;
+  };
+
+  it("is a mail that came on top of those there were", () => {
+    expect(mails(inbox(2, ["b", "a"]), inbox(3, ["c", "b", "a"]))).toBe(1);
+    expect(mails(inbox(0, []), inbox(2, ["b", "a"]))).toBe(2);
+    expect(mails(inbox(4, ["d", "c", "b"]), inbox(6, ["f", "e", "d"]))).toBe(2);
+    expect(mails(inbox(4, ["d", "c", "b"]), inbox(4, ["d", "c", "b"]))).toBe(0);
+    expect(mails(inbox(4, ["d", "c", "b"]), inbox(9, ["i", "h", "g"]))).toBe(3);
+    // One read as another came: as many unread as before.
+    expect(mails(inbox(5, ["c", "b", "a"]), inbox(5, ["d", "b", "a"]))).toBe(1);
+    expect(mails(inbox(3, ["c", "b", "a"]), inbox(3, ["f", "e", "d"]))).toBe(3);
+  });
+
+  it("is no mail that only comes into view as one over it is read", () => {
+    expect(mails(inbox(4, ["d", "c", "b"]), inbox(3, ["c", "b", "a"]))).toBe(0);
+    expect(mails(inbox(4, ["d", "c", "b"]), inbox(3, ["d", "b", "a"]))).toBe(0);
+    expect(mails(inbox(4, ["d", "c", "b"]), inbox(1, ["a"]))).toBe(0);
+    expect(mails(inbox(3, ["c", "b", "a"]), inbox(0, []))).toBe(0);
+  });
+
+  it("is told by its place, where another has the same subject", () => {
+    expect(mails(inbox(3, ["Re: Lunch", "b", "a"]), inbox(4, ["Re: Lunch", "Re: Lunch", "b"]))).toBe(1);
+    expect(mailKeys(["Re: Lunch", "Re: Lunch", "b"])).toEqual(["mail 1 Re: Lunch", "mail 0 Re: Lunch", "mail 0 b"]);
+    expect(mails(inbox(4, ["Re: Lunch", "Re: Lunch", "b"]), inbox(3, ["Re: Lunch", "b", "a"]))).toBe(0);
+  });
+
+  it("is, past the brain's count, only one over those there were", () => {
+    expect(mails(inbox(25, ["c", "b", "a"], true), inbox(25, ["d", "c", "b"], true))).toBe(1);
+    // Three put away at once: those under them, or three that came. Nobody
+    // knows, so none.
+    expect(mails(inbox(25, ["c", "b", "a"], true), inbox(25, ["z", "y", "x"], true))).toBe(0);
+    expect(mails(inbox(25, ["c", "b", "a"], true), inbox(23, ["b", "a", "z"]))).toBe(0);
+    expect(mails(inbox(24, ["c", "b", "a"]), inbox(25, ["d", "c", "b"], true))).toBe(1);
   });
 
   it("is his note once written or written over, and each new exchange", () => {

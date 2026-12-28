@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { CardStates } from "./api";
 import { ALL_CARDS } from "../shared/settings";
-import { WIDGETS } from "../wallpaper/widgets/layout";
+import { WIDGETS, type WidgetName } from "../wallpaper/widgets/layout";
 import { absentFor, ago, cardLine, cardsLine, type Known } from "./cardStates";
 
 const MIN = 60_000;
@@ -93,12 +93,15 @@ describe("how the study's cards stand, in Settings \u203a Layout (plan 22, R25)"
         clock: "Hidden.", weather: "Hidden.", desk: "Hidden.",
         agenda: "Hidden: he doesn't look at your calendar for it.", inbox: "Hidden: he doesn't look at your mail for it.",
       });
-      // His study's window has the weather all the same.
-      expect(cardLine("weather", none, known, NOW, true)).toBe("Hidden. His study's window still shows the weather.");
+      // His study's window has the weather all the same, where it is on.
+      expect(cardLine("weather", none, known, NOW, true)).toBe(known.states ? "Hidden. His study's window still shows the weather." : "Hidden.");
       expect(cardLine("agenda", none, known, NOW, true)).toBe(said.agenda);
       expect(chips(known, none)).toEqual({ clock: "hidden", weather: "hidden", desk: "hidden", agenda: "hidden", inbox: "hidden" });
     }
     expect(chips({ states: { fed: ALL, heard: heard() } }, { ...ALL_CARDS, inbox: false })).toEqual({ inbox: "hidden" });
+    // Not where he sends none, with no town set.
+    const line = (fed: WidgetName[] | null) => cardLine("weather", none, { states: { fed, heard: {} }, online: true, his: HERE }, NOW, true);
+    expect([line(["clock"]), line(null)]).toEqual(["Hidden.", "Hidden. His study's window still shows the weather."]);
   });
 
   it("says he is without his brain, for all of them at once", () => {

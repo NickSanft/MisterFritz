@@ -548,9 +548,12 @@ describe("the cards' boxes, for the circle's nodes", () => {
       expect(moves, "it grew").toBe(3);
       w.setSaved({ clock: { x: 40, y: 40, scale: 1 } });
       expect(moves, "put elsewhere").toBe(4);
+      // Which cards show, and how much they say: the rest go round them.
+      w.setCards({ ...ALL_CARDS, spread: false });
+      expect(moves, "the first places").toBe(5);
       w.forget("clock", 1);
       expect(el.querySelectorAll(".widget")).toHaveLength(0);
-      expect(moves, "gone").toBeGreaterThanOrEqual(5);
+      expect(moves, "gone").toBeGreaterThanOrEqual(6);
       // With no report, nothing is measured for one.
       expect(t.reads(), "nothing measured").toBe(0);
     } finally {

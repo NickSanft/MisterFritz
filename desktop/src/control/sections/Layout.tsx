@@ -296,7 +296,7 @@ export function Layout(props: LayoutProps): JSX.Element {
    * which a place saved by hand may not be), else its first. */
   const placeNow = (name: WidgetName): Place => {
     const e = edits()[name];
-    const first = firstOn(props.view, props.cards?.drawings !== false);
+    const first = firstOn(props.view, props.cards?.spread !== false);
     return drawnAt(name, e ? (e.place ?? first[name]) : kept(placeOf(name, props.saved ?? {}, first)), props.view);
   };
   /** The place of its own a card has now, as it is saved (its change not yet

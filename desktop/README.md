@@ -1431,7 +1431,8 @@ A large weather card has the next twelve hours (plan 28, F10;
 [`forecast.ts`](src/wallpaper/widgets/forecast.ts)), by the clock card's time.
 One sentence, made by rule and by no model: *Rain from about nine* from a chance
 of 50%, *Perhaps rain about nine* from 25%, *Rain until about four* while it
-falls, else *No rain likely*, never that there will be none; snow, thunder and
+falls (or what it turns to, *Rain, then snow about ten*: a worse kind at once, a
+lesser once the last of the worse is over), else *No rain likely*, never that there will be none; snow, thunder and
 freezing rain by their names. Open-Meteo's chance is of the hour before its
 time, so rain by its figure for ten o'clock is rain from nine. Under it, how
 warm it will be in gold, the warmest and the coldest said, and a bar in your
@@ -1451,11 +1452,13 @@ to the nearest degree, so a rise and a set are said to five minutes. With no
 weather heard, from an older brain, or where the clock's zone isn't the weather's
 town's, there is no day on it. A large agenda has a ruler from this hour to
 midnight with each event at its length and a gold mark at now, *in 40 min* (or,
-while the last of them is under way, *until 4:30 PM*), and how many are left at a
-time of day; an event of the whole day is on its line alone.
+while the last of them is under way, *until 4:30 PM*, *until Wed* for one that
+ends on another day, and *more later* where the brain has more than it told of),
+and how many are left at a time of day; an event of the whole day is on its line alone.
 
 On a large inbox, how many are unread is pressed into wax over its edge too
-(plan 28, F12), none with nothing unread, nor once the count isn't fresh. On a
+(plan 28, F12), or under it where the card is at the top of the screen; none with
+nothing unread, nor once the count isn't fresh. On a
 large desk his note is a calling card: a darker plate with a gold edge, and
 parchment on the light theme.
 
@@ -1463,7 +1466,9 @@ What is new on a card has a small lozenge in the margin beside it, whole for
 three seconds, then an outline for three, then nothing (plan 28, F13;
 [`ink.ts`](src/wallpaper/widgets/ink.ts)): a new event or one moved, a new mail,
 his note, an exchange, the weather when it is another. A card's first word has
-none, nor what only comes into view because the one above it has gone.
+none, nor what only comes into view because the one above it has gone: with
+twenty-five or more unread, where nobody knows which of the two it is, only a
+mail on top of one that was there has a mark.
 
 A card shows once its widget has said something, and explains
 itself in words, never by fading (plan 22, R25): the agenda and the inbox
@@ -1474,13 +1479,16 @@ more is said by its day (*as of Dec 21*). Ten seconds without his brain
 ([`adrift.ts`](src/avatar/adrift.ts), as his own page counts them), one
 card, his desk's, says *Without his brain since 10:20 PM*, the time of the
 last word from it, and the agenda and the inbox say when they were read
-whatever their time left; a link that drops and mends sooner changes no
+whatever their time left. With his desk hidden another card says it, in place of
+its drawing if it has one; a link that drops and mends sooner changes no
 card (the threads go dark at once). Until something is asked at a desk of
 yours after his brain starts (it keeps the last exchange in memory only),
 his desk says how: *Nothing asked of him here yet. Press Ctrl+Alt+F.*, by
 the key the shell holds for it. They sit in two columns at
 the left of the screen until you move them, on a work area 709 pixels tall or
-more, by the size of a card's own text, with room for each to be large (the clock, the weather and his
+more, by the size of a card's own text, and wide enough for the two, with room for
+each to be large; if you had placed one before there were large ones, the rest
+stay where they sat then, until you put yours back (the clock, the weather and his
 desk down the first, your agenda and inbox down the second, apart and
 clear of him and his circle at his first spot on a landscape main screen
 1280 CSS pixels wide or more; on a narrower one, such as 1920x1080 at 175%
@@ -1529,7 +1537,8 @@ where they are. *Move his cards…*, on the tray's menu and his, opens Settings
 here.
 Each card has a switch there (`settings.cards`; plan 28, F9). One you hide is
 nowhere on the desktop, its node goes from his circle, and he isn't asked for
-it. Three can say less: his desk *His note only*, the agenda *Times only*
+it (but for the clock, which the others go by, and the weather while the room's
+window shows it). Three can say less: his desk *His note only*, the agenda *Times only*
 (each until when, and how many are all day), the inbox *Count only*. The chip
 of a card that isn't on the desktop has a broken edge and says why, *hidden* or
 *needs Google*.

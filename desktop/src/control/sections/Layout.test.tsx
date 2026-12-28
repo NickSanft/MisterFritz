@@ -15,7 +15,7 @@ import { waits } from "../waits";
 type Saved = Partial<Record<WidgetName, Place>> | null;
 
 /** Every card, small: their first places are `DEFAULTS`. */
-const SMALL: Cards = { ...ALL_CARDS, drawings: false };
+const SMALL: Cards = { ...ALL_CARDS, drawings: false, spread: false };
 
 /** A save the test answers when it likes. */
 interface Asked {
@@ -823,7 +823,13 @@ describe("Settings › Layout", () => {
       const t = setup();
       const tops = () => WIDGETS.map((n) => at(t.chip(n)).top);
       expect(tops()).toEqual(WIDGETS.map((n) => `${DEFAULTS[n].y}%`));
+      // Round places chosen before there were any, the rest stay.
       t.setCards({ drawings: true });
+      expect(tops()).toEqual(WIDGETS.map((n) => `${DEFAULTS[n].y}%`));
+      t.setCards({ spread: true });
+      expect(tops()).toEqual(WIDGETS.map((n) => `${LARGE_DEFAULTS[n].y}%`));
+      // And none moves for being small.
+      t.setCards({ drawings: false, spread: true });
       expect(tops()).toEqual(WIDGETS.map((n) => `${LARGE_DEFAULTS[n].y}%`));
     });
 

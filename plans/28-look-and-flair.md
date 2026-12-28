@@ -384,8 +384,10 @@ and 150% scaling. *Touches:* PR 13's quiet cards and plan 24's question 5.
 > **Built 2026-12-27** (`widgets.css`, `measure.ts`'s `largeOnes`,
 > `--gold` and `--gold-line` in `inks.css`). Which size is worked out card by
 > card, from where it is and what is round it, so no card is drawn over another
-> for being large; each screen 709 px tall or more has first places with room
-> for all five. The gold on light is `#7C5306`, a shade darker than proposed,
+> for being large. A screen 709 px tall or more and wide enough for two columns
+> of large cards has first places with room for all five, unless a card was
+> placed before there were large ones: then the rest stay where they were round
+> it (`cards.spread`). The gold on light is `#7C5306`, a shade darker than proposed,
 > which holds 4.5:1 with a black scene behind the plate. A sixth switch in
 > Layout, *Drawings on the cards*, keeps them all small. S6's fill and edge are
 > done with it, S16's heads on the cards, and a clock among S19's sigils.
@@ -415,7 +417,8 @@ a code it doesn't know.
 > twelve, by the clock's time, so both hold between its quarter hours. "Rain
 > from about nine" from 50%, "Perhaps rain about nine" from 25% or where
 > the forecast's own code has some, "Rain until about four" while it falls.
-> Snow, thunder and freezing rain are said as such. On a large card the town
+> Snow, thunder and freezing rain are said as such, and what falls turning to
+> another of them: "Rain, then snow about ten". On a large card the town
 > has the head to itself, or a long name was cut. Needs a brain with this in it;
 > with an older one the card has no sentence and no drawing.
 
@@ -430,7 +433,8 @@ weather's town differ, the day's drawing is left out.
 > height through the day, taller in summer; a rise and a set are said to five
 > minutes, since the place is known to the nearest degree. "In 40 min" is by the
 > clock face's minutes, to five from an hour and to the hour from three; "until
-> 4:30 PM" when only the last is under way. With the weather's card hidden in
+> 4:30 PM" when only the last is under way, "more later" where the brain has
+> more events than the five it sends and none of those is to come. With the weather's card hidden in
 > the Quiet scene no weather is asked for, so the clock has no day on it.
 
 **F12 ✔ A wax seal and a calling card** (S). The unread count is pressed into
@@ -453,7 +457,9 @@ the brand violet is only 3.3 to 3.9:1 on dark cards.
 > in the card's margin, whole for three seconds, an outline for three more, by
 > two timers. By the fact: an event, a mail, his note, an exchange, the weather
 > when it is another. Nothing by a card's first word, by a new day's agenda, or
-> for what only comes into view because the one above it has gone. While
+> for what only comes into view because the one above it has gone. Past the
+> brain's count of 25 the two can't be told apart, so then only a mail on top of
+> one that was there is marked. While
 > nothing is new, no timer runs.
 
 **F14 ◐ New cards, all off until you want them** (M each).

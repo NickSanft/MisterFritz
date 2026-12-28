@@ -84,19 +84,23 @@ const HIS_PX = 594;
 /** Where each sits until the owner moves it, on the work area `work`, across
  * whose first `icons` the desktop's icons take (both in physical pixels),
  * with the page's `dpr` and height and its cards `text` times larger
- * (Text size), and `large` where there is room: `LARGE_DEFAULTS` or
+ * (Text size): `LARGE_DEFAULTS` where there is room for two columns of large
+ * cards, unless they are not to be `spread` (`Cards`), else
  * `DEFAULTS`, the first column moved
  * across past the icons and the second as far as that needs, but no nearer
  * him. More icons than that leaves room for are under the cards still, as
  * is a screen too narrow for the two columns and him. Pure. */
 export function firstPlaces(
-  work: Pick<Area, "width" | "height">, icons: number, dpr: number, pageHeight: number, text: number, large: boolean,
+  work: Pick<Area, "width" | "height">, icons: number, dpr: number, pageHeight: number, text: number, spread: boolean,
 ): Readonly<Record<WidgetName, Place>> {
   const { width } = work;
   const [px, his] = [text, 1].map((t) => cardScale(pageHeight, t) * (Number.isFinite(dpr) && dpr > 0 ? dpr : 1)) as [number, number];
-  const places = large && work.height / px >= LARGE_FROM ? LARGE_DEFAULTS : DEFAULTS;
-  if (!(width > 0) || !(icons > 0)) return places;
   const [one, two] = [DEFAULTS.clock.x, DEFAULTS.agenda.x];
+  // Where the columns meet, as on a screen that stands, the second's cards
+  // are to go between the first's, which the closer places leave them.
+  const placesAt = (x1: number, x2: number) =>
+    spread && work.height / px >= LARGE_FROM && ((x2 - x1) * width) / 100 >= CARD_PX * px ? LARGE_DEFAULTS : DEFAULTS;
+  if (!(width > 0) || !(icons > 0)) return placesAt(one, two);
   // In tenths of a percent, as the editor keeps a place: a card is put past
   // what it clears, and short of what it must leave.
   const past = (v: number) => Math.ceil((v / width) * 1000 - 1e-6) / 10;
@@ -105,6 +109,7 @@ export function firstPlaces(
   const last = Math.max(two, short(width - CARD_PX * px - HIS_PX * his));
   const x1 = Math.max(one, Math.min(past(icons + GAP_PX * px), short((last * width) / 100 - column)));
   const x2 = Math.max(two, Math.min(last, past((x1 * width) / 100 + column)));
+  const places = placesAt(x1, x2);
   return Object.fromEntries(
     WIDGETS.map((n) => [n, { ...places[n], x: FIRST.includes(n) ? x1 : x2 }]),
   ) as Record<WidgetName, Place>;

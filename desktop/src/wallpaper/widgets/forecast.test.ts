@@ -75,6 +75,26 @@ describe("what the next twelve hours have falling (plan 28, F10)", () => {
     expect(say(weather(cold(-1), { unit: "C" }))).toBe("No snow likely");
   });
 
+  it("is what it turns to, while something falls: a worse one at once, a lesser once the worse is over", () => {
+    /** Codes from the hour under way on, an hour each. */
+    const then = (code: number, ...codes: number[]) => say(weather(Object.fromEntries(codes.map((c, i) => [i + 1, { chance: 90, code: c }])), { code }));
+    const all = (n: number, code: number) => Array.from({ length: n }, () => code);
+    // Rain to five, snow from then on: its hour's end isn't the rain's.
+    expect(then(61, 61, 61, ...all(11, 73))).toBe("Rain, then snow about five");
+    expect(then(61, 61, 61, ...all(5, 66))).toBe("Rain, then freezing rain about five");
+    expect(then(95, 95, ...all(12, 61))).toBe("Thunder, then rain about four");
+    expect(then(66, 66, ...all(12, 95))).toBe("Freezing rain, thunder about four");
+    // An hour of thunder within the rain is said, one of rain within thunder isn't.
+    expect(then(61, 61, 61, 95, 61, 61)).toBe("Rain, then thunder about five");
+    expect(then(95, 95, 61, 95, 61, 61)).toBe("Thunder, then rain about six");
+    expect(then(95, 95, 61, 95)).toBe("Thunder until about six");
+    // The reading's own, where the forecast has another by now.
+    expect(then(95, ...all(3, 61))).toBe("Thunder, then rain within the hour");
+    expect(then(61, 73, 73)).toBe("Rain, then snow within the hour");
+    // An hour that is likely wet and doesn't say with what: more of the same.
+    expect(say(weather({ 1: { chance: 90, code: 73 }, 2: { chance: 60, code: 3 }, 3: { chance: 90, code: 73 } }, { code: 73 }))).toBe("Snow until about six");
+  });
+
   it("says the hour as the owner's clock would, in its zone", () => {
     const rain = (i: number) => weather({ [i]: { chance: 60 } });
     const words = Array.from({ length: 11 }, (_, i) => say(rain(i + 2)));
@@ -156,6 +176,9 @@ describe("the next twelve hours, drawn (plan 28, F10)", () => {
     expect(drawn(weather({ 3: { chance: 24 }, 4: { chance: 10 } })).bars).toEqual([]);
     // Drawn while it falls, however small its chance by the forecast.
     expect(drawn(weather({ 1: { chance: 20, code: 61 }, 2: { chance: 15 } })).bars).toHaveLength(2);
+    // As the sentence has it: by the reading, and by a later hour's code.
+    expect(drawn(weather({ 1: { chance: 15 } }, { code: 61 })).bars).toHaveLength(1);
+    expect(drawn(weather({ 5: { chance: 20, code: 61 } })).bars).toHaveLength(1);
   });
 
   it("have the hours along their foot, as the owner's clock writes them", () => {

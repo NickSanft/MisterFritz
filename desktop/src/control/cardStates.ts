@@ -94,9 +94,9 @@ export interface Known {
  * states were read by): what the card is for, and that it is hidden, or how
  * it stands, as far as that is known; without his brain, `cardsLine` says it
  * of them all. `study` is whether the scene is his study, whose window has
- * the weather whatever the card does. */
+ * the weather whatever the card does, where it is on and he sends any. */
 export function cardLine(name: WidgetName, cards: Cards | null, { states, online, his }: Known, now: number, study: boolean): string {
-  if (cards && !cards[name]) return name === "weather" && study ? "Hidden. His study's window still shows the weather." : HIDDEN[name];
+  if (cards && !cards[name]) return name === "weather" && study && states && states.fed?.includes(name) !== false ? "Hidden. His study's window still shows the weather." : HIDDEN[name];
   if (!states?.fed || online !== true) return FOR[name];
   const h = states.heard[name];
   const how = !states.fed.includes(name) ? unfed(name, his)

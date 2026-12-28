@@ -179,14 +179,20 @@ export function reach(p: Place, size: Size): { x: number; y: number } {
   return { x: room(size.w * p.scale), y: room(size.h * p.scale) };
 }
 
+/** What the line saying he is without his brain adds to a card's height, at
+ * scale 1 in CSS pixels. His desk's sizes have it in them. */
+export const AWAY_PX = 23;
+
 /** Where the card at `place` is drawn with its text `text` times larger
  * (Text size), on that work area and page. A place is kept on the screen as
  * it is saved, by its card's size then, and larger text grows the card from
  * its corner: it is drawn in as far as keeps it, at its usual size, wholly
  * on the screen. The place itself is as it was, and the card back at it once
- * text is. At the first size, the place. Pure. */
-export function held(name: WidgetName, place: Place, work: Area, dpr: number, pageHeight: number, text: number): Place {
-  const size = text > 1 ? sizeOf(USUAL_PX[name], work, dpr, pageHeight, text) : null;
+ * text is. So is one `more` CSS pixels taller than usual for a while. At the
+ * first size and height, the place. Pure. */
+export function held(name: WidgetName, place: Place, work: Area, dpr: number, pageHeight: number, text: number, more = 0): Place {
+  const { width, height } = USUAL_PX[name];
+  const size = text > 1 || more > 0 ? sizeOf({ width, height: height + more }, work, dpr, pageHeight, text) : null;
   if (!size) return place;
   const far = reach(place, size);
   return { ...place, x: Math.min(place.x, far.x), y: Math.min(place.y, far.y) };

@@ -27,8 +27,8 @@ import type { Screen } from "../screen";
 import { WIDGETS, cssPlace, firstPlaces, placeOf, type Place, type WidgetName } from "./layout";
 import { ARC, RULER, arcOf, rulerOf, type Arc, type Ruler } from "./day";
 import { CURVE, curveOf, outlookText, type Curve, type Label } from "./forecast";
-import { EXCHANGE, NOTE, WEATHER, eventKey, mailKey, type Ink } from "./ink";
-import { held, largeOnes } from "./measure";
+import { EXCHANGE, NOTE, WEATHER, eventKey, mailKeys, type Ink } from "./ink";
+import { AWAY_PX, LARGE_PX, USUAL_PX, held, largeOnes } from "./measure";
 import {
   agendaText, asOfText, awayText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, weatherText, type ClockFormat,
 } from "./text";
@@ -135,7 +135,7 @@ function awayOn(w: WidgetsProps, name: WidgetName): string | null {
  * put. */
 function placesOf(w: WidgetsProps, saved: WidgetsProps["saved"]): Record<WidgetName, Place> {
   const { work, icons } = w.screen!;
-  const first = firstPlaces(work, icons, w.dpr, w.height, w.text, w.cards.drawings);
+  const first = firstPlaces(work, icons, w.dpr, w.height, w.text, w.cards.spread);
   return Object.fromEntries(WIDGETS.map((n) => [n, placeOf(n, saved, first)])) as Record<WidgetName, Place>;
 }
 
@@ -162,12 +162,24 @@ const New = (props: { widgets: WidgetsProps; fact: string }): JSX.Element => (
   <Show when={props.widgets.ink?.get(props.fact)}>{(dry) => <i class="ink" classList={{ drying: dry() === "drying" }} aria-hidden="true" />}</Show>
 );
 
+/** How much taller than it is kept on the screen by `name`'s card is while it
+ * says he is without his brain. His desk's sizes have the line in them, and a
+ * large card with a drawing gives that up for it. */
+function moreOf(w: CardProps, name: WidgetName): number {
+  if (name === "desk" || awayOn(w, name) === null) return 0;
+  if (!w.large.has(name)) return AWAY_PX;
+  return name === "inbox" ? LARGE_PX.inbox.height - USUAL_PX.inbox.height + AWAY_PX : 0;
+}
+
+/** Where `name`'s card is drawn: CSS pixels from the page's corner, and its
+ * whole scale. */
+function drawnAt(w: CardProps, name: WidgetName) {
+  const { work } = w.screen!;
+  return cssPlace(held(name, placesOf(w, w.saved)[name], work, w.dpr, w.height, w.text, moreOf(w, name)), work, w.dpr, w.height, w.text);
+}
+
 function Card(props: { name: WidgetName; widgets: CardProps; children: JSX.Element }): JSX.Element {
-  const at = () => {
-    const w = props.widgets;
-    const { work } = w.screen!;
-    return cssPlace(held(props.name, placesOf(w, w.saved)[props.name], work, w.dpr, w.height, w.text), work, w.dpr, w.height, w.text);
-  };
+  const at = () => drawnAt(props.widgets, props.name);
   onCleanup(() => props.widgets.cardAt?.(props.name, null));
   return (
     <div
@@ -239,7 +251,7 @@ function Clock(props: { widgets: CardProps }): JSX.Element {
             <Sigil name="clock" size={16} />
             {t().date}
           </div>
-          <Show when={arc()}>{(a) => <Day arc={a()} />}</Show>
+          <Show when={awayOn(props.widgets, "clock") === null && arc()}>{(a) => <Day arc={a()} />}</Show>
         </Card>
       )}
     </Show>
@@ -307,7 +319,7 @@ function Weather(props: { widgets: CardProps }): JSX.Element {
           </div>
           <Show when={large()}>
             <Show when={said(outlookText)}>{(outlook) => <div class="weather-outlook">{outlook()}</div>}</Show>
-            <Show when={said(curveOf)}>{(curve) => <Hours curve={curve()} />}</Show>
+            <Show when={awayOn(props.widgets, "weather") === null && said(curveOf)}>{(curve) => <Hours curve={curve()} />}</Show>
           </Show>
         </Card>
       )}
@@ -385,7 +397,7 @@ function Agenda(props: { widgets: CardProps }): JSX.Element {
             <span class="widget-title">Agenda</span>
             <Show when={!t().another && asOf(props.widgets, "agenda")}>{(at) => <span class="widget-small mono widget-as-of">{at()}</span>}</Show>
           </div>
-          <Show when={!t().another && ruler()}>
+          <Show when={!t().another && awayOn(props.widgets, "agenda") === null && ruler()}>
             {(r) => (
               <>
                 <Today ruler={r()} />
@@ -421,10 +433,14 @@ function Agenda(props: { widgets: CardProps }): JSX.Element {
   );
 }
 
-/** How many are unread, pressed into wax over the card's edge. The words by
- * the title say it too. */
-const Seal = (props: { figure: string }): JSX.Element => (
-  <svg class="seal" viewBox="0 0 42 42" aria-hidden="true">
+/** How far the seal stands over its card's edge: widgets.css's `.seal`. */
+const SEAL_OVER_PX = 10;
+
+/** How many are unread, pressed into wax over the card's edge, or, `low`,
+ * under it, with the screen's edge there. The words by the title say it
+ * too. */
+const Seal = (props: { figure: string; low: boolean }): JSX.Element => (
+  <svg class="seal" classList={{ low: props.low }} viewBox="0 0 42 42" aria-hidden="true">
     <path
       class="seal-wax"
       d="M21 2.5c4 0 5 2.2 8.4 3.1s5 3.5 6.5 7 3.6 4.7 3.1 8.6-2.5 5-3.7 8.5-3.8 4.6-7 6.3-4.4 3.4-8.1 3-5.2-2.2-8.6-3.7-4.7-3.3-6.2-6.7S2.3 24 2.6 20.3s2.7-4.8 4.3-8 3.3-4.9 6.6-6.4S17.2 2.5 21 2.5Z"
@@ -437,6 +453,10 @@ const Seal = (props: { figure: string }): JSX.Element => (
 );
 
 function Inbox(props: { widgets: CardProps }): JSX.Element {
+  const low = () => {
+    const at = drawnAt(props.widgets, "inbox");
+    return at.top < SEAL_OVER_PX * at.scale;
+  };
   const text = () => {
     const p = payloadOf(props.widgets, "inbox");
     return p ? inboxText(p, props.widgets.cards.inboxSubjects) : null;
@@ -446,7 +466,7 @@ function Inbox(props: { widgets: CardProps }): JSX.Element {
       {(t) => (
         <Card name="inbox" widgets={props.widgets}>
           {/* On a large card, and by a count that holds: wax is not taken back. */}
-          <Show when={props.widgets.large.has("inbox") && asOf(props.widgets, "inbox") === null && t().figure}>{(figure) => <Seal figure={figure()} />}</Show>
+          <Show when={props.widgets.large.has("inbox") && asOf(props.widgets, "inbox") === null && t().figure}>{(figure) => <Seal figure={figure()} low={low()} />}</Show>
           <div class="widget-head">
             <Sigil name="inbox" size={16} />
             <span class="widget-title">Inbox</span>
@@ -455,9 +475,9 @@ function Inbox(props: { widgets: CardProps }): JSX.Element {
           </div>
           <Show when={t().empty}>{(e) => <div class="inbox-empty">{e()}</div>}</Show>
           <For each={t().subjects}>
-            {(s) => (
+            {(s, i) => (
               <>
-                <New widgets={props.widgets} fact={mailKey(s)} />
+                <New widgets={props.widgets} fact={mailKeys(t().subjects)[i()]!} />
                 <div class="inbox-subject">{s}</div>
               </>
             )}

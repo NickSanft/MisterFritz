@@ -9,7 +9,7 @@
 import type { AgendaPayload, ClockPayload, WeatherPayload } from "../../shared/protocol";
 import { days, phase, placeOf, standing, sun, type Place } from "../../shared/sky";
 import { HOUR_MS, type Label } from "./forecast";
-import { hourIn, hoursAndMinutes, timeParts, type ClockFormat } from "./text";
+import { dayIn, hourIn, timeParts, untilText, type ClockFormat } from "./text";
 
 const MIN_MS = 60_000;
 const tenth = (v: number): number => Math.round(v * 10) / 10;
@@ -48,8 +48,25 @@ const HIGH = { least: 14, most: 28 } as const;
 const RISEN = -0.833;
 /** How often the day is looked at. */
 const STEP_MS = 10 * MIN_MS;
-/** A time's width there. */
+/** A time's width there, and the room it takes. */
 const TIME_WIDE = 32;
+const TIME_ROOM = TIME_WIDE + 4;
+
+/** Where the times of `marks` go, in their order: each under its mark, but
+ * two too close to be read stand apart, and none past an edge. */
+function apart(marks: readonly number[]): number[] {
+  const out = [...marks];
+  for (let i = 1; i < out.length; i++) {
+    const over = TIME_ROOM - (out[i]! - out[i - 1]!);
+    if (over > 0) [out[i - 1], out[i]] = [out[i - 1]! - over / 2, out[i]! + over / 2];
+  }
+  for (let i = 0; i < out.length; i++) out[i] = Math.max(out[i]!, TIME_WIDE / 2 + i * TIME_ROOM, i > 0 ? out[i - 1]! + TIME_ROOM : 0);
+  for (let i = out.length - 1; i >= 0; i--) {
+    const left = out.length - 1 - i;
+    out[i] = Math.min(out[i]!, ARC.width - TIME_WIDE / 2 - left * TIME_ROOM, left > 0 ? out[i + 1]! - TIME_ROOM : ARC.width);
+  }
+  return out;
+}
 
 /** The lit part of a moon with `lit` of its face lit, its lit side to the
  * right as it waxes. */
@@ -97,14 +114,8 @@ export function arcOf(clock: ClockPayload, weather: WeatherPayload | null, now: 
 
   const up = high(now) > RISEN;
   const x = tenth(xOf(now));
-  // Two too close to say both in the middle of their marks lean apart.
-  const close = crossed.length === 2 && xOf(crossed[1]!) - xOf(crossed[0]!) < TIME_WIDE + 4;
-  const times = crossed.map((t, i): Label => {
-    const mark = xOf(t);
-    const anchor = close ? (i === 0 ? "end" : "start") : "middle";
-    const [low, most] = anchor === "middle" ? [TIME_WIDE / 2, ARC.width - TIME_WIDE / 2] : anchor === "end" ? [TIME_WIDE, ARC.width] : [0, ARC.width - TIME_WIDE];
-    return { x: tenth(Math.max(low, Math.min(most, mark))), y: ARC.height - 1, anchor, text: fiveText(t, fmt, clock.zone) };
-  });
+  const at5 = apart(crossed.map(xOf));
+  const times = crossed.map((t, i): Label => ({ x: tenth(at5[i]!), y: ARC.height - 1, anchor: "middle", text: fiveText(t, fmt, clock.zone) }));
   const { lit, waxing } = phase(days(now));
   return {
     path,
@@ -129,7 +140,8 @@ function fiveText(at: number, fmt: ClockFormat, zone: string): string {
 
 export interface Ruler {
   /** What is next, large: "in 40 min", or while the last of them is under
-   * way, "until 4:30 PM". */
+   * way, "until 4:30 PM"; "more later" where the brain has more than it told
+   * of, and none of those told is to come. */
   soon: string;
   /** "2 left today". */
   left: string;
@@ -152,6 +164,14 @@ export function inText(at: number, now: number): string {
   return m === 0 ? `in ${h} h` : `in ${h} h ${m} min`;
 }
 
+/** Midnight in `zone`, `at` being when it is on a day of twenty-four hours:
+ * an hour from there on the night the clocks change. */
+function midnightAfter(at: number, zone: string): number {
+  const [h, m] = hourIn(at, zone) ?? [0, 0];
+  const past = h * 60 + m;
+  return at + (past > 12 * 60 ? 24 * 60 - past : -past) * MIN_MS;
+}
+
 /** What is left of the agenda's day, from this hour to midnight: null while
  * the clock hasn't spoken, for another day's, and with no event at a time of
  * day left in it. */
@@ -160,19 +180,22 @@ export function rulerOf(p: AgendaPayload, now: number | null, fmt: ClockFormat =
   const here = hourOf(now, zone);
   if (!here) return null;
   const { from, hour } = here;
-  const midnight = from + (24 - hour) * HOUR_MS;
+  const midnight = midnightAfter(from + (24 - hour) * HOUR_MS, zone);
   const events = p.events
     .filter((e) => !e.all_day)
     .map((e) => ({ start: Date.parse(e.start), end: Date.parse(e.end) }))
     .filter((e) => e.end > now && e.start < midnight && e.start <= e.end);
   if (events.length === 0) return null;
   const next = Math.min(...events.filter((e) => e.start > now).map((e) => e.start));
-  const until = Math.max(...events.map((e) => e.end));
+  // The last of today's to end; one that goes on past it only alone.
+  const ends = events.map((e) => e.end);
+  const todays = ends.filter((e) => e <= midnight);
+  const until = Math.max(...(todays.length > 0 ? todays : ends));
   const xOf = (at: number): number => ((at - from) / (midnight - from)) * RULER.width;
   return {
-    soon: Number.isFinite(next) ? inText(next, now) : `until ${hoursAndMinutes(new Date(until), fmt, zone) ?? ""}`,
+    soon: Number.isFinite(next) ? inText(next, now) : p.more ? "more later" : untilText(until, dayIn(now, zone), fmt, zone),
     left: `${events.length}${p.more ? "+" : ""} left today`,
-    hours: Array.from({ length: 25 - hour }, (_, i) => tenth(xOf(from + i * HOUR_MS))),
+    hours: Array.from({ length: Math.floor((midnight - from) / HOUR_MS) + 1 }, (_, i) => tenth(xOf(from + i * HOUR_MS))),
     now: tenth(xOf(now)),
     events: events.map((e) => {
       const [l, r] = [xOf(Math.max(from, e.start)), xOf(Math.min(midnight, e.end))];

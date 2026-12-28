@@ -78,9 +78,11 @@ pub fn migrate(s: &mut Settings) -> Vec<String> {
 /// (the tray's too, quiet.rs); the version is the file's, not a preference;
 /// and starting with Windows is the Startup folder's shortcut, set with
 /// `set_autostart` (autostart.rs).
+/// `cards.spread` goes by the file it came from.
 /// `diagnostics.render` is written by hand, for measuring him.
-const READ_ONLY: [&str; 10] = [
+const READ_ONLY: [&str; 11] = [
     "version",
+    "cards.spread",
     "brain.hosted",
     "avatar.rect",
     "avatar.parked",
@@ -112,6 +114,7 @@ pub struct Settings {
     /// Phase 3: Lorraine's widget positions, by widget id.
     pub widget_layout: BTreeMap<String, WidgetPos>,
     /// Plan 28 (F9): which of the scene's cards are drawn.
+    #[serde(default = "Cards::of_an_older_file")]
     pub cards: Cards,
     /// Phase 5 (PR 18): starting with Windows.
     pub autostart: Autostart,
@@ -124,6 +127,13 @@ pub struct Settings {
     /// Plan 22 (R7): the ways to reach him he has told of.
     pub tips: Tips,
     pub diagnostics: Diagnostics,
+}
+
+impl Settings {
+    /// With no card where the owner put it, none is in the way of the rest.
+    fn spread_out(&mut self) {
+        self.cards.spread |= self.widget_layout.is_empty();
+    }
 }
 
 impl Default for Settings {
@@ -468,6 +478,11 @@ pub struct Cards {
     /// Those with the room are drawn large, with their drawings; else every
     /// one small.
     pub drawings: bool,
+    /// Whether the cards the owner hasn't placed sit where each has the room
+    /// to be large. Not so in a file from before there were large ones, with
+    /// places in it that were chosen round where the rest sat then: they stay
+    /// there for as long as it has any (`Settings::spread_out`).
+    pub spread: bool,
 }
 
 impl Default for Cards {
@@ -482,11 +497,16 @@ impl Default for Cards {
             agenda_titles: true,
             inbox_subjects: true,
             drawings: true,
+            spread: true,
         }
     }
 }
 
 impl Cards {
+    fn of_an_older_file() -> Self {
+        Self { spread: false, ..Self::default() }
+    }
+
     /// Whether the scene is to draw widget `name`'s card.
     pub fn shows(&self, name: &str) -> bool {
         match name {
@@ -954,6 +974,7 @@ pub fn load_from(dir: &Path) -> (Loaded, Vec<String>) {
     let was = settings.version;
     let mut repaired = migrate(&mut settings);
     repaired.extend(repair(&mut settings));
+    settings.spread_out();
     let migrated = settings.version != was;
     let writable = !matches!(loaded, Loaded::Unreadable(_));
     {
@@ -1173,7 +1194,10 @@ pub fn unplace_widget(name: &str, announce: impl FnOnce(&Settings)) -> Result<Se
         return Err(no_widget(name));
     }
     let _saving = saving();
-    let (_, after) = apply(|s| s.widget_layout.remove(name));
+    let (_, after) = apply(|s| {
+        s.widget_layout.remove(name);
+        s.spread_out();
+    });
     announce(&after);
     Ok(after)
 }
@@ -1426,6 +1450,33 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
     }
 
+    /// Whoever placed a card before there were large ones placed it round
+    /// where the rest sat then, so those stay there: until none is placed.
+    #[test]
+    fn cards_placed_before_there_were_large_ones_keep_the_rest_where_they_were() {
+        let _one = serial();
+        let d = dir("migrate-cards");
+        let place = json!({"x": 3.0, "y": 36.3, "scale": 1.0});
+        let spread = |file: Value| {
+            fs::write(d.join(FILE), file.to_string()).unwrap();
+            assert_eq!(load_from(&d).1, Vec::<String>::new(), "{file}");
+            get().cards.spread
+        };
+        assert!(spread(json!({"version": 2})), "none placed");
+        assert!(spread(json!({"version": 2, "cards": {}, "widgetLayout": {"inbox": place}})), "placed since");
+        assert!(!spread(json!({"version": 2, "widgetLayout": {"inbox": place, "desk": place}})));
+        // Saved, and one placed or put back, it is so still.
+        update(|s| s.theme.grain = !s.theme.grain);
+        load_from(&d);
+        assert!(!place_widget("clock", 1.0, 2.0, 1.0, |_| {}).unwrap().cards.spread);
+        assert!(!unplace_widget("clock", |_| {}).unwrap().cards.spread);
+        assert!(!unplace_widget("desk", |_| {}).unwrap().cards.spread);
+        assert!(unplace_widget("inbox", |_| {}).unwrap().cards.spread, "the last put back");
+        assert!(place_widget("clock", 1.0, 2.0, 1.0, |_| {}).unwrap().cards.spread);
+        assert!(with_value(&get(), "cards.spread", Value::Bool(false)).is_err(), "not a window's to set");
+        let _ = fs::remove_dir_all(&d);
+    }
+
     /// Every card is drawn, and all of what it says, in a file from before
     /// they could be hidden, and in one that says nothing of one; each can be
     /// hidden by itself.
@@ -1434,7 +1485,7 @@ mod tests {
         let fixture: Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
         assert_eq!(serde_json::to_value(Cards::default()).unwrap(), fixture["cardsDefaults"]);
         let before: Settings = serde_json::from_value(json!({"version": 2})).unwrap();
-        assert_eq!(before.cards, Cards::default());
+        assert_eq!(before.cards, Cards { spread: false, ..Cards::default() });
         let some: Settings = serde_json::from_value(json!({"cards": {"inbox": false}})).unwrap();
         assert_eq!(some.cards, Cards { inbox: false, ..Cards::default() });
         for name in WIDGETS {

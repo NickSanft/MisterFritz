@@ -494,6 +494,9 @@ describe("what moves on the scene", () => {
     expect(await is({ code: 63 })).toContain("skyRain");
     expect(await is({ code: 0, is_day: true })).toContain("skyClear");
     expect(await is({ code: 0, is_day: false })).toContain("skyNight");
+    // One from before it, come late, leaves it, as it leaves the card.
+    const snow = { ...(protocol.widgets.valid.find((w) => w.name === "weather")!.payload as object), code: 73 };
+    expect(await seen("widget:seen", { name: "weather", payload: snow, ttlS: 3600, ageMs: 60_000 })).not.toContain("skySnow");
     // One that isn't the weather's leaves it.
     expect(await is({ code: "wet" })).not.toContain("skyUnknown");
     circle.mockRestore();

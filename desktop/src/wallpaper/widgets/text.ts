@@ -279,7 +279,7 @@ export function deskNoteText(p: DeskPayload, fmt: ClockFormat = {}, zone?: strin
 
 /** The day `when` is in `zone` (the page's own when absent), as
  * YYYY-MM-DD; null when the zone can't be read, or `when` is no time. */
-function dayIn(when: number, zone?: string): string | null {
+export function dayIn(when: number, zone?: string): string | null {
   try {
     const parts = formatter("en-US", {
       year: "numeric",
@@ -296,6 +296,18 @@ function dayIn(when: number, zone?: string): string | null {
 }
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Until when an event is on, as its day `today` ("2026-12-07") says it:
+ * "until 4:30 PM"; of one that ends on another day, that day ("until Wed",
+ * or "until Dec 30" where the weekday could be this week's). */
+export function untilText(end: number, today: string | null, fmt: ClockFormat = {}, zone?: string): string {
+  // One that ends at midnight is of the day before it.
+  const last = dayIn(end - 1, zone);
+  const days = today && last ? (Date.parse(last) - Date.parse(today)) / DAY_MS : 0;
+  const when = new Date(days >= 1 ? end - 1 : end);
+  if (!(days >= 1)) return `until ${hoursAndMinutes(when, fmt, zone) ?? hoursAndMinutes(when, fmt) ?? ""}`;
+  return `until ${formatter(fmt.locale, { ...(days < 7 ? { weekday: "short" } : { month: "short", day: "numeric" }), timeZone: zone }).format(when)}`;
+}
 
 export interface AgendaRow {
   /** "all day", "now" for one under way, or when it starts. */
@@ -345,7 +357,7 @@ export function agendaText(p: AgendaPayload, now: number | null, fmt: ClockForma
     if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
     if (now !== null && end <= now) continue;
     const at = now !== null && start <= now ? "now" : timeOf(start);
-    if (at !== null) rows.push({ when: at, title: titles ? e.title : `until ${timeOf(end)}`, event: e });
+    if (at !== null) rows.push({ when: at, title: titles ? e.title : untilText(end, p.day, fmt, zone), event: e });
   }
   if (whole > 0 && !titles) rows.unshift({ when: "all day", title: whole === 1 ? "1 event" : `${whole} events` });
   if (rows.length > 0) return { rows, more: p.more, empty: null, another: false };

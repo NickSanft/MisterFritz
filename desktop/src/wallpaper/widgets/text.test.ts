@@ -383,6 +383,13 @@ describe("the agenda's words", () => {
     expect(agendaText(ended, MORNING, {}, CHICAGO)).toEqual({ rows: [], more: true, empty: "More later today.", another: false });
   });
 
+  it("say until which day, without the names, of one that ends on another", () => {
+    const event = (start: string, end: string) => ({ title: "x", start: `${start}:00-06:00`, end: `${end}:00-06:00`, all_day: false });
+    const events = [event("2026-12-06T09:00", "2026-12-09T17:00"), event("2026-12-07T09:00", "2026-12-08T09:00"), event("2026-12-07T09:00", "2026-12-20T09:00"), event("2026-12-07T22:00", "2026-12-08T00:00")];
+    const titles = agendaText({ ...AGENDA, events }, MORNING, { locale: "en-US" }, CHICAGO, false).rows.map((r) => r.title);
+    expect(titles).toEqual(["until Wed", "until Tue", "until Dec 20", "until 12:00 AM"]);
+  });
+
   it("leave out what can't be read, and never throw", () => {
     const odd: AgendaPayload = {
       day: "2026-12-07",

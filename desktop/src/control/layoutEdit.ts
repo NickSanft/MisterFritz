@@ -56,10 +56,10 @@ export function roomOf(name: WidgetName, view: LayoutView | null): Size {
   return { w: Math.max(now.w, usual.w), h: Math.max(now.h, usual.h) };
 }
 
-/** Where each card sits until it is placed, as the scene has it: `large`,
- * with their drawings where there is room. */
-export function firstOn(view: LayoutView | null, large: boolean): Readonly<Record<WidgetName, Place>> {
-  return view?.work && view.page ? firstPlaces(view.work, view.icons, view.page.dpr, view.page.height, view.page.text, large) : DEFAULTS;
+/** Where each card sits until it is placed, as the scene has it (`spread`:
+ * settings.ts's `Cards`). */
+export function firstOn(view: LayoutView | null, spread: boolean): Readonly<Record<WidgetName, Place>> {
+  return view?.work && view.page ? firstPlaces(view.work, view.icons, view.page.dpr, view.page.height, view.page.text, spread) : DEFAULTS;
 }
 
 /** Where the scene draws a card whose place is `p`: there, or, with larger

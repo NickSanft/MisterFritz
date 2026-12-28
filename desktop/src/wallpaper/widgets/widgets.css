@@ -497,6 +497,10 @@
   height: 38px;
 }
 
+.seal.low {
+  top: 4px;
+}
+
 .seal-wax {
   fill: var(--wax);
 }

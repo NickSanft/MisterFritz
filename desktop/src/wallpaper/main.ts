@@ -133,8 +133,9 @@ let met = false;
  * what it was, so a cover's coming or going never blinks it. */
 let snapNext = false;
 const glyphs = makeGlyphs();
-/** The weather's node's mark, as it last was. */
+/** The weather's node's mark, as it last was, and by a word of when. */
 let sky: SkySigil = "weather";
+let skyAt = Number.NEGATIVE_INFINITY;
 const follow = new Follow();
 const portal = new Portal();
 const spark = new Spark();
@@ -538,7 +539,8 @@ function heard(name: string, payload: unknown, ageMs: number, now: number): void
   widgets.hear(name, payload, now - ageMs);
   if (name === "clock") tickClock();
   if (name !== "weather") return;
-  if (isWidgetPayload(name, payload)) sky = skyOf(payload);
+  // The newer kept, as the card keeps it.
+  if (isWidgetPayload(name, payload) && now - ageMs >= skyAt) [sky, skyAt] = [skyOf(payload), now - ageMs];
   if (room?.hear(payload as WeatherPayload, now - ageMs) && scene === "study") redrawSoon();
 }
 

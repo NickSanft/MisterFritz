@@ -5,12 +5,13 @@ import { render } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { ALL_CARDS } from "../../shared/settings";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen, type Screen } from "../screen";
-import { EXCHANGE, NOTE, WEATHER as WEATHER_INK, eventKey, mailKey, type Ink } from "./ink";
-import { WIDGETS, cssPlace, firstPlaces } from "./layout";
+import { EXCHANGE, NOTE, WEATHER as WEATHER_INK, eventKey, mailKeys, type Ink } from "./ink";
+import { DEFAULTS, LARGE_DEFAULTS, WIDGETS, cssPlace, firstPlaces } from "./layout";
+import { AWAY_PX, USUAL_PX } from "./measure";
 import { Widgets, type WidgetsProps } from "./Widgets";
 
 /** Every card, small whatever room it has. */
-const SMALL = { ...ALL_CARDS, drawings: false };
+const SMALL = { ...ALL_CARDS, drawings: false, spread: false };
 const PRIMARY: Screen = { primary: true, work: { x: 0, y: 0, width: 1920, height: 1032 }, icons: 0 };
 const CLOCK = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
 const WEATHER = {
@@ -255,7 +256,7 @@ describe("the widgets on the scene", () => {
 
   it("have a mark beside each new fact, and beside no other (plan 28, F13)", () => {
     const review = AGENDA.events.find((e) => e.title === "Design review")!;
-    const all: [string, "wet" | "drying"][] = [[WEATHER_INK, "wet"], [NOTE, "wet"], [EXCHANGE, "drying"], [eventKey(review), "drying"], [mailKey(INBOX.subjects[1]!), "wet"]];
+    const all: [string, "wet" | "drying"][] = [[WEATHER_INK, "wet"], [NOTE, "wet"], [EXCHANGE, "drying"], [eventKey(review), "drying"], [mailKeys(INBOX.subjects)[1]!, "wet"]];
     const heard = Object.fromEntries(Object.entries({ clock: MORNING, weather: WEATHER, desk: { ...DESK, note: { text: "The parcel.", at: "2026-12-07T09:50:00-06:00" } }, agenda: AGENDA, inbox: INBOX }).map(([n, payload]) => [n, { payload, at: 0 }]));
     const marks = (ink: Ink | undefined, cards = ALL_CARDS) => {
       const { container, unmount } = render(() => <Widgets {...props({ heard, cards, ink })} />);
@@ -372,6 +373,45 @@ describe("the widgets on the scene", () => {
     // With his brain, a stale card's time alone.
     const with_ = render(() => <Widgets {...props({ heard: everything(), lit: {} })} />);
     expect(aways(with_.container)).toEqual({});
+  });
+
+  it("give up a drawing for that line where it is on a large card, and are kept on the screen with it (plan 28)", () => {
+    const heard = { ...everything(), weather: { payload: { ...WEATHER, latitude: 36, longitude: -86, hours: Array.from({ length: 14 }, (_, i) => ({ at: new Date(Date.parse("2026-12-07T10:00:00-06:00") + i * 60 * MIN).toISOString(), temperature: 50, chance: 0, code: 3 })) }, at: 0 } };
+    const drawings = (cards: object, away: boolean) => {
+      const { container, unmount } = render(() => <Widgets {...props({ heard, lit: {}, away, tick: 5 * MIN, cards: { ...ALL_CARDS, ...cards } })} />);
+      const out = [aways(container), [...container.querySelectorAll("svg.drawing")].map((s) => s.closest<HTMLElement>(".widget")!.dataset.widget)] as const;
+      unmount();
+      return out;
+    };
+    expect(drawings({}, true)[1], "his desk has the room for it").toEqual(["clock", "weather", "agenda"]);
+    expect(drawings({ desk: false }, true)).toEqual([{ clock: expect.any(String) }, ["weather", "agenda"]]);
+    expect(drawings({ desk: false, clock: false }, false)[1]).toEqual(["weather", "agenda"]);
+    expect(drawings({ desk: false, clock: false }, true)).toEqual([{ weather: expect.any(String) }, ["agenda"]]);
+    expect(drawings({ desk: false, clock: false, weather: false }, true)).toEqual([{ agenda: expect.any(String) }, []]);
+    // At the screen's foot: drawn in by the line, and back without it.
+    const foot = (name: "clock" | "inbox" | "desk", cards: object, away: boolean) => {
+      const saved = { [name]: { x: 40, y: 91, scale: 1 } };
+      const { container, unmount } = render(() => <Widgets {...props({ heard, lit: {}, away, saved, cards: { ...ALL_CARDS, ...cards } })} />);
+      const top = Number.parseFloat(card(container, name)!.style.top);
+      unmount();
+      return top;
+    };
+    const at = PRIMARY.work.height * 0.91;
+    for (const [name, cards] of [["clock", { desk: false }], ["inbox", { desk: false, clock: false, weather: false, agenda: false }]] as const) {
+      expect(foot(name, cards, false), name).toBeCloseTo(at, 0);
+      expect(foot(name, cards, true), name).toBeLessThanOrEqual(PRIMARY.work.height - USUAL_PX[name].height - AWAY_PX + 0.5);
+    }
+    expect(foot("desk", {}, true), "as it is put").toBeCloseTo(at, 0);
+  });
+
+  it("have the seal under the inbox's edge where the screen ends at it (plan 28, F12)", () => {
+    const low = (y: number, scale = 1) => {
+      const { container, unmount } = render(() => <Widgets {...props({ heard: everything(), lit: { inbox: true }, cards: ALL_CARDS, saved: { inbox: { x: 60, y, scale } } })} />);
+      const seal = card(container, "inbox")!.querySelector(".seal")!.classList.contains("low");
+      unmount();
+      return seal;
+    };
+    expect([low(0), low(0.9), low(1), low(1, 1.5), low(2, 1.5), low(40)]).toEqual([true, true, false, true, false, false]);
   });
 
   it("are never faded, the clock least of all, and their small print can be read", () => {
@@ -497,6 +537,18 @@ describe("the widgets on the scene", () => {
     const first = placed(1.3);
     expect(first.agenda.x).toBeGreaterThan(placed(1).agenda.x);
     expect(large.agenda.left).toBe(`${cssPlace(first.agenda, { x: 0, y: 72, width: 3840, height: 2328 }, 1.5, 1600, 1.3).left}px`);
+  });
+
+  it("go to the places large ones have room in, unless one was placed before there were any, drawn or not (plan 28, F8)", () => {
+    const tops = (cards: object) => {
+      const { container, unmount } = render(() => <Widgets {...props({ heard: everything(), lit: {}, cards: { ...ALL_CARDS, ...cards } })} />);
+      const all = ["weather", "desk"].map((n) => Number.parseFloat(card(container, n)!.style.top) - PRIMARY.work.y);
+      unmount();
+      return all.map((y) => Math.round((y / PRIMARY.work.height) * 1000) / 10);
+    };
+    const [far, near] = [LARGE_DEFAULTS, DEFAULTS].map((d) => [d.weather.y, d.desk.y]);
+    expect([tops({}), tops({ drawings: false })]).toEqual([far, far]);
+    expect([tops({ spread: false }), tops({ spread: false, drawings: false })]).toEqual([near, near]);
   });
 
   it("show the owner's agenda: what is left of today, by the clock's time", () => {

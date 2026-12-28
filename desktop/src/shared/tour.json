@@ -70,7 +70,7 @@
         "weather": "The weather for the place in his settings, from Open-Meteo.",
         "desk": "His desk, where he leaves you a note.",
         "agenda": "Today's agenda, from your Google calendar.",
-        "inbox": "Your inbox: how many are unread, and the newest subjects."
+        "inbox": "Your inbox: what is still unread."
       },
       "fallbackCaptions": {
         "covered": "Your windows are in front of his cards. Press Win+D to clear them away, then Try again.",

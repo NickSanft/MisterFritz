@@ -5,7 +5,7 @@ import { HEADROOM } from "../../avatar/framing";
 import { WIDGET_NAMES } from "../../shared/protocol";
 import { USUAL_PX } from "../../control/layoutEdit";
 import { NODES, NODE_R, nodeAngles, nodeAt, openArc, radiusFor } from "../circle";
-import { LARGE_PX, largeOnes } from "./measure";
+import { LARGE_PX, largeOnes, sizeOf } from "./measure";
 import { DEFAULTS, LARGE_DEFAULTS, LARGE_FROM, MAX_SCALE, MIN_SCALE, WIDGETS, cardScale, cssPlace, firstPlaces, placeOf, savedLayout, uiScale, type WidgetName } from "./layout";
 
 /** The default columns, top to bottom: the clock, the weather and his desk
@@ -65,14 +65,37 @@ describe("the widgets laid out", () => {
       }
     }
     // Which are which: by the height of the work area in a card's pixels, and
-    // only where they may be large.
-    const first = (height: number, text: number, large: boolean) => firstPlaces({ width: 1920, height }, 0, 1, height + 48, text, large);
+    // only where they may be spread.
+    const first = (height: number, text: number, spread: boolean) => firstPlaces({ width: 1920, height }, 0, 1, height + 48, text, spread);
     expect(first(LARGE_FROM, 1, true)).toBe(LARGE_DEFAULTS);
     expect(first(LARGE_FROM - 1, 1, true)).toBe(DEFAULTS);
     expect(first(1032, 1, true)).toBe(LARGE_DEFAULTS);
     expect(first(1032, 1, false)).toBe(DEFAULTS);
     expect(first(816, 1.15, true)).toBe(LARGE_DEFAULTS);
     expect(first(816, 1.3, true)).toBe(DEFAULTS);
+  });
+
+  it("are the closer ones where two columns don't stand beside one another, so none starts over more than before (plan 28, F8)", () => {
+    const over = (width: number, height: number, icons: number, text: number, spread: boolean): string[] => {
+      const work = { x: 0, y: 0, width, height };
+      const places = firstPlaces(work, icons, 1, height + 48, text, spread);
+      const box = (n: WidgetName) => {
+        const size = sizeOf(USUAL_PX[n], work, 1, height + 48, text)!;
+        return { l: places[n].x, t: places[n].y, r: places[n].x + size.w, b: places[n].y + size.h };
+      };
+      return WIDGETS.flatMap((n, i) => WIDGETS.slice(i + 1).filter((m) => {
+        const [a, b] = [box(n), box(m)];
+        return a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+      }).map((m) => `${n} ${m}`));
+    };
+    for (const [width, height] of [[1080, 1872], [1200, 1872], [864, 1488], [1440, 2512], [1152, 2000], [1024, 720], [900, 1552]] as const) {
+      for (const icons of [0, 76, 228]) for (const text of [1, 1.15, 1.3]) {
+        const [now, before] = [over(width, height, icons, text, true), over(width, height, icons, text, false)];
+        expect(now.filter((p) => !before.includes(p)), `${width}x${height}, ${icons} of icons, text ${text}`).toEqual([]);
+      }
+    }
+    expect(firstPlaces({ width: 1080, height: 1872 }, 0, 1, 1920, 1, true)).toBe(DEFAULTS);
+    expect(firstPlaces({ width: 1440, height: 2512 }, 0, 1, 1200, 1, true)).toBe(LARGE_DEFAULTS);
   });
 
   // By how many columns of icons, 76 CSS pixels each (Windows' usual).

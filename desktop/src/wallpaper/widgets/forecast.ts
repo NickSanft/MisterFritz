@@ -67,22 +67,36 @@ const kindOf = (h: Pick<Hour, "code" | "temperature">, unit: "F" | "C") => falli
 const freezing = (t: number, unit: "F" | "C"): boolean => t <= (unit === "F" ? 32 : 0);
 const first = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
+/** What falls, the worse later: a change to a worse one is said at once, one
+ * to a lesser once the last of the worse is over. */
+const KINDS = ["rain", "snow", "freezing rain", "thunder"] as const;
+
+/** What falls now: by the reading while it is one of this hour, else by the
+ * forecast's hour under way. */
+const fallingNow = (p: WeatherPayload, at: number, ahead: readonly Hour[]): (typeof KINDS)[number] | null =>
+  fallingBy(Math.abs(at - Date.parse(p.observed_at)) < HOUR_MS ? p.code : ahead[0]!.code);
+
 /** One sentence of the next twelve hours: "Rain from about nine", "Rain until
- * about four", "Perhaps snow about noon", "No rain likely" (never that
+ * about four", "Rain, then snow about ten", "Perhaps snow about noon", "No rain likely" (never that
  * there will be none: a forecast can't promise it). Null with no hours to go
  * by, as from an older brain. */
 export function outlookText(p: WeatherPayload, now: number | null, fmt: ClockFormat = {}, zone?: string): string | null {
   const at = nowOf(p, now);
   const ahead = comingAt(hoursOf(p), at);
   if (!ahead) return null;
-  // What falls now is by the reading while it is one of this hour.
-  const fresh = Math.abs(at - Date.parse(p.observed_at)) < HOUR_MS;
-  const falling = fallingBy(fresh ? p.code : ahead[0]!.code);
+  const from = (h: Hour, i: number, about: string): string => (i === 0 ? "within the hour" : `${about} ${said(h.at - HOUR_MS, fmt, zone)}`);
+  const falling = fallingNow(p, at, ahead);
   if (falling) {
     const dry = ahead.findIndex((h, i) => i > 0 && !fallingBy(h.code) && (h.chance ?? 0) < LIKELY);
+    // An hour likely wet that doesn't say with what has more of the same.
+    const spell = (dry < 0 ? ahead : ahead.slice(0, dry)).map((h) => fallingBy(h.code) ?? falling);
+    const worse = spell.findIndex((k) => KINDS.indexOf(k) > KINDS.indexOf(falling));
+    const turn = worse >= 0 ? worse : spell.lastIndexOf(falling) + 1;
+    // "Freezing rain, then thunder about midnight" is wider than the card.
+    const then = falling === "freezing rain" ? "," : ", then";
+    if (turn < spell.length) return `${first(falling)}${then} ${spell[turn]!} ${from(ahead[turn]!, turn, "about")}`;
     return dry < 0 ? `${first(falling)} for hours yet` : `${first(falling)} until about ${said(ahead[dry - 1]!.at, fmt, zone)}`;
   }
-  const from = (h: Hour, i: number, about: string): string => (i === 0 ? "within the hour" : `${about} ${said(h.at - HOUR_MS, fmt, zone)}`);
   const likely = ahead.findIndex((h) => (h.chance === null ? fallingBy(h.code) !== null : h.chance >= LIKELY));
   if (likely >= 0) return `${first(kindOf(ahead[likely]!, p.unit))} ${from(ahead[likely]!, likely, "from about")}`;
   const maybe = ahead.findIndex((h) => fallingBy(h.code) !== null || (h.chance ?? 0) >= POSSIBLE);
@@ -180,7 +194,8 @@ export function curveOf(p: WeatherPayload, now: number | null, fmt: ClockFormat 
   const cold = markOf(low);
   if (cold.text !== marks[0]!.text && (Math.abs(cold.x - marks[0]!.x) > MARK_WIDE || Math.abs(cold.y - marks[0]!.y) > 12)) marks.push(cold);
 
-  const some = fallingBy(ahead[0]!.code) !== null || ahead.some((h) => (h.chance ?? 0) >= POSSIBLE);
+  // Where the sentence has any.
+  const some = fallingNow(p, from, ahead) !== null || ahead.some((h) => fallingBy(h.code) !== null || (h.chance ?? 0) >= POSSIBLE);
   const bars = !some ? [] : ahead.flatMap((h) => {
     const [l, r] = [xOf(Math.max(from, h.at - HOUR_MS)), xOf(h.at)];
     const height = ((h.chance ?? 0) / 100) * BARS.tall;

@@ -127,12 +127,16 @@ export interface Cards {
   /** Those with the room are drawn large, with their drawings; else every
    * one small. */
   drawings: boolean;
+  /** Whether those not placed sit where each has the room to be large; not
+   * for places the owner chose before there were large ones. The shell's to
+   * say. */
+  spread: boolean;
 }
 
 /** Every card, and all of what it says. */
 export const ALL_CARDS: Readonly<Cards> = {
   clock: true, weather: true, desk: true, agenda: true, inbox: true, deskWords: true, agendaTitles: true, inboxSubjects: true,
-  drawings: true,
+  drawings: true, spread: true,
 };
 const CARD_KEYS = Object.keys(ALL_CARDS) as (keyof Cards)[];
 
