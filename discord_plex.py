@@ -1,0 +1,414 @@
+"""His owner's films on Discord (plan 29, C2): /watch and its card, and /plex,
+with which his owner says who may ask, and for what (plex_guests).
+
+A card is for everybody in the channel and for good: what is under it is two
+links, and one button that works once he is started anew. What Plex says of a
+film goes on it as text alone, and nowhere near the model.
+
+It reaches nothing that reaches the agent.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import re
+import sqlite3
+
+import discord
+
+import discord_cards
+import discord_seals
+import fritz_utils
+import plex_client
+import plex_guests
+import relay_format
+from bot_adapters import fritz_error, why_not
+from discord_answers import linked, say
+from discord_cards import Card, Picture
+from observability import METRICS
+
+logger = logging.getLogger(__name__)
+
+_NOBODY = discord.AllowedMentions.none()
+# How much of what a film is about goes on its card.
+_ABOUT_CHARS = 420
+# Of those named, and of the libraries, how many are written out.
+_NAMES, _LIBRARIES = 40, 12
+# How long somebody who types is kept waiting for titles, of Discord's three
+# seconds, and how many may be looked for at once: one goes on in its thread
+# after nobody waits for it any more.
+_TYPES_S, _AT_ONCE, _MOST_OFFERED = 2.0, 4, 20
+# What a title that was chosen from those is sent as. Nobody types it.
+_CHOSEN = re.compile(r"plex:([0-9]{1,18})")
+_LINK = re.compile(r"\s*https?://", re.IGNORECASE)
+
+NOT_NAMED = "The films here are by invitation, and you aren't on the list for this server. Ask {whom}."
+NOT_HERE = "The films I know of are my owner's, and I haven't been told to show them here. Ask {whom}."
+NO_LINKS = "A link I can't open in a card yet. Give me a title, and I look for it in the Plex library here."
+NOTHING_THERE = ("Nothing in the library here answers to “{words}”. The beginning of a word finds it, and a misspelling doesn't.")
+WHICH = "More than one answers to that. Choose yours from the list as you type:\n{titles}"
+HERE_IT_IS = "Here it is."
+FOR_WHOM = "Open in Plex is for those my owner shares the library with"
+
+OWNERS_ALONE = "That is for my owner alone."
+NO_BOTS = "That one is a bot, and watches nothing."
+YOURS_ANYWAY = "You may ask anywhere: you need no naming."
+NOW_NAMED = "{who} may ask for films here now."
+NAMED_ALREADY = "{who} was on the list already."
+STRUCK = "{who} is off the list."
+NOT_ON_IT = "{who} wasn't on the list."
+OFF = "Films are switched off in this server: nobody but you can ask for one. `/plex here` switches them on."
+KEPT = " The list, of {many}, is kept for then."
+FOR_ALL = "Everybody in this server may ask for films."
+FOR_THOSE = "In this server {many} may ask for films, and you: {who}."
+FOR_NOBODY = "Films are switched on in this server, and nobody but you is named yet. `/plex allow` names somebody."
+SHOWS = "Out of your libraries I show {names}."
+SHOWS_NONE = "I show none of your libraries yet. `/plex libraries` is where you tick them."
+CANT_TELL = "Which libraries I show I can't tell just now: {why}"
+TICK = ("Which of your libraries may I show? Whoever may ask sees what is in those, and each card is there for everybody in its "
+        "channel.")
+NO_LIBRARIES = "Plex has no library of films or shows here yet. Add one in Plex, and use this again."
+TICKED = "I show {names}."
+TICKED_NONE = "I show none of them."
+
+# How it goes in Plex itself, for whoever presses. By Plex's own page on it.
+TOGETHER = (
+    "**Watching it together, in Plex itself**\n"
+    "1. Everybody needs a Plex account, which is free, and has to have this library shared with them. {whom} does that in "
+    "Plex, by the name or address of the account.\n"
+    "2. Whoever begins has to be friends with all the others in Plex. They open the title there, and in its **⋯** menu choose "
+    "**Watch Together**, and then who is to come.\n"
+    "3. The others find it on Plex's **Home**, in the row **Watch Together**, and press **Join**. On a phone Plex tells them.\n"
+    "4. Begin once all are there: Plex lets nobody in after that. Then a pause of anybody's is everybody's.")
+
+
+def _owner() -> str:
+    """His owner, as a message names them: it calls nobody."""
+    platform, number = fritz_utils.split_user_id(fritz_utils.ROOT_USER)
+    return f"<@{number}>" if platform == "discord" and number.isdigit() else "whoever runs me"
+
+
+def _account(user) -> str:
+    return fritz_utils.canonical_user_id("discord", user.id)
+
+
+async def invited(user_id: str, guild_id: int | None) -> bool:
+    """Whether that account may ask for films where it is. One small read of
+    fritz.db, off the loop as that may be busy, and never an error: nobody is
+    asked in by a fault."""
+    if not fritz_utils.PLEX_ENABLED:
+        return False
+    try:
+        return await asyncio.to_thread(plex_guests.may_ask, user_id, guild_id)
+    except (OSError, sqlite3.Error) as e:
+        logger.warning("who may ask for films can't be told: %s", type(e).__name__)
+        return False
+
+
+# --- What Plex says, made fit for a message -------------------------------------
+
+
+def _said(text: str, most: int) -> str:
+    """Somebody else's text, cut at a word: in one line, no mention in it, no
+    link and no markdown."""
+    if len(text) > most:
+        text = text[:most].rsplit(" ", 1)[0].rstrip(" ,;:.") + "…"
+    return relay_format.inert(text).replace("://", ":\u200b//")
+
+
+def _length(minutes: int) -> str:
+    hours, rest = divmod(minutes, 60)
+    return " ".join(filter(None, (f"{hours} h" if hours else "", f"{rest} min" if rest or not hours else "")))
+
+
+def _facts(title: plex_client.Title) -> list[str]:
+    """What it is, how long, and for whom."""
+    if title.kind == "episode":
+        what = " ".join(filter(None, ("An episode", f"{title.season}×{title.episode:02}" if title.season is not None and title.episode is not None else "")))
+    else:
+        what = {"film": "A film", "season": "A season"}.get(title.kind, "A show")
+    long = f"{'some ' if title.kind == 'show' else ''}{_length(title.minutes)}{' an episode' if title.kind == 'show' else ''}" if title.minutes else ""
+    return [one for one in (what, long, title.rated) if one]
+
+
+def _called(title: plex_client.Title) -> str:
+    """Its name in full: an episode's is seldom enough."""
+    name = f"{title.show}: {title.name}" if title.show else title.name
+    return f"{name} ({title.year})" if title.year and not title.show else name
+
+
+def card(title: plex_client.Title, poster: bytes | None) -> Card:
+    parts = [" · ".join(relay_format.inert(one) for one in _facts(title))]
+    if title.about:
+        parts.append(_said(title.about, _ABOUT_CHARS))
+    return Card("library", _said(_called(title), 200), tuple(parts), FOR_WHOM,
+                Picture("poster.jpg", poster, f"The poster of {title.name}") if poster else None)
+
+
+def in_plex(title: plex_client.Title, server: str) -> str:
+    """Where Plex's own page opens it, for an account that has the library."""
+    return f"https://app.plex.tv/desktop/#!/server/{server}/details?key=%2Flibrary%2Fmetadata%2F{title.key}"
+
+
+def on_its_page(title: plex_client.Title) -> str | None:
+    """Its page in Plex's catalogue, which anybody can open."""
+    kind = {"film": "movie", "show": "show"}.get(title.kind)
+    return f"https://watch.plex.tv/{kind}/{title.page}" if kind and re.fullmatch(r"[a-z0-9-]{1,120}", title.page) else None
+
+
+# --- The card -------------------------------------------------------------------
+
+
+class TogetherButton(discord.ui.DynamicItem[discord.ui.Button], template=r"fritz:plex:together:(?P<key>\d{1,18})"):
+    """[Watch together]: how that is done, for whoever pressed alone."""
+
+    def __init__(self, key: str) -> None:
+        self.key = key
+        super().__init__(discord.ui.Button(label="Watch together", custom_id=f"fritz:plex:together:{key}"))
+
+    @classmethod
+    async def from_custom_id(cls, interaction, item, match, /):
+        return cls(match["key"])
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        METRICS.increment("discord_plex.together")
+        await interaction.response.send_message(TOGETHER.format(whom=_owner()), ephemeral=True, allowed_mentions=_NOBODY)
+
+
+def _under(title: plex_client.Title, server: str) -> list[discord.ui.Item]:
+    page = on_its_page(title)
+    return [discord.ui.Button(label="Open in Plex", url=in_plex(title, server)),
+            *([discord.ui.Button(label="Plex's page on it", url=page)] if page else []), TogetherButton(title.key)]
+
+
+def _view(shown: Card | None, title: plex_client.Title, server: str) -> discord.ui.LayoutView | discord.ui.View:
+    """The card with what is under it, or that alone, for its words."""
+    view = discord.ui.LayoutView(timeout=None) if shown else discord.ui.View(timeout=None)
+    if shown:
+        box = shown.box()
+        box.add_item(discord.ui.ActionRow(*_under(title, server)))
+        view.add_item(box)
+    else:
+        for item in _under(title, server):
+            view.add_item(item)
+    # Before it is sent, as the relay's (relay_router.relay_view says why).
+    view.stop()
+    return view
+
+
+async def _put_up(interaction: discord.Interaction, title: plex_client.Title, server: str, poster: bytes | None) -> None:
+    """For everybody there, as a card, or in words where Discord refuses it."""
+    shown = card(title, poster)
+    try:
+        await discord_seals.sent(lambda: say(interaction, None, view=_view(shown, title, server), ephemeral=False,
+                                             file=shown.file(), allowed_mentions=_NOBODY))
+    except discord.HTTPException as e:
+        if e.status != 400:
+            raise
+        logger.warning("Discord refused a film's card (%s): it goes up in words.", e.code)
+        await discord_seals.sent(lambda: say(interaction, shown.in_words(), view=_view(None, title, server),
+                                             ephemeral=False, file=shown.file(), allowed_mentions=_NOBODY))
+
+
+# --- /watch ---------------------------------------------------------------------
+
+
+_looking = 0
+
+
+async def offered(user_id: str, guild_id: int | None, words: str) -> list[discord.app_commands.Choice[str]]:
+    """Titles for what has been typed so far, for those who may ask: nothing
+    at all where that takes too long, or goes wrong. A key that was pasted
+    goes no further, as in the command itself."""
+    global _looking
+    if not words.strip() or fritz_utils.secret_shaped(words) or not await invited(user_id, guild_id) or _looking >= _AT_ONCE:
+        return []
+    _looking += 1
+    task = asyncio.ensure_future(asyncio.to_thread(plex_guests.find, words, _MOST_OFFERED))
+
+    def done(one: asyncio.Future) -> None:
+        global _looking
+        _looking -= 1
+        if not one.cancelled() and (e := one.exception()) and not isinstance(e, plex_client.PlexError):
+            logger.warning("titles couldn't be offered: %s", type(e).__name__)
+    task.add_done_callback(done)
+    if not (await asyncio.wait({task}, timeout=_TYPES_S))[0] or task.exception():
+        return []
+    return [discord.app_commands.Choice(name=_in_a_list(one), value=f"plex:{one.key}") for one in task.result()]
+
+
+def _in_a_list(title: plex_client.Title) -> str:
+    facts = " · ".join(["", *_facts(title)[:2]])
+    return relay_format.plain(_called(title))[:100 - len(facts)] + facts
+
+
+def _looked_up(words: str) -> tuple[plex_client.Title, str, bytes | None] | str:
+    """The title meant, its server and its poster; or why there is none."""
+    if chosen := _CHOSEN.fullmatch(words.strip()):
+        key = chosen[1]
+    else:
+        found = plex_guests.find(words, _MOST_OFFERED)
+        # Named in full it is that one, whatever else it is the beginning of.
+        same = [one for one in found if one.name.casefold() == " ".join(words.split()).casefold()]
+        meant = same if len(same) == 1 else found
+        if not meant:
+            return NOTHING_THERE.format(words=_said(words, 100))
+        if len(meant) > 1:
+            return WHICH.format(titles="\n".join(f"- {_said(_in_a_list(one), 100)}" for one in meant[:8]))
+        key = meant[0].key
+    title, server = plex_guests.look(key)
+    try:
+        poster = plex_client.poster(title)
+    except plex_client.PlexError as e:
+        logger.info("a film's card goes without its poster: %s", type(e).__name__)
+        poster = None
+    return title, server, poster
+
+
+async def watch(interaction: discord.Interaction, words: str) -> None:
+    in_a_room = interaction.guild_id is not None
+    if not await invited(_account(interaction.user), interaction.guild_id):
+        there = in_a_room and await asyncio.to_thread(plex_guests.place, interaction.guild_id) != "off"
+        await interaction.response.send_message((NOT_NAMED if there else NOT_HERE).format(whom=_owner()), ephemeral=True,
+                                                allowed_mentions=_NOBODY)
+        return
+    if _LINK.match(words):
+        await interaction.response.send_message(NO_LINKS, ephemeral=True)
+        return
+    # For them alone until there is something to show: what isn't there is
+    # nobody else's to read.
+    await interaction.response.defer(ephemeral=in_a_room, thinking=True)
+    try:
+        found = await asyncio.to_thread(_looked_up, words)
+    except plex_client.PlexError as e:
+        found = linked(str(e))
+    if isinstance(found, str):
+        await say(interaction, found, ephemeral=in_a_room, allowed_mentions=_NOBODY)
+        return
+    if in_a_room:
+        # It has to be answered there, or the card would be.
+        await say(interaction, HERE_IT_IS, ephemeral=True)
+    await _put_up(interaction, *found)
+    if in_a_room:
+        with contextlib.suppress(discord.HTTPException):
+            await interaction.delete_original_response()
+
+
+# --- /plex ----------------------------------------------------------------------
+
+
+async def owners(interaction: discord.Interaction) -> bool:
+    """Whether his owner asks, who is then answered in a moment, alone: what
+    changes is written after that, as fritz.db may be busy for longer than
+    Discord waits. Anybody else is told that it isn't theirs."""
+    if plex_guests.is_owner(_account(interaction.user)):
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        return True
+    await interaction.response.send_message(OWNERS_ALONE, ephemeral=True)
+    return False
+
+
+def _many(count: int) -> str:
+    return "one person" if count == 1 else f"{count} people"
+
+
+def _who_may(guild_id: int) -> str:
+    place, named = plex_guests.place(guild_id), plex_guests.named(guild_id)
+    if place == "off":
+        return OFF + (KEPT.format(many=_many(len(named))) if named else "")
+    if place == "everyone":
+        return FOR_ALL
+    if not named:
+        return FOR_NOBODY
+    return FOR_THOSE.format(many=_many(len(named)), who=_these([f"<@{one.removeprefix('discord-')}>" for one in named], _NAMES))
+
+
+def _these(all_of_them: list[str], most: int) -> str:
+    return ", ".join(all_of_them[:most]) + (f" and {len(all_of_them) - most} more" if len(all_of_them) > most else "")
+
+
+def _shown(libraries: list[plex_client.Library]) -> str:
+    return _these([f"**{_said(one.name, 60)}**" for one in libraries], _LIBRARIES)
+
+
+def _what_there_is() -> tuple[str, list[plex_client.Library], set[str]]:
+    """The Plex server's number, its libraries of films and shows, and which
+    of them are ticked."""
+    server = plex_client.server().id
+    return server, [one for one in plex_client.libraries() if one.kind in ("films", "shows")], plex_guests.ticked(server)
+
+
+def _which() -> str:
+    try:
+        _, libraries, ticked = _what_there_is()
+    except plex_client.PlexError as e:
+        return CANT_TELL.format(why=e)
+    shown = [one for one in libraries if one.key in ticked]
+    return SHOWS.format(names=_shown(shown)) if shown else SHOWS_NONE
+
+
+async def stands(interaction: discord.Interaction, first: str = "") -> None:
+    """How it is here now, for his owner alone: after a word of what changed."""
+    who, which = await asyncio.to_thread(lambda: (_who_may(interaction.guild_id), _which()))
+    await say(interaction, "\n".join(filter(None, (first, linked(who), linked(which)))), ephemeral=True, allowed_mentions=_NOBODY)
+
+
+async def allow(interaction: discord.Interaction, member: discord.Member) -> None:
+    if member.bot or plex_guests.is_owner(_account(member)):
+        await say(interaction, NO_BOTS if member.bot else YOURS_ANYWAY, ephemeral=True)
+        return
+    new = await asyncio.to_thread(plex_guests.name, interaction.guild_id, _account(member))
+    await stands(interaction, (NOW_NAMED if new else NAMED_ALREADY).format(who=member.mention))
+
+
+async def remove(interaction: discord.Interaction, user: discord.User) -> None:
+    gone = await asyncio.to_thread(plex_guests.strike, interaction.guild_id, _account(user))
+    await stands(interaction, (STRUCK if gone else NOT_ON_IT).format(who=user.mention))
+
+
+class _Libraries(discord.ui.View):
+    """Which of them he may show, for his owner to tick."""
+
+    def __init__(self, server: str, libraries: list[plex_client.Library], ticked: set[str]) -> None:
+        super().__init__(timeout=discord_cards.LASTS_S)
+        # A menu holds so many. What is ticked of any others stays so.
+        self.server, self.libraries, others = server, libraries[:25], libraries[25:]
+        self.kept = {one.key for one in others if one.key in ticked}
+        self.choose = discord.ui.Select(
+            placeholder="None of them", min_values=0, max_values=len(self.libraries),
+            options=[discord.SelectOption(label=one.name[:100] or one.key, value=one.key, description=one.kind, default=one.key in ticked)
+                     for one in self.libraries])
+        self.choose.callback = self.chosen
+        self.add_item(self.choose)
+
+    async def chosen(self, interaction: discord.Interaction) -> None:
+        await interaction.response.defer()
+        now = set(self.choose.values)
+        await asyncio.to_thread(plex_guests.tick, self.server, now | self.kept)
+        shown = [one for one in self.libraries if one.key in now]
+        for option in self.choose.options:
+            option.default = option.value in now
+        said = TICKED.format(names=_shown(shown)) if shown else TICKED_NONE
+        await interaction.edit_original_response(content=f"{TICK}\n{said}", view=self)
+
+    async def on_error(self, interaction: discord.Interaction, error: Exception, item) -> None:
+        with contextlib.suppress(discord.HTTPException):
+            await say(interaction, fritz_error("discord_commands.plex", error, note=why_not(error)), ephemeral=True)
+
+
+async def libraries(interaction: discord.Interaction) -> None:
+    try:
+        server, there, ticked = await asyncio.to_thread(_what_there_is)
+    except plex_client.PlexError as e:
+        await say(interaction, str(e), ephemeral=True)
+        return
+    if not there:
+        await say(interaction, NO_LIBRARIES, ephemeral=True)
+        return
+    await say(interaction, TICK, ephemeral=True, view=_Libraries(server, there, ticked))
+
+
+def install(client) -> None:
+    """Before he logs in: a button pressed before then finds nobody."""
+    client.add_dynamic_items(TogetherButton)

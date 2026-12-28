@@ -422,6 +422,7 @@ class TestForgetAll(unittest.TestCase):
              patch.object(self.privacy, "forget_alias", return_value=True), \
              patch.object(self.privacy, "forget_relay", return_value=4), \
              patch.object(self.privacy, "forget_games", return_value=True), \
+             patch.object(self.privacy, "forget_films", return_value=True), \
              patch.object(self.privacy, "forget_gw2", return_value=True):
             result = self.privacy.forget_all("alice", manager)
 
@@ -443,6 +444,7 @@ class TestForgetAll(unittest.TestCase):
             # The web chat's, which wait for a message: none here.
             "pictures": 0,
             "games_dropped": True,
+            "films_dropped": True,
             # A Guild Wars 2 key: True only when one was deleted, so the
             # report names GW2 to nobody who never registered one.
             "gw2_key_dropped": True,
@@ -581,6 +583,8 @@ class TestNothingStoredIsNotTheSameAsTheStoreFailing(PrivacyCase):
         ("forget_games", "daily_lock.forget"),
         ("export_games", "cards.export"),
         ("export_games", "daily_lock.export"),
+        ("forget_films", "plex_guests.forget"),
+        ("export_films", "plex_guests.export"),
     )
 
     def test_each_operation_raises_rather_than_returning_a_neutral_value(self):
@@ -1044,8 +1048,22 @@ class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
         daily_lock.attempt(self.MAIN, day, one)
         self.assertIs(self.privacy.forget_games(self.MAIN), True, "with no deck of cards")
 
+    def test_the_alts_name_goes_off_the_lists_for_films(self):
+        """An account is named itself, and both go."""
+        import plex_guests
+        for guild, who in ((9, self.MAIN), (7, self.ALT), (9, self.ALT), (7, "discord-3")):
+            plex_guests.name(guild, who)
+        self.assertEqual(self.privacy.export_films(self.MAIN), {"may_ask_in_servers": [9]})
+        self.assertEqual(self.privacy.export_user_data(self.ALT, self.manager)["films"], {"may_ask_in_servers": [7, 9]})
+        self.assertIs(self.privacy.forget_films(self.ALT), True)
+        self.assertEqual((plex_guests.named(7), plex_guests.named(9)), (["discord-3"], []))
+        self.assertEqual(self.privacy.export_films(self.ALT), {"may_ask_in_servers": []})
+        self.assertIs(self.privacy.forget_films(self.ALT), False)
+
     def test_forget_all_from_the_alt_leaves_nothing_under_the_alts_own_id(self):
         import cards
+        import plex_guests
+        plex_guests.name(7, self.ALT)
         cards.draw(1, self.ALT)
         self.schedule(self.ALT)
         self.workspace(self.ALT)
@@ -1053,7 +1071,7 @@ class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
         with patch("storage.get_default_chroma_store", return_value=MagicMock()), \
              patch.object(self.privacy, "forget_relay", return_value=0):
             result = self.privacy.forget_all(self.ALT, self.manager)
-        self.assertEqual((result["failed"], result["schedules"], result["games_dropped"]), ([], 1, True))
+        self.assertEqual((result["failed"], result["schedules"], result["games_dropped"], result["films_dropped"]), ([], 1, True, True))
         self.assertIsNone(cards.export(self.ALT))
         self.assertEqual(self.manager.list_schedules(self.ALT), [])
         self.assertIsNone(self.workspace_store.get(self.ALT))

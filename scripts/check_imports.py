@@ -47,6 +47,7 @@ CORE = [
     "discord_events",
     "discord_here",
     "discord_parlour",
+    "discord_plex",
     "discord_polls",
     "discord_reading",
     "discord_status",

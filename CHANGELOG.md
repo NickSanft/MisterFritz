@@ -8,7 +8,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 ## [Unreleased]
 
 ### Added
-- **He can be let into your Plex server.** `python plex_client.py sign-in` opens Plex's page in your browser; allow Mister Fritz there, and he can look through the library, read what a file is made of, make a library for a folder and say who is watching. He keeps the sign-in sealed, as he does Guild Wars 2 keys, and renews it himself. Nothing on Discord or your desk uses it yet: this is the first piece of [plan 29](plans/29-plex-watch-together.md). With `PLEX_ENABLED` on, he says in his log how the server stands as he starts.
+- **He can be let into your Plex server.** `python plex_client.py sign-in` opens Plex's page in your browser; allow Mister Fritz there, and he can look through the library, read what a file is made of, make a library for a folder and say who is watching. He keeps the sign-in sealed, as he does Guild Wars 2 keys, and renews it himself. With `PLEX_ENABLED` on, he says in his log how the server stands as he starts. This is the beginning of [plan 29](plans/29-plex-watch-together.md).
+- **He finds a film in it, for you and those you name.** With `PLEX_ENABLED` on, ask him whether *Sintel* is there, at the desk or on Discord. On Discord `/watch` offers titles as you type and puts up a card: the poster, the year, how long it is, what it is about, a button that opens it in Plex, and one that tells how to watch it together there. `/plex` is yours alone: `here` lets people of a server ask, `allow` and `remove` name them, and `libraries` is where you tick what he may show. Until you do, he shows nothing.
 
 ## [1.1.0] — 2026-12-28
 

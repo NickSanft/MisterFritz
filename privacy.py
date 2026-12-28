@@ -447,6 +447,29 @@ def export_games(user_id: str) -> dict:
         raise _failed("export_games", user_id, e) from e
 
 
+def forget_films(user_id: str) -> bool:
+    """Take them off every server's list of who may ask for films
+    (plex_guests). An account is named itself: see _reached_by."""
+    identities = _reached_by(user_id)
+    if not identities:
+        return False
+    import plex_guests
+    try:
+        with traces.left_in(fritz_utils.SCHEDULE_DB):
+            return any([plex_guests.forget(identity) for identity in identities])
+    except Exception as e:
+        raise _failed("forget_films", ", ".join(identities), e) from e
+
+
+def export_films(user_id: str) -> dict:
+    """The servers in which they are on that list."""
+    import plex_guests
+    try:
+        return {"may_ask_in_servers": sorted({guild for identity in _reached_by(user_id) for guild in plex_guests.export(identity)})}
+    except Exception as e:
+        raise _failed("export_films", user_id, e) from e
+
+
 def get_workspace_for_export(user_id: str) -> Optional[str]:
     # Resolved HERE, at the entry point. It used to happen inside two of
     # these functions and nowhere else, so an IDENTITY_LINKS alias was
@@ -571,6 +594,7 @@ def forget_all(user_id: str, schedule_manager: Any = None) -> dict:
         ("relays", 0, lambda: forget_relay(user_id)),
         ("pictures", 0, lambda: forget_pictures(user_id)),
         ("games_dropped", False, lambda: forget_games(user_id)),
+        ("films_dropped", False, lambda: forget_films(user_id)),
         # True only when a key was deleted: the report and the warning name
         # Guild Wars 2 only to somebody who registered a key.
         ("gw2_key_dropped", False, lambda: forget_gw2(user_id, result)),
@@ -632,6 +656,7 @@ def export_user_data(user_id: str, schedule_manager: Any = None) -> dict:
         ("workspace_path", None, lambda: get_workspace_for_export(user_id)),
         ("relays", {}, lambda: export_relay(user_id)),
         ("games", {}, lambda: export_games(user_id)),
+        ("films", {}, lambda: export_films(user_id)),
         ("gw2", {"registered": False, "keys": [], "goals": []}, lambda: export_gw2(user_id)),
     )
     data: dict = {

@@ -1923,7 +1923,7 @@ class TestTheOwnersDeskNote(unittest.TestCase):
         # are found by name (google_mcp.is_tool, gw2_tools.is_tool;
         # test_gw2_tools.TestTheFailureLog).
         self.assertEqual(mister_fritz._WORDS_TOOLS, frozenset({"desk_note", "relay_message", "create_poll", "propose_event",
-                                                               "schedule_message"}))
+                                                               "schedule_message", "find_to_watch"}))
 
     def test_the_note_is_left_through_a_real_agent_and_its_turn_s_desk_since(self):
         """The tool reads desk_since from the config the agent hands it (the

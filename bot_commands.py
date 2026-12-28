@@ -30,6 +30,7 @@ import discord_cards
 import discord_games
 import discord_ledgers
 import discord_parlour
+import discord_plex
 import discord_reading
 import discord_status
 import discord_turns
@@ -65,6 +66,7 @@ import gw2_store
 import gw2_tools
 import image_guard
 import oracle
+import plex_guests
 import privacy
 import scheduler
 from scheduler import when as schedule_when
@@ -384,6 +386,11 @@ def _forget_all_report(result: dict) -> str:
         lines.append("\u2022 your deck of cards, your tries at the lock and what you said in a game, if there are any: could NOT be removed\n")
     elif result.get("games_dropped"):
         lines.append("\u2022 your deck of cards, your tries at the lock and what you said in a game that is still on: thrown away\n")
+    # Named only to somebody who was on one.
+    if "forget_films" in refused:
+        lines.append("\u2022 your name on the lists of who may ask for films, if it is on any: could NOT be removed\n")
+    elif result.get("films_dropped"):
+        lines.append("\u2022 your name on the lists of who may ask for films: taken off\n")
     # Named only to somebody who registered a key, or when its store refused
     # and Fritz cannot say whether they had one. Nobody else hears of it.
     if "forget_gw2" in refused:
@@ -1543,7 +1550,8 @@ class FritzCommands(commands.Cog):
             "\u2022 your conversation history checkpoint\n"
             "\u2022 every scheduled task you have\n"
             "\u2022 your workspace registration (files on disk are kept)\n"
-            "\u2022 the name I know you by, and your deck of cards, tries at the lock and part in a game that is still on, if there are any\n"
+            "\u2022 the name I know you by, and your deck of cards, tries at the lock, part in a game that is still on "
+            "and place on the lists of who may ask for films, if there are any\n"
             "\u2022 every message relayed to or from you, as I hold it. What was "
             "delivered stays in the Discord DMs it went to: I cannot unsend it\n"
             + gw2 +
@@ -1762,6 +1770,7 @@ class FritzCommands(commands.Cog):
                 said = await run_blocking(
                     aside, asked, user_id, private=alone, channel_id=interaction.channel_id, schedule_manager=self.schedule_manager,
                     workspace_root=workspace_store.get(user_id), relay={"sender": user_id, "guild_id": interaction.guild_id},
+                    plex=await discord_plex.invited(user_id, interaction.guild_id),
                     cancel_event=cancel_event)
                 METRICS.record_latency(f"discord_commands.{called}.asked", time.perf_counter() - began)
                 return said
@@ -1825,7 +1834,9 @@ class FritzCommands(commands.Cog):
                                      display_name=interaction.user.name)
         topics = front_desk.topics(self.bot.tree, admin=admin, in_dm=interaction.guild_id is None,
                                    documents=fritz_utils.may_search_documents(_identity(interaction)),
-                                   carries=relay_tool_on(), gw2=await _gw2_registered(interaction))
+                                   carries=relay_tool_on(), gw2=await _gw2_registered(interaction),
+                                   films=await discord_plex.invited(_identity(interaction), interaction.guild_id),
+                                   owner=plex_guests.is_owner(_identity(interaction)))
         await front_desk.Help(topics, interaction.user.id).put_up(interaction)
 
     @app_commands.command(name="about", description="Who he is: his version, his models, and where what he knows is kept")
@@ -1908,6 +1919,7 @@ class FritzCommands(commands.Cog):
                     # Never private: the reply is spoken, or posted to the
                     # channel (gw2_tools.gate).
                     surface="discord", private=False,
+                    plex=await discord_plex.invited(_identity(interaction), interaction.guild_id),
                     about="\n".join(filter(None, (
                         discord_reading.place(interaction.channel, interaction.guild),
                         discord_reading.not_from_a_command(interaction.guild is not None, relay_tool_on())))),
@@ -2718,6 +2730,83 @@ class FritzCommands(commands.Cog):
             return
         await self._block(interaction, me, _relay_sender(row),
                           row["shown_as"] or "the sender of that message")
+
+
+class PlexCommands(commands.Cog):
+    """/watch and /plex: the films in his owner's Plex library (plan 29, C2;
+    discord_plex). main_discord adds it only while PLEX_ENABLED is on.
+
+    Discord can't show a command to one person alone, so everybody sees both.
+    /watch tells whoever isn't invited whom to ask, and /plex is his owner's.
+    """
+
+    def __init__(self, bot: commands.Bot):
+        self.bot = bot
+
+    async def cog_app_command_error(self, interaction: discord.Interaction,
+                                    error: app_commands.AppCommandError) -> None:
+        await handle_app_command_error(interaction, error)
+
+    @app_commands.command(name="watch", description="Find a film or a show in the Plex library here, and put up its card")
+    @app_commands.allowed_contexts(guilds=True, dms=True)
+    @app_commands.describe(title="What it is called. Titles are offered as you type, if you are invited")
+    async def watch_slash(self, interaction: discord.Interaction, title: app_commands.Range[str, 1, 100]):
+        METRICS.increment("discord_commands.watch")
+        if fritz_utils.secret_shaped(title):
+            await _refuse_key(interaction)
+            return
+        await discord_plex.watch(interaction, title)
+
+    @watch_slash.autocomplete("title")
+    async def _titles(self, interaction: discord.Interaction, current: str) -> list[app_commands.Choice[str]]:
+        return await discord_plex.offered(canonical_user_id("discord", interaction.user.id), interaction.guild_id, current)
+
+    plex = app_commands.Group(
+        name="plex", description="For my owner: who may ask me for films in this server, and for which", guild_only=True,
+        allowed_contexts=app_commands.AppCommandContext(guild=True, dm_channel=False))
+
+    @plex.command(name="here", description="Let people here ask me for films: those you name, or everybody")
+    @app_commands.describe(who="Who may ask. Those you name, if you leave it out")
+    @app_commands.choices(who=[app_commands.Choice(name="Those I name", value="named"),
+                               app_commands.Choice(name="Everyone here", value="everyone")])
+    async def plex_here(self, interaction: discord.Interaction, who: str = "named"):
+        METRICS.increment("discord_commands.plex.here")
+        if await discord_plex.owners(interaction):
+            await asyncio.to_thread(plex_guests.switch_on, interaction.guild_id, who == "everyone")
+            await discord_plex.stands(interaction)
+
+    @plex.command(name="stop", description="No more films in this server, but for you. Those you named stay on the list")
+    async def plex_stop(self, interaction: discord.Interaction):
+        METRICS.increment("discord_commands.plex.stop")
+        if await discord_plex.owners(interaction):
+            await asyncio.to_thread(plex_guests.switch_off, interaction.guild_id)
+            await discord_plex.stands(interaction)
+
+    @plex.command(name="allow", description="Name somebody who may ask me for films in this server")
+    @app_commands.describe(member="Who it is")
+    async def plex_allow(self, interaction: discord.Interaction, member: discord.Member):
+        METRICS.increment("discord_commands.plex.allow")
+        if await discord_plex.owners(interaction):
+            await discord_plex.allow(interaction, member)
+
+    @plex.command(name="remove", description="Take somebody off the list for this server")
+    @app_commands.describe(member="Who it is")
+    async def plex_remove(self, interaction: discord.Interaction, member: discord.User):
+        METRICS.increment("discord_commands.plex.remove")
+        if await discord_plex.owners(interaction):
+            await discord_plex.remove(interaction, member)
+
+    @plex.command(name="who", description="Who may ask for films in this server, and out of which libraries")
+    async def plex_who(self, interaction: discord.Interaction):
+        METRICS.increment("discord_commands.plex.who")
+        if await discord_plex.owners(interaction):
+            await discord_plex.stands(interaction)
+
+    @plex.command(name="libraries", description="Tick which of your Plex libraries I may show, in every server")
+    async def plex_libraries(self, interaction: discord.Interaction):
+        METRICS.increment("discord_commands.plex.libraries")
+        if await discord_plex.owners(interaction):
+            await discord_plex.libraries(interaction)
 
 
 class GW2Commands(commands.Cog):

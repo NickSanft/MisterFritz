@@ -362,6 +362,19 @@ _What plex.tv says when it won't have him, tried the same day, as its documentat
 
 ### C2. He finds a film, for the people you named (M)
 
+_Built 28 December 2026: who may ask and what is shown in `plex_guests.py`, the card and the commands in `discord_plex.py`. Tried on the server C0 left, with *Sintel*: found by its name and by its beginning, its card made, its two links, and nothing shown before a library was ticked. His real model was asked nine things over a made-up library: it looked where it should, said what wasn't there, sent people to `/watch`, and had no tool for somebody not on the list. Not tried: a card on Discord itself._
+
+_What was settled in the building:_
+
+- _**Nothing is shown until you tick it.** Until C3 there is no setup that made the libraries, so `/plex libraries` asks which he may show. C3's page can use the same table._
+- _**In a private message only you may ask.** The lists are kept by server, and there is no server there._
+- _**`/plex stop`** switches a server off and keeps its names, for when it is switched on again._
+- _**Not in the web chat, not even you.** A name is typed there and not proven, and Google's and Guild Wars 2's tools stay out of it for the same reason._
+- _**The account itself is named,** not whoever it is linked to._
+- _**"Plex's page on it"** is what the second button is called. *In the Plex app* waits until somebody has pressed it on a phone._
+- _**He finds by title alone.** Plex brings up the films of an actor or a director too, marked as such, and he leaves those out. "What comedies have we got" has no answer yet._
+- _**A link typed into `/watch`** gets a line for now: F40 comes with C5._
+
 - **Who may ask, by server.** A table of his own: for each server, switched on or not, and the members named.
   - `/plex here` switches it on for this server (you alone). `/plex allow @member`, `/plex remove @member` and `/plex who` keep the list. A server can also be set to *everyone here*, which suits a small one.
   - Somebody not on the list who asks gets one line: that it is by invitation, and whom to ask.
@@ -1043,7 +1056,7 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 |---|---|---|---|
 | C0 | Install, claim, library, links and a session tried on this PC. **Mostly done 28 December 2026**; the phones, a second account and your own films are left | S | Your say (given) |
 | C1 | The brain's client and settings. **Built 28 December 2026** | M | C0 |
-| C2 | Who may ask; `find_to_watch`; `/watch`; the card | M | C1 |
+| C2 | Who may ask; `find_to_watch`; `/watch`; the card. **Built 28 December 2026** | M | C1 |
 | C3 | Settings › Plex: install, sign in, claim, library, lists | L | C0, C1 |
 | C4 | Updates, being away, diagnostics | S | C3 |
 | C5 | Film night: the event, the usher, Plex's own; F40 under the same command | M | C2 |

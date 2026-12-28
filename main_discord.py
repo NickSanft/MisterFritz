@@ -25,13 +25,14 @@ from discord.ext import commands
 from admin_panel import start_admin_panel
 from bot_adapters import fritz_error, run_blocking, split_into_chunks, why_not  # noqa: F401 — split_into_chunks re-exported for tests
 import bot_commands
-from bot_commands import FritzCommands, GW2Commands, handle_tree_error
+from bot_commands import FritzCommands, GW2Commands, PlexCommands, handle_tree_error
 import brain_lock
 import discord_almanac
 import discord_answers
 import discord_banner
 import discord_events
 import discord_parlour
+import discord_plex
 import discord_polls
 import discord_reading
 import discord_reminders
@@ -511,11 +512,12 @@ client = make_client()
 # tests/test_relay_buttons.py imports this module and checks it too. Also adds
 # the listener that handles [Reply] form submissions.
 relay_router.install(client)
-# The one for *Tell through Fritz*'s form, the one that stops him and those
-# beneath an event, for the same reason.
+# The one for *Tell through Fritz*'s form, the one that stops him, those
+# beneath an event and the one on a film's card, for the same reason.
 bot_commands.install(client)
 discord_turns.install(client)
 discord_events.install(client)
+discord_plex.install(client)
 # Those at a table: his games, and the post he keeps in a server.
 discord_table.install(client, discord_parlour.WHO, discord_parlour.WHERE, discord_parlour.TURNS, discord_almanac.ALMANAC)
 # And those beneath a reminder.
@@ -623,6 +625,12 @@ async def on_ready():
             await client.add_cog(GW2Commands(client))
         except Exception:
             logger.exception("The /gw2 commands could not be added; everything else starts normally.")
+    if fritz_utils.PLEX_ENABLED and client.get_cog("PlexCommands") is None:
+        # /watch and /plex, likewise.
+        try:
+            await client.add_cog(PlexCommands(client))
+        except Exception:
+            logger.exception("The /watch and /plex commands could not be added; everything else starts normally.")
     # Backstop for app-command failures raised OUTSIDE the cog (e.g. a stale
     # sync producing CommandNotFound), which the cog hook never sees. It
     # must skip commands that have their own handler - discord.py calls both.
@@ -998,6 +1006,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
         relay=_relay_turn(ctx, user_id),
         polls=discord_polls.Here(ctx, loop) if ctx.guild is not None else None,
         events=discord_events.Here(ctx, loop) if ctx.guild is not None else None,
+        plex=await discord_plex.invited(fritz_utils.canonical_user_id("discord", ctx.author.id), ctx.guild and ctx.guild.id),
     )
     return (speaker, own_words, streaming_handler.message, note is not None) if speaker and own_words is not None else None
 
@@ -1005,7 +1014,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
 async def _write(streaming_handler: StreamingMessageHandler, read: discord_reading.Reading, turn: discord_turns.Turn,
                  user_id: str, author: str, request_id: str, *, source: MessageSource, channel_id: int | None,
                  channel_key: str, private: bool, about: list[str], relay: dict | None = None,
-                 polls: discord_polls.Here | None = None, events: discord_events.Here | None = None) -> str | None:
+                 polls: discord_polls.Here | None = None, events: discord_events.Here | None = None, plex: bool = False) -> str | None:
     """His answer to what was `read`, written where `streaming_handler` has
     him thinking. His own words in it, for _say_it_too, or None where there is
     nothing to say aloud: he was stopped, or it went wrong."""
@@ -1038,6 +1047,7 @@ async def _write(streaming_handler: StreamingMessageHandler, read: discord_readi
             relay=relay,
             polls=polls,
             events=events,
+            plex=plex,
             discord_id=turn.asker,
             cancel_event=turn.cancel,
             about="\n".join([*about, *read.about()]),
@@ -1226,7 +1236,8 @@ async def _answer_command(interaction: discord.Interaction, words: str, alone: b
                 sent = bool(read.images) and chosen is None
                 await _write(handler, read, turn, user_id, author, request_id,
                              source=MessageSource.DISCORD_TEXT_AND_IMAGE if sent else MessageSource.DISCORD_TEXT,
-                             channel_id=channel_id, channel_key=channel_key, private=ephemeral or in_a_dm, about=about)
+                             channel_id=channel_id, channel_key=channel_key, private=ephemeral or in_a_dm, about=about,
+                             plex=await discord_plex.invited(fritz_utils.canonical_user_id("discord", interaction.user.id), interaction.guild_id))
             # A refusal is an answer too: to a press of Stop as it comes.
             for message_id in handler.sent:
                 discord_turns.answered(message_id, turn.asker)

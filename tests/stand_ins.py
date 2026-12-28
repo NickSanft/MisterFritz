@@ -75,6 +75,7 @@ async def with_his_commands():
     bot = main_discord.make_client()
     await bot.add_cog(bot_commands.FritzCommands(bot))
     await bot.add_cog(bot_commands.GW2Commands(bot))
+    await bot.add_cog(bot_commands.PlexCommands(bot))
     return bot
 
 

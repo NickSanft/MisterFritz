@@ -338,6 +338,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         self.scheduler = MagicMock()
         self.cog = MagicMock()
         self.gw2_cog = MagicMock(name="gw2-cog")
+        self.plex_cog = MagicMock(name="plex-cog")
 
         # A real registry rather than a bare mock: on_ready asks get_cog
         # whether it has already registered, so a client that always answers
@@ -346,7 +347,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
         self.cogs = {}
 
         async def _add_cog(cog, **kwargs):
-            self.cogs["GW2Commands" if cog is self.gw2_cog else "FritzCommands"] = cog
+            self.cogs["GW2Commands" if cog is self.gw2_cog else "PlexCommands" if cog is self.plex_cog else "FritzCommands"] = cog
 
         self.client.add_cog = AsyncMock(side_effect=_add_cog)
         self.client.get_cog = MagicMock(side_effect=lambda name: self.cogs.get(name))
@@ -374,6 +375,7 @@ class OnReadyCase(unittest.IsolatedAsyncioTestCase):
             "prewarm_models": MagicMock(),
             "FritzCommands": MagicMock(return_value=self.cog),
             "GW2Commands": MagicMock(return_value=self.gw2_cog),
+            "PlexCommands": MagicMock(return_value=self.plex_cog),
         }
         for name, value in replacements.items():
             patcher = patch.object(main_discord, name, value)
@@ -446,6 +448,24 @@ class TestTheGuildWars2Cog(OnReadyCase):
         main_discord.GW2Commands.assert_called_once_with(self.client)
         self.assertIs(self.cogs["GW2Commands"], self.gw2_cog)
         self.assertEqual(self.client.tree.sync.await_count, 3)
+
+    async def test_so_is_plexs(self):
+        with patch.object(main_discord.fritz_utils, "PLEX_ENABLED", True), self._loading_tts({"return_value": MagicMock()}):
+            for _ in range(2):
+                await self.ready()
+        self.assertEqual([call.args[0] for call in self.client.add_cog.await_args_list], [self.cog, self.plex_cog])
+        main_discord.PlexCommands.assert_called_once_with(self.client)
+
+    async def test_nor_does_plexs_failing_cost_anything(self):
+        async def _add_cog(cog, **kwargs):
+            if cog is self.plex_cog:
+                raise RuntimeError("no")
+            self.cogs["FritzCommands"] = cog
+        self.client.add_cog.side_effect = _add_cog
+        with patch.object(main_discord.fritz_utils, "PLEX_ENABLED", True), self._loading_tts({"return_value": MagicMock()}), \
+                self.assertLogs(main_discord.logger, "ERROR"):
+            await self.ready()
+        self.client.tree.sync.assert_awaited_once()
 
     async def test_what_discord_has_of_his_commands_is_kept(self):
         """Plan 23, R21. A sync that fails leaves what is known."""

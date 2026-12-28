@@ -109,7 +109,7 @@ class PlexHouse:
         asked, method = dict(request.url.params), request.method
         if path == "/hubs/search":
             found = [f for f in self.films if asked["query"].lower() in f["title"].lower()]
-            return self.held(Hub=[{"type": kind, "hubIdentifier": kind, "size": len(held), "Metadata": held}
+            return self.held(Hub=[{"type": kind, "hubIdentifier": kind, "size": len(held), "Metadata": held[:int(asked["limit"])]}
                                   for kind in ("movie", "show", "artist", "episode", "actor", "playlist")
                                   if (held := [f for f in found if f["type"] == kind]) or kind == "actor"])
         if path.startswith("/library/metadata/"):
@@ -578,6 +578,13 @@ class TestWhatHeReads(PlexCase):
         self.assertEqual((show.minutes, show.show, show.season, show.files), (None, "", None, ()))
         self.assertEqual((episode.show, episode.season, episode.episode, episode.minutes), ("Tales", 2, 4, 1))
         self.assertEqual(self.house.to("here", "/hubs")[0].url.params["query"], "sintel")
+
+    def test_a_film_that_only_has_somebody_of_that_name(self):
+        """As the real one answers an actor's: their films, saying why."""
+        self.house.films = [_film(str(n), "Sintel", **more) for n, more in enumerate((
+            {}, {"reason": "actor", "reasonTitle": "Sintel Reijn"}, {"reason": "director"}, {"reason": "section"},
+            {"reason": "originalTitle"}, {"reason": ["odd"]}, {"reason": None}))]
+        self.assertEqual([one.key for one in plex_client.search("sintel", 9)], ["0", "3", "4", "6"])
 
     def test_no_words_no_question(self):
         self.assertEqual(plex_client.search(" \n "), [])

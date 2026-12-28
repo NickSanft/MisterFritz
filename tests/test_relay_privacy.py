@@ -872,6 +872,8 @@ class TestForgetAllSaysWhatItDoes(unittest.IsolatedAsyncioTestCase):
               "pictures": 505,
               # And their games, to somebody who has any.
               "games_dropped": False,
+              # And the lists for films, to somebody who was on one.
+              "films_dropped": False,
               # Named refusals rather than zeros. Empty here: every assertion
               # in this class is about a complete run.
               "failed": []}
@@ -903,6 +905,7 @@ class TestForgetAllSaysWhatItDoes(unittest.IsolatedAsyncioTestCase):
                             forget_alias=MagicMock(return_value=False),
                             forget_relay=MagicMock(return_value=0),
                             forget_games=MagicMock(return_value=False),
+                            forget_films=MagicMock(return_value=False),
                             forget_gw2=MagicMock(return_value=False)):
             result = privacy.forget_all("discord-1", MagicMock(remove_all_for_user=MagicMock(return_value=0)))
         bot_commands._forget_all_report(result)        # KeyError if a key is unrendered

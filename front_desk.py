@@ -73,6 +73,7 @@ _TOPICS = (
     ("Reminders", "bell", ("schedule",)),
     ("Pictures and papers", "library", ("gen", "lore")),
     ("Carrying a message", "letter", ("tell", "relay")),
+    ("Films", "library", ("watch", "plex")),
     ("At the table", "cards", ("roll", "draw", "cards_remaining", "reload_deck", "lock", "oracle", "whoisfritz", "whereintyria",
                                  "initiative")),
     ("Files on this PC", "trunk", ("workspace",)),
@@ -100,12 +101,13 @@ def _talking(*, carries: bool, documents: bool) -> tuple[str, str]:
 
 
 def topics(tree: app_commands.CommandTree, *, admin: bool, in_dm: bool, documents: bool, carries: bool,
-           gw2: bool) -> list[Topic]:
+           gw2: bool, films: bool = False, owner: bool = False) -> list[Topic]:
     """All of /help, made from the commands he has, so that none is missing:
-    but the documents' for whom they aren't, /gen where he can't, and Guild
-    Wars 2's but to those with a key (`gw2`)."""
+    but the documents' for whom they aren't, /gen where he can't, Guild
+    Wars 2's but to those with a key (`gw2`), /watch but to those who may ask
+    for `films` there, and /plex but to his `owner`."""
     left_out = ({"help", "gw2"} | (set() if fritz_utils.RELAY_ENABLED else {"tell"}) | (set() if documents else {"lore"})
-                | ({"gen"} if image_guard.lacking() else set()))
+                | ({"gen"} if image_guard.lacking() else set()) | (set() if films else {"watch"}) | (set() if owner else {"plex"}))
     his = {c.name: c for c in tree.get_commands(type=discord.AppCommandType.chat_input) if c.name not in left_out}
     named = {name for _, _, names in _TOPICS for name in names}
     out = []

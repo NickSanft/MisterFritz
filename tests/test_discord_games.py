@@ -677,9 +677,10 @@ class TestHisReading(OracleCase):
         await self.press(self.to_press()[-1], **pressed)
 
     async def test_he_reads_them(self):
-        await self.ask("Shall I go?", *THREE)
-        before = len(self.under)
-        await self.read()
+        with patch.object(bot_commands.discord_plex, "invited", side_effect=lambda *who: who == ("discord-7", 55)):
+            await self.ask("Shall I go?", *THREE)
+            before = len(self.under)
+            await self.read()
         while_he_reads, after = [under for under in self.under[before:] if under]
         self.assertIn("_Let me turn them to the light._", self.says(while_he_reads))
         self.assertEqual(self.says(after)[2], "A fine evening for it.")
@@ -687,8 +688,8 @@ class TestHisReading(OracleCase):
         self.assertIn("don't say their question back", self.asked[-1])
         [_, call] = self.aside.call_args_list
         self.assertEqual(call.args[1], "discord-7")
-        self.assertEqual({k: call.kwargs[k] for k in ("private", "channel_id", "relay")},
-                         {"private": False, "channel_id": 444, "relay": {"sender": "discord-7", "guild_id": 55}})
+        self.assertEqual({k: call.kwargs[k] for k in ("private", "channel_id", "relay", "plex")},
+                         {"private": False, "channel_id": 444, "relay": {"sender": "discord-7", "guild_id": 55}, "plex": True})
         self.assertNotIn("Shall I go", str(self.under))
 
     async def test_only_for_whose_they_are(self):

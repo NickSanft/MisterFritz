@@ -46,7 +46,8 @@ class TestHelp(CardCase):
     async def test_none_is_missing(self):
         """It named /workspace <path>, which was gone, and not /tell, /relay,
         /forget or /export."""
-        topics = await self.help(admin=True, key=True)
+        with patch.object(fritz_utils, "PLEX_ENABLED", True):
+            topics = await self.help(admin=True, key=True)
         names = self.names(topics)
         self.assertEqual(set(names), self.his() - {"help"})
         names.remove("gw2 legendary")            # in the goal's line as well
@@ -70,7 +71,15 @@ class TestHelp(CardCase):
 
     async def test_an_admins_commands_are_told_to_admins(self):
         self.assertEqual(set(self.names(await self.help(admin=True))) - set(self.names(await self.help())),
-                         {"schedule list_all", "workspace set", "lore"}, "the documents are the owner's")
+                         {"schedule list_all", "workspace set", "lore", *(f"plex {one}" for one in (
+                             "here", "stop", "allow", "remove", "who", "libraries"))}, "the documents and Plex are the owner's")
+
+    async def test_films_to_those_who_may_ask_for_them(self):
+        for invited in (False, True):
+            with patch.object(bot_commands.discord_plex, "invited", return_value=invited) as asked:
+                names = self.names(await self.help())
+            self.assertEqual(("watch" in names, "plex here" in names), (invited, False))
+            self.assertEqual(asked.call_args.args[0], "discord-7")
 
     async def test_the_documents_are_told_of_to_whom_they_are_for(self):
         for shared in (False, True):

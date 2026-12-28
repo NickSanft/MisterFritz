@@ -156,6 +156,14 @@ class TestWhoSeesIt(AskCase):
                                         "answer too.\n" + discord_reading.not_from_a_command(True))
         self.http.start_private_message.assert_not_awaited()
 
+    async def test_whether_they_may_ask_for_films_there(self):
+        with patch.object(main_discord.discord_plex, "invited", side_effect=lambda who, guild: guild is not None) as asked:
+            await self.ask()
+            self.assertIs(self.turns[0]["plex"], True)
+            await self.ask(server=False)
+            self.assertIs(self.turns[0]["plex"], False)
+        self.assertEqual([call.args for call in asked.call_args_list], [("discord-7", SERVER), ("discord-7", None)])
+
     async def test_in_a_dm_it_stays(self):
         """What only one person sees goes when Discord is started again."""
         for private in (True, False):

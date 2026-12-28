@@ -45,6 +45,7 @@ from agent_tools import (
     DOCUMENTS_LINE,
     GW2_REFUSING,
     EVENT_LINE,
+    FILMS_LINE,
     NOT_THIS_TURN,
     POLL_LINES,
     QUOTED_REFUSING,
@@ -55,6 +56,7 @@ from agent_tools import (
     add_memory,
     channel_poll,
     create_poll,
+    find_to_watch,
     extract_memories_background,
     get_conversation_tools_description,
     get_current_time_internal,
@@ -733,6 +735,7 @@ TOOL_NOTICES = {
     "create_poll": "🗳️ Putting it to a vote.",
     "channel_poll": "🗳️ Seeing to the poll.",
     "propose_event": "📅 Drawing up an event.",
+    "find_to_watch": "📚 Looking along the shelf of films.",
     "gw2_account": "🗺️ Looking over your Guild Wars 2 account.",
     "gw2_wallet": "💰 Counting your Guild Wars 2 purse.",
     "gw2_prices": "⚖️ Enquiring at the Trading Post.",
@@ -770,6 +773,7 @@ TOOL_ACTS: dict[str, str] = {
     "create_poll": "write",
     "channel_poll": "read",
     "propose_event": "write",
+    "find_to_watch": "read",
     "gw2_account": "read",
     "gw2_wallet": "read",
     "gw2_prices": "read",
@@ -1882,7 +1886,7 @@ def _relay_offered(metadata: dict, soon: bool = False) -> bool:
 
 
 def _per_user_tools(user_id: str, *, surface: str | None = None,
-                    private: bool = False) -> tuple[dict[str, tuple[BaseTool, str]], tuple]:
+                    private: bool = False, plex: bool = False) -> tuple[dict[str, tuple[BaseTool, str]], tuple]:
     """The tools only some people are offered, and what was decided for
     them: the agent cache key's part, as a decision that changes the tools
     must change the key. The one place such tools are given.
@@ -1905,6 +1909,11 @@ def _per_user_tools(user_id: str, *, surface: str | None = None,
     agent is built again when they come. Not on the web chat, unless
     GOOGLE_WEB_ENABLED (google_mcp.open_on; NO_GOOGLE says so).
 
+    find_to_watch, while PLEX_ENABLED is on, is the owner's anywhere but on
+    the web chat, where a name is typed and not proven (google_mcp.open_on),
+    and anybody's on a turn whose surface says that they may ask for films
+    where it is (`plex`, ask_stuff's).
+
     Guild Wars 2's (plans/15-guild-wars-2.md, gw2_tools) are anyone's who has
     a usable key of their own, on a turn whose `surface` and `private`
     (ask_stuff's) gw2_tools.gate allows. Open, the gate adds its tools' names
@@ -1923,6 +1932,8 @@ def _per_user_tools(user_id: str, *, surface: str | None = None,
         tools["desk_note"] = (make_desk_note_tool(user_id), DESK_NOTE_LINE)
     if owner and google_mcp.open_on(surface):
         tools.update(google_mcp.tools())
+    if fritz_utils.PLEX_ENABLED and (owner and surface != "web" or plex):
+        tools["find_to_watch"] = (find_to_watch, FILMS_LINE)
     decided = tuple(tools)
     try:
         if fritz_utils.GW2_ENABLED and user_id and gw2_tools.gate(surface, private):
@@ -2186,7 +2197,7 @@ def _offered_to(metadata: dict, soon: bool = False) -> _Offered:
     if has_events:
         extra_tools["propose_event"] = (propose_event, EVENT_LINE)
     per_user, decided = _per_user_tools(user_id, surface=metadata.get("surface"),
-                                        private=metadata.get("private") is True)
+                                        private=metadata.get("private") is True, plex=metadata.get("plex") is True)
     extra_tools.update(per_user)
     # The key is exactly what the closure tools capture. schedule_message,
     # list_my_schedules and cancel_reminder are bound to channel_id and
@@ -2297,7 +2308,7 @@ _ASIDE_TOKENS = 400
 
 
 def aside(asked: str, user_id: str, *, private: bool, channel_id: int | None, schedule_manager=None, workspace_root: str | None = None,
-          relay: dict | None = None, cancel_event: threading.Event | None = None) -> str:
+          relay: dict | None = None, plex: bool = False, cancel_event: threading.Event | None = None) -> str:
     """A few words of his, on Discord, that belong to no conversation: his
     reading of /oracle's cards. `asked` goes to him as a message there would,
     after the prompt he has read, so that nobody waits while he reads another
@@ -2313,7 +2324,7 @@ def aside(asked: str, user_id: str, *, private: bool, channel_id: int | None, sc
     cancel_event = cancel_event or threading.Event()
     system_prompt, tools = _prompt_with(_offered_to({
         "user_id": resolve_identity(user_id), "surface": "discord", "private": private, "channel_id": channel_id,
-        "schedule_manager": schedule_manager, "workspace_root": workspace_root, "relay": relay,
+        "schedule_manager": schedule_manager, "workspace_root": workspace_root, "relay": relay, "plex": plex,
         "polls": None if private else True, "events": None if private else True}))
     # One that thinks first has its thoughts counted with what it says.
     short = {"num_predict": _ASIDE_TOKENS} if fritz_utils.think_for(ollama_instance.model) is False else {}
@@ -2989,6 +3000,7 @@ def ask_stuff(
     earlier_images: int = 0,
     polls=None,
     events=None,
+    plex: bool = False,
 ) -> dict:
     """Process user input and return structured output with text and attachments.
 
@@ -3043,6 +3055,8 @@ def ask_stuff(
     (discord_polls.Here). Given, it is offered create_poll and channel_poll.
     `events`, likewise, is what it may do about the
     server's events (discord_events.Here): it is offered propose_event.
+    `plex` is whether whoever asks may ask for films where they are
+    (plex_guests.may_ask): it is offered find_to_watch.
 
     `discord_id` is the Discord account that asked, which a reminder set on
     the turn mentions. `user_id` may not say: linked, it is another's.
@@ -3156,6 +3170,7 @@ def ask_stuff(
             "relay": relay,
             "polls": polls,
             "events": events,
+            "plex": plex is True,
             "discord_id": discord_id,
             # Its desk's forgettings as it begins (set inside the gate below).
             "desk_since": None,
@@ -3317,14 +3332,14 @@ _MENTIONS_A_PATH = re.compile(r"[A-Za-z]:[\\/]|/[^\s]*/|\\\\")
 
 
 # Tools whose arguments are words never logged (desk_note's note; what a
-# reminder is to say; every
+# reminder is to say; what film somebody looks for; every
 # Google tool's, whose arguments are the owner's searches and whose errors may
 # quote the owner's mail; and every Guild Wars 2 tool's, which name a
 # person's characters): a failure of one is logged by name (a Google or GW2
 # tool's counted as Google's or GW2's, by no name of its own), never with its
 # error's content, which for a bad call is LangGraph's "Error invoking tool
 # ... with kwargs {...}".
-_WORDS_TOOLS = frozenset({"desk_note", "relay_message", "create_poll", "propose_event", "schedule_message"})
+_WORDS_TOOLS = frozenset({"desk_note", "relay_message", "create_poll", "propose_event", "schedule_message", "find_to_watch"})
 
 
 def _words_tool(name: str) -> bool:

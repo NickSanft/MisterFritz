@@ -48,6 +48,7 @@ class TableCase(unittest.IsolatedAsyncioTestCase):
         self.numbers = itertools.count(5000)
         self.there = {}         # his messages that are there, by number, as Discord keeps them
         self.told = []          # what one of them alone was told: (whom, the words)
+        self.gone = []          # whose own first answer was taken away again
         self.forms = []         # the forms he opened, as sent
         self.did = []           # by his own right, not in answer: ("send", number) and so on
         self.on = {}            # what Discord means by @original, by the press's own token
@@ -131,12 +132,16 @@ class TableCase(unittest.IsolatedAsyncioTestCase):
                                     "response_message_ephemeral": press["alone"], "response_message_id": str(press["on"] or 0)}}
         if asked == "PATCH @original":
             if press["alone"]:
+                press["waits"] = False
                 self._tell(press, sent)
                 return self._message(press["on"])
             if press["on"] not in self.there and not press["waits"]:
                 raise no()
             press["waits"] = False
             return self._keep(press["on"], sent, files)
+        if asked == "DELETE @original":
+            self.gone.append(press["who"])
+            return None
         self.assertEqual(asked, f"POST {token}")
         number = next(self.numbers)
         if press["waits"] or not sent.get("flags", 0) & ALONE:

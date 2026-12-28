@@ -43,6 +43,7 @@ This repository holds both sides of him: the brain, in Python with LangChain and
 | Discord's own polls and events | Ask him in a server for a poll, and he puts one up; ask for an event, and he shows you one for the server's calendar, made once you press *Make it* |
 | Direct-message relay | `/tell message` carries your exact words to another member by DM, attributed to you; they can reply through Fritz, or refuse with `/relay block`. On by default — see [Direct-message relay](#direct-message-relay) |
 | Guild Wars 2 | Opt in with your own API key, in a private form (`/gw2 register`, or the desk's Settings › About you) or on the host. Off by default — see [Guild Wars 2 accounts](#guild-wars-2-accounts) |
+| Films in your Plex library | He finds one for you, and on Discord for those you name, and puts up its card with `/watch`. Off by default — see [Plex](#fritz-and-your-plex-server) |
 | Desktop companion | Fritz as a figure on your Windows desktop, asked from a prompt and answering in a bubble, talking to this brain over `/companion` — see [Desktop companion](#desktop-companion) |
 | Web chat | A chat page in your browser at `http://127.0.0.1:8001/chat`, behind a password of its own, with no Discord needed ([Chat UI](#chat-ui)) |
 | Admin panel | Pages for you alone at `http://127.0.0.1:8001/`: what he keeps of each person, the schedules, the documents and how he is doing ([Admin panel](#admin-panel)) |
@@ -73,6 +74,10 @@ This repository holds both sides of him: the brain, in Python with LangChain and
 | `/oracle` | His 22 old cards, each drawn for him: one for your day, the same until midnight; three, or five laid as a table with a covered dish, once you have asked them something in a form. What each means is written there. *Read them for me* has him say what he makes of them, aloud too if you sit in a voice channel. Everybody sees the cards unless you say `private`. Your question he shows to nobody else, and neither it nor the cards are kept |
 | `/whoisfritz [minutes]` | A game for a server's channel, *Which of you is Fritz?*: he asks something, everybody answers in private, and his own answer is put among theirs. All are shown at once and written alike, and you press the one you take for his. For two to fourteen of you, with five minutes for each half unless you say |
 | `/initiative` | The order of turns in a fight, in one message: *Join* takes a roll or a bonus (`+3`), and *Next turn* moves on. Whoever is in it can press those. Used again, it brings the order down to the end of the channel. It is put away 12 hours after the last press |
+| `/watch <title>` | He finds a film or a show in your [Plex library](#fritz-and-your-plex-server) and puts up its card: the poster, the year, how long it is, what it is about, and where to open it. Titles are offered as you type. For you anywhere, and in a server for those you let in. There only while `PLEX_ENABLED` is on |
+| `/plex here [who]` / `stop` / `who` | (Yours alone) Let people in this server ask him for films: those you name, or everybody. `who` shows how it stands |
+| `/plex allow <member>` / `remove <member>` | (Yours alone) Name somebody who may ask in this server, or take them off the list |
+| `/plex libraries` | (Yours alone) Tick which of your Plex libraries he may show. He shows none until then |
 | `/almanac here [what]` / `stop` | (Whoever manages the server) One post he keeps in that channel, each in place of the last: [the week ahead, or tonight in Tyria](#the-almanac) |
 | `/health` | How he is, in plain words: whether his mind is there, his voice, whether he paints, and your reminders. *The figures* has the metrics, and whether he would be heard in a voice channel *(ephemeral — only you see it)* |
 | `/help` | What people ask of him, and a menu of topics with every command that is yours to use (Guild Wars 2's once you have registered a key). Press one to have it put in your message box |
@@ -507,7 +512,7 @@ For [plan 15](plans/15-guild-wars-2.md): Guild Wars 2, for those who give Fritz 
 
 ### Plex
 
-For [plan 29](plans/29-plex-watch-together.md), whose first pieces are built: Fritz can be let into the Plex server on this PC ([Plex](#fritz-and-your-plex-server)). Nothing on Discord or the desk uses it yet.
+Fritz can be let into the Plex server on this PC, and finds films there ([Plex](#fritz-and-your-plex-server)).
 
 | Variable | Default | Description |
 |---|---|---|
@@ -751,7 +756,7 @@ Off by default, because **turning it on branches every existing conversation**: 
 
 ## What forgetting does
 
-`/forget all`, and *Forget everything* in the admin panel, delete a person's memories and profile, conversations, schedules, workspace registration, name, relayed messages, web chat pictures, deck of cards, tries at the day's lock, part in a game that is still on and Guild Wars 2 key; `/forget memories`, `conversation` and `schedules` one of them. What is worth knowing:
+`/forget all`, and *Forget everything* in the admin panel, delete a person's memories and profile, conversations, schedules, workspace registration, name, relayed messages, web chat pictures, deck of cards, tries at the day's lock, part in a game that is still on, place on the lists of who may ask for films and Guild Wars 2 key; `/forget memories`, `conversation` and `schedules` one of them. What is worth knowing:
 
 - **What couldn't be deleted is named.** A store that is locked or can't be written is a refusal, never "0 deleted".
 - **It stays forgotten.** He notes what is worth remembering of a message after he has answered it. What he was still noting when you asked is dropped, a summary he was writing included. `/forget memories` leaves the conversation, though, and he may sum that up later: `/forget all` is for both.
@@ -845,6 +850,7 @@ mister_fritz.py   ──  LangGraph state machine: START → executor → (summa
     │   ├─ search_memories, save_memory  →  storage.py  →  Chroma KV
     │   ├─ schedule_message, list_my_schedules, cancel_reminder  →  scheduler.py
     │   ├─ create_poll, channel_poll, propose_event (in a Discord server)  →  discord_polls.py, discord_events.py
+    │   ├─ find_to_watch (the owner, and those they name in a server)  →  plex_guests.py  →  plex_client.py
     │   ├─ relay_message (off by default)  →  relay_agent.py
     │   ├─ Gmail, Drive and Calendar, read-only (the owner's alone)  →  google_mcp.py
     │   ├─ Guild Wars 2 (whoever has given a key)  →  gw2_tools.py
@@ -895,12 +901,12 @@ Which file does what:
 
 | Part of him | Modules |
 |---|---|
-| Discord | `main_discord.py`; `bot_commands.py`, the slash commands; `front_desk.py`, what he says of himself; `discord_*.py`, what he reads of a message, how he answers one and how he is stopped, polls, events, voice channels, his status and the servers he is in |
+| Discord | `main_discord.py`; `bot_commands.py`, the slash commands; `front_desk.py`, what he says of himself; `discord_*.py`, what he reads of a message, how he answers one and how he is stopped, polls, events, films, voice channels, his status and the servers he is in |
 | The browser and the desk | `admin_panel.py`, the admin panel and the web chat, with `chat_auth.py` for its cookie; `companion_api.py`, the desk's WebSocket, with `companion_protocol.py` (every frame it carries), `companion_bind.py` (a second address) and `companion_tts.py` (sentences for the desk to say); `widgets.py` |
-| A turn | `mister_fritz.py`, the graph; `agent_tools.py`, his tools; `file_tools.py`, `programs.py` and `workspace_search.py`, a workspace's; `web_page.py`, a page of the web; `google_mcp.py`; `gw2_*.py`; `plex_client.py`, the Plex server, which no tool uses yet; `mood_tags.py`; `skills/` |
+| A turn | `mister_fritz.py`, the graph; `agent_tools.py`, his tools; `file_tools.py`, `programs.py` and `workspace_search.py`, a workspace's; `web_page.py`, a page of the web; `google_mcp.py`; `gw2_*.py`; `plex_client.py`, the Plex server; `mood_tags.py`; `skills/` |
 | His models | `ollama_recovery.py`, how each is asked, and asked again when Ollama's runner crashes; `prewarm.py`, loading them as he starts and letting them go as he stops; `tokens.py`; `image_generator.py` and `image_guard.py`, pictures and what he won't draw |
 | His voice and ears | `speech.py`, which voice speaks on Discord; `kokoro_voice.py` and `tts.py`, the two there are; `voice_message.py`; `stt.py`, what he hears; `quiet_spell.py`, which lets go of either after ten quiet minutes |
-| What he keeps | `storage.py`, memories; `document_engine.py`, documents; `scheduler.py`, schedules and reminders; `relay_*.py`, the relay; `gw2_store.py` and `secret_box.py`, Guild Wars 2 keys; `plex_keys.py`, his sign-in to Plex; `identity_store.py`, names; `workspace_store.py`; `uploads.py`, the web chat's pictures. `privacy.py` forgets and exports all of it, and `traces.py` clears what a deleted row leaves in a file |
+| What he keeps | `storage.py`, memories; `document_engine.py`, documents; `scheduler.py`, schedules and reminders; `relay_*.py`, the relay; `gw2_store.py` and `secret_box.py`, Guild Wars 2 keys; `plex_keys.py`, his sign-in to Plex, and `plex_guests.py`, who may ask him for a film; `identity_store.py`, names; `workspace_store.py`; `uploads.py`, the web chat's pictures. `privacy.py` forgets and exports all of it, and `traces.py` clears what a deleted row leaves in a file |
 | Running him | `fritz_utils.py`, every setting; `observability.py`, metrics, logs and the audit log; `brain_lock.py`, one brain to a memory store; `lifeline.py`, stopping with the desktop app; `preflight.py`; `setup_steps.py` and `bring_over.py`, setting him up, which the desktop app runs too |
 
 ---
@@ -1269,7 +1275,7 @@ Until you have signed in, the tools are offered on your turns but make no call, 
 
 ## Fritz and your Plex server
 
-The first piece of [plan 29](plans/29-plex-watch-together.md): Fritz's way into a Plex Media Server on this PC. He can look for a title, read what its file is made of, fetch its poster, list the libraries, make one for a folder and have it looked through, and say who is watching and whether Plex has a newer version. No tool, command or card of his uses any of it yet; that is the plan's next piece.
+With a Plex Media Server on this PC, Fritz finds a film there and shows people its card. It is the beginning of [plan 29](plans/29-plex-watch-together.md), which goes on to evenings together. He plays nothing himself, and lets nobody into the server.
 
 Plex is a program of its own: get it at [plex.tv](https://www.plex.tv/media-server-downloads/), and sign in on the page it opens the first time, which makes the server yours. Then let Fritz in, on this PC, from his folder and with the Python he runs with:
 
@@ -1280,10 +1286,19 @@ python plex_client.py find sintel    # look for a title
 python plex_client.py sign-out       # forget the sign-in here
 ```
 
+Then switch it on, with `PLEX_ENABLED=true` in `.env`, and start him again. On Discord:
+
+1. `/plex libraries` shows the libraries of films and shows that Plex has. Tick those he may show: until you do he shows none, so that nothing you put in Plex later is anybody's to find by surprise.
+2. `/plex here`, in a server, lets people there ask. `/plex allow` names each of them. For a small server, *Everyone here* needs no names.
+3. `/watch` and a few letters of a title.
+
+- **Who may ask.** You, at the desk, in a direct message and in any server. Not in the web chat: a name is typed there and not proven, so whoever has its password could be you. Anybody else only in a server you have switched on, once you have named them or let everybody in. The others are told that it is by invitation, and to ask you. `/plex stop` ends it for a server and keeps the names.
+- **Who sees a card.** Everybody in the channel it is put up in, on the list or not. *Open in Plex* opens the title for those you share the library with, in Plex itself, and for nobody else; the other link is Plex's own public page on the film.
+- **Asked in words,** he looks as well: "is Sintel there?". By title alone: what there is of a kind, or in all, he can't tell. He is given titles, years and lengths, and never what a film is about: that is somebody else's text off the internet, which goes on the card and nowhere near his model.
 - **What he keeps,** in `fritz.db` and sealed as [Guild Wars 2 keys](#guild-wars-2-accounts) are: a key of his own, which Plex knows him by; a token for plex.tv, which lasts seven days and which he renews with that key; and the server's own key. None of them is ever in `.env`, a log line or an error. Whoever could open them could do with your server what you can.
 - **What goes to plex.tv:** only what the sign-in needs, when you begin it and when the server wants a new key. What he looks for goes to the server on this PC and no further. The server is Plex's and talks to plex.tv by itself.
 - **Signing out** forgets all three here. Take *Mister Fritz* off your devices at Plex as well (Settings, *Authorized Devices*).
-- `/forget all` leaves the sign-in: it is the server's, and not what he remembers of you.
+- `/forget all` takes whoever asks it off the lists of who may ask for films. It leaves the sign-in: that is the server's, and not what he remembers of anybody.
 
 ## Local DevOps Simulation
 

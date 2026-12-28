@@ -1718,7 +1718,7 @@ class TestForgetAllAndGuildWars2(unittest.IsolatedAsyncioTestCase):
             said = await self.prompt(lambda user_id: 1 / 0)
             told = bot_commands._forget_all_report(dict(self.RESULT, gw2_key_dropped=True, gw2_key_trace=True, pictures=12345,
                                                         failed=[f"forget_{x}" for x in ("memories", "conversation", "schedules",
-                                                                                        "workspace", "alias", "relay", "pictures", "games")]))
+                                                                                        "workspace", "alias", "relay", "pictures", "games", "films")]))
         for text in (said, told):
             self.assertIn("for up to a day more", text)
             self.assertIn("Kept as well: the copies of my database", text)
@@ -1730,6 +1730,13 @@ class TestForgetAllAndGuildWars2(unittest.IsolatedAsyncioTestCase):
                       bot_commands._forget_all_report(dict(self.RESULT, games_dropped=True)))
         self.assertIn("• your deck of cards, your tries at the lock and what you said in a game, if there are any: could NOT be removed\n",
                       bot_commands._forget_all_report(dict(self.RESULT, failed=["forget_games"])))
+
+    def test_the_lists_for_films_are_named_to_whoever_was_on_one(self):
+        self.assertNotIn("films", bot_commands._forget_all_report(dict(self.RESULT, films_dropped=False)))
+        self.assertIn("• your name on the lists of who may ask for films: taken off\n",
+                      bot_commands._forget_all_report(dict(self.RESULT, films_dropped=True)))
+        self.assertIn("• your name on the lists of who may ask for films, if it is on any: could NOT be removed\n",
+                      bot_commands._forget_all_report(dict(self.RESULT, failed=["forget_films"])))
 
     async def test_a_warning_that_cannot_look_names_it_as_a_maybe(self):
         def broken(user_id):

@@ -608,14 +608,19 @@ def server() -> Server:
                   claimed=said.get("claimed") in (True, 1, "1"))
 
 
+# Why Plex has a title in what it found, where it is for its name: other
+# reasons are somebody who plays in it, or whoever made it.
+_FOR_ITS_NAME = (None, "", "section", "originalTitle")
+
+
 def search(words: str, most: int = 5) -> list[Title]:
     """Films, shows and episodes called something like `words`, the best
-    first: at most `most` of each kind."""
+    first: at most `most` of each kind, and of 50."""
     words = " ".join(words.split())[:100]
     if not words:
         return []
     found = [_title(one) for hub in _list(_get("/hubs/search", {"query": words, "limit": max(1, min(most, 50))}), "Hub")
-             if _kind(hub) for one in _list(hub, "Metadata") if _kind(one)]
+             if _kind(hub) for one in _list(hub, "Metadata") if _kind(one) and one.get("reason") in _FOR_ITS_NAME]
     return [one for one in found if one.key and one.name]
 
 

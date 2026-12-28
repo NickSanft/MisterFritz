@@ -2277,7 +2277,8 @@ class TestTheGateInTheExecutor(_ExecutorCase):
         self.assertEqual(calls(parts["_offered_to"], "_per_user_tools"), [call])
         self.assertEqual([ast.unparse(a) for a in call.args], ["user_id"])
         self.assertEqual({k.arg: ast.unparse(k.value) for k in call.keywords},
-                         {"surface": "metadata.get('surface')", "private": "metadata.get('private') is True"})
+                         {"surface": "metadata.get('surface')", "private": "metadata.get('private') is True",
+                          "plex": "metadata.get('plex') is True"})
 
 
 def _gw2_reply(text="You hold 12 gems, sir.", mark="gw2", **ids):

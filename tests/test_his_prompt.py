@@ -31,6 +31,7 @@ MANAGER = MagicMock()
 DM = {"surface": "discord", "private": True, "channel_id": 7, "schedule_manager": MANAGER}
 SERVER = {"surface": "discord", "private": False, "channel_id": 8, "schedule_manager": MANAGER,
           "polls": MagicMock(), "events": MagicMock()}
+FILMS = {**SERVER, "plex": True}
 DESK = {"surface": "desk", "private": True, "schedule_manager": MANAGER}
 WEB = {"surface": "web", "private": True, "schedule_manager": MANAGER}
 
@@ -51,6 +52,7 @@ class PromptCase(unittest.TestCase):
             stack.enter_context(patch.object(mister_fritz, name, value))
         stack.enter_context(patch.object(fritz_utils, "RELAY_ENABLED", True))
         stack.enter_context(patch.object(fritz_utils, "RELAY_AGENT_TOOL_ENABLED", True))
+        stack.enter_context(patch.object(fritz_utils, "PLEX_ENABLED", True))
         self.carries = stack.enter_context(patch.object(relay_service, "can_carry", return_value=True))
         stack.callback(mister_fritz._AGENT_CACHE.clear)
         mister_fritz._AGENT_CACHE.clear()
@@ -129,10 +131,11 @@ class TestReadBeforeTheFirstMessage(PromptCase):
     def test_an_aside_comes_after_the_very_same(self):
         """/oracle's reading (plan 28, F35): or whoever wrote next would wait
         while he reads his prompt again."""
-        for name, place in (("dm", DM), ("server", SERVER)):
+        for name, place in (("dm", DM), ("server", SERVER), ("films", FILMS)):
             for user in ("discord-41", "discord-42"):
                 with self.subTest(place=name, user=user), patch.object(fritz_utils, "ROOT_USER", "discord-41"):
-                    read = self.aside("Read these.", user, place)
+                    read = self.aside("Read these.", user, place, plex=place.get("plex", False))
+                    self.assertEqual("find_to_watch" in str(read["tools"]), user == "discord-41" or name == "films")
                     asked = self.ask("Good morning.", f"aside-{name}-{user}", user, **place)
                     self.assertEqual(read["messages"], [asked["messages"][0], {"role": "user", "content": "Read these.", "images": []}])
                     for same in ("tools", "model", "think", "keep_alive"):
@@ -294,10 +297,10 @@ class TestWhereHeIsAskedInMost(unittest.TestCase):
                 patch.object(mister_fritz, "get_user_profile", return_value={}):
             mister_fritz._AGENT_CACHE.clear()
             self.addCleanup(mister_fritz._AGENT_CACHE.clear)
-            ask_stuff("hi", MessageSource.DISCORD_TEXT, "discord-41", thread_id="where", **SERVER)
+            ask_stuff("hi", MessageSource.DISCORD_TEXT, "discord-41", thread_id="where", **FILMS)
         found = mister_fritz._asked_in_most()
-        self.assertEqual({k: found.get(k) for k in ("user_id", "surface", "private", "channel_id", "polls")},
-                         {"user_id": "discord-41", "surface": "discord", "private": False, "channel_id": 8, "polls": None})
+        self.assertEqual({k: found.get(k) for k in ("user_id", "surface", "private", "channel_id", "polls", "plex")},
+                         {"user_id": "discord-41", "surface": "discord", "private": False, "channel_id": 8, "polls": None, "plex": True})
 
 
 if __name__ == "__main__":
