@@ -108,3 +108,16 @@ export function parseTheme(v: unknown): Theme | null {
     textSize: t.textSize as TextSize,
   };
 }
+
+/** What is behind the icons, `settings.wallpaper.scene` (plan 28, F3): his
+ * study, or the circle round him on the mood's own light. The shell's
+ * `SCENES`. */
+export type Scene = "study" | "quiet";
+export const SCENES: readonly Scene[] = ["study", "quiet"];
+
+/** The scene in a settings payload; the plainer one while it can't be told. */
+export function sceneOf(settings: unknown): Scene {
+  const wallpaper = typeof settings === "object" && settings !== null ? (settings as Record<string, unknown>).wallpaper : null;
+  const scene = typeof wallpaper === "object" && wallpaper !== null ? (wallpaper as Record<string, unknown>).scene : null;
+  return SCENES.includes(scene as Scene) ? (scene as Scene) : "quiet";
+}

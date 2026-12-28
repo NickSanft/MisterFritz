@@ -1,0 +1,8 @@
+Mister Fritz: pictures of his two scenes
+
+Copyright (c) 2026 Nick Sanft. All rights reserved.
+
+study.webp and quiet.webp are the desktop app's own page behind the icons
+(desktop/src/wallpaper/), with his model (desktop/public/fritz.vrm) standing in
+it. They ship with Mister Fritz so Settings can show what each looks like. You
+may not pass them on apart from the app, or change them.

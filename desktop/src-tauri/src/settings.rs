@@ -105,6 +105,7 @@ pub struct Settings {
     /// PR 8 and 10.
     pub audio: Audio,
     /// PR 12: the study scene behind the icons.
+    #[serde(default = "Wallpaper::of_an_older_file")]
     pub wallpaper: Wallpaper,
     /// Plan 22 (R16): when he keeps quiet.
     pub quiet: Quiet,
@@ -343,12 +344,39 @@ pub struct Wallpaper {
     /// monitor (up to four), in place of the owner's own wallpaper. On by
     /// default (the owner's call); Settings › Appearance turns it off.
     pub on: bool,
+    /// Which one: one of [`SCENES`]. A file that doesn't say is from a Fritz
+    /// who knew one alone, now called "quiet": whoever had it keeps it, and is
+    /// offered the study (plan 28, F3). So it is too once such a Fritz has
+    /// saved a newer one's file, without what he didn't know of it.
+    #[serde(default = "the_scene_there_was")]
+    pub scene: String,
+    /// Settings shows them the study, until they choose either (`with_value`).
+    #[serde(default = "offered")]
+    pub offer: bool,
 }
+
+/// What is behind the icons, `wallpaper.scene` (settings.ts `SCENES`): his
+/// study as a room, or the circle round him on the mood's own light.
+pub const SCENES: [&str; 2] = ["study", "quiet"];
 
 impl Default for Wallpaper {
     fn default() -> Self {
-        Self { on: true }
+        Self { on: true, scene: SCENES[0].to_owned(), offer: false }
     }
+}
+
+impl Wallpaper {
+    fn of_an_older_file() -> Self {
+        Self { scene: the_scene_there_was(), offer: offered(), ..Self::default() }
+    }
+}
+
+fn the_scene_there_was() -> String {
+    SCENES[1].to_owned()
+}
+
+fn offered() -> bool {
+    true
 }
 
 /// When he keeps quiet (quiet.rs): his reminders wait, and he keeps still.
@@ -624,6 +652,7 @@ pub fn repair(s: &mut Settings) -> Vec<String> {
         ("theme.accent", &mut s.theme.accent, &ACCENTS[..], &d.theme.accent),
         ("theme.wordsStay", &mut s.theme.words_stay, &WORDS_STAY[..], &d.theme.words_stay),
         ("theme.textSize", &mut s.theme.text_size, &TEXT_SIZES[..], &d.theme.text_size),
+        ("wallpaper.scene", &mut s.wallpaper.scene, &SCENES[..], &d.wallpaper.scene),
     ] {
         if !ok.contains(&value.as_str()) {
             fixed.push(format!("{field} is {value:?}, not one of {ok:?}"));
@@ -1123,8 +1152,12 @@ pub fn with_value(current: &Settings, path: &str, value: Value) -> Result<Settin
         return Err(format!("{path} is a group of settings; set its parts"));
     }
     *at = value;
-    let next: Settings =
+    let mut next: Settings =
         serde_json::from_value(tree).map_err(|e| format!("{path}: {e}"))?;
+    // Chosen, wherever it was: it needn't be offered.
+    if path == "wallpaper.scene" {
+        next.wallpaper.offer = false;
+    }
     validate(&next)?;
     Ok(next)
 }
@@ -1184,6 +1217,54 @@ mod tests {
         let _ = fs::remove_dir_all(&empty);
     }
 
+    /// Whoever had Fritz before there were two scenes keeps the one they had,
+    /// and is offered the other, until they choose either: once, whatever they
+    /// chose and however often he starts. It goes by the file, not its version:
+    /// version 1.0.0 saves a newer one's without the scene. A new desk has the
+    /// study, and nothing to be offered.
+    #[test]
+    fn the_scene_there_was_is_kept_and_the_new_one_offered_once() {
+        let _one = serial();
+        let d = dir("migrate-scene");
+        let scene = || {
+            let w = get().wallpaper;
+            (w.on, w.scene, w.offer)
+        };
+        for (on, file) in [
+            (true, json!({"version": 2, "wallpaper": {"on": true}})),
+            (false, json!({"version": 2, "wallpaper": {"on": false}})),
+            (true, json!({"version": 9, "wallpaper": {"on": true}})),
+            (true, json!({"wallpaper": {}})),
+            (true, json!({"version": 1})),
+            (true, json!({"theme": {"mood": "dusk"}})),
+        ] {
+            fs::write(d.join(FILE), file.to_string()).unwrap();
+            // Nothing was put right, for the log to say so.
+            assert_eq!(load_from(&d).1, Vec::<String>::new(), "{file}");
+            assert_eq!(scene(), (on, "quiet".to_owned(), true), "{file}");
+            // Not chosen yet: still offered once something else is saved.
+            update(|s| s.theme.grain = !s.theme.grain);
+            load_from(&d);
+            assert_eq!(scene(), (on, "quiet".to_owned(), true), "{file}");
+        }
+        for chosen in SCENES {
+            let next = with_value(&get(), "wallpaper.scene", Value::from(chosen)).unwrap();
+            assert_eq!((next.wallpaper.scene.as_str(), next.wallpaper.offer), (chosen, false));
+            fs::write(d.join(FILE), serde_json::to_string(&next).unwrap()).unwrap();
+            assert!(load_from(&d).1.is_empty());
+            assert_eq!(scene(), (true, chosen.to_owned(), false));
+            // Nothing else puts it off, or away.
+            fs::write(d.join(FILE), r#"{"version":2}"#).unwrap();
+            load_from(&d);
+            assert!(with_value(&get(), "wallpaper.on", Value::Bool(false)).unwrap().wallpaper.offer);
+        }
+        let empty = dir("migrate-scene-none");
+        load_from(&empty);
+        assert_eq!(scene(), (true, "study".to_owned(), false));
+        let _ = fs::remove_dir_all(&d);
+        let _ = fs::remove_dir_all(&empty);
+    }
+
     #[test]
     fn the_folder_is_the_apps_identifier() {
         let conf: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
@@ -1209,6 +1290,7 @@ mod tests {
         assert!(s.avatar.clicks, "clicks on him are on by default");
         assert!(!s.diagnostics.foreground_log, "the foreground log is opt-in");
         assert!(s.wallpaper.on, "the study scene is on by default (the owner's call)");
+        assert_eq!((s.wallpaper.scene.as_str(), s.wallpaper.offer), ("study", false));
         validate(&s).unwrap();
     }
 
@@ -1224,6 +1306,11 @@ mod tests {
         assert!(!turned.wallpaper.on);
         assert!(with_value(&turned, "wallpaper.on", Value::Bool(true)).unwrap().wallpaper.on);
         assert!(with_value(&turned, "wallpaper.on", Value::from("yes")).is_err());
+        assert!(with_value(&turned, "wallpaper.scene", Value::from("attic")).is_err());
+        let mut odd = Settings::default();
+        odd.wallpaper.scene = "attic".to_owned();
+        assert!(repair(&mut odd).iter().any(|f| f.contains("wallpaper.scene")));
+        assert_eq!(odd.wallpaper.scene, "study");
     }
 
     /// Settings › Layout places a widget, and puts it back: checked, saved,
@@ -1320,6 +1407,7 @@ mod tests {
         assert_eq!(fixture["themes"], json!(THEMES));
         assert_eq!(fixture["wordsStay"], json!(WORDS_STAY));
         assert_eq!(fixture["textSizes"], json!(TEXT_SIZES));
+        assert_eq!(fixture["scenes"], json!(SCENES));
     }
 
     /// The tray snaps `theme.motion` as the pages do: the fixture's rows,

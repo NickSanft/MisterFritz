@@ -37,8 +37,8 @@ describe("the page's cards (plan 22, R25)", () => {
     expect(main).toContain("  widgets.setLit(Object.fromEntries(WIDGETS.map((n) => [n, holds(n, now)])));\n  widgets.setAway(adrift.at(now));\n");
     expect(main).toContain("lit: fresh.lit(name, performance.now(), online)");
     // Counted from every change of the link, and the answer as it starts.
-    expect(main).toContain('    online = s.link === "online";\n    adrift.heard(online, performance.now());\n    refreshLit();');
-    expect(main).toContain('  if (link) {\n    online = link.link === "online";\n    adrift.heard(online, performance.now());\n  }');
+    expect(main).toContain('    online = s.link === "online";\n    met ||= online;\n    adrift.heard(online, performance.now());\n    refreshLit();');
+    expect(main).toContain('  if (link) {\n    online = link.link === "online";\n    met ||= online;\n    adrift.heard(online, performance.now());\n  }');
     // Woken for whichever comes first: a card going stale, or the ten seconds.
     expect(main).toContain("  const left = Math.min(fresh.untilStale(now) ?? Number.POSITIVE_INFINITY, adrift.untilAdrift(now) ?? Number.POSITIVE_INFINITY);\n  if (left < Number.POSITIVE_INFINITY) litTimer = setTimeout(refreshLit, delayOf(left + 50));");
   });

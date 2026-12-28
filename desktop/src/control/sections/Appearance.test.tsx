@@ -2,17 +2,17 @@ import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
-import { THEMES, parseTheme, wornTheme, type Theme } from "../../shared/settings";
+import { THEMES, parseTheme, wornTheme, type Scene, type Theme } from "../../shared/settings";
 import { wearTheme } from "../wear";
 import { HOLD_MAX_MS, HOLD_MS, LONGER } from "../../shared/motion";
-import { Appearance, ZOOM_WAIT_MS, motionLine, themeLine, wordsLine } from "./Appearance";
+import { Appearance, ZOOM_WAIT_MS, motionLine, sceneLine, themeLine, wordsLine } from "./Appearance";
 
 const DEFAULTS: Theme = parseTheme(fixture.themeDefaults)!;
 const theme = (more: Partial<Theme> = {}): Theme => ({ ...DEFAULTS, ...more });
 
-function mount(t: Theme | null, lessMotion = false, wallpaper: boolean | null = t ? true : null, windowsLight = false) {
+function mount(t: Theme | null, lessMotion = false, wallpaper: boolean | null = t ? true : null, windowsLight = false, scene: Scene = "study") {
   const set = vi.fn();
-  const view = render(() => <Appearance theme={t} wallpaper={wallpaper} lessMotion={lessMotion} windowsLight={windowsLight} set={set} />);
+  const view = render(() => <Appearance theme={t} wallpaper={wallpaper} scene={wallpaper === null ? null : scene} lessMotion={lessMotion} windowsLight={windowsLight} set={set} />);
   return { view, set };
 }
 
@@ -98,6 +98,21 @@ describe("Settings › Appearance", () => {
     expect(waiting.set).not.toHaveBeenCalled();
   });
 
+  it("shows and sets which of the two scenes it is, and says what that one is", () => {
+    for (const [scene, label, other] of [["study", "His study", "Quiet"], ["quiet", "Quiet", "His study"]] as const) {
+      const { view, set } = mount(DEFAULTS, false, true, false, scene);
+      expect(picked(view, "Which scene")).toBe(label);
+      expect(view.getByRole("radiogroup", { name: "Which scene" }).closest(".row")).toHaveTextContent(sceneLine(scene));
+      fireEvent.click(view.getByRole("radio", { name: other }));
+      expect(set.mock.calls).toEqual([["wallpaper.scene", scene === "study" ? "quiet" : "study"]]);
+      view.unmount();
+    }
+    // The owner's wallpaper is there: neither is, to choose between.
+    const off = mount(DEFAULTS, false, false);
+    expect(picked(off.view, "Which scene")).toBe("His study");
+    expect(off.view.getByRole("radio", { name: "Quiet" })).toBeDisabled();
+  });
+
   it("shows motion at the level the windows snap it to", () => {
     const label = { functional: "Functional", ambient: "Ambient", rich: "Rich" } as const;
     for (const [m, level] of fixture.motionSnap as [number, keyof typeof label][]) {
@@ -176,7 +191,7 @@ describe("Settings › Appearance", () => {
   it("shows what the settings say, not what was clicked", () => {
     const set = vi.fn();
     const [t, setT] = createSignal<Theme>(DEFAULTS);
-    const view = render(() => <Appearance theme={t()} wallpaper={true} lessMotion={false} windowsLight={false} set={set} />);
+    const view = render(() => <Appearance theme={t()} wallpaper={true} scene="study" lessMotion={false} windowsLight={false} set={set} />);
     fireEvent.click(view.getByRole("radio", { name: "Midnight" }));
     expect(set).toHaveBeenCalledWith("theme.mood", "midnight");
     expect(picked(view, "Colour mood")).toBe("Ink + candle");

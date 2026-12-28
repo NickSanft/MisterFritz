@@ -409,11 +409,13 @@ pub fn is_wallpaper(label: &str) -> bool {
 }
 
 /// The mood's `--bg` (src/divora/tokens.css), which the scene is drawn on
-/// and its hosts and webviews show before the page paints.
+/// and its hosts and webviews show before the page paints: its dark one for
+/// the study, a dim room on either theme (study/room.ts `DARKS`).
 /// `windows_light`: whether Windows has its apps light, asked only for a
 /// theme left to it. Pure.
-pub fn backdrop(theme: &Theme, windows_light: impl FnOnce() -> bool) -> (u8, u8, u8) {
+pub fn backdrop(theme: &Theme, scene: &str, windows_light: impl FnOnce() -> bool) -> (u8, u8, u8) {
     let worn = match theme.theme.as_str() {
+        _ if scene == "study" => "dark",
         "system" if windows_light() => "light",
         "system" => "dark",
         chosen => chosen,
@@ -537,8 +539,9 @@ pub fn resumed() {
 /// One look: every slot planned and stepped; `ticked`, whether it is one
 /// of the 600 ms ticks (what counts looks counts only those).
 fn look(app: &AppHandle, ticked: bool) {
-    let (on, theme) = crate::settings::peek(|s| (s.wallpaper.on, s.theme.clone()));
-    crate::host::set_backdrop(backdrop(&theme, apps_are_light));
+    let (on, scene, theme) = crate::settings::peek(|s| (s.wallpaper.on, s.wallpaper.scene.clone(), s.theme.clone()));
+    let backdrop = backdrop(&theme, &scene, apps_are_light);
+    crate::host::set_backdrop(backdrop);
     let monitors = if on { slotted(workerw::monitors()) } else { Vec::new() };
     // Progman is asked only while the scene is wanted.
     let layer = if on { workerw::layer(ticked) } else { None };
@@ -592,7 +595,7 @@ fn look(app: &AppHandle, ticked: bool) {
                     plan(view_of(s, gone), want, layer.map(Found::window), forced)
                 }
             };
-            let again = act(app, i, step, want, layer, &theme);
+            let again = act(app, i, step, want, layer, backdrop);
             if !again {
                 break;
             }
@@ -618,7 +621,7 @@ fn slotted(mut monitors: Vec<workerw::Monitor>) -> Vec<workerw::Monitor> {
 }
 
 /// Take `step` for slot `i`; whether to plan the slot again at once.
-fn act(app: &AppHandle, i: usize, step: Step, want: Option<Geometry>, layer: Option<Found>, theme: &Theme) -> bool {
+fn act(app: &AppHandle, i: usize, step: Step, want: Option<Geometry>, layer: Option<Found>, backdrop: (u8, u8, u8)) -> bool {
     match step {
         Step::Nothing => false,
         Step::Wait => {
@@ -634,11 +637,11 @@ fn act(app: &AppHandle, i: usize, step: Step, want: Option<Geometry>, layer: Opt
             tracing::info!(slot = i, "the study scene is taken down");
             false
         }
-        Step::Build => want.is_some_and(|g| build(app, i, g, theme)),
+        Step::Build => want.is_some_and(|g| build(app, i, g, backdrop)),
         Step::Rebuild(why) => {
             tracing::info!(slot = i, ?why, "the study scene is built anew");
             tear_down(app, i);
-            want.is_some_and(|g| build(app, i, g, theme))
+            want.is_some_and(|g| build(app, i, g, backdrop))
         }
         Step::Home => {
             if let (Some(g), Some(layer)) = (want, layer) {
@@ -676,7 +679,7 @@ fn tear_down(app: &AppHandle, i: usize) {
 }
 
 /// Build the slot's window for `g`, hidden; whether it was built.
-fn build(app: &AppHandle, i: usize, g: Geometry, theme: &Theme) -> bool {
+fn build(app: &AppHandle, i: usize, g: Geometry, (r, gr, b): (u8, u8, u8)) -> bool {
     let gen = {
         let mut all = slots();
         all[i].gen += 1;
@@ -684,7 +687,6 @@ fn build(app: &AppHandle, i: usize, g: Geometry, theme: &Theme) -> bool {
     };
     let name = label(i, gen);
     let (w, h) = logical_size(g);
-    let (r, gr, b) = backdrop(theme, apps_are_light);
     let built = WebviewWindowBuilder::new(app, &name, WebviewUrl::App(PAGE.into()))
         .title(TITLE)
         .inner_size(w, h)
@@ -1518,10 +1520,13 @@ mod tests {
             ("light", "midnight", ":root[data-theme=\"light\"][data-mood=\"midnight\"]"),
         ] {
             let t = Theme { theme: theme.into(), mood: mood.into(), ..Theme::default() };
-            assert_eq!(backdrop(&t, || panic!("Windows isn't asked")), bg_of(selector), "{theme} {mood}");
+            assert_eq!(backdrop(&t, "quiet", || panic!("Windows isn't asked")), bg_of(selector), "{theme} {mood}");
             // Left to Windows: the same, by what it says.
             let t = Theme { theme: "system".into(), ..t };
-            assert_eq!(backdrop(&t, || theme == "light"), bg_of(selector), "{theme} {mood}, as Windows has it");
+            assert_eq!(backdrop(&t, "quiet", || theme == "light"), bg_of(selector), "{theme} {mood}, as Windows has it");
+            // The study is dim on either.
+            let dark = selector.replace("[data-theme=\"light\"]", "");
+            assert_eq!(backdrop(&t, "study", || theme == "light"), bg_of(&dark), "{theme} {mood}, the study");
         }
     }
 

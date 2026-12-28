@@ -41,6 +41,9 @@ export class Follow {
   y = 0;
   size = 0;
   presence = 0;
+  /** He is followed to the pixel, not after him: his shadow is at his feet
+   * (study/shadow.ts). It still fades. */
+  close = false;
   private place: Place | null = null;
   private dpr = 1;
   private placed = false;
@@ -65,7 +68,7 @@ export class Follow {
       const ty = p.y / this.dpr;
       const ts = p.size / this.dpr;
       // Not seen yet, or faded right out: it comes in where he is now.
-      if (snap || !this.placed || this.presence < 0.01) {
+      if (snap || this.close || !this.placed || this.presence < 0.01) {
         this.x = tx;
         this.y = ty;
         this.size = ts;
@@ -85,6 +88,12 @@ export class Follow {
       this.size = p.size / this.dpr;
     }
     return this.moving;
+  }
+
+  /** Where he is himself, in CSS pixels; null on another monitor. */
+  get here(): Place | null {
+    const p = this.place;
+    return p && { x: p.x / this.dpr, y: p.y / this.dpr, size: p.size / this.dpr, shown: p.shown };
   }
 
   /** On its way after him, not only fading: what wants the faster rate

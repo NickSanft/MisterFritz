@@ -204,7 +204,7 @@ class TestUpgradingFromTheVersionPeopleHave(OnAPc):
         """Or it would be there though it was lost."""
         settings = (REPO / "desktop/src-tauri/src/settings.rs").read_text(encoding="utf-8")
         self.assertIn('park: "Ctrl+Alt+H".to_owned()', settings)
-        self.assertIn("Self { on: true }", settings)
+        self.assertIn("Self { on: true, scene: SCENES[0].to_owned(), offer: false }", settings)
         self.assertEqual(trying.CHOSEN, {"brain": {"hosted": True}, "hotkeys": {"park": "Ctrl+Alt+J"}, "wallpaper": {"on": False}})
 
 

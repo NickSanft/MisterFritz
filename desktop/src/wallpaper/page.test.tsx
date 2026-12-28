@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import wire from "../avatar/wire.fixture.json";
 import protocol from "../shared/protocol.fixtures.json";
 import { radiusFor, spinWait } from "./circle";
+import { stubCanvases } from "./study/testPen";
 
 const shell = vi.hoisted(() => ({
   answers: new Map<string, unknown>(),
@@ -49,20 +50,24 @@ interface Box {
 let work: { at: number; id: string; box: Box }[] = [];
 
 const boxOf = (c: HTMLCanvasElement): Box => {
-  if (c.id === "backdrop") return { left: 0, top: 0, right: WIDE, bottom: HIGH };
+  if (c.id === "backdrop" || c.id === "study-ghost") return { left: 0, top: 0, right: WIDE, bottom: HIGH };
   const [, left = "0", top = "0"] = /translate\(([-\d.]+)px, ([-\d.]+)px\)/.exec(c.style.transform) ?? [];
   return { left: +left, top: +top, right: +left + c.width / DPR, bottom: +top + c.height / DPR };
 };
 
+/** Where the bob of the study's clock was, each time it was drawn. */
+let swung: number[] = [];
+
 /** A context that draws nothing, and notes that it was drawn on. */
 function pretend(c: HTMLCanvasElement): CanvasRenderingContext2D {
-  const DRAWS = new Set(["fill", "stroke", "fillRect", "clearRect"]);
-  return new Proxy({} as Record<string, unknown>, {
+  const DRAWS = new Set(["fill", "stroke", "fillRect", "clearRect", "drawImage"]);
+  return new Proxy({ canvas: c } as Record<string, unknown>, {
     get: (own, k: string) => {
       if (k in own) return own[k];
-      if (k === "createRadialGradient") return () => ({ addColorStop() {} });
+      if (k === "createRadialGradient" || k === "createLinearGradient") return () => ({ addColorStop() {} });
       if (k === "createPattern") return () => ({ setTransform() {} });
-      return () => {
+      return (...a: number[]) => {
+        if (k === "lineTo" && c.id === "study-pendulum") swung.push(a[0]!);
         if (DRAWS.has(k)) work.push({ at: performance.now(), id: c.id, box: boxOf(c) });
       };
     },
@@ -97,12 +102,12 @@ async function cost(seconds: number): Promise<{ frames: number; megapixels: numb
   return { frames: frames.length / seconds, megapixels: frames.reduce((n, f) => n + f.pixels, 0) / 1e6 / seconds, ids };
 }
 
-const settings = (motion: number) => ({ theme: { ...wire.themeDefaults, theme: "dark", motion } });
+const settings = (motion: number, scene?: string, theme: object = {}) => ({ theme: { ...wire.themeDefaults, theme: "dark", motion, ...theme }, ...(scene && { wallpaper: { on: true, scene, offer: false } }) });
 
 /** The page, started, with his widgets fresh and him on it unless `him` is
  * null. */
-async function open(motion: number, him: unknown = HIM): Promise<void> {
-  answers.set("get_settings", settings(motion));
+async function open(motion: number, him: unknown = HIM, scene?: string): Promise<void> {
+  answers.set("get_settings", settings(motion, scene));
   answers.set("wallpaper_fritz", him);
   await import("./main");
   await vi.advanceTimersByTimeAsync(500);
@@ -115,7 +120,8 @@ beforeEach(() => {
   plain.clear();
   answers.clear();
   work = [];
-  document.body.innerHTML = ["backdrop", "circle", "spark", "ring"].map((id) => `<canvas id="${id}" width="0" height="0"></canvas>`).join("") + '<div id="widgets"></div>';
+  swung = [];
+  document.body.innerHTML = '<canvas id="backdrop"></canvas><div id="study"></div>' + ["circle", "spark", "ring"].map((id) => `<canvas id="${id}" width="0" height="0"></canvas>`).join("") + '<div id="widgets"></div>';
   Object.assign(window, { innerWidth: WIDE, innerHeight: HIGH, devicePixelRatio: DPR });
   const add = window.addEventListener.bind(window);
   vi.spyOn(window, "addEventListener").mockImplementation((event: string, cb: unknown) => {
@@ -123,9 +129,8 @@ beforeEach(() => {
     add(event, cb as EventListener);
   });
   vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
-  vi.stubGlobal("Path2D", class {});
+  stubCanvases();
   vi.stubGlobal("DOMMatrix", class { scale() { return this; } });
-  vi.stubGlobal("ImageData", class {});
   const made = new Map<HTMLCanvasElement, CanvasRenderingContext2D>();
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(function (this: HTMLCanvasElement) {
     if (!made.has(this)) made.set(this, pretend(this));
@@ -470,5 +475,360 @@ describe("what moves on the scene", () => {
     }
     canvasOf("backdrop").dispatchEvent(new Event("contextlost"));
     expect(await over(60_000), "nothing to draw on").toEqual([]);
+  });
+});
+
+/** Plan 28, F3 and F4: the other scene, his study (study/room.ts). */
+describe("his study", () => {
+  const LIFE = ["embers", "flames", "glow", "hands", "motes", "pendulum"].map((name) => `study-${name}`);
+  interface State {
+    scene: string;
+    room: { hour: { candles: number; weather: string } | null; fall: { across: number; down: number }; parts: string[] } | null;
+    drawn: Record<string, number>;
+  }
+  const state = (): State => (window as unknown as { __fritzScene(): State }).__fritzScene();
+  const candles = (): number => state().room!.hour!.candles;
+  const pictures = (seen: ReturnType<typeof framesOf>): number => seen.filter((f) => f.ids.includes("backdrop")).length;
+  const weather = (code: number): unknown => ({ name: "weather", payload: { ...(protocol.widgets.valid.find((w) => w.name === "weather")!.payload as object), code }, ttlS: 3600, ageMs: 0 });
+  const link = (to: string): void => say("companion:status", { ...wire.companionStatusSamples.hearing, link: to });
+  const showing = (): string[] => [...document.querySelectorAll<HTMLCanvasElement>("canvas")].filter((c) => c.style.visibility === "visible").map((c) => c.id).sort();
+
+  it.each([1, 0.6] as const)("costs a seventh of what the first scene did, at motion %d, and a third in the rain", async (motion) => {
+    await open(motion, HIM, "study");
+    for (const code of [0, 65]) {
+      say("widget:seen", weather(code));
+      await over(5000);
+      const now = await cost(300);
+      expect(now.megapixels, String(code)).toBeLessThan(WAS.megapixels[motion] / (code ? 3 : 7));
+      expect(now.frames, String(code)).toBeLessThan(WAS.frames);
+      if (!code) expect(now.frames).toBeLessThan(8.5);
+      // All of it goes, with the picture anew every five minutes.
+      expect([...now.ids.keys()]).toEqual(expect.arrayContaining([...LIFE.filter((id) => !/glow|embers/.test(id)), "backdrop"]));
+      expect(now.ids.has("study-fall")).toBe(code === 65);
+      expect(now.ids.get("backdrop")).toBeLessThanOrEqual(2);
+      expect(now.ids.get("study-hands")).toBeLessThanOrEqual(7);
+      // The candles and the clock are never one frame: all between them would be.
+      const both = framesOf(work).filter((f) => !f.ids.includes("backdrop") && ["study-flames", "study-pendulum"].every((id) => f.ids.includes(id)));
+      expect(both).toEqual([]);
+    }
+  });
+
+  it("is one picture, once all it asked for has come: the candles lit, the light round his feet", async () => {
+    await open(1, HIM, "study");
+    expect(state().drawn).toMatchObject({ light: 1, circle: 0, spark: 0 });
+    expect(candles()).toBe(1);
+    const him = state().room!.fall;
+    expect(document.documentElement.dataset.scene).toBe("study");
+    expect(showing()).toEqual(["backdrop", ...LIFE, "study-shadow"].sort());
+    // Wherever he stands, it falls there once he has stood for two seconds.
+    say("wallpaper:fritz", place(900, 860));
+    expect(pictures(await over(1900))).toBe(0);
+    expect(pictures(await over(400))).toBe(1);
+    expect(state().room!.fall.across).toBeLessThan(him.across);
+    // Not for a hair's breadth, nor on a wall.
+    for (const [x, y] of [[904, 861], [700, 300]] as const) {
+      say("wallpaper:fritz", place(x, y));
+      expect(pictures(await over(6000)), `${x}, ${y}`).toBe(0);
+    }
+  });
+
+  it("fades from one picture to the next, in most of a second", async () => {
+    await open(1, HIM, "study");
+    const ghost = canvasOf("study-ghost");
+    await over(5000);
+    expect(ghost.style.visibility).not.toBe("visible");
+    say("widget:seen", weather(3));
+    await over(40);
+    const seen: number[] = [];
+    for (let i = 0; i < 12; i++) {
+      if (ghost.style.visibility === "visible") seen.push(+ghost.style.opacity);
+      await over(100);
+    }
+    expect(seen.length).toBeGreaterThanOrEqual(7);
+    expect(seen).toEqual([...seen].sort((a, b) => b - a));
+    expect(seen.at(-1)).toBeLessThan(0.3);
+    expect([ghost.style.visibility, ghost.width]).toEqual(["hidden", 0]);
+    // The same sky again is no new picture.
+    say("widget:seen", weather(3));
+    expect(pictures(await over(3000))).toBe(0);
+  });
+
+  it("has its candles out ten seconds after his brain has gone, and lit as it is back", async () => {
+    await open(1, HIM, "study");
+    link("offline");
+    await over(9000);
+    expect(candles(), "a link that drops and mends").toBe(1);
+    link("online");
+    await over(20_000);
+    expect(candles()).toBe(1);
+    link("offline");
+    await over(10_500);
+    expect(candles()).toBe(0);
+    for (const id of ["study-flames", "study-glow"]) expect([id, canvasOf(id).width, canvasOf(id).style.visibility]).toEqual([id, 0, "hidden"]);
+    link("online");
+    await over(300);
+    expect(candles()).toBe(1);
+    expect(showing()).toContain("study-flames");
+  });
+
+  it("has them out from the first, on a desk that has not had him yet", async () => {
+    answers.set("companion_status", { ...wire.companionStatusSamples.hearing, link: "offline" });
+    await open(1, HIM, "study");
+    expect(candles()).toBe(0);
+    await over(15_000);
+    expect(candles()).toBe(0);
+  });
+
+  it("at rest is one frame a minute, for its clock, all in one", async () => {
+    await open(1, HIM, "study");
+    for (const rest of [() => say("power:easy", true), () => say("settings:changed", settings(0, "study"))]) {
+      rest();
+      await over(3000);
+      // At 21:41:10 or so: the next as the minute turns.
+      const frames = await over(300_000);
+      expect(frames).toHaveLength(5);
+      // The hour's own light no more often than it changes, and the rest with it.
+      expect(pictures(frames)).toBeLessThanOrEqual(2);
+      for (const f of frames) {
+        expect(f.ids).toContain("study-hands");
+        if (!f.ids.includes("backdrop")) expect(f.ids).toEqual(["study-hands"]);
+      }
+      say("power:easy", false);
+      say("settings:changed", settings(1, "study"));
+      expect((await over(10_000)).length, "it goes on").toBeGreaterThan(30);
+    }
+  });
+
+  it("at rest shows its next picture at once, and lets a ring flare without stirring itself", async () => {
+    await open(1, HIM, "study");
+    say("power:easy", true);
+    await over(5000);
+    say("widget:seen", weather(3));
+    expect(pictures(await over(200))).toBe(1);
+    expect(showing()).not.toContain("study-ghost");
+    await over(5000);
+    say("wallpaper:portal", { x: 200 * DPR, y: 200 * DPR, size: 300 * DPR });
+    const flare = await over(3000);
+    expect(flare.filter((f) => f.ids.includes("ring")).length).toBeGreaterThan(20);
+    expect(flare.filter((f) => f.ids.includes("study-flames")).length).toBeLessThanOrEqual(2);
+  });
+
+  it("is painted for the hour as the display comes on, whatever the page's clock says, and for the grain", async () => {
+    await open(1, HIM, "study");
+    await over(9000);
+    for (const change of [
+      () => {
+        say("power:display", false);
+        say("power:display", true);
+      },
+      () => say("settings:changed", settings(1, "study", { grain: false })),
+    ]) {
+      work = [];
+      change();
+      await vi.advanceTimersByTimeAsync(9000);
+      expect(pictures(framesOf(work))).toBe(1);
+    }
+  });
+
+  it("is painted once more for another mood, and for another accent", async () => {
+    await open(1, HIM, "study");
+    await over(5000);
+    let theme: object = {};
+    for (const news of [{ mood: "midnight" }, { accent: "ember" }, { mood: "ink" }, { accent: "abyssal" }]) {
+      theme = { ...theme, ...news };
+      work = [];
+      say("settings:changed", settings(1, "study", theme));
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(pictures(framesOf(work)), JSON.stringify(news)).toBe(1);
+    }
+  });
+
+  it("goes on after a picture painted while it was held still, whose pendulum hangs plumb", async () => {
+    await open(1, HIM, "study");
+    await over(9000);
+    expect(new Set(swung.map(Math.round)).size).toBeGreaterThan(2);
+    say("settings:changed", settings(0, "study"));
+    await over(1250);
+    swung = [];
+    say("widget:seen", weather(3));
+    expect(pictures(await over(2000))).toBe(1);
+    expect(swung).toEqual([1702]);
+    say("settings:changed", settings(1, "study"));
+    const on = await cost(10);
+    for (const id of ["study-flames", "study-motes", "study-pendulum"]) expect(on.ids.get(id), id).toBeGreaterThan(15);
+  });
+
+  it("looks north, where the sun goes by on the south half of the earth", async () => {
+    await open(1, HIM, "study");
+    const sunAt = (): number => (state().room!.hour as unknown as { sun: [number, number] }).sun[0];
+    // In the morning, at either.
+    for (const [latitude, longitude] of [[-34, 120], [34, 165]]) {
+      const w = weather(0) as { payload: object };
+      say("widget:seen", { ...w, payload: { ...w.payload, latitude, longitude } });
+      await over(1000);
+      expect(sunAt() > 1250, String(latitude)).toBe(latitude! < 0);
+    }
+  });
+
+  it("held still, draws his shadow after him and nothing else", async () => {
+    await open(1, HIM, "study");
+    let lit = 0;
+    for (const rest of [() => say("power:easy", true), () => say("settings:changed", settings(0, "study"))]) {
+      say("power:easy", false);
+      rest();
+      await over(3000);
+      const seen = new Map<string, number>();
+      for (let x = 1600; x >= 1100; x -= 10) {
+        say("wallpaper:fritz", place(x, 860));
+        for (const f of await over(34)) for (const id of f.ids) seen.set(id, (seen.get(id) ?? 0) + 1);
+      }
+      expect(seen.get("study-shadow")).toBeGreaterThan(20);
+      expect(seen.get("study-shadow")).toBeLessThan(60);
+      expect([...seen.keys()].filter((id) => id !== "study-shadow" && id !== "study-hands"), "that moved").toEqual([]);
+      await over(40);
+      const [, left] = /translate\(([-\d.]+)px/.exec(canvasOf("study-shadow").style.transform)!;
+      expect(Math.abs(+left! + canvasOf("study-shadow").width / DPR / 2 - 1100)).toBeLessThan(2);
+      // Then the light comes round to him, but where it was already.
+      expect(pictures(await over(3000))).toBe(lit++ ? 0 : 1);
+    }
+  });
+
+  it("is painted once as it becomes the scene, and not for a setting that isn't its own", async () => {
+    await open(1, HIM, "quiet");
+    await over(5000);
+    const quietLights = state().drawn.light!;
+    say("settings:changed", settings(1, "study"));
+    await over(20);
+    expect(showing()).not.toContain("study-ghost");
+    await over(5000);
+    expect(state().drawn.light).toBe(1 + quietLights);
+    for (const covered of [false, true]) {
+      say("wallpaper:covered", covered);
+      await over(1000);
+      const was = state().drawn.light!;
+      for (let i = 0; i < 5; i++) {
+        say("settings:changed", { ...settings(1, "study"), audio: { muted: i % 2 > 0 } });
+        await over(200);
+      }
+      expect(state().drawn.light! - was, `covered: ${covered}`).toBe(0);
+    }
+  });
+
+  it("has no picture to fade from once the page has another size, or its context back", async () => {
+    await open(1, HIM, "study");
+    for (const change of [
+      () => window.dispatchEvent(new Event("resize")),
+      () => {
+        canvasOf("backdrop").dispatchEvent(new Event("contextlost"));
+        canvasOf("backdrop").dispatchEvent(new Event("contextrestored"));
+      },
+    ]) {
+      await over(5000);
+      work = [];
+      change();
+      expect(framesOf(work)[0]!.ids).toContain("backdrop");
+      expect(showing()).not.toContain("study-ghost");
+      await over(200);
+      expect(showing()).not.toContain("study-ghost");
+    }
+  });
+
+  it("is nothing with the display off, and under a cover no more than the frame it keeps", async () => {
+    await open(1, HIM, "study");
+    say("wallpaper:covered", true);
+    await over(1000);
+    expect((await over(3_600_000)).length).toBeLessThanOrEqual(6);
+    say("power:display", false);
+    expect(await over(3_600_000)).toEqual([]);
+    say("wallpaper:covered", false);
+    say("power:display", true);
+    // The hour has gone on meanwhile.
+    expect(pictures(await over(1000))).toBeGreaterThan(0);
+    expect((await over(5000)).length).toBeGreaterThan(15);
+  });
+
+  it("has no shadow without him, nor on a monitor he isn't on", async () => {
+    await open(1, null, "study");
+    expect(showing()).toEqual(["backdrop", ...LIFE].sort());
+    say("wallpaper:fritz", place(1650, 860));
+    await over(3000);
+    expect(showing()).toContain("study-shadow");
+    say("wallpaper:fritz", place(1650, 860, false));
+    await over(3000);
+    expect(showing()).not.toContain("study-shadow");
+    expect((await cost(30)).ids.has("study-shadow")).toBe(false);
+  });
+
+  it("moves his shadow with him, thirty times a second and no more of it than that", async () => {
+    await open(1, HIM, "study");
+    await over(5000);
+    // Dragged, his place comes as often as the mouse moves.
+    let drawn = 0;
+    for (let x = 1600; x >= 1100; x -= 5) {
+      say("wallpaper:fritz", place(x, 860));
+      drawn += (await over(10)).filter((f) => f.ids.includes("study-shadow")).length;
+    }
+    expect(drawn).toBeGreaterThan(24);
+    expect(drawn).toBeLessThan(33);
+    // It is at his feet all along, not on its way to them.
+    await over(70);
+    const [, left] = /translate\(([-\d.]+)px/.exec(canvasOf("study-shadow").style.transform)!;
+    expect(Math.abs(+left! + canvasOf("study-shadow").width / DPR / 2 - 1100)).toBeLessThan(2);
+    await over(3000);
+    expect((await cost(20)).ids.get("study-shadow") ?? 0).toBeLessThanOrEqual(1);
+  });
+
+  it("gives way to the quiet scene and comes back, and neither leaves anything of itself", async () => {
+    await open(1, HIM, "study");
+    say("settings:changed", settings(1, "quiet"));
+    await over(12_000);
+    expect(state()).toMatchObject({ scene: "quiet", room: null });
+    expect(showing()).toEqual(["backdrop", "circle", "spark"]);
+    expect([...document.querySelectorAll<HTMLCanvasElement>("#study canvas")].map((c) => c.width)).toEqual(Array(9).fill(0));
+    expect([...(await cost(60)).ids.keys()].sort()).toEqual(["backdrop", "circle", "spark"]);
+    say("settings:changed", settings(1, "study"));
+    await over(3000);
+    expect(showing()).toEqual(["backdrop", ...LIFE, "study-shadow"].sort());
+    expect([...(await cost(60)).ids.keys()].some((id) => /circle|spark/.test(id))).toBe(false);
+  });
+
+  it("flares the summoning ring in it as well", async () => {
+    await open(1, HIM, "study");
+    say("wallpaper:portal", { x: 200 * DPR, y: 200 * DPR, size: 300 * DPR });
+    expect((await over(3000)).filter((f) => f.ids.includes("ring")).length).toBeGreaterThan(20);
+    await over(1000);
+    expect(canvasOf("ring").width).toBe(0);
+  });
+
+  it("is drawn again after a theme, a size and a lost context, each of its canvases too", async () => {
+    await open(1, HIM, "study");
+    for (const change of [
+      () => say("settings:changed", settings(1, "study", { mood: "midnight", accent: "ember" })),
+      () => window.dispatchEvent(new Event("resize")),
+      () => {
+        canvasOf("backdrop").dispatchEvent(new Event("contextlost"));
+        canvasOf("backdrop").dispatchEvent(new Event("contextrestored"));
+      },
+    ]) {
+      await over(5000);
+      work = [];
+      change();
+      await over(100);
+      expect(showing()).toEqual(expect.arrayContaining(["backdrop", ...LIFE, "study-shadow"]));
+      expect((await over(10_000)).length).toBeGreaterThan(30);
+    }
+    for (const id of [...LIFE, "study-shadow"]) {
+      canvasOf(id).dispatchEvent(new Event("contextlost"));
+      await over(3000);
+      expect(showing(), id).not.toContain(id);
+      canvasOf(id).dispatchEvent(new Event("contextrestored"));
+      await over(200);
+      expect(showing(), id).toContain(id);
+    }
+  });
+
+  it("is the quiet scene for a settings file that names neither, or none it can read", async () => {
+    await open(1, HIM, "attic");
+    expect(state().scene).toBe("quiet");
   });
 });

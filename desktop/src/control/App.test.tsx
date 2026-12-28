@@ -15,6 +15,7 @@ import { LET_GO_MS } from "./sections/HisFigure";
 import { Turntable } from "../figure/turntable";
 import { AUTOSTART_DOES, CHANGES, HOTKEY_DOES, PTT_MUTED_LINE, QUIET_DESC, SHARING_DESC, SHARING_REFUSED, STUDY_KEEP, STUDY_MINE, STUDY_OFF, STUDY_ON, TOUR_DESC, type Change } from "./view";
 import { OWN_BRAIN } from "./sections/Google";
+import { OFFER_TITLE } from "./sections/Offered";
 import { SKIP_REST, SKIP_REST_NO_BRAIN } from "./sections/Unfinished";
 import { WITHIN } from "./places";
 import { waits } from "./waits";
@@ -33,7 +34,7 @@ const SETTINGS = {
   firstRun: { at: null as string | null, later: false },
   diagnostics: { foregroundLog: false },
   updates: { look: true, onQuit: true },
-  wallpaper: { on: true },
+  wallpaper: { on: true, scene: "study", offer: false },
   quiet: { asked: false, until: null, withWindows: true },
   tour: { spoken: true, offered: false },
   widgetLayout: {},
@@ -1398,9 +1399,54 @@ describe("the first run in the control window", () => {
     expect(asked("widget_layout_view")).toHaveLength(3);
   });
 
+  describe("his room, offered to an owner who had the quiet scene (plan 28, F3)", () => {
+    const had = { on: true, scene: "quiet", offer: true };
+    const offered = (view: View) => view.queryByRole("group", { name: OFFER_TITLE });
+
+    it("shows both as they look, above everything else, until either is chosen", async () => {
+      for (const [press, scene] of [["Use his study", "study"], ["Keep the quiet one", "quiet"]] as const) {
+        calls.length = 0;
+        let kept = { ...SETTINGS, wallpaper: { ...had } };
+        answers.get_settings = () => kept;
+        answers.set_setting = (a) => (kept = { ...kept, wallpaper: { on: true, scene: a.value as string, offer: false } });
+        const view = render(() => <App />);
+        await waitFor(() => expect(offered(view)).not.toBeNull());
+        const panel = offered(view)!;
+        expect(panel.compareDocumentPosition(view.container.querySelector("#fritz")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+        expect(within(panel).getAllByRole("img").map((i) => i.getAttribute("alt"))).toEqual([expect.stringContaining("library"), expect.stringContaining("circle")]);
+        fireEvent.click(within(panel).getByRole("button", { name: press }));
+        await waitFor(() => expect(offered(view)).toBeNull());
+        expect(asked("set_setting").map((c) => c.args)).toEqual([{ path: "wallpaper.scene", value: scene }]);
+        await waitFor(() => expect(document.activeElement).toBe(view.container.querySelector("#fritz h2")));
+        view.unmount();
+      }
+    });
+
+    it("stays, and says so, while the choice can't be kept", async () => {
+      answers.get_settings = () => ({ ...SETTINGS, wallpaper: { ...had } });
+      answers.set_setting = () => {
+        throw "No.";
+      };
+      const view = render(() => <App />);
+      await waitFor(() => expect(offered(view)).not.toBeNull());
+      fireEvent.click(within(offered(view)!).getByRole("button", { name: "Use his study" }));
+      await waitFor(() => expect(offered(view)).toHaveTextContent("Couldn't change which scene is behind your icons: No."));
+    });
+
+    it("isn't there on a new desk, nor over the owner's own wallpaper", async () => {
+      for (const wallpaper of [{ ...had, offer: false }, { ...had, on: false }]) {
+        answers.get_settings = () => ({ ...SETTINGS, wallpaper });
+        const view = render(() => <App />);
+        await waitFor(() => expect(view.getByRole("switch", { name: "Parchment grain" })).toBeEnabled());
+        expect(offered(view)).toBeNull();
+        view.unmount();
+      }
+    });
+  });
+
   it("says what the study's cards want of a brain the owner runs, without rows it hasn't here", async () => {
     // Read while Fritz ran it, before the owner took it over.
-    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true } });
+    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true, scene: "study", offer: false } });
     const all = ["clock", "weather", "desk", "agenda", "inbox"];
     answers.widget_states = () => ({ fed: all, heard: [] });
     answers.brain_host_status = () => fixture.brainHostSamples.running;
@@ -1414,7 +1460,7 @@ describe("the first run in the control window", () => {
   });
 
   it("asks how the study's cards stand, and hears it as that changes", async () => {
-    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true } });
+    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true, scene: "study", offer: false } });
     answers.brain_host_status = () => fixture.brainHostSamples.running;
     const view = render(() => <App />);
     const said = () => view.queryByText("What they show")?.parentElement?.querySelector(".row-desc")?.textContent ?? null;
@@ -1453,7 +1499,7 @@ describe("the first run in the control window", () => {
       disconnect() {}
       unobserve() {}
     });
-    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true } });
+    answers.get_settings = () => ({ ...SETTINGS, wallpaper: { on: true, scene: "study", offer: false } });
     answers.wallpaper_clock = () => ({ locale: "en-US", hour12: false, hourDigits: 2 });
     const says = (now: string) => [
       { name: "clock", ttlS: 0, ageMs: 0, payload: { now, zone: "America/Chicago" } },
@@ -1749,7 +1795,7 @@ describe("the first run in the control window", () => {
       kept.firstRun.at = "look";
       answers.set_setting = (a) => {
         if (a.path === "firstRun") kept = { ...kept, firstRun: a.value as typeof SETTINGS.firstRun };
-        if (a.path === "wallpaper.on") kept = { ...kept, wallpaper: { on: a.value as boolean } };
+        if (a.path === "wallpaper.on") kept = { ...kept, wallpaper: { ...kept.wallpaper, on: a.value as boolean } };
         return kept;
       };
       const view = render(() => <App />);
@@ -2470,6 +2516,7 @@ describe("the first run in the control window", () => {
         "updates.look": ["Look for one once a day"],
         "updates.onQuit": ["Put it in when you quit"],
         "wallpaper.on": ["Study scene behind the icons"],
+        "wallpaper.scene": ["Which scene", "Quiet"],
       };
       const view = render(() => <App />);
       await waitFor(() => expect(view.getByRole("switch", { name: "Parchment grain" })).toBeEnabled());

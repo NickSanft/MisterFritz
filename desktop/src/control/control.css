@@ -763,6 +763,30 @@ input {
   outline-offset: 1px;
 }
 
+/* ---------- His room, offered (Offered.tsx) ---------- */
+.offered {
+  max-width: 680px;
+  margin: 0 auto var(--s7);
+}
+
+/* One under the other in a narrow window. */
+.offered-scenes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--s5);
+  padding: 0 var(--s5) var(--s5);
+}
+
+.offered-scenes img {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  margin-bottom: var(--s3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+}
+
 /* ---------- The first run (Wizard.tsx) ---------- */
 /* In place of the sections: a rail of the steps, the step, and a footer of
    the way out, Back and Continue, after DivoraVoice's first-run layout.

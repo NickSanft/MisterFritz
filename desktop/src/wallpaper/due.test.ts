@@ -294,19 +294,23 @@ describe("the scene's page", () => {
   // What it does as it runs is page.test.tsx's.
   it("lays the grain over the light", () => {
     const back = part("function drawBackdrop(", "\n}\n");
-    const order = ["c.save();", "paint(c, size.width, size.height, colours, glowAt(Date.now() / 1000));", "if (grainOn && grain && pattern) {", "c.globalCompositeOperation = grain.blend;", "c.globalAlpha = grain.opacity;", "c.fillRect(0, 0, size.width, size.height);", "c.restore();"];
-    const at = order.map((s) => back.indexOf(s));
+    expect(back).toContain("  paint(c, size.width, size.height, colours, glowAt(Date.now() / 1000));\n  grainOver(c);");
+    // Over the study's picture too (study/room.ts).
+    expect(main).toContain("  over: grainOver,");
+    const over = part("function grainOver(", "\n}\n");
+    const order = ["c.save();", "if (grainOn && grain && pattern) {", "c.globalCompositeOperation = grain.blend;", "c.globalAlpha = grain.opacity;", "c.fillRect(0, 0, size.width, size.height);", "c.restore();"];
+    const at = order.map((s) => over.indexOf(s));
     for (const [i, s] of order.entries()) expect(at[i], s).toBeGreaterThan(i ? at[i - 1]! : -1);
   });
 
   it("gives what moves a canvas each, over the light and under the cards", () => {
-    const order = ['<canvas id="backdrop"></canvas>', ...["circle", "spark", "ring"].map((id) => `<canvas id="${id}" width="0" height="0"></canvas>`), '<div id="widgets"></div>'];
+    const order = ['<canvas id="backdrop"></canvas>', '<div id="study"></div>', ...["circle", "spark", "ring"].map((id) => `<canvas id="${id}" width="0" height="0"></canvas>`), '<div id="widgets"></div>'];
     const at = order.map((s) => html.indexOf(s));
     for (const [i, s] of order.entries()) expect(at[i], s).toBeGreaterThan(i ? at[i - 1]! : -1);
-    expect(html).toMatch(/#circle,\s*#spark,\s*#ring \{[^}]*position: fixed;[^}]*visibility: hidden;[^}]*\}/);
+    expect(html).toMatch(/#study canvas,\s*#circle,\s*#spark,\s*#ring \{[^}]*position: fixed;[^}]*visibility: hidden;[^}]*\}/);
     // Clear ones: the large one alone is without an alpha.
     expect(main.match(/alpha: false/g)).toHaveLength(1);
-    expect(main).toContain("const layers = new DueList([light, study, sparks, summons]);");
+    expect(main).toContain("const quiet = new DueList([light, circling, sparks, summons]);\nconst study = new DueList([...(room?.layers ?? []), summons]);");
     // Nothing but the light touches the large canvas.
     expect(main.match(/drawBackdrop\(/g)).toHaveLength(2);
   });

@@ -33,6 +33,12 @@
   --card-small: 12px;
 }
 
+/* Over the study, a room with lines of its own (wallpaper/study/), its glass
+   is nearly shut. */
+:root[data-scene="study"] .widget {
+  background: color-mix(in srgb, var(--surface-1) 90%, transparent);
+}
+
 .widget .mono {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;

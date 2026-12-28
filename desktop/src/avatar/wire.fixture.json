@@ -1114,6 +1114,7 @@
   "themes": ["dark", "light", "system"],
   "wordsStay": ["briefly", "longer", "untilCleared"],
   "textSizes": ["100", "115", "130"],
+  "scenes": ["study", "quiet"],
   "motionLevels": {
     "functional": 0,
     "ambient": 0.6,

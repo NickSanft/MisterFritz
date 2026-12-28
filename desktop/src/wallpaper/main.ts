@@ -1,11 +1,17 @@
 /**
  * The study scene (plan 14, PR 12): one of these pages per monitor, drawn
- * behind the desktop's icons (the shell's wallpaper.rs puts it there). It
- * paints the owner's mood as a slow radial light, with the parchment grain
- * while the owner's switch has it (grain.ts), and over that, on the monitor
- * Fritz stands on, the study circle around him (circle.ts), its threads lit
- * while the brain's widgets are fresh (feed.ts); and where he is going to a
- * card, a summoning ring (portal.ts). Each of these is a layer that says when
+ * behind the desktop's icons (the shell's wallpaper.rs puts it there). The
+ * owner has one of two (settings.wallpaper.scene):
+ *
+ * - "study", his room (plan 28, F3): a library at the hour it is, its candles
+ *   lit while he has his brain (study/room.ts);
+ * - "quiet": the owner's mood as a slow radial light, and over that, on the
+ *   monitor Fritz stands on, the study circle around him (circle.ts), its
+ *   threads lit while the brain's widgets are fresh (feed.ts).
+ *
+ * Either has the parchment grain while the owner's switch has it (grain.ts),
+ * his widgets' cards (widgets/), and, where he is going to a card, a
+ * summoning ring (portal.ts). Each part is a layer that says when
  * it is next to be drawn, on a canvas of its own (due.ts, overlay.ts), and
  * the page sleeps until the soonest: never requestAnimationFrame or CSS
  * animation (scripts/check-paced.mjs). It takes no input
@@ -17,7 +23,8 @@
  * It rests as well while it is to go easy on the PC (avatar/easy.ts: on
  * battery, energy saver on, or nobody there), but for a ring and the
  * circle's way after him. A frame that rests is drawn again every ten
- * minutes, so it stays true to the hour.
+ * minutes, so it stays true to the hour; the study's every minute while it
+ * can be seen, as it has a clock in it.
  */
 import "../divora/tokens.css";
 import "../shared/inks.css";
@@ -31,7 +38,8 @@ import { POWER_EVENT, afterAsking, fetchDisplayOn, parseDisplay } from "../avata
 import { watchTheme } from "../divora/theme";
 import { HOTKEYS_BOUND_CMD, HOTKEYS_BOUND_EVENT, promptKeyOf } from "../shared/keys";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
-import { GET_SETTINGS_CMD, SETTINGS_EVENT, textScale } from "../shared/settings";
+import type { WeatherPayload } from "../shared/protocol";
+import { GET_SETTINGS_CMD, SETTINGS_EVENT, sceneOf, textScale, type Scene } from "../shared/settings";
 import { glowAt, paint, rampOf, untilLight, type Ramp } from "./backdrop";
 import {
   NODES, SPIN_S, circleReach, drawCircle, inkOf, makeGlyphs, nodeAngles, nodeArc, nodesShown, radiusFor, spinWait, threadLong,
@@ -46,6 +54,7 @@ import { PORTAL_EVENT, Portal, RING_REACH, SPOTLIGHT_EVENT, drawPortal, parsePor
 import { COVERED_CMD, COVERED_EVENT, SceneRun } from "./scene";
 import { SCREEN_CMD, SCREEN_EVENT, parseScreen } from "./screen";
 import { SPARK_REACH, Spark, drawSpark, sparkAt } from "./spark";
+import { Room } from "./study/room";
 import { WIDGETS, savedLayout, type WidgetName } from "./widgets/layout";
 import { SIZES_CMD, sizesArgs } from "./widgets/measure";
 import { mountWidgets } from "./widgets/mount";
@@ -71,6 +80,9 @@ const SOON_MS = 33;
  * round him: he can be dragged about on a maximised window, and nobody
  * sees the scene behind it. */
 const SETTLED_MS = 300;
+/** And before the study's light comes round to him: it is a new picture. */
+const AIM_MS = 2000;
+const MINUTE_MS = 60_000;
 
 const canvas = document.getElementById("backdrop") as HTMLCanvasElement;
 const ctx = canvas.getContext("2d", { alpha: false });
@@ -83,6 +95,11 @@ const circle = new Overlay(circleCanvas, circleCanvas.getContext("2d"));
 const streak = new Overlay(sparkCanvas, sparkCanvas.getContext("2d"));
 const flare = new Overlay(ringCanvas, ringCanvas.getContext("2d"));
 
+/** Which scene it is; null until the owner's settings have said. */
+let scene: Scene | null = null;
+/** Everything the page asks as it starts has been answered: the study is
+ * drawn then, and not twice, its candles out and then lit. */
+let briefed = false;
 let ramp: Ramp | null = null;
 let ink: Ink | null = null;
 let grain: Grain | null = null;
@@ -92,7 +109,7 @@ let size = { width: 0, height: 0 };
 let dpr = 1;
 /** Frames, and how often each layer was drawn, for the live checks. */
 let frames = 0;
-const drawn = { light: 0, circle: 0, spark: 0, ring: 0 };
+const drawn = { light: 0, circle: 0, spark: 0, ring: 0, life: 0, shadow: 0 };
 let shown = false;
 /** A GPU reset has the backdrop's context: nothing drawn shows until it is
  * restored. */
@@ -106,6 +123,8 @@ let online = false;
  * link that drops and mends in a moment changes none of them (the threads
  * go dark at once). */
 const adrift = new Adrift(performance.now());
+/** He has had it since this page started. */
+let met = false;
 /** The scene was covered, uncovered, or out of sight (the display off):
  * its next frame puts the circle where it now is, rather than fading from
  * what it was, so a cover's coming or going never blinks it. */
@@ -147,7 +166,7 @@ const light: Layer = {
 };
 
 /** The circle: at every step of its ticks, and faster while it moves. */
-const study: Layer = {
+const circling: Layer = {
   due: () => circleAt + circleWait(),
   get early() {
     return Math.min(FADING_MS, circleWait() / 4);
@@ -214,13 +233,32 @@ const summons: Layer = {
   },
 };
 
-const layers = new DueList([light, study, sparks, summons]);
+/** The scene moves by itself now: not held still, nor woken for a ring or
+ * his way alone. */
+const lively = (): boolean => run.now === "loop" && !easy && run.pace > 0;
+/** The study itself, while that is the scene. */
+const room = ctx && new Room({
+  canvas,
+  ctx,
+  host: document.getElementById("study") as HTMLElement,
+  him: follow,
+  time: () => run.time,
+  pace: () => run.pace,
+  lively,
+  over: grainOver,
+  again: () => redrawSoon(),
+  count: (name) => (drawn[name] += 1),
+});
 
-/** Whether there is anything to draw with, and on. */
-const ready = (): boolean => ctx !== null && ramp !== null && size.width > 0 && !lost;
+const quiet = new DueList([light, circling, sparks, summons]);
+const study = new DueList([...(room?.layers ?? []), summons]);
+const layers = (): DueList => (scene === "study" ? study : quiet);
+
+/** Whether there is anything to draw with, and on, and what. */
+const ready = (): boolean => ctx !== null && ramp !== null && size.width > 0 && !lost && (scene === "quiet" || (scene === "study" && briefed));
 /** What isn't left halfway when the scene is to rest. */
 const stirring = (): boolean => follow.moving || portal.ring(performance.now()) !== null;
-const loop = new DueLoop((dt) => run.tick(dt), () => (ready() ? layers.wait(performance.now()) : Number.POSITIVE_INFINITY));
+const loop = new DueLoop((dt) => run.tick(dt), () => (ready() ? layers().wait(performance.now()) : Number.POSITIVE_INFINITY));
 const run = new SceneRun((_t, dt) => {
   if (!ready()) return;
   const now = performance.now();
@@ -228,8 +266,8 @@ const run = new SceneRun((_t, dt) => {
   follow.step(Math.min(dt, MOVE_S), !looping || snapNext);
   snapNext = false;
   ticked = now;
-  if (dt > 0) layers.tick(now);
-  else layers.all(now);
+  if (dt > 0) layers().tick(now);
+  else layers().all(now);
   // Hidden until it has a frame in the owner's mood (wallpaper.html), and
   // again while a GPU reset has left it blank.
   if (!shown) {
@@ -246,8 +284,12 @@ const run = new SceneRun((_t, dt) => {
 /** The light over the whole page as the hour has it, and the grain over it. */
 function drawBackdrop(c: CanvasRenderingContext2D, colours: Ramp): void {
   drawn.light += 1;
-  c.save();
   paint(c, size.width, size.height, colours, glowAt(Date.now() / 1000));
+  grainOver(c);
+}
+
+function grainOver(c: CanvasRenderingContext2D): void {
+  c.save();
   if (grainOn && grain && pattern) {
     c.globalCompositeOperation = grain.blend;
     c.globalAlpha = grain.opacity;
@@ -304,8 +346,38 @@ function drawStreak(): void {
   streak.draw(x, y, SPARK_REACH, dpr, (p) => drawSpark(p, thread, at.along, c.presence, colour));
 }
 
-/** Draw the circle again soon, as a thread, a node or a card changed: at
- * most once per SOON_MS however often it is asked. A covered page draws the
+/** The owner's scene, from the settings: the other's is taken off. */
+function setScene(next: Scene): void {
+  if (next === scene) return;
+  scene = next;
+  // The cards are less clear over a room than over a plain light
+  // (widgets.css).
+  document.documentElement.dataset.scene = next;
+  follow.close = next === "study";
+  if (next === "study") {
+    circled = null;
+    circle.clear();
+    streak.clear();
+  } else {
+    room?.clear();
+    lightDue = Number.NEGATIVE_INFINITY;
+  }
+  drawAgain();
+}
+
+/** Once he has stood still for a while, the study's light falls where he
+ * does. */
+let aiming: ReturnType<typeof setTimeout> | null = null;
+function aimSoon(): void {
+  if (aiming !== null) clearTimeout(aiming);
+  aiming = setTimeout(() => {
+    aiming = null;
+    if (room?.aim() && scene === "study") redrawSoon();
+  }, AIM_MS);
+}
+
+/** Draw the circle again soon, as a thread, a node or a card changed, or the
+ * study, as something in it did: at most once per SOON_MS however often it is asked. A covered page draws the
  * frame it keeps, or it would be seen as it was, for a moment, when the
  * cover goes. */
 let soon: ReturnType<typeof setTimeout> | null = null;
@@ -357,25 +429,31 @@ function keepSoon(): void {
 }
 
 /** A still scene draws again when a lit thread's widget goes stale, which
- * no event says, and every STILL_MS while it can be seen, for its hour. */
+ * no event says, and every STILL_MS while it can be seen, for its hour; the
+ * study as each minute turns, for its clock. */
 let staleTimer: ReturnType<typeof setTimeout> | null = null;
 /** Whether it shows one frame for as long as it lasts: held still, or under a
  * cover, where the frame kept is the first seen as the cover goes. */
 const resting = (): boolean => run.now === "still" || covered;
 /** When its last still frame was drawn, by the page's clock (ms). */
 let restedAt = 0;
+/** How long that one is still true, from `now`. */
+function trueFor(now: number): number {
+  if (scene === "study" && !covered) return Math.min(MINUTE_MS - (Date.now() % MINUTE_MS), restedAt + MINUTE_MS - now);
+  return restedAt + STILL_MS - now;
+}
 function watchStale(): void {
   if (staleTimer !== null) clearTimeout(staleTimer);
   staleTimer = null;
   const now = performance.now();
   const left = (fresh.untilStale(now) ?? Number.POSITIVE_INFINITY) + 50;
-  const again = resting() ? Math.max(0, restedAt + STILL_MS - now) : Number.POSITIVE_INFINITY;
+  const again = resting() ? Math.max(0, trueFor(now)) : Number.POSITIVE_INFINITY;
   const wait = Math.min(left, again);
   if (wait === Number.POSITIVE_INFINITY) return;
   staleTimer = setTimeout(() => {
     staleTimer = null;
     if (run.now === "loop") return;
-    if (nodesChanged() || (resting() && performance.now() - restedAt >= STILL_MS)) redrawSoon();
+    if (nodesChanged() || (resting() && performance.now() - now >= again)) redrawSoon();
     else watchStale();
   }, delayOf(wait));
 }
@@ -383,9 +461,10 @@ function watchStale(): void {
 // For the live checks, as the avatar's page has its own: what the scene is
 // doing. Read-only.
 (window as unknown as Record<string, unknown>).__fritzScene = () => ({
+  scene,
   drawing: run.now,
   running: loop.running,
-  sleeps: loop.running && ready() ? layers.wait(performance.now()) : null,
+  sleeps: loop.running && ready() ? layers().wait(performance.now()) : null,
   time: run.time,
   frames,
   drawn: { ...drawn },
@@ -398,6 +477,7 @@ function watchStale(): void {
   height: canvas.height,
   small: { circle: circle.side, spark: streak.side, ring: flare.side },
   circle: { x: follow.x, y: follow.y, size: follow.size, presence: follow.presence },
+  room: scene === "study" ? room?.state : null,
   portal: portal.ring(performance.now()),
   lit: NODES.filter((n) => fresh.lit(n, performance.now(), online)),
   grain: grainOn && grain !== null,
@@ -424,6 +504,8 @@ function refreshLit(): void {
   const now = performance.now();
   widgets.setLit(Object.fromEntries(WIDGETS.map((n) => [n, holds(n, now)])));
   widgets.setAway(adrift.at(now));
+  // The study's candles are his link, and go out as late as he says it.
+  if (room?.tell({ lit: online || (met && !adrift.at(now)) }) && scene === "study") redrawSoon();
   const left = Math.min(fresh.untilStale(now) ?? Number.POSITIVE_INFINITY, adrift.untilAdrift(now) ?? Number.POSITIVE_INFINITY);
   if (left < Number.POSITIVE_INFINITY) litTimer = setTimeout(refreshLit, delayOf(left + 50));
 }
@@ -448,6 +530,7 @@ function heard(name: string, payload: unknown, ageMs: number, now: number): void
   if (!isWidget(name)) return;
   widgets.hear(name, payload, now - ageMs);
   if (name === "clock") tickClock();
+  if (name === "weather" && room?.hear(payload as WeatherPayload, now - ageMs) && scene === "study") redrawSoon();
 }
 
 /** The grain's noise as a pattern, one noise pixel to a device pixel. */
@@ -484,6 +567,7 @@ function fit(): void {
   // A canvas given a size is cleared: drawn again now, or when anything is
   // next drawn at all.
   lightDue = Number.NEGATIVE_INFINITY;
+  room?.fit(width, height, dpr);
   drawAgain();
 }
 
@@ -538,6 +622,17 @@ async function boot(): Promise<void> {
     });
   }
 
+  // Which scene, before the first colours come: neither is seen for the other.
+  let settingsEvents = 0;
+  await listen<unknown>(SETTINGS_EVENT, (e) => {
+    settingsEvents += 1;
+    setScene(sceneOf(e.payload));
+    widgets.setSaved(savedLayout(e.payload));
+  });
+  const settings = await asked(GET_SETTINGS_CMD, () => settingsEvents, (v) => (v === undefined ? undefined : v));
+  if (settings !== undefined) widgets.setSaved(savedLayout(settings));
+  if (scene === null) setScene(sceneOf(settings));
+
   await watchTheme(document.documentElement, (t, motion) => {
     const style = getComputedStyle(document.documentElement);
     ramp = rampOf(style, t.theme === "light");
@@ -545,6 +640,8 @@ async function boot(): Promise<void> {
     grain = grainOf(style);
     grainOn = t.grain;
     lightDue = Number.NEGATIVE_INFINITY;
+    // Any setting is told here, his colours or not.
+    room?.tell({ mood: t.mood, accent: t.accent, grain: `${grainOn} ${JSON.stringify(grain)}` });
     widgets.setText(textScale(t));
     run.setTheme(motion.factor);
   });
@@ -558,6 +655,7 @@ async function boot(): Promise<void> {
       snapNext = true;
       // The page's clock may have stood while the PC slept.
       lightDue = Number.NEGATIVE_INFINITY;
+      room?.stale();
     }
     displayOn = on;
     run.setDisplay(on);
@@ -607,6 +705,7 @@ async function boot(): Promise<void> {
     if (place === undefined) return;
     placeEvents += 1;
     follow.set(place);
+    aimSoon();
     if (covered) {
       keepSoon();
       return;
@@ -619,6 +718,7 @@ async function boot(): Promise<void> {
   const place = await asked(FRITZ_CMD, () => placeEvents, parsePlace);
   if (place !== undefined) {
     follow.set(place);
+    room?.aim();
     drawAgain();
   }
   // Where he is going, to a card this page draws.
@@ -646,6 +746,7 @@ async function boot(): Promise<void> {
     if (!s) return;
     linkEvents += 1;
     online = s.link === "online";
+    met ||= online;
     adrift.heard(online, performance.now());
     refreshLit();
     redrawChanged();
@@ -653,6 +754,7 @@ async function boot(): Promise<void> {
   const link = await asked(STATUS_CMD, () => linkEvents, (v) => parseCompanionStatus(v) ?? undefined);
   if (link) {
     online = link.link === "online";
+    met ||= online;
     adrift.heard(online, performance.now());
   }
   // One the brain no longer feeds this desk: its card and node go.
@@ -663,6 +765,7 @@ async function boot(): Promise<void> {
     for (const name of names) {
       fresh.forget(name, now);
       if (isWidget(name)) widgets.forget(name, now);
+      if (name === "weather" && room?.hear(null, now) && scene === "study") redrawSoon();
     }
     refreshLit();
     redrawChanged();
@@ -704,17 +807,10 @@ async function boot(): Promise<void> {
   if (key !== undefined) widgets.setAskKey(key);
 
   // How the owner writes the time (Windows' Regional format), asked once
-  // as the scene starts; the widgets' places (settings.widgetLayout); and
-  // this monitor: they are drawn on the primary one only.
+  // as the scene starts; and this monitor: the cards are drawn on the primary
+  // one only.
   const format = await asked(CLOCK_FORMAT_CMD, () => 0, parseClockFormat);
   if (format !== undefined) widgets.setFormat(format);
-  let settingsEvents = 0;
-  await listen<unknown>(SETTINGS_EVENT, (e) => {
-    settingsEvents += 1;
-    widgets.setSaved(savedLayout(e.payload));
-  });
-  const settings = await asked(GET_SETTINGS_CMD, () => settingsEvents, (v) => (v === undefined ? undefined : v));
-  if (settings !== undefined) widgets.setSaved(savedLayout(settings));
   let screenEvents = 0;
   await me.listen<unknown>(SCREEN_EVENT, (e) => {
     const s = parseScreen(e.payload);
@@ -724,7 +820,9 @@ async function boot(): Promise<void> {
   });
   const screen = await asked(SCREEN_CMD, () => screenEvents, parseScreen);
   if (screen !== undefined) widgets.setScreen(screen);
-  drawAgain();
 }
 
-void boot();
+void boot().finally(() => {
+  briefed = true;
+  drawAgain();
+});

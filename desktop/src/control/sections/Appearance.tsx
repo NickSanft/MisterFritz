@@ -8,7 +8,7 @@ import type { JSX } from "solid-js";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Toggle } from "../../divora/components/Toggle";
 import { MOTION_LEVELS, motionLevel, type MotionLevel } from "../../divora/theme";
-import { TEXT_SIZES, type TextSize, type Theme, type WordsStay } from "../../shared/settings";
+import { TEXT_SIZES, type Scene, type TextSize, type Theme, type WordsStay } from "../../shared/settings";
 import { Row, Section } from "../layout";
 import type { Change } from "../view";
 
@@ -91,11 +91,24 @@ export function motionLine(t: Theme | null, lessMotion: boolean): string {
   }
 }
 
+const SCENE_NAMES: SegmentedOption<Scene>[] = [
+  { value: "study", label: "His study" },
+  { value: "quiet", label: "Quiet" },
+];
+
+/** What the scene is, as things are now. */
+export const sceneLine = (scene: Scene | null): string =>
+  scene === "study"
+    ? "A library, dim on either theme. Its window has the sky over the town his weather is for, and the weather there; its candles go out while he is without his brain."
+    : "A soft light in your colour mood, and a circle round him, its threads lit while his cards are up to date.";
+
 export interface AppearanceProps {
   /** null until the settings have loaded: every control waits. */
   theme: Theme | null;
   /** The study scene behind the icons; null until the settings have loaded. */
   wallpaper: boolean | null;
+  /** Which of the two it is. */
+  scene: Scene | null;
   /** Windows is asking apps for less motion (its Animation effects off). */
   lessMotion: boolean;
   /** Windows has its apps light (its Personalisation › Colours). */
@@ -203,7 +216,7 @@ export function Appearance(props: AppearanceProps): JSX.Element {
       </Row>
       <Row
         title="Study scene behind the icons"
-        desc="His study, in your colour mood, drawn on every monitor in place of your wallpaper. It holds still while the PC is on battery, or Windows' energy saver is on. Off gives your wallpaper back."
+        desc="Drawn on every monitor in place of your wallpaper. It holds still while the PC is on battery, or Windows' energy saver is on. Off gives your wallpaper back."
         act="wallpaper.on"
       >
         <Toggle
@@ -211,6 +224,15 @@ export function Appearance(props: AppearanceProps): JSX.Element {
           on={props.wallpaper ?? false}
           disabled={props.wallpaper === null}
           onChange={(on) => props.set("wallpaper.on", on)}
+        />
+      </Row>
+      <Row title="Which scene" desc={sceneLine(props.scene)} act="wallpaper.scene">
+        <Segmented
+          ariaLabel="Which scene"
+          options={SCENE_NAMES}
+          value={props.scene ?? "quiet"}
+          disabled={!props.wallpaper}
+          onChange={(v) => props.set("wallpaper.scene", v)}
         />
       </Row>
       <Row title="Parchment grain" desc="A paper texture on this window, beneath its panels, and on the study scene; never over him." act="theme.grain">

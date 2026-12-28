@@ -282,6 +282,7 @@ export const CHANGES = {
   "updates.look": "whether he looks for a newer version",
   "updates.onQuit": "whether a newer version goes in as you quit",
   "wallpaper.on": "whether his study is behind your icons",
+  "wallpaper.scene": "which scene is behind your icons",
 } as const;
 export type Change = keyof typeof CHANGES;
 
@@ -341,7 +342,7 @@ export const STUDY_ON = "His study sits behind your icons, in place of your wall
 export const STUDY_OFF = "Your wallpaper stays behind your icons";
 /** Before the settings are read: what it is, not whether it is on. */
 export const STUDY_ABOUT = "His study can sit behind your icons, in place of your wallpaper";
-export const STUDY_DESC = "On every monitor, in your colour mood. Settings › Appearance can change it later.";
+export const STUDY_DESC = "On every monitor: a library at your own hour, or a quieter scene. Settings › Appearance has both, and can change it later.";
 export const STUDY_OFF_DESC = "His study is off. Settings › Appearance can bring it back.";
 export const STUDY_CHOICE = "His study or your wallpaper";
 export const STUDY_KEEP = "Keep his study";

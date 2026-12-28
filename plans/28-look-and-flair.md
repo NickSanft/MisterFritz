@@ -231,8 +231,8 @@ stays interesting when it is true and a little different tomorrow.
 > values. The weather carries `latitude` and `longitude` in whole degrees,
 > and `cloud`; an older brain leaves them out. Sunrise and sunset are not sent
 > after all: to the minute, a few days of them place a town within a mile or two,
-> degree or no degree, and `sky.ts` has the sun's height without them. Nothing
-> draws it yet: F3 does.
+> degree or no degree, and `sky.ts` has the sun's height without them. F3 draws
+> it.
 
 **F3 ◐ The scene itself: the study, with today's kept as "Quiet"** (L; the
 others would be M each). All three mockups run live in the gallery, with an hour
@@ -284,6 +284,30 @@ What the mockups don't settle:
 plan 24's "considered and not taken" nos. 9 and 10. Your answers today replace
 them.
 
+> **Built 2026-12-27** (`desktop/src/wallpaper/study/`). `wallpaper.scene` is
+> `study` or `quiet`: a new installation starts with the study, settings that
+> name no scene are from before and keep Quiet, and Settings offers the other,
+> at its top, with a picture of each, until either is chosen. *Which scene* in
+> Appearance has both.
+>
+> - It is one still picture, painted in 60 ms (175 at 3772×2206) every two to
+>   five minutes and as something in it changes, with a small canvas each for
+>   the flames, their glow, the dust, the hearth, the pendulum, the hands, what
+>   falls, and his shadow.
+> - The rose's light falls round his feet once he has stood on the boards for
+>   two seconds, at any size of him; on the left two fifths of the floor it comes
+>   as near as the window can throw it, and off the floor it stays. With
+>   him hidden there is no shadow, and the room stands by itself.
+> - The left strip keeps 7:1 for white words over his palest book at every hour
+>   of four days of the year and in all seven weathers (`hour.test.ts`).
+> - On this PC's Intel chip, in Edge at 3772×2206 and full motion: 0.7
+>   to 0.8% in fair weather, 1.5 to 1.9% in heavy rain, against 1.1 to 1.3% for
+>   Quiet, and nothing held still. It has up to some 60 MB more in memory than
+>   Quiet. Not measured in the app yet.
+> - Not done: light on his 3D model from the window and the candles. He stands in
+>   the light on the floor and casts a shadow, but his own edges are lit as
+>   before.
+
 **F4 ◐ The candles are his link to his brain** (S, with F3). Lit when he can
 think, out when he can't, by day as well as by night, so that dark candles
 always mean the same thing. (The mockup only lights them after dark.) Today
@@ -292,6 +316,11 @@ every thread flips at once and nobody would know why
 after that they are simply lit, or it would tire you. The existing ten-second
 rule keeps a flapping link from flickering. The desk card still says it in
 words. *Still:* lit or out, at once.
+
+> **Built 2026-12-27.** They go out with the desk card's word, after its ten
+> seconds, and come alight as soon as he is back. Every change fades over most of
+> a second, as the room's other changes do, so there is no first time of the day.
+> A desk that hasn't had him since it started has them out.
 
 **F5 ✔ The room notices what he does** (M). While he listens, thinks or speaks,
 the light near him changes slowly: the core warms, or the flames lean. The scene

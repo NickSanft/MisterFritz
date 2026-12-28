@@ -1279,17 +1279,51 @@ gives the keyboard back.
 ## The study scene
 
 Behind your desktop's icons, on every monitor (up to four), Fritz draws his
-study in place of your wallpaper: your colour mood's `--bg` and surfaces as
-one soft light that drifts too slowly to see it move
+study in place of your wallpaper
 ([`wallpaper.html`](wallpaper.html), [`src/wallpaper/`](src/wallpaper)). It is
 on by default (`wallpaper.on`), and the first run's *Choose his look* says
 so ("His study sits behind your icons, in place of your wallpaper"), with
 *Keep his study* and *Keep my wallpaper* (plan 22, R1). Keep my wallpaper,
 or Settings › Appearance › *Study scene behind the icons*, turns it off, and
-your own wallpaper is back at once, as it is when Fritz quits. The light
+your own wallpaper is back at once, as it is when Fritz quits.
+
+There are two of it (`wallpaper.scene`), and *Which scene*, under that
+switch, has both (plan 28, F3):
+
+- *His study* (`study`, [`src/wallpaper/study/`](src/wallpaper/study)): a
+  dark library with a writing desk, a tall clock and a gothic window, drawn by
+  code with no picture files. The rose of the window is his seal, in your
+  accent. It has the sun or the moon as they are over the town the weather is
+  for ([`sky.ts`](src/shared/sky.ts), by the brain's place for it to a whole
+  degree; with none, by your PC's clock), and that weather: clouds, fog, rain,
+  snow. South of the equator it looks north, as one does there to see them. The
+  light through the rose falls on the boards round his feet, two seconds after
+  he has come to stand on them; towards the left it comes as near as the window
+  can throw it, which is some two fifths across. The clock's hands tell
+  your PC's time. Its **candles are his link to his brain** (F4): lit while he
+  has it, by day too, and out ten seconds after it goes, as his desk card
+  says so. It is a dim room on the light theme as well, where only the cards
+  are light, and dark enough at the left at any hour for the white names of
+  your icons (7:1 or more against its palest book). It shows no word of yours
+  but the cards. A new installation has this one.
+- *Quiet* (`quiet`): your colour mood's `--bg` and surfaces as one soft light
+  that drifts too slowly to see it move, with a circle round him (below). It
+  is what there was until version 1.0. A settings file that names no scene is
+  from then, and keeps it; Settings offers the other at its top, with a picture
+  of each (*He has a room now*), until you choose either, there or in
+  Appearance (`wallpaper.offer`).
+
+The study is one still picture ([`bake.ts`](src/wallpaper/study/bake.ts)),
+painted anew every five minutes, every two while the sun is low, and when its
+weather, its candles, his place or your colours change; the one before fades
+out over it in most of a second while the scene moves. The flames, the dust in
+the light, the pendulum, the rain or the snow go over it, two to four steps a
+second each like a drawing brought to life by hand
+([`life.ts`](src/wallpaper/study/life.ts),
+[`room.ts`](src/wallpaper/study/room.ts)). Quiet's light
 stands where the hour has it and is drawn again as the minute turns, in which
-no pixel changes by more than one shade of 255. Each thing that moves, below,
-is on a small canvas of its own over it
+no pixel changes by more than one shade of 255. In both, each thing that moves
+is on a small canvas of its own over the rest
 ([`overlay.ts`](src/wallpaper/overlay.ts)) and says when it is next to be
 drawn; the page sleeps until the soonest, and draws one of them at a time
 where two would redraw all that is between them
@@ -1308,12 +1342,12 @@ fullscreen one and the lock screen alone. The scene holds still as well while
 the PC is on battery or Windows' energy saver is on, and once nobody has
 touched the PC for five minutes, until the next key or move of the mouse. His
 circle still follows him then, and a ring still flares. Held still, or at
-Functional, it is drawn again every ten minutes, to be true to the hour. The
-scene takes no clicks or keys:
+Functional, it is drawn again every ten minutes, to be true to the hour, and
+the study's clock every minute. The scene takes no clicks or keys:
 the icons above it get them all, and `scripts/check-no-input.mjs` keeps input
 handlers out of its page.
 
-On the monitor Fritz stands on, his study circle is drawn around him
+With *Quiet*, on the monitor Fritz stands on, his study circle is drawn around him
 ([`circle.ts`](src/wallpaper/circle.ts)), faint, like a watermark: a thin
 ring with small ticks that turns once in fifteen minutes, a pixel at a time
 (at Rich; slower at Ambient, still at Functional), his place as its core, and the brain's
@@ -1376,7 +1410,7 @@ the brain no longer sends them (Google turned off, or the desk linked to
 someone else, and the brain started again): it says so as the desk
 connects. Each is a
 quiet card: a faint panel in your mood's
-surface, its title in the theme's display face, times and figures in its
+surface (nearly a shut one over the study, which has lines of its own), its title in the theme's display face, times and figures in its
 monospace. A card shows once its widget has said something, and explains
 itself in words, never by fading (plan 22, R25): the agenda and the inbox
 say *as of 10:20 PM*, when his brain read them, while they aren't fresh;
@@ -1862,7 +1896,9 @@ about 3% with energy saver on or nobody at the PC. Since plan 28's F1 each part
 of the scene is drawn only when it is due, and the whole screen once a minute:
 its page by itself, measured the same way on 27 December, went from 3.6 and 3.8%
 to 1.2%, and to nothing that counts while it holds still. In the app that hasn't
-been measured yet.
+been measured yet. That is *Quiet*. *His study*, the same way, takes 0.7 to 0.8% in
+fair weather and 1.5 to 1.9% in heavy rain (Quiet, the same day, 1.1 to 1.3%), and
+holds up to some 60 MB more memory than Quiet on each monitor.
 
 What he holds of the PC's memory, `scripts/memory.ps1` says: the desktop app
 and each of its WebView2 processes, the brain, and Ollama, at the moment you
@@ -1884,6 +1920,8 @@ The scripts in `model/` are GPL-3.0-or-later
 his body and his clips are all rights reserved: the file's own meta says
 only his author may use him, and nobody may pass him on or change him.
 [LICENSES/fritz-model.txt](LICENSES/fritz-model.txt) names the three parts.
+The two pictures of his scenes that Settings shows have him in them, and are
+all rights reserved too ([their NOTICE](src/control/scenes/NOTICE)).
 
 ## Where things come from
 

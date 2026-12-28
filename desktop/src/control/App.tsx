@@ -51,6 +51,7 @@ import { Hotkeys, type HotkeysProps } from "./sections/Hotkeys";
 import { Layout, THE } from "./sections/Layout";
 import type { ClockFormat } from "../wallpaper/widgets/text";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
+import { Offered } from "./sections/Offered";
 import { Unfinished } from "./sections/Unfinished";
 import { Voice, type FetchProps, type SoundProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
@@ -998,6 +999,14 @@ function Page(props: { failures: Failures }): JSX.Element {
                 />
               )}
             </Show>
+            <Show when={settings()?.wallpaper.on && settings()?.wallpaper.offer}>
+              <Offered
+                choose={async (scene) => {
+                  // Gone with the choice: the focus goes to what is now first.
+                  if (await set("wallpaper.scene", scene)) shell?.querySelector<HTMLElement>("#fritz h2")?.focus({ preventScroll: true });
+                }}
+              />
+            </Show>
             <Section id="fritz" line="Where he is" desc={here().line}>
               <Row
                 title={here().offerShow ? "Show him" : "Hide him"}
@@ -1130,6 +1139,7 @@ function Page(props: { failures: Failures }): JSX.Element {
             <Appearance
               theme={settings()?.theme ?? null}
               wallpaper={settings()?.wallpaper.on ?? null}
+              scene={settings()?.wallpaper.scene ?? null}
               lessMotion={lessMotion()}
               windowsLight={isLight()}
               set={(path, value) => void set(path, value)}
@@ -1139,6 +1149,7 @@ function Page(props: { failures: Failures }): JSX.Element {
               saved={settings()?.widgetLayout ?? null}
               view={layoutView()}
               sceneOn={settings()?.wallpaper.on ?? null}
+              circled={settings()?.wallpaper.scene === "quiet"}
               states={cardStates()}
               words={cardWords()}
               askKey={bound()?.prompt ?? null}

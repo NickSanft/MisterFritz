@@ -338,8 +338,8 @@ describe("when the study scene draws", () => {
     expect(main).toContain("function redrawSoon(): void {\n  if (covered) {\n    keepSoon();\n    return;\n  }\n");
     expect(main).toContain("function redrawChanged(): void {\n  if (nodesChanged()) redrawSoon();\n");
     // And what a page that starts under one asks for.
-    expect(main).toContain("  if (place !== undefined) {\n    follow.set(place);\n    drawAgain();\n  }");
-    expect(main).toContain("  if (screen !== undefined) widgets.setScreen(screen);\n  drawAgain();");
+    expect(main).toContain("  if (place !== undefined) {\n    follow.set(place);\n    room?.aim();\n    drawAgain();\n  }");
+    expect(main).toContain("void boot().finally(() => {\n  briefed = true;\n  drawAgain();\n});");
     expect(main.match(/run\.redraw\(\)/g), "only where nothing is covered").toHaveLength(2);
     const cover = main.slice(main.indexOf("me.listen<unknown>(COVERED_EVENT"));
     expect(cover.slice(0, cover.indexOf("});"))).toContain("if (covered !== e.payload) snapNext = true;");

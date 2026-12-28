@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
-import { TEXT_SIZES, THEMES, WORDS_STAY, parseTheme, textScale, wornTheme, type WornTheme } from "../shared/settings";
+import { SCENES, TEXT_SIZES, THEMES, WORDS_STAY, parseTheme, textScale, wornTheme, type WornTheme } from "../shared/settings";
 import {
   MOTION_LEVELS, applyTheme, effectiveMotion, motionLevel, reducedMotion, themeAttributes, watchTheme, windowsLight, type Asked,
 } from "./theme";
@@ -39,6 +39,7 @@ describe("the theme contract", () => {
     for (const size of TEXT_SIZES) expect(parseTheme({ ...defaults, textSize: size })?.textSize).toBe(size);
     for (const bad of ["200", 115, undefined]) expect(parseTheme({ ...defaults, textSize: bad }), String(bad)).toBeNull();
     expect(TEXT_SIZES).toEqual(fixture.textSizes);
+    expect(SCENES).toEqual(fixture.scenes);
     expect(TEXT_SIZES.map((textSize) => textScale({ textSize }))).toEqual([1, 1.15, 1.3]);
     expect(parseTheme(null)).toBeNull();
   });

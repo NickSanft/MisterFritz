@@ -140,6 +140,17 @@ describe("his inks", () => {
     expect(sheet("wallpaper/widgets/widgets.css")).toContain("border: 1px solid var(--card-edge);");
   });
 
+  it("is read on a card over the study at 4.5:1, whatever of it is behind", () => {
+    const [, glass] = /:root\[data-scene="study"\] \.widget \{\s*background: color-mix\(in srgb, var\(--surface-1\) (\d+)%, transparent\);/.exec(sheet("wallpaper/widgets/widgets.css"))!;
+    for (const [name, look] of Object.entries(LOOKS)) {
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(token("--surface-1", look).slice(i, i + 2), 16));
+      for (const behind of ["#000000", "#ffffff"]) {
+        const card = over(`rgba(${r}, ${g}, ${b}, ${Number(glass) / 100})`, behind);
+        for (const ink of ["--text-hi", "--text-mid"]) expect(contrast(token(ink, look), card), `${ink}, ${behind} behind, ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
   it("are the only place that writes the house violet out, but for the lifted files", () => {
     const violet = /124,\s*92,\s*246|#7c5cf6|#6d5bf0/i;
     expect(sheets.filter((s) => violet.test(s.css)).map((s) => s.name).sort()).toEqual(["divora/components.css", "divora/tokens.css", "shared/inks.css"]);

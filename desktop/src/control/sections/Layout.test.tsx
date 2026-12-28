@@ -22,7 +22,7 @@ interface Asked {
 }
 
 function setup(init: {
-  saved?: Saved; view?: LayoutView | null; sceneOn?: boolean | null; states?: CardStates | null; online?: boolean | null;
+  saved?: Saved; view?: LayoutView | null; sceneOn?: boolean | null; circled?: boolean; states?: CardStates | null; online?: boolean | null;
   words?: CardWords;
 } = {}) {
   const [states, setStates] = createSignal<CardStates | null>(init.states ?? null);
@@ -40,6 +40,7 @@ function setup(init: {
       saved={saved()}
       view={view()}
       sceneOn={sceneOn()}
+      circled={init.circled ?? true}
       states={states()}
       words={words()}
       askKey="Ctrl+Alt+F"
@@ -927,6 +928,11 @@ describe("Settings › Layout", () => {
       expect(said()).not.toBeNull();
       t.setView({ ...(fixture.layoutViewSample as LayoutView), him: null });
       expect([t.copy.querySelector(".layout-him, .layout-ring"), said()]).toEqual([null, null]);
+      t.unmount();
+      // His study has no circle.
+      const room = setup({ circled: false });
+      expect([room.copy.querySelector(".layout-him") !== null, room.copy.querySelector(".layout-ring")]).toEqual([true, null]);
+      expect(room.getByText("Fritz's window is outlined where he stands.")).toBeTruthy();
     });
 
     it("peeks once a press, by the mouse, the keys or a voice command, with the last change saved", () => {

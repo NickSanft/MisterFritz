@@ -116,6 +116,8 @@ export interface LayoutProps {
   /** The study scene's switch (Appearance); null until the settings have
    * loaded. */
   sceneOn: boolean | null;
+  /** It draws the circle round him: his study doesn't. */
+  circled: boolean;
   /** How the cards stand; null until the shell has said. */
   states: CardStates | null;
   /** What the cards say, those heard. */
@@ -665,7 +667,7 @@ export function Layout(props: LayoutProps): JSX.Element {
           <Show when={iconsOn(props.view)}>
             {(wide) => <div class="layout-icons" aria-hidden="true" style={{ width: `${wide()}%` }} />}
           </Show>
-          <HimOnCopy view={props.view} ring={props.sceneOn === true} />
+          <HimOnCopy view={props.view} ring={props.sceneOn === true && props.circled} />
           <Show when={WIDGETS.some(real) && by()}>
             {(small) => (
               <CardsOnCopy
@@ -731,7 +733,7 @@ export function Layout(props: LayoutProps): JSX.Element {
           <p class="layout-hint">Your desktop's icons are usually in the faint band at the left, and draw over the cards.</p>
         </Show>
         <Show when={himOn(props.view)}>
-          <p class="layout-hint">Fritz's window is outlined where he stands{props.sceneOn === true ? ", with his circle's ring round him" : ""}.</p>
+          <p class="layout-hint">Fritz's window is outlined where he stands{props.sceneOn === true && props.circled ? ", with his circle's ring round him" : ""}.</p>
         </Show>
       </div>
       <Show when={props.sceneOn === false}>
