@@ -360,6 +360,15 @@ all eighteen looks, and refuses the raw accent in any other style. The
 hotkey box no longer fades as it waits for a key: only the ring round it
 moves.
 
+At the top is his name bar (`NameBar.tsx`, `bearing.ts`, plan 28's F18): his
+face, his name, how he stands and the one thing worth doing about it (*Ask him…*,
+*Show him*, *Try now*, *Start it now*, *Enter it*, *See why*). His face says it as
+the tray's icon does: the ring whole and the tie lit while he has his brain,
+dotted while it is on its way, broken with an amber dot while it can't be reached,
+no tie while he is hidden, a stroke through it while the microphone is off.
+*Ask him…* opens the prompt through the shell's `ask_him`, as his menu's *Ask
+Fritz…* does.
+
 Colour mood, Accent and *Which scene* are chosen from small pictures, in the
 first run too (`src/control/Pictured.tsx`, plan 28's F17). Each wears the look it
 stands for: its tokens are read off the page's own stylesheets as the browser

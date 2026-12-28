@@ -224,8 +224,9 @@ pub enum Opener {
     /// A gesture on him (the double-click): it takes the keyboard, or,
     /// refused, waits for a click.
     Click,
-    /// Ask Fritz… in his menu (the tray icon's, or a right-click on him): a
-    /// click on Fritz's own menu, so it takes the keyboard. Open already, it
+    /// Ask Fritz… in his menu (the tray icon's, or a right-click on him), or
+    /// *Ask him…* in Settings: a click on Fritz's own menu or window, so it
+    /// takes the keyboard. Open already, it
     /// leaves a prompt in use alone and takes the keyboard into one waiting.
     Menu,
     /// `FRITZ_PRETEND_PROMPT`, in a debug build: off screen, the keyboard

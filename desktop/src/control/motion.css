@@ -48,6 +48,11 @@
     background-color calc(200ms * var(--motion)) ease;
 }
 
+/* His tie lights as he comes on duty (NameBar.tsx). */
+.namebar .fmark path {
+  transition: opacity calc(280ms * var(--motion)) ease;
+}
+
 /* ---------- Ceremonies ---------- */
 /* The window changes its colours: the new ones spread over the old from the
    picture they were picked by (moving.ts's `spread`, which says from where,

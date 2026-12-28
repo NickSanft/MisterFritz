@@ -52,7 +52,7 @@ input {
   align-items: center;
   gap: var(--s3);
   height: 44px;
-  padding: 0 var(--s2) 0 var(--s5);
+  padding: 0 var(--s2) 0 var(--s4);
   border-bottom: 1px solid var(--line);
   background: var(--surface-0);
   user-select: none;
@@ -60,12 +60,52 @@ input {
 }
 
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: var(--t-h3);
+  font-size: 15px;
+  line-height: 17px;
+}
+
+/* His name bar (NameBar.tsx): his face, his name over how he stands, and the
+   one thing to do about it. */
+.namebar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.namebar-words {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-width: 0;
+}
+
+.namebar-line {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-mid);
+  font-size: 12px;
+  line-height: 15px;
+}
+
+.namebar-act {
+  flex: none;
+  height: 26px;
+}
+
+/* Something is wrong: loud, and still. */
+.is-loud .namebar-line {
+  max-width: calc(100% + 6px);
+  margin-left: -6px;
+  padding: 0 6px;
+  border-radius: var(--r-sm);
+  background: var(--danger-bg);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent);
+  color: var(--text-hi);
 }
 
 /* His mark (FMark.tsx): a click on it moves the window, as beside it. */
@@ -74,7 +114,7 @@ input {
   display: block;
 }
 
-.brand .fmark {
+.namebar .fmark {
   pointer-events: none;
 }
 
@@ -85,7 +125,11 @@ input {
 /* The window's name for what it shows: its look is the eyebrow's. */
 .titlebar h1 {
   margin: 0;
+  padding-left: var(--s3);
+  border-left: 1px solid var(--line-strong);
   font-weight: 400;
+  line-height: 16px;
+  white-space: nowrap;
 }
 
 .titlebar .titlebar-local {
@@ -98,9 +142,10 @@ input {
   gap: var(--s1);
 }
 
-.icon-btn:hover {
-  color: var(--text-hi);
-  background: var(--surface-2);
+/* As every window's in Windows. */
+.icon-btn.is-close:hover {
+  background: var(--danger);
+  color: #ffffff;
 }
 
 /* The sections, and their list down the side (Rail.tsx). */
@@ -1511,8 +1556,13 @@ input.check:focus-visible,
     overflow: hidden;
   }
 
-  /* All of it goes before any of his name does. */
+  /* All of it goes before the window's name does, and that before any of
+     his own bar. */
   .titlebar .titlebar-local {
+    flex-shrink: 10000;
+  }
+
+  .titlebar h1 {
     flex-shrink: 100;
   }
 
@@ -1552,5 +1602,18 @@ input.check:focus-visible,
   .wizard-footer {
     flex-wrap: wrap;
     padding: var(--s3) var(--s4);
+  }
+}
+
+/* Narrower than the window goes, but for large text: its name goes, to a
+   screen reader alone, before his bar has to give way. */
+@media (max-width: 620px) {
+  .titlebar h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    clip-path: inset(50%);
   }
 }

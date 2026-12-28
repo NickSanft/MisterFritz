@@ -191,6 +191,13 @@ describe("Fritz's own sigils", () => {
     }
   });
 
+  it("has Minimise's, stroked as Close's neighbours in the catalog are", () => {
+    const of = (name: "minus" | "plus") => render(() => <Sigil name={name} />).container.querySelector("path")!;
+    const [minus, plus] = [of("minus"), of("plus")];
+    expect(plus.getAttribute("d")).toContain(minus.getAttribute("d")!.slice(1));
+    for (const a of ["fill", "stroke", "stroke-width", "stroke-linecap"]) expect(minus.getAttribute(a), a).toBe(plus.getAttribute(a));
+  });
+
   it("stay inside the grid", () => {
     const inside = (n: number) => n >= 0 && n <= 24;
     for (const name of FRITZ) {

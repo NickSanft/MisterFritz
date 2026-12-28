@@ -175,6 +175,46 @@ describe("the control window", () => {
     await waitFor(() => expect(mark()).toBe("NO ACCOUNT"));
   });
 
+  /** Plan 28, F18. */
+  it("says on his name bar how he stands, and does the one thing that fits", async () => {
+    answers.companion_status = () => ({ ...fixture.companionStatusSamples.online, local: true });
+    for (const cmd of ["ask_him", "companion_connect", "restart_brain"]) answers[cmd] = () => null;
+    answers.set_parked = (a) => ({ ...fixture.statusSamples.arranging, mode: "locked", parked: a.on });
+    const shown = scrolls();
+    const view = render(() => <App />);
+    const line = () => view.container.querySelector(".namebar-line")?.textContent;
+    const act = (name: string) => fireEvent.click(within(view.container.querySelector<HTMLElement>(".namebar")!).getByRole("button", { name }));
+    await waitFor(() => expect(line()).toBe("On duty, on this PC"));
+    act("Ask him…");
+    expect(asked("ask_him")).toHaveLength(1);
+    emit("avatar:status", { ...fixture.statusSamples.parked });
+    await waitFor(() => expect(line()).toBe("On duty, out of sight"));
+    act("Show him");
+    await waitFor(() => expect(line()).toBe("On duty, on this PC"));
+    expect(asked("set_parked").map((c) => c.args)).toEqual([{ on: false }]);
+    const lost = { ...fixture.companionStatusSamples.offline, local: true };
+    emit("companion:status", lost);
+    await waitFor(() => expect(line()).toBe("Can't reach his brain"));
+    act("Try now");
+    expect(asked("companion_connect")).toHaveLength(1);
+    emit("companion:status", { ...lost, host: "failed" });
+    await waitFor(() => expect(line()).toBe("His brain isn't running"));
+    // Refused, it is said at the window's foot, and is old news once he
+    // stands another way.
+    answers.restart_brain = () => {
+      throw "there is no brain to start";
+    };
+    act("Start it now");
+    expect(await view.findByText(/Couldn't start his brain: there is no brain to start/)).toBeInTheDocument();
+    emit("companion:status", { ...fixture.companionStatusSamples.refused, reason: "token", local: true });
+    await waitFor(() => expect(line()).toBe("His brain refused the access code"));
+    expect(view.queryByText(/Couldn't start his brain/)).toBeNull();
+    act("Enter it");
+    expect(shown).toContain("brain");
+    emit("settings:changed", { ...SETTINGS, audio: { ...SETTINGS.audio, muted: true } });
+    await waitFor(() => expect(view.container.querySelector(".namebar .fmark-muted")).not.toBeNull());
+  });
+
   it("knows whether a key or the pointer was last used, for what may move (plan 28, F16)", () => {
     const keys = () => document.documentElement.hasAttribute("data-keys");
     const view = render(() => <App />);
@@ -909,6 +949,9 @@ describe("the first run in the control window", () => {
     await waitFor(() => expect(wizard(view)).not.toBeNull());
     expect(sections(view)).toBeNull();
     expect(view.container.querySelectorAll("section#brain")).toHaveLength(1);
+    // The window goes by it too, and his name bar leaves the steps to it.
+    expect(view.getByRole("heading", { level: 1 })).toHaveTextContent("First run");
+    expect(within(view.container.querySelector<HTMLElement>(".titlebar")!).getAllByRole("button").map((b) => b.getAttribute("aria-label"))).toEqual(["Minimise", "Close"]);
     view.unmount();
     answers.control_opening = () => null;
     const plain = render(() => <App />);

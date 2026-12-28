@@ -20,7 +20,7 @@ import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
   SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
-  autostartStatus, avatarModel, avatarStatus, bannerAsk, beginAfresh, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, muteMicrophone, gw2Ask,
+  askHim, autostartStatus, avatarModel, avatarStatus, bannerAsk, beginAfresh, brainHostStatus, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, getSettings, hearingStatus, muteMicrophone, gw2Ask,
   getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, settingsKept, sharingRefused, openFolder, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
   lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, tourLeft, parseTourLeft, TOUR_LEFT_EVENT, unplaceWidget,
   fetchUpdate, stopUpdate, updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, widgetsNow, clockFormat, peekStudy, type AutostartStatus, type BrainHost, type CardStates, type CardWords, type ControlSettings, type HookStatus, type HotkeysTyped, type HotkeyAction, type HotkeysBound, type LayoutView,
@@ -34,6 +34,8 @@ import { afterAsking } from "../shared/asking";
 import { Toggle } from "../divora/components/Toggle";
 import { Sigil } from "../divora/sigils/Sigil";
 import { FMark } from "../shared/FMark";
+import { bearing } from "./bearing";
+import { NameBar } from "./NameBar";
 import { localMark } from "../shared/link";
 import { reducedMotion, windowsLight } from "../divora/theme";
 import { createFailures, type Failures } from "./failures";
@@ -922,6 +924,15 @@ function Page(props: { failures: Failures }): JSX.Element {
     failures.clear("arrange");
   }, { defer: true }));
 
+  const showHim = (act: string, on: boolean): Promise<boolean> =>
+    attempt(act, on ? "show him" : "hide him", async () => {
+      const s = await setParked(!on);
+      if (s) setStatus(s);
+    });
+  const his = createMemo(() => bearing(link(), status(), tokenPresent(), settings()?.audio.muted ?? false));
+  // What his name bar couldn't do for how he stood then is old news as well.
+  createEffect(on(createMemo(() => his().line), () => failures.clear("bar"), { defer: true }));
+
   let shell: HTMLDivElement | undefined;
   /** What is said at the foot, put away: the focus goes from its button to
    * the heading of what is being read, not to nothing. */
@@ -933,21 +944,31 @@ function Page(props: { failures: Failures }): JSX.Element {
   return (
     <div class="shell" ref={shell}>
       <header class="titlebar" data-tauri-drag-region>
-        <span class="brand" data-tauri-drag-region>
-          <FMark size={20} as="tile" />
-          Mister Fritz
-        </span>
-        <h1 class="eyebrow" data-tauri-drag-region>Settings</h1>
+        <NameBar
+          bearing={his()}
+          firstRun={wizard() !== false}
+          act={(fits) => {
+            switch (fits) {
+              case "ask": return void attempt("bar", "open the prompt", askHim);
+              case "show": return void showHim("bar", true);
+              case "try": return void attempt("bar", "try his brain again", companionConnect);
+              case "start": return void attempt("bar", "start his brain", restartBrain);
+              case "code":
+              case "why": return going.go("brain");
+            }
+          }}
+        />
+        <h1 class="eyebrow" data-tauri-drag-region>{wizard() === true ? "First run" : "Settings"}</h1>
         <span class="titlebar-local" data-tauri-drag-region>
           <Sigil name="lock" size={13} /> {localMark(link()?.local === true)}
         </span>
         <div class="titlebar-buttons">
           <button type="button" class="icon-btn" aria-label="Minimise" onClick={() => void getCurrentWindow().minimize()}>
-            –
+            <Sigil name="minus" size={16} />
           </button>
           <button
             type="button"
-            class="icon-btn"
+            class="icon-btn is-close"
             aria-label="Close"
             onClick={() => {
               // Read by now: opened again later, it would be old news.
@@ -955,7 +976,7 @@ function Page(props: { failures: Failures }): JSX.Element {
               void shut();
             }}
           >
-            ×
+            <Sigil name="x" size={16} />
           </button>
         </div>
       </header>
@@ -1022,10 +1043,7 @@ function Page(props: { failures: Failures }): JSX.Element {
                 <Act
                   class="btn btn-secondary"
                   can={status() !== null}
-                  onClick={() => void attempt("show", here().offerShow ? "show him" : "hide him", async () => {
-                    const s = await setParked(!here().offerShow);
-                    if (s) setStatus(s);
-                  })}
+                  onClick={() => void showHim("show", here().offerShow)}
                 >
                   {here().offerShow ? "Show" : "Hide"}
                 </Act>

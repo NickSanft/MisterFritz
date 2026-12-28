@@ -150,7 +150,7 @@ describe("the control window's wire", () => {
     expect(c.widgetStates.args).toEqual([]);
     expect(WIDGET_STATES_EVENT).toBe(fixture.events.widgetStates);
     // What Layout's copy draws, and its Peek.
-    for (const [mine, shells] of [[CMD.widgetsNow, c.widgetsNow], [CMD.clockFormat, c.wallpaperClock], [CMD.peekStudy, c.peekStudy]] as const) {
+    for (const [mine, shells] of [[CMD.widgetsNow, c.widgetsNow], [CMD.clockFormat, c.wallpaperClock], [CMD.peekStudy, c.peekStudy], [CMD.askHim, c.askHim]] as const) {
       expect(mine).toBe(shells.name);
       expect(shells.args).toEqual([]);
     }
@@ -1312,8 +1312,12 @@ describe("what Settings › Hotkeys says", () => {
     const css = readFileSync(fileURLToPath(new URL("./control.css", import.meta.url)), "utf8").replace(/\r\n/g, "\n");
     const at = css.indexOf("@media (max-width: 720px) {");
     expect(at).toBeGreaterThan(css.lastIndexOf("\n.layout-slider"));
-    const little = css.slice(at);
-    expect(little.endsWith("\n}\n") && !little.slice(1).includes("\n@media"), "the last block").toBe(true);
+    // The last block but the title bar's, for less room still.
+    const least = css.indexOf("@media (max-width: 620px) {");
+    expect(least).toBeGreaterThan(at);
+    expect(css.slice(least)).toMatch(/^@media \(max-width: 620px\) \{\n {2}\.titlebar h1 \{[^}]*clip-path: inset\(50%\);\n {2}\}\n\}\n$/);
+    const little = css.slice(at, css.lastIndexOf("/*", least)).trimEnd().concat("\n");
+    expect(little.endsWith("\n}\n") && !little.slice(1).includes("\n@media"), "one block").toBe(true);
     const rule = (sel: string) => {
       const i = little.indexOf(`\n  ${sel} {`);
       expect(i, sel).toBeGreaterThan(0);

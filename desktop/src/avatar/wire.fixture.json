@@ -760,6 +760,10 @@
       "name": "peek_study",
       "args": []
     },
+    "askHim": {
+      "name": "ask_him",
+      "args": []
+    },
     "placeWidget": {
       "name": "place_widget",
       "args": [

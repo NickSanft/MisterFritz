@@ -534,6 +534,16 @@ the moment. Ring whole and tie lit: connected. Ring dotted: starting. Ring
 broken: can't reach his brain. The same states as the tray, so you learn them
 once.
 
+> **Built 2026-12-27** (`bearing.ts`, `NameBar.tsx`, `FMark`'s `stands`, and one
+> small command of the shell's, `ask_him`). The button is *Ask him…* while all is
+> well, *Show him* while he is hidden, *Try now* or *Start it now* while his brain
+> is out of reach, and *Enter it* or *See why*, which go to Settings › Brain, when
+> it refuses him. The tray's other two signs are on his face as well: no tie while
+> he is hidden, a stroke while the microphone is off. In the first run the bar
+> says nothing of trouble, as each step has its own word on what is missing: his
+> ring is dotted until he is on duty. The window's buttons have sigils, and Close
+> goes red under the pointer (S9).
+
 **F19 ◐ The first run draws his circle** (M; builds on S15). Each step is a mark
 on the ring. Finishing one lights it, with a thread to him. At *Summon Fritz*
 the ring closes, the window goes, and he appears on the desktop and bows, which

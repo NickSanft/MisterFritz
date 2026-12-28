@@ -81,6 +81,7 @@ export const CMD = {
   widgetsNow: "widgets_now",
   clockFormat: "wallpaper_clock",
   peekStudy: "peek_study",
+  askHim: "ask_him",
 } as const;
 
 /** The actions a key may be set for, in the order Settings shows them
@@ -774,6 +775,11 @@ export async function clockFormat(): Promise<ClockFormat> {
  * back. */
 export async function peekStudy(): Promise<void> {
   await invoke<unknown>(CMD.peekStudy);
+}
+
+/** Open the prompt, as his menu's Ask Fritz… does. */
+export async function askHim(): Promise<void> {
+  await invoke<unknown>(CMD.askHim);
 }
 
 /** Bind a key to an action and save it: the settings after it, or the

@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { render } from "solid-js/web";
 import { afterEach, describe, expect, it } from "vitest";
-import { FMark } from "./FMark";
+import { FMark, type Stands } from "./FMark";
 
 const root = path.resolve(__dirname, "../..");
 const face = JSON.parse(readFileSync(path.join(root, "model/design/face.json"), "utf8")) as {
@@ -57,6 +57,34 @@ describe("his mark", () => {
     expect(disc).toContain("var(--mark-ink)");
     expect(disc).toContain("var(--core-ink)");
     expect(disc).not.toContain("#4F46E5");
+  });
+
+  it("says how he stands as the tray's icon does (plan 28, F18)", () => {
+    const at = document.createElement("div");
+    const drawn = (stands: Stands): SVGSVGElement => {
+      away?.();
+      away = render(() => <FMark size={28} as="disc" stands={stands} />, at);
+      return at.querySelector("svg")!;
+    };
+    const ring = (svg: SVGSVGElement) => svg.querySelector("g circle")!;
+    const tie = (svg: SVGSVGElement) => svg.querySelector("g path");
+    const well = drawn({ ring: "whole", hidden: false, muted: false });
+    expect([ring(well).getAttribute("stroke-dasharray"), tie(well)!.getAttribute("opacity")]).toEqual([null, "1"]);
+    expect(well.querySelectorAll(".fmark-adrift, .fmark-muted")).toHaveLength(0);
+    const starting = drawn({ ring: "dotted", hidden: false, muted: false });
+    // Dots, then: strokes of no length with round ends.
+    expect(["stroke-dasharray", "stroke-linecap"].map((a) => ring(starting).getAttribute(a))).toEqual(["0 1", "round"]);
+    expect(Number(tie(starting)!.getAttribute("opacity"))).toBeLessThan(0.5);
+    expect(starting.querySelector(".fmark-adrift")).toBeNull();
+    const lost = drawn({ ring: "broken", hidden: true, muted: true });
+    const [arc, gap] = ring(lost).getAttribute("stroke-dasharray")!.split(" ").map(Number);
+    expect(Number(ring(lost).getAttribute("pathLength")) % (arc + gap), "a whole number of arcs").toBe(0);
+    expect(tie(lost)).toBeNull();
+    expect(lost.querySelectorAll(".fmark-muted")).toHaveLength(2);
+    // The very amber the tray's dot is, on the ink about it.
+    const rust = readFileSync(path.join(root, "src-tauri/src/tray.rs"), "utf8");
+    const dot = /const DOT: \[u8; 3\] = \[0x(\w\w), 0x(\w\w), 0x(\w\w)\];/.exec(rust)!.slice(1).join("");
+    expect([...lost.querySelectorAll(".fmark-adrift")].at(-1)!.getAttribute("fill")!.toLowerCase()).toBe(`#${dot}`);
   });
 
   it("each has its own colours to point at, and is told to no screen reader", () => {

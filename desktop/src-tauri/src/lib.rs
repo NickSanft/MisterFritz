@@ -1821,6 +1821,15 @@ async fn peek_study(app: AppHandle, webview: tauri::Webview) -> Result<(), Strin
     tauri::async_runtime::spawn_blocking(move || peek::study(&app)).await.map_err(|e| e.to_string())?
 }
 
+/// Settings' *Ask him…*: the prompt, as Ask Fritz… in his menu opens it, for
+/// a click on Fritz's own window. Only Settings asks.
+#[tauri::command]
+async fn ask_him(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    prompt::toggle_later(&app, prompt::Opener::Menu);
+    Ok(())
+}
+
 /// Put one of the study scene's widgets somewhere (Settings › Layout): its
 /// top-left corner in percent of the primary monitor's work area, and its
 /// own scale. Checked and saved; every window hears the settings after it,
@@ -3283,6 +3292,7 @@ pub fn run() {
             companion_widgets_fed,
             widgets_now,
             peek_study,
+            ask_him,
             widget_states,
             place_widget,
             unplace_widget,
@@ -4659,6 +4669,7 @@ mod tests {
             ("set_hotkey", "from_the_control"),
             ("widget_states", "from_the_control"),
             ("peek_study", "from_the_control"),
+            ("ask_him", "from_the_control"),
             ("widgets_now", "draws_the_cards"),
             ("wallpaper_clock", "draws_the_cards"),
             ("update_status", "from_the_control"),

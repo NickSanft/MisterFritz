@@ -31,7 +31,7 @@ export type SigilName =
   | "link"
   | "image" | "expand"
   | "chevronR" | "chevronD" | "chevronL"
-  | "check" | "x" | "plus" | "search" | "drag" | "folder"
+  | "check" | "x" | "plus" | "minus" | "search" | "drag" | "folder"
   | "download" | "external" | "trash" | "copy" | "info" | "warning"
   | "shield" | "ab" | "bolt" | "wave" | "eye" | "keyboard" | "refresh"
   | "pencil"
@@ -315,6 +315,8 @@ const SIGILS: Record<SigilName, () => JSX.Element> = {
   check: () => <path d="M5 12.5 L10 17.5 L19 6.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />,
   x: () => <path d="M6 6 L18 18 M18 6 L6 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />,
   plus: () => <path d="M12 5 V19 M5 12 H19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />,
+  // Fritz's own: the title bar's Minimise, stroked as `plus` is.
+  minus: () => <path d="M5 12 H19" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />,
   search: () => (
     <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
       <circle cx="11" cy="11" r="6" />
