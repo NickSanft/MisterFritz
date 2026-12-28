@@ -604,7 +604,7 @@ describe("his study", () => {
   const LIFE = ["embers", "flames", "glow", "hands", "motes", "pendulum"].map((name) => `study-${name}`);
   interface State {
     scene: string;
-    room: { hour: { candles: number; weather: string } | null; fall: { across: number; down: number }; parts: string[] } | null;
+    room: { hour: { candles: number; weather: string } | null; fall: { across: number; down: number }; gold: { kind: string; place: { box: Box } }[]; parts: string[] } | null;
     drawn: Record<string, number>;
   }
   const state = (): State => (window as unknown as { __fritzScene(): State }).__fritzScene();
@@ -651,6 +651,127 @@ describe("his study", () => {
       say("wallpaper:fritz", place(x, y));
       expect(pictures(await over(6000)), `${x}, ${y}`).toBe(0);
     }
+  });
+
+  describe("with the owner's legendaries (F6)", () => {
+    const tyria = (gold: string[] | null, ageMs = 0): unknown => ({ name: "tyria", payload: { ...(protocol.widgets.valid.find((w) => w.name === "tyria")!.payload as object), gold }, ttlS: 1800, ageMs });
+    const card = (on: boolean): void => say("settings:changed", settings(1, "study", {}, { tyria: on }));
+    const OURS = ["ring", "greatsword", "helm"];
+    /** How often it was painted for that, and what is on its shelves then. */
+    const after = async (...did: (() => void)[]): Promise<[number, string[]]> => {
+      const was = state().drawn.light!;
+      for (const it of did) {
+        it();
+        await over(1500);
+      }
+      return [state().drawn.light! - was, state().room!.gold.map((g) => g.kind)];
+    };
+    const theirs = async (on = true): Promise<void> => {
+      answers.set("wallpaper_screen", { ...wire.wallpaperScreenSample, primary: true });
+      await open(1, HIM, "study");
+      if (on) await after(() => card(true), () => say("widget:seen", tyria(OURS)));
+    };
+
+    it("has them on its shelves in gold while the Tyria card is shown, painted once for each word that changes them", async () => {
+      await theirs(false);
+      expect(await after(() => say("widget:seen", tyria(OURS))), "the card is off at first").toEqual([0, []]);
+      expect(await after(() => card(true))).toEqual([1, ["greatsword", "helm", "ring"]]);
+      expect((await after(() => say("widget:seen", tyria(OURS)), () => say("widget:seen", tyria([...OURS].reverse()))))[0]).toBe(0);
+      expect(await after(() => say("widget:seen", tyria([...OURS, "back"])))).toEqual([1, ["greatsword", "helm", "ring", "back"]]);
+      expect(await after(() => card(false))).toEqual([1, []]);
+    });
+
+    it("has them in its first picture, on a desk that starts with all of it there", async () => {
+      answers.set("wallpaper_screen", { ...wire.wallpaperScreenSample, primary: true });
+      answers.set("widgets_now", [...(answers.get("widgets_now") as unknown[]), tyria(OURS)]);
+      answers.set("get_settings", settings(1, "study", {}, { tyria: true }));
+      answers.set("wallpaper_fritz", HIM);
+      await import("./main");
+      expect(await after(() => undefined), "one picture").toEqual([1, ["greatsword", "helm", "ring"]]);
+      // Drawn, and not only known: seven strokes each.
+      const strokes = async (on: boolean): Promise<number> => {
+        work = [];
+        card(on);
+        await vi.advanceTimersByTimeAsync(1500);
+        return work.filter((w) => w.id === "backdrop").length;
+      };
+      expect(-(await strokes(false)) + (await strokes(true))).toBe(21);
+    });
+
+    it("has each where it was still when the page comes back, or is another size for a while", async () => {
+      await theirs();
+      await after(() => say("widget:seen", tyria([...OURS, "axe"])));
+      const where = (): string[] => state().room!.gold.map((g) => `${g.kind} ${g.place.box.left}, ${g.place.box.top}`);
+      const was = where();
+      expect(was).toHaveLength(4);
+      for (const [wide, high] of [[window.innerWidth, window.innerHeight], [1366, 768], [window.innerWidth, window.innerHeight]] as const) {
+        vi.stubGlobal("innerWidth", wide);
+        vi.stubGlobal("innerHeight", high);
+        await after(() => window.dispatchEvent(new Event("resize")));
+        expect(where(), String(wide)).toEqual(was);
+      }
+      canvasOf("backdrop").dispatchEvent(new Event("contextlost"));
+      await after(() => canvasOf("backdrop").dispatchEvent(new Event("contextrestored")));
+      expect(where()).toEqual(was);
+    });
+
+    it("has them on the main screen alone, where the cards are", async () => {
+      await theirs();
+      const sample = { ...wire.wallpaperScreenSample };
+      expect(await after(() => say("wallpaper:screen", { ...sample, primary: false }))).toEqual([1, []]);
+      expect(await after(() => say("wallpaper:screen", { ...sample, primary: true }))).toEqual([1, ["greatsword", "helm", "ring"]]);
+    });
+
+    it("has none once he doesn't know of any, nor by a word from before that", async () => {
+      await theirs();
+      for (const gone of [() => say("widget:seen", tyria(null)), () => say("widget:gone", ["tyria"])]) {
+        expect((await after(() => say("widget:seen", tyria(OURS))))[1]).toHaveLength(3);
+        expect(await after(gone)).toEqual([1, []]);
+        // Since the last that told of them, and before that.
+        expect(await after(() => say("widget:seen", tyria(OURS, 2_000)))).toEqual([0, []]);
+      }
+      // One from a brain that says nothing of them, and one that isn't a word.
+      const { gold: _, ...payload } = (tyria(OURS) as { payload: { gold: unknown } }).payload;
+      expect((await after(() => say("widget:seen", tyria(OURS))))[1]).toHaveLength(3);
+      expect((await after(() => say("widget:seen", { name: "tyria", payload: { gold: ["axe"] }, ttlS: 1800, ageMs: 0 })))[1]).toHaveLength(3);
+      expect(await after(() => say("widget:seen", { name: "tyria", payload, ttlS: 1800, ageMs: 0 }))).toEqual([1, []]);
+    });
+
+    it("has one step out from under a card that grows over it, and the others stay", async () => {
+      const grown: (() => void)[] = [];
+      vi.stubGlobal("ResizeObserver", class {
+        constructor(cb: () => void) {
+          grown.push(cb);
+        }
+        observe(): void {}
+        unobserve(): void {}
+      });
+      await theirs();
+      const [first, ...others] = state().room!.gold;
+      const unit = HIGH / 1200;
+      const { box } = first!.place;
+      const over_ = new DOMRect(0.6 * WIDE + (box.left - 1152) * unit + 12, box.top * unit + 12, 10, 10);
+      const rects = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        return this.dataset.widget === "clock" ? over_ : new DOMRect();
+      });
+      expect((await after(() => grown.forEach((cb) => cb())))[0]).toBe(1);
+      const now = state().room!.gold;
+      expect(now.slice(0, 2)).toEqual(others);
+      expect([now[2]!.kind, now[2]!.place.box.left === box.left && now[2]!.place.box.top === box.top]).toEqual([first!.kind, false]);
+      // The card small again, it stays where it is now.
+      rects.mockReturnValue(new DOMRect());
+      expect((await after(() => grown.forEach((cb) => cb())))[0]).toBe(0);
+    });
+
+    it("has them where its shelves are on a page of another size, and none where they aren't on it", async () => {
+      await theirs();
+      const wide = (w: number) => (): void => {
+        Object.assign(window, { innerWidth: w });
+        window.dispatchEvent(new Event("resize"));
+      };
+      expect((await after(wide(700)))[1]).toEqual([]);
+      expect((await after(wide(WIDE)))[1]).toEqual(["greatsword", "helm", "ring"]);
+    });
   });
 
   it("fades from one picture to the next, in most of a second", async () => {

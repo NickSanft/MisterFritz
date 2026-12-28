@@ -33,7 +33,7 @@ const FOR: Readonly<Record<WidgetName, string>> = {
   inbox: "Your unread mail.",
   bells: "What he will remind you of next, and the last reminder that came.",
   omen: "Your card of the day, out of his old deck: the one /oracle deals you on Discord, if this desk is linked to you there.",
-  tyria: "How far your day's vault in Guild Wars 2 is. While this shows, he looks at your account there by himself, every 15 minutes.",
+  tyria: "How far your day's vault in Guild Wars 2 is. With it your legendaries stand in gold on his study's shelves, as many as your cards leave room for, if your key lets him see them. While this shows, he looks at your account there by himself, every 15 minutes.",
 };
 
 /** What each says once it is hidden: his brain isn't asked for it then. The
@@ -47,7 +47,7 @@ const HIDDEN: Readonly<Record<WidgetName, string>> = {
   inbox: "Hidden: he doesn't look at your mail for it.",
   bells: "Hidden. It has what he will remind you of next, and the last reminder that came.",
   omen: "Hidden. It has your card of the day, out of his old deck.",
-  tyria: "Hidden. It has how far your day's vault in Guild Wars 2 is. While it shows, he looks at your account there by himself, every 15 minutes.",
+  tyria: "Hidden. It has how far your day's vault in Guild Wars 2 is, and with it your legendaries stand in gold on his study's shelves, as many as your cards leave room for. While it shows, he looks at your account there by himself, every 15 minutes.",
 };
 
 /** What Settings knows of a brain Fritz runs himself. */

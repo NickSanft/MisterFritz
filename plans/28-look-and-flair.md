@@ -386,8 +386,18 @@ requests. *Still:* the tree changes and nothing moves.
 > night of the new moon, about a dozen a year, less those next to a shooting
 > star or another moment, and has its own switch, on. One comes some seconds
 > after the scene is uncovered, on the main screen, as that is when it is
-> looked at. *None* leaves the elm bare all year, as it was. A legendary's gold
-> mark is left out, as advised above.
+> looked at. *None* leaves the elm bare all year, as it was.
+>
+> **A legendary's gold mark**, last of all and on your word, the same day
+> ([`gold.ts`](../desktop/src/wallpaper/study/gold.ts), `gw2_card.py`). What has
+> one is what the account's legendary armory holds, asked once an hour while the
+> Tyria card is on, if the key has `inventories` and `unlocks`: so none yet for
+> one finished and not bound, and one for two of the same item. The desk is told
+> what kind each is and never which; each stands among the books of the study's
+> far shelves, as many as the cards leave room for (13 with the first five and
+> Tyria on 1920x1080), on the main screen alone. It is no rare moment:
+> it goes by the Tyria card's switch, is part of the still picture and never
+> moves. ArenaNet gives no date for one, so nothing says when it was finished.
 
 **F7 ◐ The accent reaches the scene** (S; this is S2). Under Abyssal or Ember
 the threads, glows and card edges stay violet today. Do this before the mood

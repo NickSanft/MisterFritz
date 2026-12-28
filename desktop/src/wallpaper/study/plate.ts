@@ -8,9 +8,11 @@
 import {
   EYE, EYE_X, EYE_Y, FLOOR_Y, HIGH, LEFT, ON_WALL, REVEAL, RIGHT, WALL, at, metre, wallY, type Sheet,
 } from "./camera";
+import { drawGold, type Stood } from "./gold";
 import { CANDLES } from "./hour";
 import { mark } from "./marks";
 import { TAU, css, disc, line, lit, mix, numbers, shape, type Pen, type Point, type Rgb } from "./pen";
+import { SHELVES } from "./shelves";
 import { WINDOW, arch, tracery } from "./tracery";
 
 /** The clock: its middle and its foot, and its dial's height. */
@@ -24,7 +26,7 @@ const GILT: Rgb = [233, 193, 120];
 const catching = (alpha: number): string => css([255, 226, 180], alpha);
 const shading = (alpha: number): string => css([20, 12, 18], alpha);
 
-export function drawRoom(pen: Pen, sheet: Sheet): void {
+export function drawRoom(pen: Pen, sheet: Sheet, gold: readonly Stood[] = []): void {
   // One of the page's own pixels, which most of its lines are.
   const hair = 1 / sheet.unit;
   pen.fillStyle = "#1a1518";
@@ -32,6 +34,7 @@ export function drawRoom(pen: Pen, sheet: Sheet): void {
   boards(pen, hair);
   farWall(pen, sheet, hair);
   shelves(pen, sheet, hair);
+  drawGold(pen, gold, hair);
   clock(pen, hair);
   desk(pen, hair);
 }
@@ -188,7 +191,6 @@ const CLOTHS: readonly Rgb[] = [[104, 66, 104], [132, 62, 66], [74, 72, 122], [1
 /** The lightest thing on the shelves, for what is read over them
  * (hour.test.ts). */
 export const PALEST: Rgb = lit(CLOTHS[7]!, 1.1);
-const SHELVES = { foot: 0.86, rows: 10, pitch: 0.37, bay: 1.1 } as const;
 
 /** The shelves down the wall at the left and along the far one, to the
  * window: `u` is how far along them, whichever wall they are on. */
@@ -205,15 +207,15 @@ type On = (u: number, y: number) => Point;
 
 function run(pen: Pen, on: On, from: number, to: number, seed: number, facing: boolean, hair: number): void {
   const next = numbers(seed);
-  const { foot, rows, pitch, bay } = SHELVES;
+  const { foot, rows, pitch, board, bay } = SHELVES;
   const wood: Rgb = [138, 104, 88];
   const slab = (u0: number, u1: number, low: number, high: number, colour: string): void => shape(pen, [on(u0, low), on(u1, low), on(u1, high), on(u0, high)], colour);
   slab(from, to, foot, foot + rows * pitch, "#1b1419");
   for (let row = 0; row < rows; row++) {
-    const y = foot + row * pitch + 0.03;
+    const y = foot + row * pitch + board;
     books(pen, on, from, to, y, row, next, facing, hair);
     // Dark under the board above; then the board they stand on.
-    const above = y + pitch - 0.03;
+    const above = y + pitch - board;
     slab(from, to, above - 0.055, above, css([10, 6, 12], 0.5));
     slab(from, to, y - 0.032, y, css(wood));
     line(pen, on(from, y), on(to, y), catching(0.6), hair);

@@ -7,6 +7,7 @@
  * than the one it shows.
  */
 import { EYE_X, EYE_Y, HIGH, REVEAL, WALL, at, swept, thrown, type Fall, type Sheet } from "./camera";
+import { gleam, type Stood } from "./gold";
 import { CALM, CANDLES, ambient, falls, poolsOf, stops, type Hour } from "./hour";
 import { clamp, css, dither, line, lit, mix, shape, smooth, type Pen, type Rgb } from "./pen";
 import { coals, drawRoom } from "./plate";
@@ -26,6 +27,8 @@ export interface Picture {
   dark: Rgb;
   /** How far the clouds have drifted. */
   clouds: number;
+  /** What stands in gold on the far shelves. */
+  gold: readonly Stood[];
 }
 
 /** The light on the room is soft, and is worked out at half its size; what
@@ -83,12 +86,13 @@ export function bake(pen: CanvasRenderingContext2D, p: Picture): void {
   pen.setTransform(s.unit * s.dpr, 0, 0, s.unit * s.dpr, s.x * s.dpr, 0);
   pen.globalAlpha = 1;
   pen.globalCompositeOperation = "source-over";
-  drawRoom(pen, s);
+  drawRoom(pen, s, p.gold);
   pen.globalCompositeOperation = "multiply";
   pen.imageSmoothingQuality = "high";
   lay(pen, s, light, LIGHT);
   pen.globalCompositeOperation = "source-over";
   done(light);
+  gleam(pen, p.gold, 0.2);
   coals(pen, s, h.fire);
   const glass = drawWindow(pen, p);
   drawAir(pen, p, cast, glass);

@@ -115,7 +115,11 @@ describe("how the study's cards stand, in Settings \u203a Layout (plan 22, R25)"
     expect(line("bells", false)).toBe("Hidden. It has what he will remind you of next, and the last reminder that came.");
     expect(line("omen", false)).toBe("Hidden. It has your card of the day, out of his old deck.");
     // By himself, and how often: before, and while it shows.
-    for (const on of [false, true]) expect(line("tyria", on)).toContain("he looks at your account there by himself, every 15 minutes.");
+    for (const on of [false, true]) {
+      expect(line("tyria", on)).toContain("he looks at your account there by himself, every 15 minutes.");
+      // What it puts in the room, which has no words of its own (F6).
+      expect(line("tyria", on)).toContain("your legendaries stand in gold on his study's shelves, as many as your cards leave room for");
+    }
     const all = { fed: [...WIDGETS], heard: { bells: { ttlS: 0, at: 0 }, omen: { ttlS: 3600, at: NOW }, tyria: { ttlS: 900, at: NOW - 20 * MIN } } };
     expect((["bells", "omen", "tyria"] as const).map((n) => line(n, true, { states: all }).split(". ").at(-1))).toEqual(["Up to date.", "Up to date.", "Last heard 20 min ago."]);
     expect(line("tyria", true, { states: { fed: [...WIDGETS], heard: {} } })).toMatch(/Nothing from the game yet\.$/);

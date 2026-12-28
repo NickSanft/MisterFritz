@@ -1351,6 +1351,18 @@ switch, has them all (plan 28, F3):
   your icons (7:1 or more against its palest book). It shows no word of yours
   but the cards. A new installation has this one.
 
+  While the *Tyria* card is on, each item in your Guild Wars 2 legendary armory
+  stands **in gold on the far shelves** (F6;
+  [`gold.ts`](src/wallpaper/study/gold.ts)): a greatsword, a helm, a ring, by
+  what it is and never which, and one for two of the same item. As many stand as
+  there is room for clear of your cards, 36 at the most and one of each kind
+  before a second of any: beside the first five cards and *Tyria* where they
+  start, that is 13 on a 1920x1080 screen, 4 on a 1366x768 one and none on a
+  1280x720 one, and a card moved off the shelves leaves room for more. The first
+  stand nearest the candles, and each stays where it is as others come, until
+  the app next starts. They are part of the still picture, on your main screen
+  alone, and go with the card. Settings › Layout says so beside its switch.
+
   Outside, the elm turns with the seasons, at the equinoxes and solstices
   (F6): bare in winter, then buds, leaves, and copper. And on a few days of the
   year something passes the window
@@ -1399,7 +1411,7 @@ the study, round him in the others.
 
 The study is one still picture ([`bake.ts`](src/wallpaper/study/bake.ts)),
 painted anew every five minutes, every two while the sun is low, and when its
-weather, its candles, his place or your colours change; the one before fades
+weather, its candles, its gold, his place or your colours change; the one before fades
 out over it in most of a second while the scene moves. The flames, the dust in
 the light, the pendulum, the rain or the snow go over it, two to four steps a
 second each like a drawing brought to life by hand
@@ -1629,7 +1641,8 @@ the next thing he will remind you of, by its day if that isn't today, and the
 last reminder that came, for half a day; *Omen*, your card of the day out of
 his old deck, on a large card with its picture, upside down when it lies so;
 and *Tyria*, the day's vault in Guild Wars 2 as a pip an objective, and how
-long until the day resets there. They sit under your inbox at first, small on
+long until the day resets there (in his study, your legendaries in gold as
+well). They sit under your inbox at first, small on
 a screen with no room for more, and on a short one the omen goes under his
 desk. One you hide is
 nowhere on the desktop, its node goes from his circle, and he isn't asked for

@@ -101,6 +101,7 @@ export function drawBehind(canvas: HTMLCanvasElement, what: Behind, look: Wearin
       accent: look.accent,
       dark: DARKS[look.mood],
       clouds: 0,
+      gold: [],
     });
     return;
   }

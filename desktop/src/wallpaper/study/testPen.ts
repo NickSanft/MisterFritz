@@ -52,8 +52,11 @@ for (const name of [...LINES, "closePath", "addPath"]) {
   };
 }
 
-/** Its pen, and what it saw, in the canvas's own pixels. */
-export function testPen(canvas: unknown = { width: 0, height: 0 }): { pen: Pen; seen: Seen } {
+type Edges = Pick<Seen, "left" | "top" | "right" | "bottom">;
+
+/** Its pen, and what it saw, in the canvas's own pixels; in `each`, how far
+ * every thing went, in the order they were drawn. */
+export function testPen(canvas: unknown = { width: 0, height: 0 }, each?: Edges[]): { pen: Pen; seen: Seen } {
   const seen: Seen = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity, marks: 0, laid: [] };
   let m: Matrix = [1, 0, 0, 1, 0, 0];
   const kept: { m: Matrix; own: Record<string, unknown> }[] = [];
@@ -65,13 +68,17 @@ export function testPen(canvas: unknown = { width: 0, height: 0 }): { pen: Pen; 
   };
   const mark = (points: readonly (readonly [number, number])[], out = 0): void => {
     seen.marks += 1;
+    const its: Edges = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    each?.push(its);
     for (const [x, y] of points) {
       const [px, py] = [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]];
       const r = out * Math.hypot(m[0], m[1]);
-      seen.left = Math.min(seen.left, px - r);
-      seen.top = Math.min(seen.top, py - r);
-      seen.right = Math.max(seen.right, px + r);
-      seen.bottom = Math.max(seen.bottom, py + r);
+      for (const e of each ? [seen, its] : [seen]) {
+        e.left = Math.min(e.left, px - r);
+        e.top = Math.min(e.top, py - r);
+        e.right = Math.max(e.right, px + r);
+        e.bottom = Math.max(e.bottom, py + r);
+      }
     }
   };
   const box = (x: number, y: number, w: number, h: number): [number, number][] => [[x, y], [x + w, y], [x, y + h], [x + w, y + h]];

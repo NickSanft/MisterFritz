@@ -41,7 +41,7 @@ import { POWER_EVENT, afterAsking, fetchDisplayOn, parseDisplay } from "../avata
 import { watchTheme } from "../divora/theme";
 import { HOTKEYS_BOUND_CMD, HOTKEYS_BOUND_EVENT, promptKeyOf } from "../shared/keys";
 import { COMPANION_STATUS_EVENT, parseCompanionStatus } from "../shared/link";
-import { isWidgetPayload, type WeatherPayload } from "../shared/protocol";
+import { isWidgetPayload, type TyriaPayload, type WeatherPayload } from "../shared/protocol";
 import { DOING_CMD, DOING_EVENT, parseDoing } from "../shared/doing";
 import {
   CARDS_AT_FIRST, GET_SETTINGS_CMD, SETTINGS_EVENT, cardsOf, momentsOf, sceneOf, textScale, type Accent, type Cards, type Scene,
@@ -143,7 +143,7 @@ let displayOn = true;
 let easy = false;
 /** Which rare moments the owner has the study have (study/moments.ts); that he
  * is to be quiet, when none passes; and whether this is the main screen, the
- * only one they pass on. */
+ * only one they pass on, and the one with the cards. */
 let rare = momentsOf(null);
 let hushed = false;
 let main = false;
@@ -162,6 +162,10 @@ const glyphs = makeGlyphs();
 /** The weather's node's mark, as it last was, and by a word of when. */
 let sky: SkySigil = "weather";
 let skyAt = Number.NEGATIVE_INFINITY;
+/** What the owner's legendaries are, by the Tyria card's last word, and when
+ * that was. */
+let legends: readonly string[] = [];
+let legendsAt = Number.NEGATIVE_INFINITY;
 const follow = new Follow();
 const portal = new Portal();
 const spark = new Spark();
@@ -170,7 +174,7 @@ const fresh = new Freshness();
 // the circle's nodes keep clear of the cards as they come and move.
 const widgets = mountWidgets(document.getElementById("widgets") as HTMLElement, (sizes, rects, on) =>
   invoke(SIZES_CMD, sizesArgs(sizes, rects, on)), () => {
-    both({ orrery: (o) => o.turn() });
+    both({ study: (r) => r.shelve(), orrery: (o) => o.turn() });
     redrawSoon();
   });
 
@@ -332,6 +336,7 @@ const room: Room | null = ctx && new Room({
   ghost,
   host: document.getElementById("study") as HTMLElement,
   him: follow,
+  cards: () => widgets.boxes(),
   time: () => run.time,
   pace: () => run.pace,
   lively,
@@ -645,11 +650,21 @@ function tickClock(): void {
   clockTimer = setTimeout(tickClock, untilNextMinute({ now: payload.now, zone: payload.zone }, now - at));
 }
 
+/** The owner's legendaries stand on the study's shelves where their card is
+ * shown: on the main screen, while it is on. */
+const shelve = (): void => {
+  if (both({ study: (r) => r.shelve(main && cards.tyria ? legends : []) })) redrawSoon();
+};
+
 /** A widget heard `ageMs` ago, at the page's `now`. */
 function heard(name: string, payload: unknown, ageMs: number, now: number): void {
   if (!isWidget(name)) return;
   widgets.hear(name, payload, now - ageMs);
   if (name === "clock") tickClock();
+  if (name === "tyria" && isWidgetPayload(name, payload) && now - ageMs >= legendsAt) {
+    [legends, legendsAt] = [(payload as TyriaPayload).gold ?? [], now - ageMs];
+    shelve();
+  }
   if (name !== "weather") return;
   // The newer kept, as the card keeps it.
   if (isWidgetPayload(name, payload) && now - ageMs >= skyAt) [sky, skyAt] = [skyOf(payload), now - ageMs];
@@ -753,6 +768,7 @@ async function boot(): Promise<void> {
     cards = cardsOf(settings);
     widgets.setCards(cards);
     widgets.setSaved(savedLayout(settings));
+    shelve();
     rare = momentsOf(settings);
     if (both({ study: (r) => r.tell({ seasons: rare.moments !== "none" }) })) redrawSoon();
   };
@@ -926,6 +942,10 @@ async function boot(): Promise<void> {
       fresh.forget(name, now);
       if (isWidget(name)) widgets.forget(name, now);
       if (name === "weather" && both({ study: (r) => r.hear(null, now), orrery: (o) => o.hear(null) })) redrawSoon();
+      if (name === "tyria") {
+        [legends, legendsAt] = [[], now];
+        shelve();
+      }
     }
     refreshLit();
     redrawChanged();
@@ -982,11 +1002,13 @@ async function boot(): Promise<void> {
     screenEvents += 1;
     main = s?.primary === true;
     widgets.setScreen(s);
+    shelve();
   });
   const screen = await asked(SCREEN_CMD, () => screenEvents, parseScreen);
   if (screen !== undefined) {
     main = screen?.primary === true;
     widgets.setScreen(screen);
+    shelve();
   }
 }
 

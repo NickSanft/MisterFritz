@@ -7,9 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { skyAt } from "../../shared/sky";
 import { bake } from "./bake";
 import { HIGH, UNASKED, fallOn, sheetOn, type Fall } from "./camera";
+import { KINDS, PLACES, stand } from "./gold";
 import { hourOf, type Weather } from "./hour";
 import { LIVES, PARTS, draw, flicker, lives } from "./life";
-import { DOOR } from "./plate";
+import { DOOR, drawRoom } from "./plate";
 import { drawShadow, feetOf, grounded, reachOf } from "./shadow";
 import { drawView } from "./view";
 import { stubCanvases, testPen, type Seen } from "./testPen";
@@ -24,18 +25,41 @@ afterEach(() => void vi.unstubAllGlobals());
 const PLACE = { latitude: 36, longitude: 0 };
 /** Midwinter: before dawn, at sunrise, noon, sunset and late, by turns. */
 const AT = [5, 7.2, 12, 16.9, 23].map((h) => Date.UTC(2026, 11, 27) + h * 3.6e6);
+const GOLD = stand([...KINDS, "a new one"], [], { left: 0, right: 2000 }, []);
 const WEATHERS: readonly Weather[] = ["fair", "broken", "grey", "fog", "rain", "snow", "storm"];
 
 function paint(at: number, weather: Weather, [width, height, dpr]: readonly [number, number, number], fall: Fall = UNASKED, lit = true, accent: "brand" | "abyssal" | "ember" = "brand"): Seen {
   const sky = skyAt(at, PLACE);
   const { pen, seen } = testPen();
-  bake(pen as CanvasRenderingContext2D, { sheet: sheetOn(width, height, dpr), hour: hourOf(sky, weather, lit), sun: sky.sun.altitude, fall, accent, dark: [8, 7, 11], clouds: 3.7 });
+  bake(pen as CanvasRenderingContext2D, { sheet: sheetOn(width, height, dpr), hour: hourOf(sky, weather, lit), sun: sky.sun.altitude, fall, accent, dark: [8, 7, 11], clouds: 3.7, gold: GOLD });
   return seen;
 }
 
 describe("the study's picture", () => {
   it("is painted at every hour, in every weather, with its candles lit or out", () => {
     AT.forEach((at, i) => WEATHERS.forEach((w, j) => expect(paint(at, w, [1920, 1200, 1], UNASKED, (i + j) % 3 > 0).marks, `${w}, ${new Date(at).toISOString()}`).toBeGreaterThan(2000)));
+  });
+
+  it("has what stands in gold on its shelves drawn, and drawn again in the light it throws back", () => {
+    const [with_, without] = [GOLD, []].map((gold) => {
+      const { pen, seen } = testPen();
+      bake(pen as CanvasRenderingContext2D, { sheet: sheetOn(1920, 1200, 1), hour: hourOf(skyAt(AT[4]!, PLACE), "fair", true), sun: -40, fall: UNASKED, accent: "brand", dark: [8, 7, 11], clouds: 3.7, gold });
+      return seen.marks;
+    });
+    // Its place, its dark side and foot, its light side, its edge, its board; then that.
+    expect(with_! - without!).toBe(GOLD.length * 7);
+  });
+
+  it("has nothing else of the room over what stands in gold, wherever that is", () => {
+    const each: { left: number; top: number; right: number; bottom: number }[] = [];
+    drawRoom(testPen(undefined, each).pen, sheetOn(1920, 1200, 1), PLACES.map((place) => ({ kind: "ring", place })));
+    for (const { box } of PLACES) {
+      const its = each.findIndex((e) => Math.abs(e.left - (box.left - 0.5)) < 1e-6 && Math.abs(e.top - box.top) < 1e-6);
+      expect(its).toBeGreaterThan(0);
+      const over = each.slice(its + 1).filter((e) => e.left < box.right - 1 && e.right > box.left + 1 && e.top < box.bottom - 1 && e.bottom > box.top + 1);
+      // But for its own foot, at the bottom of it.
+      expect(over.filter((e) => !(e.top > box.bottom - 4 && e.left > box.left && e.right < box.right)), `${box.left}, ${box.top}`).toEqual([]);
+    }
   });
 
   it("covers a page of any shape, to its last pixels, and gives back every canvas it made on the way", () => {

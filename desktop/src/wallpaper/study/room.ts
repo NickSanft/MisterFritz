@@ -18,6 +18,7 @@ import type { Ghost } from "../ghost";
 import { Overlay } from "../overlay";
 import { bake } from "./bake";
 import { UNASKED, fallOn, sheetOn, toSheet, type Fall, type Sheet } from "./camera";
+import { sameGold, stand, type Stood } from "./gold";
 import { CANDLES, hourOf, lightLasts, weatherOf, type Hour } from "./hour";
 import { LIVES, PARTS, draw, flicker, lives, type Life } from "./life";
 import { LASTS, MOMENTS, PASSES, STEP, drawMoment, passed, passing, recall, remember, seasonAt, type Moment } from "./moments";
@@ -75,6 +76,8 @@ export interface Page {
   /** Where the room's own canvases are put, over the backdrop. */
   host: HTMLElement;
   him: Follow;
+  /** Where his cards are, in CSS pixels. */
+  cards(): readonly Box[];
   /** Scene time, in seconds, and how fast it goes. */
   time(): number;
   pace(): number;
@@ -104,6 +107,9 @@ export class Room {
   private sheet: Sheet | null = null;
   private told: Told = { lit: false, mood: "dusk", accent: "brand", seasons: true, grain: "" };
   private weather: { payload: WeatherPayload; at: number } | null = null;
+  /** What the owner's legendaries are, and where each stands in gold. */
+  private legends: readonly string[] = [];
+  private gold: Stood[] = [];
   private fall: Fall = UNASKED;
   /** Where he stood when the light was last put there. */
   private aimed: Point | null = null;
@@ -161,7 +167,25 @@ export class Room {
     // The light falls where he is on the page as it is now.
     this.aimed = null;
     this.aim(true);
+    this.shelve();
     this.stale();
+  }
+
+  /** The owner's legendaries, by their kinds; without them, the cards came or
+   * moved. Whether another stands on the shelves for it, or elsewhere. */
+  shelve(legends = this.legends): boolean {
+    this.legends = legends;
+    const s = this.sheet;
+    if (!s) return false;
+    const under = this.page.cards().map((c): Box => {
+      const [[left, top], [right, bottom]] = [toSheet(s, c.left, c.top), toSheet(s, c.right, c.bottom)];
+      return { left, top, right, bottom };
+    });
+    const gold = stand(legends, this.gold, s, under);
+    if (sameGold(gold, this.gold)) return false;
+    this.gold = gold;
+    this.stale();
+    return true;
   }
 
   /** The picture is to be painted anew at the next chance. */
@@ -225,8 +249,8 @@ export class Room {
   }
 
   /** For the live checks. */
-  get state(): { hour: Hour | null; fall: Fall; parts: Life[]; passes: Moment | null } {
-    return { hour: this.hour, fall: this.fall, parts: LIVES.filter((name) => this.spots[name].drawn), passes: this.moment?.from == null ? null : this.moment.name };
+  get state(): { hour: Hour | null; fall: Fall; gold: readonly Stood[]; parts: Life[]; passes: Moment | null } {
+    return { hour: this.hour, fall: this.fall, gold: this.gold, parts: LIVES.filter((name) => this.spots[name].drawn), passes: this.moment?.from == null ? null : this.moment.name };
   }
 
   /** What the window looks out on at the page's `now`. */
@@ -275,6 +299,7 @@ export class Room {
       dark: DARKS[told.mood],
       // A cloud goes by in some minutes.
       clouds: (Date.now() / MINUTE_MS / 9) % 256,
+      gold: this.gold,
     });
     ctx.restore();
     page.over(ctx);
