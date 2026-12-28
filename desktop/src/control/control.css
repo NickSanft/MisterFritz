@@ -747,6 +747,128 @@ input {
   font-size: var(--t-sm);
 }
 
+/* ---------- Pictures to choose from (Pictured.tsx) ---------- */
+/* Under the lifted segmented control's class, whose buttons these are: no
+   track, a picture to a button and its name beneath. */
+.pictured .seg {
+  gap: var(--s2);
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.pictured .seg-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 4px 6px;
+  border-radius: var(--r-md);
+}
+
+.pictured .seg-btn:hover:not(:disabled) {
+  box-shadow: inset 0 0 0 1px var(--control-edge);
+}
+
+/* The one worn: an edge in the accent, and its name in bold. */
+.pictured .seg-btn.is-on {
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 2px var(--accent-ink);
+}
+
+.look-name {
+  font-weight: 500;
+}
+
+.is-on > .look-name {
+  font-weight: 700;
+}
+
+/* A picture wears the look it is of: each token below is that look's. */
+.look {
+  position: relative;
+  display: block;
+  width: 104px;
+  height: 66px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text-hi);
+  /* It shows colours: a contrast theme's would say nothing. */
+  forced-color-adjust: none;
+}
+
+.look > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.look-plate {
+  position: absolute;
+  inset: 12px 14px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-rows: 1fr 1fr;
+  align-items: center;
+  column-gap: 7px;
+  padding: 6px 8px;
+  border: 1px solid var(--card-edge);
+  border-radius: 4px;
+  background: var(--surface-1);
+}
+
+.look-plate b {
+  grid-row: 1 / 3;
+  font-family: var(--font-display);
+  font-size: 17px;
+  line-height: 1;
+}
+
+.look-plate b::before {
+  content: "Aa";
+}
+
+.look-plate i {
+  height: 3px;
+  border-radius: 2px;
+  background: var(--text-mid);
+}
+
+.look-plate i:last-child {
+  width: 70%;
+}
+
+.look-mark {
+  position: absolute;
+  left: 34%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.look-switch {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  width: 26px;
+  height: 14px;
+  transform: translateY(-50%);
+  border: 1px solid var(--accent-ink);
+  border-radius: 999px;
+  background: var(--accent-fill);
+}
+
+.look-switch::after {
+  content: "";
+  position: absolute;
+  inset: 2px 2px 2px auto;
+  width: 8px;
+  border-radius: 50%;
+  background: var(--on-accent);
+}
+
 /* A first run left for later, above the sections (Unfinished.tsx). */
 .unfinished {
   max-width: 680px;

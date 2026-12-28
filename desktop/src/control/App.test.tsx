@@ -696,10 +696,12 @@ describe("the control window", () => {
       turntable: new Turntable(), load: vi.fn(async () => {}), wear: vi.fn(), strike: vi.fn(), resize: vi.fn(), see: vi.fn(), attend: vi.fn(), stir: vi.fn(), close: vi.fn(),
     };
     vi.mocked(openFigure).mockReturnValue(figure as never);
-    let seen = () => {};
+    // His figure's, and the pictures' in Appearance.
+    const watching: ((e: { isIntersecting: boolean }[]) => void)[] = [];
+    const seen = () => watching.forEach((cb) => cb([{ isIntersecting: true }]));
     vi.stubGlobal("IntersectionObserver", class {
       constructor(cb: (e: { isIntersecting: boolean }[]) => void) {
-        seen = () => cb([{ isIntersecting: true }]);
+        watching.push(cb);
       }
       observe() {}
       disconnect() {}
@@ -779,6 +781,49 @@ describe("the control window", () => {
     expect(document.documentElement.dataset.theme).toBeUndefined();
     view.unmount();
     expect([...asks.values()].map((m) => m.cbs.size)).toEqual([0, 0]);
+  });
+
+  /** Plan 28, F17: the colours go out from the picture picked, and come at
+   * once however else they change. */
+  it("spreads the colours picked here from their picture, and puts on what is chosen by then", async () => {
+    let theme = SETTINGS.theme;
+    answers.set_setting = (a) => {
+      theme = { ...theme, [(a.path as string).slice(6)]: a.value };
+      return { ...SETTINGS, theme };
+    };
+    const begun: (() => void)[] = [];
+    Object.assign(document, {
+      startViewTransition(change: () => void) {
+        begun.push(change);
+        return { ready: Promise.resolve(), finished: new Promise(() => {}) };
+      },
+    });
+    const root = document.documentElement;
+    try {
+      const view = render(() => <App />);
+      await waitFor(() => expect(view.getByRole("radio", { name: "Ember" })).toBeEnabled());
+      fireEvent.click(view.getByRole("radio", { name: "Ember" }));
+      await waitFor(() => expect(begun).toHaveLength(1));
+      expect(root.dataset.accent, "not before the old colours are taken").toBeUndefined();
+      // The tray's Appearance has Abyssal before this one's turn comes.
+      emit("settings:changed", { ...SETTINGS, theme: { ...theme, accent: "abyssal" } });
+      expect(begun).toHaveLength(1);
+      expect(root.dataset.accent).toBe("abyssal");
+      begun[0]!();
+      expect(root.dataset.accent, "an older one doesn't undo it").toBe("abyssal");
+      // Light or dark is picked by words, and spreads as well.
+      fireEvent.click(view.getByRole("radio", { name: "Light" }));
+      await waitFor(() => expect(begun).toHaveLength(2));
+      // A key's pick comes at once.
+      fireEvent.keyDown(document.body, { key: "ArrowRight" });
+      fireEvent.click(view.getByRole("radio", { name: "Midnight" }));
+      await waitFor(() => expect(root.dataset.mood).toBe("midnight"));
+      expect(begun).toHaveLength(2);
+    } finally {
+      Reflect.deleteProperty(document, "startViewTransition");
+      root.className = "";
+      for (const name of ["data-accent", "data-mood", "style"]) root.removeAttribute(name);
+    }
   });
 
   it("hides a secret it was showing as it is closed", async () => {

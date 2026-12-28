@@ -48,6 +48,45 @@
     background-color calc(200ms * var(--motion)) ease;
 }
 
+/* ---------- Ceremonies ---------- */
+/* The window changes its colours: the new ones spread over the old from the
+   picture they were picked by (moving.ts's `spread`, which says from where,
+   and how far the furthest corner is). What is under them can be pressed all
+   the while. */
+:root.spreading::view-transition {
+  pointer-events: none;
+}
+
+:root.spreading::view-transition-group(root),
+:root.spreading::view-transition-old(root) {
+  animation: none;
+}
+
+:root.spreading::view-transition-old(root) {
+  mix-blend-mode: normal;
+}
+
+:root.spreading::view-transition-new(root) {
+  animation: colours-spread calc(450ms * var(--motion)) cubic-bezier(0.3, 0, 0.3, 1) both;
+  mix-blend-mode: normal;
+}
+
+@keyframes colours-spread {
+  from {
+    clip-path: circle(0 at var(--from-x) var(--from-y));
+  }
+  to {
+    clip-path: circle(var(--spread-to) at var(--from-x) var(--from-y));
+  }
+}
+
+/* Every button would fade from its old colours to its new behind that. */
+:root.spreading *,
+:root.spreading *::before,
+:root.spreading *::after {
+  transition-duration: 0s !important;
+}
+
 /* ---------- While it lasts ---------- */
 /* DivoraVoice's shimmer fades the whole box as it listens, its words with it,
    to 1.5:1: here its ring alone breathes. */

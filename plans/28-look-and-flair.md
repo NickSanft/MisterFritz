@@ -518,6 +518,16 @@ scene. Picking one spreads the new light from that picture across the window in
 ordinary radio buttons underneath. The looks you aren't wearing must be read
 from the stylesheet, not copied, so that the pictures can't drift.
 
+> **Built 2026-12-27** (`looks.ts`, `Pictured.tsx`, `moving.ts`'s `spread`). A
+> picture has its look's tokens on itself, so what is in it (a card's plate, his
+> mark, a switch) is drawn by the page's own CSS. A mood's shows the quiet scene
+> with a card on it, an accent's his circle seen closer, and *Which scene* the
+> room at dusk or the quiet one. They are drawn once each, as they come near what
+> shows: 51 ms for all eight on this PC. 450 ms is at *Rich*; *Ambient* takes 270.
+> Light and dark spread too, though that row stays in words. In the first run
+> *Keep his study or your wallpaper* stays in words as well: there is no picture
+> of a wallpaper of yours.
+
 **F18 ✔ His name bar shows how he stands** (M; builds on S1, S9, S10, R4). His
 face as a drawn disc, one line ("On duty, on this PC"), and one button that fits
 the moment. Ring whole and tie lit: connected. Ring dotted: starting. Ring

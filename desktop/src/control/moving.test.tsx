@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import { KEYS, byKeys, watchHand } from "./moving";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { KEYS, SOON_MS, SPREADING, byKeys, pickedFrom, spread, watchHand } from "./moving";
 
 /** The pointer, moved by `x` and `y` px. */
 function moved(x: number, y: number): Event {
@@ -52,5 +52,103 @@ describe("which hand the owner last used", () => {
     watchHand()();
     document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "a", bubbles: true }));
     expect(document.documentElement.hasAttribute(KEYS)).toBe(false);
+  });
+});
+
+describe("the window changing its colours", () => {
+  const root = document.documentElement;
+  /** Each transition begun: what it changes, and how it ends. */
+  let begun: { change: () => void; end: () => void }[];
+  let button: HTMLElement;
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    begun = [];
+    Object.assign(document, {
+      startViewTransition(change: () => void) {
+        let end = (): void => {};
+        const finished = new Promise<void>((r) => (end = r));
+        begun.push({ change, end });
+        return { ready: Promise.reject(new Error("skipped")), finished, updateCallbackDone: finished, skipTransition() {} };
+      },
+    });
+    button = document.body.appendChild(document.createElement("button"));
+    button.innerHTML = '<span class="look"></span>';
+    button.getBoundingClientRect = () => ({ left: 0, top: 0, width: 10, height: 10 }) as DOMRect;
+    button.firstElementChild!.getBoundingClientRect = () => ({ left: 100, top: 40, width: 60, height: 20 }) as DOMRect;
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    Reflect.deleteProperty(document, "startViewTransition");
+    pickedFrom(null);
+    root.removeAttribute("data-motion");
+    root.removeAttribute(KEYS);
+    root.className = "";
+    root.removeAttribute("style");
+    document.body.innerHTML = "";
+  });
+
+  it("goes out from the middle of the picture picked, to the furthest corner, and tidies up", async () => {
+    const change = vi.fn();
+    pickedFrom(button);
+    spread(change);
+    expect(change, "the page's to call, once it has its old colours").not.toHaveBeenCalled();
+    expect(begun).toHaveLength(1);
+    expect(root.style.getPropertyValue("--from-x")).toBe("130px");
+    expect(root.style.getPropertyValue("--from-y")).toBe("50px");
+    expect(root.style.getPropertyValue("--spread-to")).toBe(`${Math.ceil(Math.hypot(window.innerWidth - 130, window.innerHeight - 50))}px`);
+    expect(root.classList.contains(SPREADING)).toBe(true);
+    begun[0]!.change();
+    expect(change).toHaveBeenCalledOnce();
+    begun[0]!.end();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(root.classList.contains(SPREADING)).toBe(false);
+    expect(root.style.getPropertyValue("--from-x")).toBe("");
+  });
+
+  it("comes at once where nothing was picked, a pick was used, or it was too long ago", () => {
+    const change = vi.fn();
+    spread(change);
+    expect(change).toHaveBeenCalledTimes(1);
+    pickedFrom(button);
+    spread(() => {});
+    spread(change);
+    expect(change, "one pick is one change").toHaveBeenCalledTimes(2);
+    pickedFrom(button);
+    vi.advanceTimersByTime(SOON_MS + 1);
+    spread(change);
+    expect(change).toHaveBeenCalledTimes(3);
+    expect(begun).toHaveLength(1);
+  });
+
+  it("comes at once for a key, at Functional, and where the page can't", () => {
+    const change = vi.fn();
+    root.setAttribute(KEYS, "");
+    pickedFrom(button);
+    spread(change);
+    root.removeAttribute(KEYS);
+    root.setAttribute("data-motion", "functional");
+    pickedFrom(button);
+    spread(change);
+    root.removeAttribute("data-motion");
+    Reflect.deleteProperty(document, "startViewTransition");
+    pickedFrom(button);
+    spread(change);
+    expect(change).toHaveBeenCalledTimes(3);
+    expect(begun).toHaveLength(0);
+    expect(root.classList.contains(SPREADING)).toBe(false);
+  });
+
+  it("leaves a newer one its place as an older one ends", async () => {
+    pickedFrom(button);
+    spread(() => {});
+    pickedFrom(button);
+    spread(() => {});
+    begun[0]!.end();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(root.classList.contains(SPREADING)).toBe(true);
+    begun[1]!.end();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(root.classList.contains(SPREADING)).toBe(false);
   });
 });

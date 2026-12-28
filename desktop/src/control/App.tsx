@@ -62,7 +62,7 @@ import { hereLines, leftAt, stepIn, stepsWith, type WizardStep } from "./firstRu
 import { Wizard, type TourOffer, type WizardProps } from "./Wizard";
 import { wornTheme, type Theme } from "../shared/settings";
 import { hideSecrets } from "./Secret";
-import { watchHand } from "./moving";
+import { spread, watchHand } from "./moving";
 import { wearTheme } from "./wear";
 import { ONLY_HIS } from "./places";
 import { createGoing, Sections } from "./Rail";
@@ -470,13 +470,17 @@ function Page(props: { failures: Failures }): JSX.Element {
   const [lessMotion, setLessMotion] = createSignal(reduced.now());
   const light = windowsLight();
   const [isLight, setIsLight] = createSignal(light.now());
-  const wear = (t: Theme): void => wearTheme(document, wornTheme(t, light.now()), reduced.now());
+  /** Put on the look the settings have, as they are when it is put on. */
+  const wear = (): void => spread(() => {
+    const t = settings()?.theme;
+    if (t) wearTheme(document, wornTheme(t, light.now()), reduced.now());
+  });
   const took = (s: ControlSettings | null) => {
     if (!s) return;
     const was = settings()?.theme.textSize;
     setSettings(s);
     readKept();
-    wear(s.theme);
+    wear();
     // Layout's cards are as many times larger: the scene says so once it has
     // drawn them, but only while it is on.
     if (was !== undefined && was !== s.theme.textSize) readLayout();
@@ -657,7 +661,7 @@ function Page(props: { failures: Failures }): JSX.Element {
       setLessMotion(reduced.now());
       setIsLight(light.now());
       const s = settings();
-      if (s) wear(s.theme);
+      if (s) wear();
     };
     const off = [reduced.onChange(asked), light.onChange(asked)];
     offAsked = () => off.forEach((f) => f());

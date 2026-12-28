@@ -1,6 +1,7 @@
 // Lifted from DivoraVoiceMod (MIT, Copyright (c) 2026 Divora Contributors),
-// src/components/Segmented.tsx at 62ed6a5, unchanged below this header. See
-// desktop/LICENSES/DivoraVoiceMod.txt.
+// src/components/Segmented.tsx at 62ed6a5, unchanged below this header but for
+// an option's `label`, which may be more than a string (Fritz's pictures,
+// src/control/Pictured.tsx). See desktop/LICENSES/DivoraVoiceMod.txt.
 
 // Segmented — small tab group. Selected = surface-4; with `accent`
 // the active option uses the brand gradient instead.
@@ -24,7 +25,7 @@ import { blurOnPointer } from "./blurOnPointer";
 
 export type SegmentedOption<T extends string> =
   | T
-  | { value: T; label: string; disabled?: boolean; title?: string };
+  | { value: T; label: JSX.Element; disabled?: boolean; title?: string };
 
 export interface SegmentedProps<T extends string> {
   options: SegmentedOption<T>[];

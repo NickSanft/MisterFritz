@@ -8,8 +8,11 @@ import type { JSX } from "solid-js";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Toggle } from "../../divora/components/Toggle";
 import { MOTION_LEVELS, motionLevel, type MotionLevel } from "../../divora/theme";
-import { TEXT_SIZES, type Scene, type TextSize, type Theme, type WordsStay } from "../../shared/settings";
+import { TEXT_SIZES, wornTheme, type Scene, type TextSize, type Theme, type WordsStay } from "../../shared/settings";
 import { Row, Section } from "../layout";
+import type { Wearing } from "../looks";
+import { pickedFrom } from "../moving";
+import { Marked, Picture, PictureChoice, Plate, type Pictured } from "../Pictured";
 import type { Change } from "../view";
 
 const THEMES: SegmentedOption<Theme["theme"]>[] = [
@@ -17,12 +20,12 @@ const THEMES: SegmentedOption<Theme["theme"]>[] = [
   { value: "light", label: "Light" },
   { value: "system", label: "Same as Windows" },
 ];
-const MOODS: SegmentedOption<Theme["mood"]>[] = [
+const MOODS: { value: Theme["mood"]; label: string }[] = [
   { value: "ink", label: "Ink + candle" },
   { value: "dusk", label: "Dusk violet" },
   { value: "midnight", label: "Midnight" },
 ];
-const ACCENTS: SegmentedOption<Theme["accent"]>[] = [
+const ACCENTS: { value: Theme["accent"]; label: string }[] = [
   { value: "brand", label: "Brand" },
   { value: "abyssal", label: "Abyssal" },
   { value: "ember", label: "Ember" },
@@ -91,7 +94,7 @@ export function motionLine(t: Theme | null, lessMotion: boolean): string {
   }
 }
 
-const SCENE_NAMES: SegmentedOption<Scene>[] = [
+const SCENE_NAMES: { value: Scene; label: string }[] = [
   { value: "study", label: "His study" },
   { value: "quiet", label: "Quiet" },
 ];
@@ -119,9 +122,22 @@ export interface AppearanceProps {
 /** The three that say what colours he and this window wear: here, and in the
  * first run's Choose his look (plan 22, R11). */
 export type ColoursProps = Pick<AppearanceProps, "theme" | "windowsLight" | "set">;
+/** What is worn now; his own look until the settings have loaded. */
+const wearing = (props: Pick<AppearanceProps, "theme" | "windowsLight">): Wearing =>
+  props.theme ? wornTheme(props.theme, props.windowsLight) : { theme: "dark", mood: "ink", accent: "brand" };
+
 export function Colours(props: ColoursProps): JSX.Element {
   const t = () => props.theme;
   const off = () => !t();
+  // Each in the two others that are worn now: what picking it brings.
+  const moods: Pictured<Theme["mood"]>[] = MOODS.map((m) => ({
+    ...m,
+    picture: () => <Picture look={{ ...wearing(props), mood: m.value }} of="quiet"><Plate /></Picture>,
+  }));
+  const accents: Pictured<Theme["accent"]>[] = ACCENTS.map((a) => ({
+    ...a,
+    picture: () => <Picture look={{ ...wearing(props), accent: a.value }} of="circle"><Marked /></Picture>,
+  }));
   return (
     <>
       <Row title="Theme" desc={themeLine(t(), props.windowsLight)} act="theme.theme">
@@ -130,23 +146,27 @@ export function Colours(props: ColoursProps): JSX.Element {
           options={THEMES}
           value={t()?.theme ?? "dark"}
           disabled={off()}
-          onChange={(v) => props.set("theme.theme", v)}
+          onChange={(v) => {
+            pickedFrom(document.activeElement);
+            props.set("theme.theme", v);
+          }}
         />
       </Row>
       <Row title="Colour mood" desc="Ink + candle is his own." act="theme.mood">
-        <Segmented
+        <PictureChoice
           ariaLabel="Colour mood"
-          options={MOODS}
+          colours
+          options={moods}
           value={t()?.mood ?? "ink"}
           disabled={off()}
           onChange={(v) => props.set("theme.mood", v)}
         />
       </Row>
       <Row title="Accent" desc="His face and his rim light, and this window's highlights." act="theme.accent">
-        <Segmented
+        <PictureChoice
           ariaLabel="Accent"
-          accent
-          options={ACCENTS}
+          colours
+          options={accents}
           value={t()?.accent ?? "brand"}
           disabled={off()}
           onChange={(v) => props.set("theme.accent", v)}
@@ -159,6 +179,7 @@ export function Colours(props: ColoursProps): JSX.Element {
 export function Appearance(props: AppearanceProps): JSX.Element {
   const t = () => props.theme;
   const off = () => !t();
+  const scenes: Pictured<Scene>[] = SCENE_NAMES.map((s) => ({ ...s, picture: () => <Picture look={wearing(props)} of={s.value} /> }));
   return (
     <Section
       id="appearance"
@@ -227,9 +248,9 @@ export function Appearance(props: AppearanceProps): JSX.Element {
         />
       </Row>
       <Row title="Which scene" desc={sceneLine(props.scene)} act="wallpaper.scene">
-        <Segmented
+        <PictureChoice
           ariaLabel="Which scene"
-          options={SCENE_NAMES}
+          options={scenes}
           value={props.scene ?? "quiet"}
           disabled={!props.wallpaper}
           onChange={(v) => props.set("wallpaper.scene", v)}

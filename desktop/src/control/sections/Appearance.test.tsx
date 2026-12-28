@@ -5,6 +5,7 @@ import fixture from "../../avatar/wire.fixture.json";
 import { THEMES, parseTheme, wornTheme, type Scene, type Theme } from "../../shared/settings";
 import { wearTheme } from "../wear";
 import { HOLD_MAX_MS, HOLD_MS, LONGER } from "../../shared/motion";
+import * as looks from "../looks";
 import { Appearance, ZOOM_WAIT_MS, motionLine, sceneLine, themeLine, wordsLine } from "./Appearance";
 
 const DEFAULTS: Theme = parseTheme(fixture.themeDefaults)!;
@@ -111,6 +112,41 @@ describe("Settings › Appearance", () => {
     const off = mount(DEFAULTS, false, false);
     expect(picked(off.view, "Which scene")).toBe("His study");
     expect(off.view.getByRole("radio", { name: "Quiet" })).toBeDisabled();
+  });
+
+  /** Plan 28, F17: what each picture shows is what picking it brings. */
+  it("has a picture for each colour and scene, wearing what the rest of the look is", () => {
+    const draw = vi.spyOn(looks, "drawBehind").mockImplementation(() => {});
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(private readonly cb: (e: { isIntersecting: boolean }[]) => void) {}
+      observe() {
+        this.cb([{ isIntersecting: true }]);
+      }
+      disconnect() {}
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      draw.mockRestore();
+    });
+    // Left to Windows, which has light.
+    const { view } = mount(theme({ theme: "system", mood: "dusk", accent: "ember" }), false, true, true);
+    const drawn = (name: string) =>
+      within(view.getByRole("radiogroup", { name })).getAllByRole("radio").map((r) => {
+        const call = draw.mock.calls.find(([canvas]) => r.contains(canvas));
+        return [r.textContent, call?.[1], call?.[2]];
+      });
+    const look = (more: object) => ({ theme: "light", mood: "dusk", accent: "ember", ...more });
+    expect(drawn("Colour mood")).toEqual([
+      ["Ink + candle", "quiet", look({ mood: "ink" })],
+      ["Dusk violet", "quiet", look({ mood: "dusk" })],
+      ["Midnight", "quiet", look({ mood: "midnight" })],
+    ]);
+    expect(drawn("Accent")).toEqual([
+      ["Brand", "circle", look({ accent: "brand" })],
+      ["Abyssal", "circle", look({ accent: "abyssal" })],
+      ["Ember", "circle", look({ accent: "ember" })],
+    ]);
+    expect(drawn("Which scene")).toEqual([["His study", "study", look({})], ["Quiet", "quiet", look({})]]);
   });
 
   it("shows motion at the level the windows snap it to", () => {

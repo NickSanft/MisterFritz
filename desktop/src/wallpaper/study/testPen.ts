@@ -20,7 +20,7 @@ export interface Seen {
   laid: { width: number; left: number; top: number; right: number; bottom: number }[];
 }
 
-const COLOUR = /^(#[0-9a-f]{3,8}|rgba?\([\d., ]+\))$/i;
+const COLOUR = /^(#[0-9a-f]{3,8}|rgba?\([\d., ]+\)|transparent)$/i;
 
 function check(name: string, args: unknown[]): void {
   for (const a of args) if (typeof a === "number" && !Number.isFinite(a)) throw new Error(`${name}(${args.map(String).join(", ")})`);
@@ -98,6 +98,7 @@ export function testPen(canvas: unknown = { width: 0, height: 0 }): { pen: Pen; 
     clip: () => undefined,
     fillRect: (x: number, y: number, w: number, h: number) => mark(box(x, y, w, h)),
     clearRect: () => undefined,
+    setLineDash: () => undefined,
     drawImage: (image: { width: number; height: number }, ...a: number[]) => {
       if (!(image.width > 0 && image.height > 0)) throw new Error("drawImage of an empty canvas");
       const [x, y, w, h] = a.length > 4 ? a.slice(4) : a;

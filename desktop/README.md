@@ -360,6 +360,14 @@ all eighteen looks, and refuses the raw accent in any other style. The
 hotkey box no longer fades as it waits for a key: only the ring round it
 moves.
 
+Colour mood, Accent and *Which scene* are chosen from small pictures, in the
+first run too (`src/control/Pictured.tsx`, plan 28's F17). Each wears the look it
+stands for: its tokens are read off the page's own stylesheets as the browser
+would pick them (`looks.ts`), and what is behind it is drawn by the scenes' own
+code, so it can't drift from what choosing it brings. Beneath are the same radio
+buttons as ever. Picking one by the pointer spreads the new colours over the
+window from its picture (`moving.ts`), at once with the keys or at *Functional*.
+
 The control window's look is DivoraVoice's lifted components
 (`src/divora/components.css`, left as lifted but for what moved) with Fritz's
 own layer over them (`src/control/fritz.css`, plan 22's U1.6). All that moves in
