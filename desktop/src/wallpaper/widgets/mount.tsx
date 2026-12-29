@@ -14,7 +14,7 @@ import type { Box } from "../due";
 import type { Screen } from "../screen";
 import { DRYING_MS, WET_MS, newsIn, type Ink } from "./ink";
 import { cardScale, placeOf, type Place, type WidgetName } from "./layout";
-import { measuredOn, rectOf, sameRects, sameScreen, sameSizes, sizeOf, type Measured, type Rects, type Sizes } from "./measure";
+import { LARGE_PX, USUAL_PX, measuredOn, rectOf, sameRects, sameScreen, sameSizes, sizeOf, type Measured, type Rects, type Sizes } from "./measure";
 import type { ClockFormat } from "./text";
 import { Widgets, type Heard } from "./Widgets";
 
@@ -150,7 +150,12 @@ export function mountWidgets(
     const sizes: Sizes = {};
     const rects: Rects = {};
     for (const [name, card] of cards) {
-      const size = sizeOf(boxOf(card, placeOf(name, saved()).scale * cardScale(v.height, v.text)), s.work, v.dpr, v.height, v.text);
+      // An open card's is what it has shut, near enough: it is placed by
+      // that, and so Settings has it.
+      const box = card.classList.contains("open")
+        ? (card.classList.contains("large") ? LARGE_PX : USUAL_PX)[name]
+        : boxOf(card, placeOf(name, saved()).scale * cardScale(v.height, v.text));
+      const size = sizeOf(box, s.work, v.dpr, v.height, v.text);
       // A place only with a size: the shell takes no place for a card it
       // has no size of.
       const rect = size && rectOf(card.getBoundingClientRect(), v.dpr);

@@ -45,7 +45,7 @@ use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, MDT_EFFECTIVE_DPI,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetAsyncKeyState, GetDoubleClickTime, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_RBUTTON, VK_RETURN, VK_SPACE,
+    GetAsyncKeyState, GetDoubleClickTime, GetLastInputInfo, LASTINPUTINFO, VK_CONTROL, VK_LBUTTON, VK_RBUTTON, VK_RETURN, VK_SHIFT, VK_SPACE,
 };
 use windows::Win32::UI::Shell::{
     DefSubclassProc, RemoveWindowSubclass, SHQueryUserNotificationState, SetWindowSubclass,
@@ -361,6 +361,15 @@ pub fn pressing() -> bool {
     [VK_LBUTTON, VK_RBUTTON, VK_SPACE, VK_RETURN]
         .into_iter()
         // SAFETY: a plain query; its top bit is whether the key is down.
+        .any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
+}
+
+/// Whether Ctrl or Shift is down now, with which a click on the desktop picks
+/// icons or drops them. Only for a click on the card that opens (hook.rs).
+pub fn picking() -> bool {
+    [VK_CONTROL, VK_SHIFT]
+        .into_iter()
+        // SAFETY: as `pressing`'s.
         .any(|key| unsafe { GetAsyncKeyState(i32::from(key.0)) } < 0)
 }
 
@@ -1287,6 +1296,15 @@ fn class_is(h: HWND, name: &str) -> bool {
     // SAFETY: a sized buffer; a stale handle only makes the call fail.
     let n = usize::try_from(unsafe { GetClassNameW(h, &mut buf) }).unwrap_or(0);
     n == name.len() && name.encode_utf16().zip(&buf[..n]).all(|(a, &b)| a == b)
+}
+
+/// Whether a click at `at` goes to the desktop: Windows finds its icons there,
+/// or what holds them, and no window over them. One that lets clicks through,
+/// as his does, is none.
+pub fn desktop_at(at: (i32, i32)) -> bool {
+    // SAFETY: plain queries; a window gone since only makes them fail.
+    let root = unsafe { GetAncestor(WindowFromPoint(POINT { x: at.0, y: at.1 }), GA_ROOT) };
+    !root.0.is_null() && (class_is(root, "Progman") || class_is(root, "WorkerW"))
 }
 
 /// Whether the app in front is busy with the mouse, so a press goes to it

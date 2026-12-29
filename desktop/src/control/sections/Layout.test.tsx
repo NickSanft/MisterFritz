@@ -825,6 +825,18 @@ describe("Settings › Layout", () => {
       expect(t.set.mock.calls.at(-1)).toEqual(["cards.bellWords", false]);
     });
 
+    it("has Tyria open or shut, as a click on it has, and shut until then", () => {
+      const t = setup({ cards: { tyria: true } });
+      const checked = (name: string) => radio(t, name).getAttribute("aria-checked");
+      expect([checked("Objectives"), checked("The day's count")]).toEqual(["false", "true"]);
+      fireEvent.click(radio(t, "Objectives"));
+      expect(t.set.mock.calls).toEqual([["cards.tyriaOpen", true]]);
+      t.setCards({ tyria: true, tyriaOpen: true });
+      expect([checked("Objectives"), checked("The day's count")]).toEqual(["true", "false"]);
+      t.setCards({ tyria: false, tyriaOpen: true });
+      expect(t.queryByRole("radio", { name: "Objectives" })).toBeNull();
+    });
+
     it("has their drawings, and the first places that leave room for them (plan 28, F8)", () => {
       const t = setup();
       const tops = () => WIDGETS.map((n) => at(t.chip(n)).top);
@@ -1010,6 +1022,23 @@ describe("Settings › Layout", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("has Tyria shut on the copy, open or not: it is placed as it is shut", () => {
+      const tyria = { done: 1, of: 4, claimed: false, why: null, resets_at: "2026-12-30T00:00:00Z", read_at: "2026-12-29T02:05:00Z",
+        daily: [{ title: "Log In", track: "PvE", now: 1, of: 1, claimed: false }], week: null };
+      const now = performance.now();
+      const t = setup({ cards: { tyria: true }, saved: { tyria: { x: 84, y: 80, scale: 1 } },
+        words: { clock: { payload: { now: "2026-12-28T20:10:00-06:00", zone: "America/Chicago" }, at: now, ttlS: 0 }, tyria: { payload: tyria, at: now, ttlS: 1800 } } });
+      wide(t, 640);
+      const seen = () => {
+        const card = t.copy.querySelector<HTMLElement>('.layout-cards .widget[data-widget="tyria"]')!;
+        return [card.classList.contains("open"), card.style.left, card.style.top, at(t.chip("tyria")).left, at(t.chip("tyria")).top];
+      };
+      const shut = seen();
+      expect(shut[0]).toBe(false);
+      t.setCards({ tyria: true, tyriaOpen: true });
+      expect(seen()).toEqual(shut);
     });
 
     it("moves a card with its chip, before it is saved, and puts it back with it", () => {

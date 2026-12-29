@@ -7,7 +7,7 @@ over the `/companion` WebSocket ([plan 14](../plans/14-desktop-companion.md),
 Today it is one persistent, transparent, never-focused avatar window with a
 WebGL VRM in it, a control window (tray > Settings…), a tray, four hotkeys,
 the prompt (*Ask Fritz*: Ctrl+Alt+F, a double-click on him, or his menu),
-and a mouse hook that makes his body his to click. He hears you
+and a mouse hook that makes his body his to click, and opens a card. He hears you
 while you hold push-to-talk (*His ears*) and answers aloud (*His voice*), and
 his study is drawn behind your desktop's icons, with the brain's widgets on it
 (*The study scene*). Installed, he can run his own brain (*The
@@ -92,9 +92,9 @@ round him, measured from the model itself, so a click on him can be told
 from one beside him or in the room over his head. It is the shape only,
 never anything about the pointer.
 
-While he is on screen, a mouse hook (`src-tauri/src/hook.rs`) watches the
-mouse buttons across the desktop to tell a press on his body from one
-beside him. His body is his to the left and right buttons: a click there
+While he is on screen, or your *Tyria* card is, a mouse hook
+(`src-tauri/src/hook.rs`) watches the mouse buttons across the desktop to
+tell a press on his body, or on that card, from one beside it. His body is his to the left and right buttons: a click there
 never reaches the window behind him, while one beside him or in the room
 over his head goes through as before.
 
@@ -127,9 +127,14 @@ and it is in *What he said*. It is greyed out
 while there is nothing to stop, and leaves a held push-to-talk and the tour
 (which has its own *Stop*) alone. Esc in the box with nothing typed does
 the same.
-The hook is in only while he can be clicked: never while he
-is hidden or arranged, away at a card, under a fullscreen app or
-presentation mode, on the lock screen or with the display asleep. It keeps no record of where you
+A click on the *Tyria* card, where nothing but the desktop is over it,
+opens it, and another shuts it (*The study scene*). The desktop has that
+click as well, so one on an icon that lies over the card is the icon's
+alone.
+The hook is in only while he or that card can be clicked: never under a
+fullscreen app or presentation mode, on the lock screen or with the display
+asleep, nor, without the card, while he is hidden or arranged or away at a
+card. It keeps no record of where you
 click (the log names gestures, never a point), ignores clicks a script or a
 remote tool injects, and lets the middle button, the wheel and moves pass
 untouched. Settings › Fritz › *Clicks on him* (`avatar.clicks`, on by
@@ -1510,7 +1515,8 @@ your inbox every two while one of your desks is connected with its scene
 on, a fullscreen window over it or not (one read, whoever asks, and his own
 *what's on today* reads the same). Asking for Tyria has it look at your Guild
 Wars 2 account every fifteen minutes, which nothing else does by itself, so
-nothing asks for it until you turn its card on, whose switch says so.
+nothing asks for it until you turn its card on, whose switch says so. A card's
+words are all here already when it is opened: that asks for nothing more.
 
 On the primary monitor, the widgets themselves sit on the scene
 ([`src/wallpaper/widgets/`](src/wallpaper/widgets)): the clock (the brain's
@@ -1668,7 +1674,13 @@ last reminder that came, for half a day; *Omen*, your card of the day out of
 his old deck, on a large card with its picture, upside down when it lies so;
 and *Tyria*, the day's vault in Guild Wars 2 as a pip an objective, and how
 long until the day resets there (in his study, your legendaries in gold as
-well). They sit under your inbox at first, small on
+well). *Tyria* opens at a click on it, on your bare desktop, or in Settings
+(`cards.tyriaOpen`): it then has each of the day's objectives and the week's,
+how far each is, those with a reward to claim first and those claimed last,
+and how long the week has. Open, it is wider and lies over the cards beside
+it, drawn in from an edge of the screen it would reach past; another click
+shuts it. It is placed and sized as it is shut, and the copy has it so. It needs a brain that sends the objectives, and has a small arrow by
+its corner while it can open. They sit under your inbox at first, small on
 a screen with no room for more, and on a short one the omen goes under his
 desk. One you hide is
 nowhere on the desktop, its node goes from his circle, and he isn't asked for

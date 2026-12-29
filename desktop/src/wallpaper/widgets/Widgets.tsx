@@ -19,7 +19,9 @@
  * have those that hold their own words say less (plan 28, F9). Three more
  * are off until they are asked for (F14): his bells, the reminders to come
  * and the last that did; the day's omen, the card /oracle deals them on
- * Discord; and how far their day in Guild Wars 2 is.
+ * Discord; and how far their day in Guild Wars 2 is, which opens over the
+ * others, at a click the shell sees (hook.rs) or in Settings, with the day's
+ * objectives and the week's.
  */
 import { For, Show, createMemo, mergeProps, onCleanup, type JSX } from "solid-js";
 import { isWidgetPayload, type OmenPayload, type WeatherPayload, type WidgetPayloads } from "../../shared/protocol";
@@ -34,7 +36,7 @@ import { EXCHANGE, NOTE, RANG, WEATHER, eventKey, mailKeys, type Ink } from "./i
 import { AWAY_PX, LARGE_PX, USUAL_PX, held, largeOnes } from "./measure";
 import {
   agendaText, asOfText, awayText, bellsText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, omenText, tyriaText, weatherText,
-  type ClockFormat,
+  type ClockFormat, type TaskText, type VaultText,
 } from "./text";
 import { PlateMarks } from "../../shared/Plate";
 import "./widgets.css";
@@ -172,16 +174,29 @@ function drawnAt(w: CardProps, name: WidgetName) {
   return cssPlace(held(name, placesOf(w, w.saved)[name], work, w.dpr, w.height, w.text, moreOf(w, name)), work, w.dpr, w.height, w.text);
 }
 
-function Card(props: { name: WidgetName; widgets: CardProps; children: JSX.Element }): JSX.Element {
+/** How far an open card is drawn in, to be wholly on the screen: it is as
+ * tall as its words, so by its own size (100%), which nothing here knows. One
+ * too big for the screen has its top and its left on it. */
+function drawnIn(w: CardProps, at: { left: number; top: number; scale: number }): string {
+  const { work } = w.screen!;
+  const d = Number.isFinite(w.dpr) && w.dpr > 0 ? w.dpr : 1;
+  const by = (from: number, size: number, place: number) =>
+    `max(${(from / d - place).toFixed(2)}px, min(0px, calc(${((from + size) / d - place).toFixed(2)}px - ${(100 * at.scale).toFixed(3)}%)))`;
+  return `translate(${by(work.x, work.width, at.left)}, ${by(work.y, work.height, at.top)}) `;
+}
+
+/** A widget's card. `open`, it is over the others, and drawn in from an edge
+ * it would reach past. */
+function Card(props: { name: WidgetName; widgets: CardProps; open?: boolean; children: JSX.Element }): JSX.Element {
   const at = () => drawnAt(props.widgets, props.name);
   onCleanup(() => props.widgets.cardAt?.(props.name, null));
   return (
     <div
       ref={(card) => props.widgets.cardAt?.(props.name, card)}
       class="widget plate"
-      classList={{ large: props.widgets.large.has(props.name) }}
+      classList={{ large: props.widgets.large.has(props.name), open: props.open === true }}
       data-widget={props.name}
-      style={{ left: `${at().left}px`, top: `${at().top}px`, transform: `scale(${at().scale})` }}
+      style={{ left: `${at().left}px`, top: `${at().top}px`, transform: `${props.open ? drawnIn(props.widgets, at()) : ""}scale(${at().scale})` }}
     >
       <PlateMarks />
       {props.children}
@@ -569,7 +584,7 @@ function Omen(props: { widgets: CardProps }): JSX.Element {
   );
 }
 
-/** Each of the day's objectives there, done or not. */
+/** Each of the objectives a vault wants there, done or not. */
 const Pips = (props: { done: number; of: number }): JSX.Element => (
   <svg class="pips" viewBox={`0 0 ${props.of * 16} 14`} aria-hidden="true">
     <For each={Array.from({ length: props.of }, (_, i) => i)}>
@@ -577,32 +592,83 @@ const Pips = (props: { done: number; of: number }): JSX.Element => (
     </For>
   </svg>
 );
-/** As many as stand in a row on a card; the game asks four. */
+/** As many as stand in a row on a card; the game asks four a day and six a
+ * week. */
 const PIPS_MOST = 8;
 
-/** How far the owner's day in Guild Wars 2 is. */
+/** How far a vault is: its pips, where they stand in a row, and in words. */
+const Vault = (props: { of: VaultText }): JSX.Element => {
+  const pips = () => {
+    const p = props.of.pips;
+    return p && p.of > 0 && p.of <= PIPS_MOST ? p : null;
+  };
+  return (
+    <div class="tyria-vault">
+      <Show when={pips()}>{(p) => <Pips done={p().done} of={p().of} />}</Show>
+      <span classList={{ "tyria-none": !props.of.pips }}>{props.of.says}</span>
+    </div>
+  );
+};
+
+/** A vault's objectives, one to a line, or why there are none to show. */
+const Tasks = (props: { of: readonly TaskText[]; none: string | null }): JSX.Element => (
+  <>
+    <Show when={props.none}>{(none) => <div class="tyria-none">{none()}</div>}</Show>
+    <For each={props.of}>
+      {(t) => (
+        <div class={`tyria-task ${t.state}`}>
+          <svg class="tyria-mark" viewBox="0 0 14 14" aria-hidden="true">
+            <path d="M7 1.5 L12.5 7 L7 12.5 L1.5 7 Z" />
+          </svg>
+          <span class="tyria-title">
+            {t.title}
+            <Show when={t.track}>{(track) => <span class="tyria-track"> · {track()}</span>}</Show>
+          </span>
+          <Show when={t.count}>{(count) => <span class="tyria-count mono">{count()}</span>}</Show>
+        </div>
+      )}
+    </For>
+  </>
+);
+
+/** How far the owner's day in Guild Wars 2 is; opened, what is in it, and
+ * their week. */
 function Tyria(props: { widgets: CardProps }): JSX.Element {
   const text = () => {
     const p = payloadOf(props.widgets, "tyria");
     return p ? tyriaText(p, brainNow(props.widgets)) : null;
   };
-  const pips = () => {
-    const p = text()?.pips;
-    return p && p.of > 0 && p.of <= PIPS_MOST ? p : null;
-  };
+  /** What it has once opened, while it is. */
+  const more = () => (props.widgets.cards.tyriaOpen && text()?.more) || null;
   return (
     <Show when={text()}>
       {(t) => (
-        <Card name="tyria" widgets={props.widgets}>
+        <Card name="tyria" widgets={props.widgets} open={more() !== null}>
           <div class="widget-head">
             <Sigil name="laurel" size={16} />
             <span class="widget-title">Tyria</span>
             <Show when={(t().resets && asOf(props.widgets, "tyria")) ?? t().resets}>{(at) => <span class="widget-small mono widget-as-of">{at()}</span>}</Show>
+            {/* That a click opens it, or shuts it. */}
+            <Show when={t().more}>
+              <svg class="tyria-fold" viewBox="0 0 12 12" aria-hidden="true">
+                <path d={more() ? "M2 8 L6 4 L10 8" : "M2 4 L6 8 L10 4"} />
+              </svg>
+            </Show>
           </div>
-          <div class="tyria-day">
-            <Show when={pips()}>{(p) => <Pips done={p().done} of={p().of} />}</Show>
-            <span classList={{ "tyria-none": !t().pips }}>{t().says}</span>
-          </div>
+          <Vault of={t()} />
+          <Show when={more()}>
+            {(m) => (
+              <>
+                <Tasks of={m().tasks} none={m().none} />
+                <div class="tyria-week">
+                  <span class="tyria-span">This week</span>
+                  <Show when={m().week.resets}>{(at) => <span class="widget-small mono widget-as-of">{at()}</span>}</Show>
+                </div>
+                <Vault of={m().week} />
+                <Tasks of={m().week.tasks} none={m().week.none} />
+              </>
+            )}
+          </Show>
         </Card>
       )}
     </Show>

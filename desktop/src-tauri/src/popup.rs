@@ -164,8 +164,8 @@ pub enum Ended {
     Elsewhere = 1,
     /// `MOUSE_ONLY_FOR` with no click.
     Time = 2,
-    /// The hook went out, for any of its gate's reasons (he was hidden or
-    /// arranged, the switch turned off, the session locked...).
+    /// He can't be clicked any more, for any of the hook's gate's reasons (he
+    /// was hidden or arranged, the switch turned off, the session locked...).
     HookOut = 3,
 }
 
@@ -183,7 +183,7 @@ impl Ended {
         match self {
             Self::Elsewhere => "a click elsewhere",
             Self::Time => "20 s with no click",
-            Self::HookOut => "the mouse hook going out",
+            Self::HookOut => "clicks on him stopping",
         }
     }
 }

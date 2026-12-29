@@ -598,8 +598,8 @@
   -webkit-line-clamp: 5;
 }
 
-/* The game's day: a pip an objective. */
-.tyria-day {
+/* The game's day, and its week: a pip an objective. */
+.tyria-vault {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -623,4 +623,107 @@
 .pip.done {
   fill: var(--gold);
   stroke: var(--gold);
+}
+
+/* That it opens, by the head's right edge. */
+.tyria-fold {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.6;
+}
+
+/* With nothing said there before it, it goes there by itself. */
+.widget-title + .tyria-fold {
+  margin-left: auto;
+}
+
+/* Opened: over the cards beside it, none of which is read through it, and
+   wider for the game's long sentences, its objectives a line each or two. */
+.widget.open {
+  --card-fill: 100%;
+  z-index: 1;
+  max-width: 400px;
+}
+
+.widget.open[data-widget="tyria"] {
+  width: 400px;
+}
+
+.widget.open .tyria-vault {
+  margin-bottom: 6px;
+}
+
+.tyria-task {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: var(--t-sm);
+}
+
+.tyria-mark {
+  flex: none;
+  align-self: flex-start;
+  width: 9px;
+  height: 9px;
+  margin-top: 4px;
+  fill: none;
+  stroke: var(--gold);
+  stroke-width: 1.6;
+}
+
+.tyria-title {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.tyria-track {
+  color: var(--text-mid);
+}
+
+.tyria-count {
+  flex: none;
+  font-size: var(--card-small);
+  color: var(--text-mid);
+}
+
+/* Done, with its reward waiting in the game: said in the gold, which reads as
+   words do, and marked in the accent. */
+.tyria-task.ready .tyria-mark {
+  fill: var(--accent-ink);
+  stroke: var(--accent-ink);
+}
+
+.tyria-task.ready .tyria-count {
+  color: var(--gold);
+}
+
+.tyria-task.claimed {
+  color: var(--text-mid);
+}
+
+.tyria-task.claimed .tyria-mark {
+  fill: var(--gold);
+}
+
+.tyria-week {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 9px 0 5px;
+  padding-top: 9px;
+  background: linear-gradient(90deg, var(--gold-line), transparent) 0 0 / 100% 1px no-repeat;
+}
+
+.tyria-span {
+  font-family: var(--font-display);
+  font-size: 15px;
 }

@@ -8,6 +8,9 @@
 //! in front of it, by the hop's own test (`card_cover`); one that isn't is
 //! never rung, and his page hears when a window hides it, so that he says
 //! where he left it. A scene drawn still (no motion) draws no ring.
+//!
+//! One card opens at a click on it ([`opens`]), which the mouse hook sees:
+//! the scene takes no input of its own.
 
 use tauri::AppHandle;
 
@@ -48,6 +51,20 @@ fn card_on(app: &AppHandle, s: &Study, name: &str) -> Result<Bounds, Unseen> {
 /// One of his cards, by its name.
 pub fn card_named(name: &str) -> Option<&'static str> {
     crate::settings::WIDGETS.into_iter().find(|w| *w == name)
+}
+
+/// The card a click opens, and another shuts (hook.rs).
+pub const OPENS: &str = "tyria";
+
+/// Where that card is on the screen; none while the scene doesn't draw it,
+/// or it has no more to say. A window may be over it: the press itself asks
+/// Windows whose it is there.
+pub fn opens() -> Option<Bounds> {
+    if !crate::settings::peek(|s| s.wallpaper.on && s.cards.shows(OPENS)) || !crate::widget_feed::has_more(OPENS) {
+        return None;
+    }
+    let s = study()?;
+    crate::widget_layout::card_now(&s.label, OPENS, s.origin, s.primary).ok()
 }
 
 /// Why there is no scene on the primary monitor: turned off, or not there
@@ -144,6 +161,24 @@ mod tests {
     fn body<'a>(src: &'a str, sig: &str) -> &'a str {
         let at = src.find(sig).unwrap_or_else(|| panic!("no {sig}"));
         &src[at..at + src[at..].find("\n}\n").unwrap()]
+    }
+
+    /// The card a click opens is one of his, and is looked for only while the
+    /// owner has it on the scene and the brain has said more for it.
+    #[test]
+    fn the_card_that_opens_is_one_of_his() {
+        assert_eq!(card_named(OPENS), Some("tyria"));
+        let src = source();
+        let opens = body(&src, "pub fn opens(");
+        let mut at = 0;
+        for step in [
+            "!crate::settings::peek(|s| s.wallpaper.on && s.cards.shows(OPENS)) || !crate::widget_feed::has_more(OPENS)",
+            "return None;",
+            "let s = study()?;",
+            "crate::widget_layout::card_now(&s.label, OPENS, s.origin, s.primary).ok()",
+        ] {
+            at += opens[at..].find(step).unwrap_or_else(|| panic!("{step}"));
+        }
     }
 
     /// The cards his page names are his cards, by their names.

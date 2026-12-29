@@ -526,6 +526,12 @@ the brand violet is only 3.3 to 3.9:1 on dark cards.
 > now goes by whom the asker is linked to, so the two agree. None has a node on
 > his circle, whose ring has five. They sit under the inbox, and all eight stand
 > apart on a screen from 1280x720 up.
+>
+> **Since, at the owner's asking (2026-12-28):** *Tyria* opens, at a click on it
+> or in Settings, with the day's objectives and the week's. The page takes no
+> input, so the click is the mouse hook's to see (`hook.rs`); it never keeps it
+> from Explorer, and asks Explorer first whether an icon was picked. He looks
+> until nothing of the week is left to claim either, not the day's reward alone.
 
 ### C. His mark, Settings and the first run
 

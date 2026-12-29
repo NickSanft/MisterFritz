@@ -7,7 +7,7 @@ import {
 } from "../../shared/protocol";
 import {
   CLOCK_FORMAT_CMD, NEW_MS, RANG_MS, agendaText, asOfText, awayText, bellsText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, omenText,
-  parseClockFormat, tyriaText, untilNextMinute, weatherText, whenText,
+  inText, parseClockFormat, tyriaText, untilNextMinute, weatherText, whenText,
 } from "./text";
 import { WIDGETS } from "./layout";
 
@@ -480,7 +480,7 @@ describe("the day in Tyria (plan 28, F14)", () => {
   const NOW = Date.parse("2026-12-07T15:00:00-06:00");
   const day: TyriaPayload = { done: 2, of: 4, claimed: false, why: null, resets_at: "2026-12-08T00:00:00Z", read_at: "2026-12-07T20:55:00Z" };
   it("is how many are done of how many, and when the day there resets", () => {
-    expect(tyriaText(day, NOW)).toEqual({ pips: { done: 2, of: 4 }, says: "2 of 4 done", resets: "resets in 3 hours" });
+    expect(tyriaText(day, NOW)).toEqual({ pips: { done: 2, of: 4 }, says: "2 of 4 done", resets: "resets in 3 hours", more: null });
     expect(tyriaText({ ...day, done: 4 }, NOW).says).toBe("Done, not claimed yet.");
     expect(tyriaText({ ...day, done: 6 }, NOW).pips).toEqual({ done: 4, of: 4 });
     expect(tyriaText({ ...day, done: 4, claimed: true }, NOW).says).toBe("The vault is claimed.");
@@ -490,14 +490,65 @@ describe("the day in Tyria (plan 28, F14)", () => {
 
   it("says why he can't look", () => {
     const why = (w: TyriaPayload["why"]) => tyriaText({ ...day, done: 0, of: 0, why: w }, NOW);
-    expect(why("key")).toEqual({ pips: null, says: "Needs your key: Settings › About you.", resets: "resets in 3 hours" });
+    expect(why("key")).toEqual({ pips: null, says: "Needs your key: Settings › About you.", resets: "resets in 3 hours", more: null });
     expect([why("permission").says, why("refused").says]).toEqual(["Your key lacks “progression”.", "ArenaNet refused your key lately."]);
   });
 
   it("is over once it has reset, with no new look yet", () => {
     const reset = Date.parse(day.resets_at);
     expect(tyriaText({ ...day, claimed: true }, reset - 1).says).toBe("The vault is claimed.");
-    expect(tyriaText({ ...day, claimed: true }, reset)).toEqual({ pips: null, says: "A new day there. He hasn't looked yet.", resets: null });
+    expect(tyriaText({ ...day, claimed: true }, reset)).toEqual({ pips: null, says: "A new day there. He hasn't looked yet.", resets: null, more: null });
+  });
+
+  const task = (title: string, now: number, of: number, claimed = false, track: string | null = "PvE") => ({ title, track, now, of, claimed });
+  const week = { done: 1, of: 6, claimed: false, resets_at: "2026-12-14T07:30:00Z", objectives: [task("Complete 10 Events", 4, 10)] };
+  const more = (p: Partial<TyriaPayload>, now: number | null = NOW) => tyriaText({ ...day, daily: [], week, ...p }, now).more;
+
+  it("has the day's objectives, those to claim first and those claimed last", () => {
+    const daily = [
+      task("Log In", 1, 1, true), task("Complete 3 Events", 1, 3), task("Win a Match", 0, 1, false, "PvP"), task("Mine 5 Ore", 5, 5),
+      task("Take a Tower", 1, 1, true, "WvW"), task("Of no number", 0, 0, false, null),
+    ];
+    expect(more({ daily })).toMatchObject({ none: null, tasks: [
+      { title: "Mine 5 Ore", state: "ready", count: "claim it", track: null },
+      { title: "Complete 3 Events", state: "open", count: "1/3", track: null },
+      { title: "Win a Match", state: "open", count: "0/1", track: "PvP" },
+      { title: "Of no number", state: "open", count: null, track: null },
+      { title: "Log In", state: "claimed", count: "done", track: null },
+      { title: "Take a Tower", state: "claimed", count: "done", track: "WvW" },
+    ] });
+  });
+
+  it("has the week's too, and when that ends", () => {
+    expect(more({})!.week).toEqual({
+      pips: { done: 1, of: 6 }, says: "1 of 6 done", resets: "resets in 6 days", none: null,
+      tasks: [{ title: "Complete 10 Events", state: "open", count: "4/10", track: null }],
+    });
+    expect(more({ week: { ...week, done: 6, claimed: true } })!.week.says).toBe("The vault is claimed.");
+    expect(more({}, null)!.week.resets).toBeNull();
+    const monday = Date.parse(week.resets_at);
+    const late = { resets_at: "2026-12-15T00:00:00Z" };
+    expect(more(late, monday - 1)!.week.resets).toBe("resets in 1 min");
+    expect(more(late, monday)!.week).toEqual({ pips: null, says: "A new week there. He hasn't looked yet.", resets: null, none: null, tasks: [] });
+  });
+
+  it("says why there are none of either", () => {
+    const none = more({ week: { ...week, done: 0, objectives: [] } })!;
+    expect([none.none, none.week.none]).toEqual(["Log in there to see today's.", "Log in there to see this week's."]);
+    expect(more({ week: null })!.week).toEqual({ pips: null, says: "The week couldn't be read just now.", resets: null, none: null, tasks: [] });
+    // Another day's aren't today's, though the week's are the week's still.
+    const over = tyriaText({ ...day, daily: [task("Log In", 1, 1, true)], week }, Date.parse(day.resets_at));
+    expect([over.says, over.more!.tasks, over.more!.none, over.more!.week.tasks.length]).toEqual(["A new day there. He hasn't looked yet.", [], null, 1]);
+    // An older brain has no more to say, nor one that can't look.
+    expect(more({ daily: undefined, week: undefined })).toBeNull();
+    expect(more({ daily: null })).toBeNull();
+    expect(more({ why: "key" })).toBeNull();
+    expect(tyriaText({ ...day, why: "key", daily: [], week }, Date.parse(day.resets_at)).more).toBeNull();
+  });
+
+  it("counts a wait of two days and over in days", () => {
+    const wait = (minutes: number) => inText(NOW + minutes * 60_000, NOW);
+    expect([wait(47 * 60 + 59), wait(48 * 60), wait(60 * 60 - 1), wait(60 * 60), wait(7 * 24 * 60)]).toEqual(["in 48 hours", "in 2 days", "in 2 days", "in 3 days", "in 7 days"]);
   });
 });
 

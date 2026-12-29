@@ -1941,6 +1941,8 @@ async fn widget_sizes_seen(
     if resized {
         tour_panel::fit(&app);
     }
+    // The card a click opens may be there now, or elsewhere.
+    hook::poke();
     Ok(())
 }
 

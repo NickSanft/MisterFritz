@@ -682,6 +682,63 @@ describe("the widgets on the scene", () => {
     expect(over.textContent).toBe("TyriaA new day there. He hasn't looked yet.");
   });
 
+  describe("Tyria, opened", () => {
+    const DAILY = [
+      { title: "Log In", track: "PvE", now: 1, of: 1, claimed: true },
+      { title: "Win a Match", track: "PvP", now: 0, of: 1, claimed: false },
+    ];
+    const WEEK = { done: 1, of: 6, claimed: false, resets_at: "2026-12-14T07:30:00Z", objectives: [{ title: "Complete 10 Events", track: "PvE", now: 10, of: 10, claimed: false }] };
+    const tyria = (more: object = {}, off: object = {}, w: Partial<WidgetsProps> = {}) =>
+      card(three({ heard: { ...everyone(), tyria: { payload: { ...TYRIA, daily: DAILY, week: WEEK, ...more }, at: MIN } }, ...w }, { drawings: false, spread: false, tyriaOpen: true, ...off }), "tyria")!;
+    const rows = (c: HTMLElement) => [...c.querySelectorAll(".tyria-task")].map((r) => [r.className.split(" ")[1], ...[...r.querySelectorAll(":scope > span")].map((s) => s.textContent)]);
+
+    it("has the day's objectives and the week's", () => {
+      const open = tyria();
+      expect(open.classList.contains("open")).toBe(true);
+      expect(rows(open)).toEqual([["open", "Win a Match · PvP", "0/1"], ["claimed", "Log In", "done"], ["ready", "Complete 10 Events", "claim it"]]);
+      expect(open.querySelector(".tyria-week")!.textContent).toBe("This weekresets in 7 days");
+      expect([...open.querySelectorAll(".tyria-vault")].map((v) => [v.textContent, v.querySelectorAll(".pip.done").length, v.querySelectorAll(".pip").length]))
+        .toEqual([["2 of 4 done", 2, 4], ["1 of 6 done", 1, 6]]);
+      expect([...open.querySelectorAll(".tyria-fold, .tyria-mark, .pips")].every((s) => s.getAttribute("aria-hidden") === "true")).toBe(true);
+    });
+
+    it("is as it was while shut, but for the mark that it opens", () => {
+      const shut = tyria({}, { tyriaOpen: false });
+      expect([shut.classList.contains("open"), shut.textContent, rows(shut)]).toEqual([false, "Tyriaresets in 8 hours2 of 4 done", []]);
+      const fold = (c: HTMLElement) => c.querySelector(".tyria-fold path")?.getAttribute("d");
+      expect(fold(shut)).toBeTruthy();
+      expect(fold(tyria())).toBeTruthy();
+      expect(fold(shut)).not.toBe(fold(tyria()));
+    });
+
+    it("stays shut, with no such mark, where he knows no more", () => {
+      for (const more of [{ daily: undefined, week: undefined }, { why: "key", daily: null, week: null }]) {
+        const c = tyria(more);
+        expect([c.classList.contains("open"), c.querySelector(".tyria-fold"), rows(c)], JSON.stringify(more)).toEqual([false, null, []]);
+      }
+    });
+
+    it("is drawn in from an edge it would reach past, by its own size", () => {
+      const at = { x: 80, y: 70, scale: 1.5 };
+      const [open, shut] = [true, false].map((tyriaOpen) => tyria({}, { tyriaOpen }, { saved: { tyria: at } }));
+      expect(shut!.style.transform).toBe("scale(1.5)");
+      // 1920 by 1032: a fifth of the one to its right, three tenths of the
+      // other below it.
+      expect(open!.style.transform).toBe(
+        "translate(max(-1536.00px, min(0px, calc(384.00px - 150.000%))), max(-722.40px, min(0px, calc(309.60px - 150.000%)))) scale(1.5)");
+      expect([open!.style.left, open!.style.top]).toEqual([shut!.style.left, shut!.style.top]);
+    });
+
+    it("leaves the others as they were, large or small", () => {
+      const large = (tyriaOpen: boolean) => {
+        const c = three({ heard: { ...everyone(), tyria: { payload: { ...TYRIA, daily: DAILY, week: WEEK }, at: MIN } } }, { tyriaOpen });
+        return [...c.querySelectorAll<HTMLElement>(".widget.large")].map((e) => [e.dataset.widget, e.style.left, e.style.top]);
+      };
+      expect(large(true)).toEqual(large(false));
+      expect(large(true).length).toBeGreaterThan(0);
+    });
+  });
+
   it("are kept on the screen with the line that he is without his brain, where it is on one of the three", () => {
     const low = { bells: { x: 30, y: 90, scale: 1 } };
     const alone = { ...Object.fromEntries(FIVE.map((n) => [n, false])), drawings: false, spread: false };

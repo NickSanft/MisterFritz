@@ -14,7 +14,8 @@
  */
 import { winNamed } from "../../shared/keys";
 import type {
-  AgendaEvent, AgendaPayload, BellPayload, BellsPayload, ClockPayload, DeskPayload, InboxPayload, OmenPayload, TyriaPayload, WeatherPayload,
+  AgendaEvent, AgendaPayload, BellPayload, BellsPayload, ClockPayload, DeskPayload, InboxPayload, OmenPayload, TyriaObjective, TyriaPayload,
+  WeatherPayload,
 } from "../../shared/protocol";
 
 /** The shell's word on how the owner writes the time. */
@@ -456,23 +457,49 @@ export function omenText(p: OmenPayload, now: number | null, zone?: string): Ome
 }
 
 /** How long until `at`, by the minutes the clock's face shows (a begun one
- * whole): to the minute for an hour, to five for three, then to the hour. */
+ * whole): to the minute for an hour, to five for three, then to the hour,
+ * and from two days on to the day. */
 export function inText(at: number, now: number): string {
   const minutes = Math.ceil((at - now) / 60_000);
   if (minutes < 60) return `in ${minutes} min`;
+  if (minutes >= 48 * 60) return `in ${Math.round(minutes / (24 * 60))} days`;
   if (minutes >= 180) return `in ${Math.round(minutes / 60)} hours`;
   const fives = Math.round(minutes / 5) * 5;
   const [h, m] = [Math.floor(fives / 60), fives % 60];
   return m === 0 ? `in ${h} h` : `in ${h} h ${m} min`;
 }
 
-export interface TyriaText {
-  /** How many of the day's objectives are done, of how many; null where he
-   * can't say, or doesn't yet. */
+/** An objective there: its reward taken, waiting to be, or not earned
+ * yet. */
+export interface TaskText {
+  title: string;
+  state: "claimed" | "ready" | "open";
+  /** How far it is, or what is to be done about it; null where the game
+   * gives no number. */
+  count: string | null;
+  /** Where it is done, when that is against other players. */
+  track: string | null;
+}
+
+/** How far the game's day or its week is. */
+export interface VaultText {
+  /** How many of its objectives are done, of how many; null where he can't
+   * say, or doesn't yet. */
   pips: { done: number; of: number } | null;
   says: string;
-  /** How long until the day resets there; null when it has. */
+  /** How long until it resets there; null when it has. */
   resets: string | null;
+}
+
+export interface TyriaText extends VaultText {
+  /** What the card has on it once it is opened: the day's objectives and
+   * the week's, or why there are none. Null where he knows no more than the
+   * closed card says. */
+  more: {
+    tasks: TaskText[];
+    none: string | null;
+    week: VaultText & { tasks: TaskText[]; none: string | null };
+  } | null;
 }
 
 /** What he says where he can't look at the account. */
@@ -482,15 +509,45 @@ const NO_LOOK: Readonly<Record<NonNullable<TyriaPayload["why"]>, string>> = {
   refused: "ArenaNet refused your key lately.",
 };
 
-/** The game's day at `now`: how far its vault is, and how long is left of
- * it. */
-export function tyriaText(p: TyriaPayload, now: number | null): TyriaText {
-  const reset = Date.parse(p.resets_at);
+/** How far a vault is at `now`, and how long is left of its `span`. */
+function vaultText(v: Pick<TyriaPayload, "done" | "of" | "claimed" | "resets_at">, now: number | null, span: "day" | "week"): VaultText {
+  const reset = Date.parse(v.resets_at);
   const left = now === null ? Number.NaN : reset - now;
-  if (left <= 0) return { pips: null, says: "A new day there. He hasn't looked yet.", resets: null };
-  const resets = Number.isFinite(left) ? `resets ${inText(reset, now!)}` : null;
-  if (p.why) return { pips: null, says: NO_LOOK[p.why], resets };
-  const pips = { done: Math.min(p.done, p.of), of: p.of };
-  const says = p.claimed ? "The vault is claimed." : p.of > 0 && p.done >= p.of ? "Done, not claimed yet." : `${pips.done} of ${p.of} done`;
-  return { pips, says, resets };
+  if (left <= 0) return { pips: null, says: `A new ${span} there. He hasn't looked yet.`, resets: null };
+  const pips = { done: Math.min(v.done, v.of), of: v.of };
+  const says = v.claimed ? "The vault is claimed." : v.of > 0 && v.done >= v.of ? "Done, not claimed yet." : `${pips.done} of ${v.of} done`;
+  return { pips, says, resets: Number.isFinite(left) ? `resets ${inText(reset, now!)}` : null };
+}
+
+/** What is to be claimed first, then what is to be done, then the rest. */
+const TASKS_IN: readonly TaskText["state"][] = ["ready", "open", "claimed"];
+/** The game's other tracks say no more than their objectives do. */
+const AGAINST: readonly string[] = ["PvP", "WvW"];
+
+/** The objectives in that order, and in the game's own among those alike. */
+function tasksText(all: readonly TyriaObjective[]): TaskText[] {
+  const tasks = all.map((o): TaskText => {
+    const state = o.claimed ? "claimed" : o.of > 0 && o.now >= o.of ? "ready" : "open";
+    const count = state === "claimed" ? "done" : state === "ready" ? "claim it" : o.of > 0 ? `${o.now}/${o.of}` : null;
+    return { title: o.title, state, count, track: o.track !== null && AGAINST.includes(o.track) ? o.track : null };
+  });
+  return TASKS_IN.flatMap((state) => tasks.filter((t) => t.state === state));
+}
+
+/** Why there are no objectives of the `span` to show: he hasn't looked at a
+ * new one, which its line says; else they haven't logged in since it began. */
+const noTasks = (v: VaultText, tasks: readonly TaskText[], span: "day" | "week"): string | null =>
+  v.pips === null || tasks.length > 0 ? null : `Log in there to see ${span === "day" ? "today" : "this week"}'s.`;
+
+/** The game's day at `now`, how far its vault is and how long is left of it;
+ * and, for the card once opened, its objectives and the week's. */
+export function tyriaText(p: TyriaPayload, now: number | null): TyriaText {
+  const day = vaultText(p, now, "day");
+  if (p.why && day.pips) return { pips: null, says: NO_LOOK[p.why], resets: day.resets, more: null };
+  // An older brain tells of the day alone, and only how far it is.
+  if (p.why || !p.daily) return { ...day, more: null };
+  const tasks = day.pips ? tasksText(p.daily) : [];
+  const week: VaultText = p.week ? vaultText(p.week, now, "week") : { pips: null, says: "The week couldn't be read just now.", resets: null };
+  const weeks = p.week && week.pips ? tasksText(p.week.objectives) : [];
+  return { ...day, more: { tasks, none: noTasks(day, tasks, "day"), week: { ...week, tasks: weeks, none: noTasks(week, weeks, "week") } } };
 }

@@ -111,8 +111,8 @@ export function parseTheme(v: unknown): Theme | null {
 
 /** `settings.cards` (plan 28, F9): which of the study scene's cards are
  * drawn, by their widgets, and how much is said on those that hold the
- * owner's own words. The shell's `Cards`; the last three cards (F14) are off
- * by default, and the rest is on. */
+ * owner's own words, or have more to say. The shell's `Cards`; the last three
+ * cards (F14) are off by default and Tyria shut, and the rest is on. */
 export interface Cards {
   clock: boolean;
   weather: boolean;
@@ -130,6 +130,9 @@ export interface Cards {
   inboxSubjects: boolean;
   /** His reminders' words, not their times alone. */
   bellWords: boolean;
+  /** Tyria is open: with the day's objectives and the week's, not how many
+   * are done alone. A click on the card turns it too. */
+  tyriaOpen: boolean;
   /** Those with the room are drawn large, with their drawings; else every
    * one small. */
   drawings: boolean;
@@ -142,7 +145,8 @@ export interface Cards {
 /** What the owner has until they say otherwise. */
 export const CARDS_AT_FIRST: Readonly<Cards> = {
   clock: true, weather: true, desk: true, agenda: true, inbox: true, bells: false, omen: false, tyria: false,
-  deskWords: true, agendaTitles: true, inboxSubjects: true, bellWords: true, drawings: true, spread: true,
+  deskWords: true, agendaTitles: true, inboxSubjects: true, bellWords: true, tyriaOpen: false, drawings: true,
+  spread: true,
 };
 const CARD_KEYS = Object.keys(CARDS_AT_FIRST) as (keyof Cards)[];
 

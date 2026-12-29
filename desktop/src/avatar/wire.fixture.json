@@ -1226,6 +1226,7 @@
     "agendaTitles": true,
     "inboxSubjects": true,
     "bellWords": true,
+    "tyriaOpen": false,
     "drawings": true,
     "spread": true
   },

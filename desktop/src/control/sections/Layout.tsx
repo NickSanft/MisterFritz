@@ -106,9 +106,9 @@ export const THE: Readonly<Record<WidgetName, string>> = {
   tyria: "Tyria",
 };
 
-/** The cards that hold the owner's own words, and the two ways each says
- * them: whole, or less. */
-const SAYS: Partial<Record<WidgetName, { key: "deskWords" | "agendaTitles" | "inboxSubjects" | "bellWords"; title: string; desc: string; all: string; less: string }>> = {
+/** The cards that hold the owner's own words, or have more to say, and the
+ * two ways each says it: whole, or less. */
+const SAYS: Partial<Record<WidgetName, { key: "deskWords" | "agendaTitles" | "inboxSubjects" | "bellWords" | "tyriaOpen"; title: string; desc: string; all: string; less: string }>> = {
   desk: {
     key: "deskWords",
     title: "What his desk says",
@@ -136,6 +136,13 @@ const SAYS: Partial<Record<WidgetName, { key: "deskWords" | "agendaTitles" | "in
     desc: "By their times alone, nobody reads what your reminders are.",
     all: "Words",
     less: "Times only",
+  },
+  tyria: {
+    key: "tyriaOpen",
+    title: "What Tyria says",
+    desc: "Open, it has the day's objectives and the week's, over the cards beside it. With Clicks on him on, a click on the card on your bare desktop opens it too, and another shuts it. The copy above always has it shut, as that is how it is placed.",
+    all: "Objectives",
+    less: "The day's count",
   },
 };
 type Much = "all" | "less";
@@ -738,7 +745,7 @@ export function Layout(props: LayoutProps): JSX.Element {
                 layer={1 + WIDGETS.filter(undrawn).length}
                 places={places()}
                 settled={props.saved ?? {}}
-                cards={props.cards ?? CARDS_AT_FIRST}
+                cards={{ ...(props.cards ?? CARDS_AT_FIRST), tyriaOpen: false }}
                 words={props.words}
                 online={props.online}
                 askKey={props.askKey}
@@ -846,7 +853,7 @@ export function Layout(props: LayoutProps): JSX.Element {
                   <Segmented
                     ariaLabel={says().title}
                     options={muchOf(says())}
-                    value={props.cards?.[says().key] === false ? "less" : "all"}
+                    value={(props.cards ?? CARDS_AT_FIRST)[says().key] ? "all" : "less"}
                     disabled={!props.cards}
                     onChange={(v) => props.set(`cards.${says().key}`, v === "all")}
                   />

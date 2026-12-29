@@ -172,8 +172,8 @@ pub enum Why {
     Chose,
     /// Nobody clicked into it in time.
     Unanswered,
-    /// The mouse hook went out while it waited: a click elsewhere would go
-    /// unseen.
+    /// He can't be clicked any more, and it was waiting for a click: one
+    /// elsewhere may go unseen.
     HookOut,
     /// Its *Earlier ›*: What he said opened first, given the keyboard
     /// ([`earlier_on`]).
@@ -193,7 +193,7 @@ impl Why {
             Self::Elsewhere => "a click elsewhere",
             Self::Chose => "another choice from his menu",
             Self::Unanswered => "nobody clicked it",
-            Self::HookOut => "the mouse hook went out",
+            Self::HookOut => "clicks on him stopped",
             Self::Earlier => "Earlier ›, for What he said",
         }
     }
@@ -1960,7 +1960,7 @@ mod tests {
         );
         assert_eq!(
             [Why::Gesture, Why::Elsewhere, Why::Chose, Why::Unanswered, Why::HookOut].map(Why::says),
-            ["a double-click on him again", "a click elsewhere", "another choice from his menu", "nobody clicked it", "the mouse hook went out"]
+            ["a double-click on him again", "a click elsewhere", "another choice from his menu", "nobody clicked it", "clicks on him stopped"]
         );
         assert_eq!(super::WAIT_FOR_CLICK, std::time::Duration::from_secs(20));
     }

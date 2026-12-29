@@ -468,9 +468,9 @@ impl Default for WidgetPos {
 }
 
 /// Which of the study scene's cards are drawn, and how much is said on
-/// those that hold the owner's own words (Settings › Layout; settings.ts
-/// `Cards`). The last three are off until the owner says otherwise (plan 28,
-/// F14), and the rest on.
+/// those that hold the owner's own words, or have more to say (Settings ›
+/// Layout; settings.ts `Cards`). The last three are off until the owner says
+/// otherwise (plan 28, F14) and Tyria shut, and the rest on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Cards {
@@ -491,6 +491,9 @@ pub struct Cards {
     pub inbox_subjects: bool,
     /// His reminders' words on the bells; else when they are alone.
     pub bell_words: bool,
+    /// Tyria is open, with the day's objectives and the week's; else how many
+    /// are done alone. A click on the card turns it over (hook.rs).
+    pub tyria_open: bool,
     /// Those with the room are drawn large, with their drawings; else every
     /// one small.
     pub drawings: bool,
@@ -516,6 +519,7 @@ impl Default for Cards {
             agenda_titles: true,
             inbox_subjects: true,
             bell_words: true,
+            tyria_open: false,
             drawings: true,
             spread: true,
         }
@@ -1562,6 +1566,9 @@ mod tests {
             let next = with_value(&Settings::default(), path, Value::Bool(false)).unwrap();
             assert_eq!(serde_json::to_value(&next.cards).unwrap()[on], json!(false), "{path}");
         }
+        // Tyria is shut until it is opened, and one in an older file is too.
+        assert!(!Cards::default().tyria_open && !some.cards.tyria_open);
+        assert!(with_value(&Settings::default(), "cards.tyriaOpen", Value::Bool(true)).unwrap().cards.tyria_open);
         assert!(!Cards::default().shows("portal"));
         assert!(with_value(&Settings::default(), "cards.portal", Value::Bool(false)).is_err());
         assert!(with_value(&Settings::default(), "cards.clock", Value::from("no")).is_err());

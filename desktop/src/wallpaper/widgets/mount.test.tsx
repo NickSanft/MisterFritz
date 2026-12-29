@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CARDS_AT_FIRST } from "../../shared/settings";
 import { DRYING_MS, WET_MS } from "./ink";
+import { LARGE_PX, USUAL_PX, sizeOf } from "./measure";
 import { boxOf, mountWidgets } from "./mount";
 
 const CLOCK = { now: "2026-11-29T21:41:07-06:00", zone: "America/Chicago" };
@@ -241,6 +242,26 @@ describe("the cards' sizes, for Settings › Layout", () => {
       expect(told).toEqual([{ clock: { w: 8.81, h: 8.72 } }]);
     } finally {
       HTMLElement.prototype.getBoundingClientRect = was;
+      t.restore();
+    }
+  });
+
+  it("are, of an open card, those it has shut, by which it is placed", async () => {
+    const t = watched();
+    try {
+      const told: unknown[] = [];
+      const w = mountWidgets(document.createElement("div"), async (s) => told.push(s));
+      w.setCards({ ...CARDS_AT_FIRST, tyria: true, tyriaOpen: true });
+      t.sizes.tyria = [400, 520];
+      w.hear("tyria", { done: 1, of: 4, claimed: false, why: null, resets_at: "2026-12-30T00:00:00Z", read_at: "2026-12-29T02:05:00Z",
+        daily: [{ title: "Log In", track: "PvE", now: 1, of: 1, claimed: false }], week: null }, 1800);
+      w.hear("clock", CLOCK, 0);
+      w.setView(1, 1080);
+      w.setScreen({ primary: true, work: WORK, icons: 0 });
+      await answered();
+      const shut = [USUAL_PX, LARGE_PX].map((px) => sizeOf(px.tyria, WORK, 1, 1080, 1));
+      expect(shut).toContainEqual((told.at(-1) as { tyria: unknown }).tyria);
+    } finally {
       t.restore();
     }
   });

@@ -43,7 +43,7 @@ export const SHARING_REFUSED =
 
 /** What Settings › Fritz › Clicks on him says the switch does. */
 export const CLICKS_DESC =
-  "Double-click him to ask him something; right-click him for his menu. A click on his body is his and never reaches the window behind; around him, clicks go through. While he's on screen, Fritz watches the mouse buttons across the desktop to tell a click on him from one beside him. He keeps no record of where you click.";
+  "Double-click him to ask him something; right-click him for his menu. A click on his body is his and never reaches the window behind; around him, clicks go through. A click on the Tyria card, on your bare desktop, opens it or shuts it. While he or that card is there to click, Fritz watches the mouse buttons across the desktop to tell a click on either from one beside it. He keeps no record of where you click.";
 
 /** What *Give a tour* does (plan 20). */
 export const TOUR_DESC =
@@ -237,8 +237,8 @@ export function hookLine(s: HookStatus | null): string {
   const slowest = `${(s.slowestMicros / 1000).toFixed(2)} ms`;
   const head = s.installed
     ? s.events > 0
-      ? `In while he's on screen; the slowest answer took ${slowest}.`
-      : "In while he's on screen."
+      ? `In while he or the Tyria card is there to click; the slowest answer took ${slowest}.`
+      : "In while he or the Tyria card is there to click."
     : s.why
       ? `Out: ${s.why}.`
       : "Out.";
@@ -292,6 +292,7 @@ export const CHANGES = {
   "cards.drawings": "the drawings on the cards",
   "cards.omen": "whether the omen shows",
   "cards.tyria": "whether Tyria shows",
+  "cards.tyriaOpen": "how much Tyria says",
   "cards.weather": "whether the weather shows",
   "diagnostics.foregroundLog": "whether he records which app has the keyboard",
   "quiet.withWindows": "whether he's quiet when you're busy",

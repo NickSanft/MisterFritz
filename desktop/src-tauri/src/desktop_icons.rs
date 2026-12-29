@@ -8,6 +8,9 @@
 //! window, whether it is shown. Not where each one is: that needs memory of
 //! ours inside Explorer. So this is where they usually are, from the left,
 //! a column at a time, as Windows puts them until they are dragged.
+//!
+//! And, after a click on the desktop, a fourth: how many are picked, which
+//! says whether the click was an icon's ([`picked`]).
 
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -27,6 +30,8 @@ use crate::workerw::Monitor;
 /// answer is the grid's two steps, across in its low half.
 const COUNT: u32 = 0x1004;
 const SPACING: u32 = 0x1033;
+/// `LVM_GETSELECTEDCOUNT`.
+const PICKED: u32 = 0x1032;
 /// How long Explorer may take over each, in milliseconds.
 const WAIT_MS: u32 = 200;
 /// How long an answer is good for: the study scene looks every 600 ms.
@@ -153,6 +158,18 @@ fn ask(list: HWND, message: u32) -> Option<usize> {
         SendMessageTimeoutW(list, message, WPARAM(0), LPARAM(0), SMTO_ABORTIFHUNG, WAIT_MS, Some(&raw mut answer))
     };
     (sent.0 != 0).then_some(answer)
+}
+
+/// Whether any icon is picked: a click on one picks it, and one beside them
+/// all lets go of them. None are while they are hidden. None if Explorer
+/// doesn't say. Can wait on a busy Explorer: never on the main thread.
+pub fn picked() -> Option<bool> {
+    let list = list()?;
+    // SAFETY: a plain query on a handle that may be stale.
+    if !unsafe { IsWindowVisible(list) }.as_bool() {
+        return Some(false);
+    }
+    ask(list, PICKED).map(|n| n > 0)
 }
 
 fn read() -> Option<Grid> {
