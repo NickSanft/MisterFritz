@@ -83,16 +83,27 @@ _wait = time.sleep
 
 
 class PlexError(ValueError):
-    """What went wrong with Plex, in Fritz's own fixed words."""
+    """What went wrong with Plex, in Fritz's own fixed words; and what his
+    owner does about it, "" where there is only trying again."""
 
     words = "Plex could not answer that."
+    cure = ""
 
     def __init__(self, words: str | None = None):
         super().__init__(words or self.words)
 
 
 class NotRunning(PlexError):
+    """No answer at its address: this PC's, or another's that is asleep."""
+
     words = "Plex isn't answering here. It may not be running."
+    cure = "Start Plex Media Server from the Start menu, or in Settings › Plex at your desk."
+
+    def __init__(self) -> None:
+        super().__init__()
+        if not fritz_utils.plex_is_here():
+            self.args = ("The PC that Plex is on isn't answering. It may be off or asleep.",)
+            self.cure = "Wake that PC, or start Plex Media Server on it."
 
 
 class Starting(PlexError):
@@ -120,21 +131,25 @@ class Refused(PlexError):
 
 
 class NoOwner(PlexError):
-    words = "The Plex server here belongs to nobody yet. It is claimed on the page it opens itself."
+    words = "The Plex server here belongs to nobody yet."
+    cure = "Claim it for your Plex account, in Settings › Plex at your desk or on the page it opens as it starts."
 
 
 class SignedOut(PlexError):
     words = "I'm not signed in to Plex."
+    cure = "Let me in, in Settings › Plex at your desk."
 
 
 class TurnedOut(SignedOut):
     """He was let in, and no longer is: taken off the owner's devices, say."""
 
-    words = "Plex no longer lets me in. I have to be signed in again."
+    words = "Plex no longer lets me in."
+    cure = "Let me in again, in Settings › Plex at your desk."
 
 
 class NotTheirs(PlexError):
     words = "The Plex account I'm signed in to has no way into the server here."
+    cure = "Sign me out in Settings › Plex at your desk, and let me in with the account the server is on."
 
 
 class PlexTvAway(PlexError):
@@ -145,6 +160,7 @@ class WrongClock(PlexError):
     """What he signs holds for minutes, by this PC's clock."""
 
     words = "plex.tv finds what I sign out of date. This PC's clock may be wrong."
+    cure = "Set the clock right: in Windows' settings, under Date & time."
 
 
 class NotItsName(PlexError):
@@ -730,14 +746,22 @@ def account() -> Account:
                    open_outside=said.get("mappingState") == "mapped" and not said.get("mappingError"))
 
 
+def _numbers(version: str) -> tuple[int, ...]:
+    """A version of the server's, "1.43.6.11212-fa660d0cd", to be compared."""
+    return tuple(int(one) for one in re.findall(r"[0-9]+", version.split("-")[0]))
+
+
 def update(look: bool = True) -> Update:
     """Whether Plex has a newer version. `look` has the server ask now, and
     fetch nothing."""
     if look:
         ask("PUT", "/updater/check", {"download": 0})
     said = _get("/updater/status")
-    newer = next((_str(one, "version", 60) for one in _list(said, "Release") if one.get("state") != "skipped"), "")
-    return Update(now=server().version, newer=newer or None, can_install=said.get("canInstall") in (True, 1, "1"))
+    now = server().version
+    # It may go on naming one that has been put in since, or an older one.
+    newer = next((version for one in _list(said, "Release")
+                  if one.get("state") != "skipped" and _numbers(version := _str(one, "version", 60)) > _numbers(now)), None)
+    return Update(now=now, newer=newer, can_install=said.get("canInstall") in (True, 1, "1"))
 
 
 # ── How it stands ──────────────────────────────────────────────────────────
@@ -773,7 +797,7 @@ def start() -> bool:
 # ── The host command ───────────────────────────────────────────────────────
 
 
-def _main(argv: list[str]) -> int:
+def main(argv: list[str]) -> int:
     import argparse
     import webbrowser
 
@@ -839,4 +863,4 @@ if __name__ == "__main__":
     # A film's name may have letters the output's code page lacks, once it is
     # piped or read by another program.
     sys.stdout.reconfigure(errors="replace")
-    sys.exit(_main(sys.argv[1:]))
+    sys.exit(main(sys.argv[1:]))

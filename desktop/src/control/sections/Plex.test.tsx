@@ -18,7 +18,7 @@ const THEIRS = { ...fixture.brainHostSamples.none, available: true, hosted: fals
 const FILMS: PlexLibrary = { key: "1", name: "Films", kind: "films", folders: ["D:\\Films"], titles: 1412, unmatched: 0, called: [], scanning: false, shown: false };
 const OUT: PlexState = {
   enabled: true, beside: true, server: "up", version: "1.43.6.11212", why: "", sign_in: "out", page: "", account: "", plex_pass: false, open_outside: false,
-  newer: "", libraries: [],
+  newer: "", watching: 0, libraries: [],
 };
 const PAGE = "https://app.plex.tv/auth#?clientID=0f&code=abc";
 const WAITING: PlexState = { ...OUT, sign_in: "waiting", page: PAGE };

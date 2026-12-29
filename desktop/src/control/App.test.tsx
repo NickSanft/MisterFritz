@@ -62,7 +62,7 @@ const MODEL = {
 
 const PLEX_OFF = {
   enabled: false, beside: false, server: "away", version: "", why: "", sign_in: "out", page: "", account: "", plex_pass: false, open_outside: false,
-  newer: "", libraries: [],
+  newer: "", watching: 0, libraries: [],
 };
 
 let calls: { cmd: string; args: Args }[];

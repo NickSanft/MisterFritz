@@ -1951,10 +1951,13 @@ class TestTheInternalUpkeepJob(unittest.TestCase):
                 patch.object(self.sched_mod.cards, "tidy") as decks, \
                 patch.object(self.sched_mod.daily_lock, "tidy") as locks, \
                 patch.object(self.sched_mod.traces, "tidy") as tidy, \
-                patch.object(self.sched_mod.uploads, "sweep") as sweep:
+                patch.object(self.sched_mod.uploads, "sweep") as sweep, \
+                patch.object(self.sched_mod.plex_desk, "nightly", side_effect=RuntimeError("odd")) as plex, \
+                self.assertLogs("scheduler", level="WARNING") as caught:
             self.manager._nightly()
-        for done in (decks, locks, checkpoint, tidy, sweep):
+        for done in (decks, locks, checkpoint, tidy, sweep, plex):
             done.assert_called_once_with()
+        self.assertIn("plex: the nightly look at it failed (RuntimeError)", caught.output[0])
 
     def test_a_checkpoint_failure_is_logged_not_raised(self):
         """It runs from inside APScheduler; raising would only land in its job

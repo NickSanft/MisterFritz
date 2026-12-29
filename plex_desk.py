@@ -14,12 +14,14 @@ from __future__ import annotations
 import logging
 import os
 import threading
+from datetime import datetime, timedelta, timezone
 from typing import Callable, Protocol
 
 import fritz_utils
 import plex_client
 import plex_guests
 import plex_keys
+import widgets
 from companion_protocol import PlexAsk, PlexLibrary, PlexPerson, PlexPlace, PlexSaid, PlexState
 
 logger = logging.getLogger(__name__)
@@ -176,12 +178,62 @@ def _libraries(shown: set[str]) -> list[PlexLibrary]:
     return told
 
 
-def _newer() -> str:
+# ── A newer version ────────────────────────────────────────────────────────
+
+NEWER = "Plex has a newer version, {version}: see Settings › Plex."
+# His own note is left where it is for so long.
+_HIS_NOTE_STAYS = timedelta(days=1)
+# The version he has told his owner of.
+_told = ""
+
+
+def _note(newer: str) -> None:
+    """That on his card on his owner's desk, once for each version; and off
+    it again once it is in."""
+    global _told
+    if newer == _told:
+        return
+    owner, there = fritz_utils.ROOT_USER, widgets.note_of(fritz_utils.ROOT_USER)
+    ours = there is not None and there.text == NEWER.format(version=_told)
+    if newer and there is not None and not ours and datetime.now(timezone.utc) - datetime.fromisoformat(there.at) < _HIS_NOTE_STAYS:
+        return                      # the next night, then
+    if newer or ours:
+        widgets.leave_note(owner, NEWER.format(version=newer) if newer else "")
+    _told = newer
+
+
+def nightly() -> None:
+    """Whether Plex has a newer version (scheduler, while nobody is about). He
+    puts none in: that restarts the server, and somebody may be watching."""
+    if not fritz_utils.PLEX_ENABLED or plex_keys.load() is None:
+        return
     try:
-        return (plex_client.update(look=False).newer or "").split("-")[0]
+        newer = _plain(plex_client.update().newer)
     except plex_client.PlexError as e:
-        logger.info("plex: whether there is a newer version it didn't say (%s)", type(e).__name__)
-        return ""
+        logger.info("plex: whether there is a newer version can't be told tonight (%s)", type(e).__name__)
+        return
+    logger.info("plex: %s", f"there is a newer version, {newer}" if newer else "it is the newest version")
+    _note(newer)
+
+
+def _plain(version: str | None) -> str:
+    return (version or "").split("-")[0]
+
+
+def _newer() -> tuple[str, int | None]:
+    """A newer version, and then how many are watching something."""
+    newer = ""
+    try:
+        newer = _plain(plex_client.update(look=False).newer)
+        if not newer:
+            _note("")
+        return newer, len(plex_client.playing()) if newer else 0
+    except plex_client.PlexError as e:
+        logger.info("plex: how it stands with a newer version it didn't say (%s)", type(e).__name__)
+        return newer, None if newer else 0
+
+
+# ── How it stands ──────────────────────────────────────────────────────────
 
 
 def _state() -> PlexState:
@@ -190,7 +242,7 @@ def _state() -> PlexState:
     sign_in = "waiting" if begun is not None else "in" if plex_keys.load() is not None else "out"
     known = {"enabled": True, "beside": fritz_utils.plex_is_here(), "server": "away", "version": "",
              "why": _nothing if sign_in == "out" else "", "sign_in": sign_in,
-             "page": begun.url if begun is not None else "", "account": "", "plex_pass": False, "open_outside": False, "newer": "",
+             "page": begun.url if begun is not None else "", "account": "", "plex_pass": False, "open_outside": False, "newer": "", "watching": 0,
              "libraries": []}
     try:
         here = plex_client.server()
@@ -201,7 +253,8 @@ def _state() -> PlexState:
             # The libraries first: they are what the page is for.
             known["libraries"] = _libraries(plex_guests.ticked(here.id))
             whose = plex_client.account()
-            known |= {"account": whose.name, "plex_pass": whose.plex_pass, "open_outside": whose.open_outside, "newer": _newer()}
+            known |= {"account": whose.name, "plex_pass": whose.plex_pass, "open_outside": whose.open_outside}
+            known["newer"], known["watching"] = _newer()
     except plex_client.SignedOut as e:
         # The keys he has are of no more use: he is as good as out.
         known |= {"sign_in": "out", "why": str(e), "libraries": []}
@@ -283,7 +336,7 @@ def answer(asked: PlexAsk) -> PlexSaid:
     said = {"ask_id": asked.ask_id, "text": "", "done": True, "state": None, "places": None, "people": None}
     if not fritz_utils.PLEX_ENABLED:
         off = PlexState(enabled=False, beside=False, server="away", version="", why="", sign_in="out", page="", account="",
-                        plex_pass=False, open_outside=False, newer="", libraries=[])
+                        plex_pass=False, open_outside=False, newer="", watching=0, libraries=[])
         return PlexSaid(**{**said, "text": OFF, "done": asked.action == "status", "state": off})
     try:
         if asked.action == "find":

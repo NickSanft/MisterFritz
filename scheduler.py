@@ -72,6 +72,7 @@ import fritz_utils
 from bot_adapters import fritz_error, split_into_chunks, why_not
 from fritz_utils import MAX_SCHEDULES_PER_USER, SCHEDULE_DB, MessageSource, resolve_identity
 import identity_store
+import plex_desk
 import tables
 import traces
 import uploads
@@ -1123,6 +1124,10 @@ class ScheduleManager:
         self._wal_checkpoint()
         traces.tidy()
         uploads.sweep()
+        try:
+            plex_desk.nightly()
+        except Exception as e:
+            logger.warning("plex: the nightly look at it failed (%s)", type(e).__name__)
 
     def _wal_checkpoint(self) -> None:
         """Truncate the SQLite WAL file.

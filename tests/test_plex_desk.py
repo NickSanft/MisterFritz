@@ -6,6 +6,7 @@ import os
 import sqlite3
 import threading
 import unittest
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -17,6 +18,7 @@ import plex_client
 import plex_desk
 import plex_guests
 import plex_keys
+import widgets
 from companion_protocol import PlexAsk, PlexPerson, PlexPlace, PlexSaid
 from test_plex_client import SERVER_ID, PlexCase, _film
 
@@ -50,7 +52,8 @@ class DeskCase(PlexCase):
         self.his = InAServer()
         for owner, name, value in ((fritz_utils, "ROOT_USER", "discord-1"), (fritz_utils, "PLEX_ENABLED", True),
                                    (fritz_utils, "PLEX_URL", "http://127.0.0.1:32400"), (plex_desk, "servers", self.his),
-                                   (plex_desk, "_begun", None), (plex_desk, "_nothing", "")):
+                                   (plex_desk, "_begun", None), (plex_desk, "_nothing", ""), (plex_desk, "_told", ""),
+                                   (widgets, "_NOTES", {})):
             patched = patch.object(owner, name, value)
             patched.start()
             self.addCleanup(patched.stop)
@@ -90,8 +93,8 @@ class TestHowItStands(DeskCase):
         self.house.libraries.append({"key": "7", "type": "artist", "title": "Music"})
         plex_guests.show(SERVER_ID, "1", True)
         state = self.ask("status").state
-        self.assertEqual((state.server, state.sign_in, state.why, state.account, state.plex_pass, state.open_outside, state.newer),
-                         ("up", "in", "", "Zojja", False, False, "1.44.0.1"))
+        self.assertEqual((state.server, state.sign_in, state.why, state.account, state.plex_pass, state.open_outside, state.newer, state.watching),
+                         ("up", "in", "", "Zojja", False, False, "1.44.0.1", 0))
         self.assertEqual([one.model_dump() for one in state.libraries], [
             {"key": "1", "name": "Films", "kind": "films", "folders": ["C:\\Films"], "titles": 2, "unmatched": 1, "called": ["GOPR0042.mkv"],
              "scanning": False, "shown": True}])
@@ -132,6 +135,84 @@ class TestHowItStands(DeskCase):
                 self.assertIs(fritz_utils.plex_is_here(), beside)
                 self.house.up = False
                 self.assertIs(self.ask("status").state.beside, beside)
+
+
+class TestANewerVersion(DeskCase):
+    NEW = [{"key": "a", "version": "1.44.0.1-abc", "state": "available"}]
+
+    def note(self) -> str | None:
+        there = widgets.note_of("discord-1")
+        return there and there.text
+
+    def test_he_looks_at_night_and_leaves_a_note_once(self):
+        self.let_in()
+        plex_desk.nightly()
+        self.assertEqual(self.house.to("here", "/updater/check")[0].url.params["download"], "0")
+        self.assertIsNone(self.note())
+        self.house.releases = self.NEW
+        plex_desk.nightly()
+        self.assertEqual(self.note(), "Plex has a newer version, 1.44.0.1: see Settings › Plex.")
+        old = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat(timespec="seconds")
+        widgets._NOTES["discord-1"] = widgets.DeskNote(text="Bread, and oil.", at=old)
+        plex_desk.nightly()
+        self.assertEqual(self.note(), "Bread, and oil.", "they have been told")
+        self.house.releases = [{**self.NEW[0], "version": "1.45.0.1-abc"}]
+        with patch.object(plex_desk, "_HIS_NOTE_STAYS", timedelta(0)):
+            plex_desk.nightly()
+        self.assertIn("1.45.0.1", self.note())
+        self.assertEqual(self.house.to("here", "/updater/apply"), [], "that restarts the server")
+
+    def test_a_note_of_his_own_is_left_for_a_day(self):
+        self.let_in()
+        self.house.releases = self.NEW
+        widgets.leave_note("discord-1", "Bread, and oil.")
+        plex_desk.nightly()
+        self.assertEqual(self.note(), "Bread, and oil.")
+        old = (datetime.now(timezone.utc) - timedelta(hours=25)).isoformat(timespec="seconds")
+        widgets._NOTES["discord-1"] = widgets.DeskNote(text="Bread, and oil.", at=old)
+        plex_desk.nightly()
+        self.assertIn("1.44.0.1", self.note())
+
+    def test_the_note_goes_once_it_is_in(self):
+        self.let_in()
+        for sees in (lambda: self.ask("status"), plex_desk.nightly):
+            self.house.releases = self.NEW
+            plex_desk.nightly()
+            self.assertIn("1.44.0.1", self.note())
+            self.house.releases = []
+            sees()
+            self.assertIsNone(self.note())
+        self.house.releases = self.NEW
+        plex_desk.nightly()
+        widgets.leave_note("discord-1", "Bread, and oil.")
+        self.house.releases = []
+        self.ask("status")
+        self.assertEqual(self.note(), "Bread, and oil.", "not one of his own")
+
+    def test_nothing_is_asked_that_he_has_no_way_into(self):
+        plex_desk.nightly()
+        self.let_in()
+        with patch.object(fritz_utils, "PLEX_ENABLED", False):
+            plex_desk.nightly()
+        self.assertEqual(self.house.to("here", "/updater/check"), [])
+        self.house.releases = self.NEW
+        plex_desk.nightly()
+        self.house.up = False
+        with self.assertLogs("plex_desk", "INFO") as caught:
+            plex_desk.nightly()
+        self.assertIn("can't be told tonight (NotRunning)", caught.output[0])
+        self.assertIn("1.44.0.1", self.note(), "no answer isn't no newer one")
+
+    def test_who_an_update_would_break_off(self):
+        self.let_in()
+        self.house.watching = [_film(User={"id": "1", "title": "Zojja"}, Player={"product": "Plex Web", "state": "playing"})]
+        self.assertEqual(self.ask("status").state.watching, 0, "only where there is a newer one")
+        self.assertEqual(self.house.to("here", "/status/sessions"), [])
+        self.house.releases = self.NEW
+        self.assertEqual(self.ask("status").state.watching, 1)
+        with patch.object(plex_client, "playing", side_effect=plex_client.Slow()):
+            state = self.ask("status").state
+        self.assertEqual((state.newer, state.watching), ("1.44.0.1", None), "not that nobody is")
 
 
 class TestLettingHimInFromTheDesk(DeskCase):

@@ -19,6 +19,7 @@ import socket
 import subprocess
 import sys
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -253,6 +254,19 @@ class TestTheChecksThemselves(unittest.TestCase):
         with patch.dict(sys.modules, {"document_engine": engine}):
             with self.assertRaisesRegex(AssertionError, r"can't read \.xlsx:"):
                 preflight.check_every_kind_of_document_is_read()
+
+    def test_a_plex_server_that_is_off_is_told_and_no_failure(self):
+        import fritz_utils
+        import plex_client
+        here = plex_client.Server(id="a", version="1.43.6.11212-fa", claimed=True)
+        with patch.object(fritz_utils, "PLEX_ENABLED", False), patch.object(plex_client, "server") as asked:
+            self.assertEqual(preflight.check_plex_answers(), "switched off (PLEX_ENABLED)")
+        asked.assert_not_called()
+        for answers, said in ((here, "1.43.6.11212 answers"), (replace(here, claimed=False), "1.43.6.11212 answers, and belongs to nobody yet"),
+                              (plex_client.NotRunning(), "switched on, and there is no answer: Plex isn't answering here. It may not be running. Start Plex")):
+            with patch.object(fritz_utils, "PLEX_ENABLED", True), patch.object(fritz_utils, "PLEX_URL", "http://127.0.0.1:32400"), \
+                    patch.object(plex_client, "server", side_effect=[plex_client.NotRunning() if isinstance(answers, Exception) else answers]):
+                self.assertTrue(preflight.check_plex_answers().startswith(said))
 
     def test_the_command_surface_check_builds_every_command(self):
         detail = preflight.check_the_command_surface_builds()

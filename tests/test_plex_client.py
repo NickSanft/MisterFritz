@@ -729,6 +729,11 @@ class TestWhatHeReads(PlexCase):
         self.house.releases = [{"version": "1.43.7.1-aa", "state": "skipped"}, {"version": "1.44.0.2-bb", "state": "available"}]
         self.assertEqual(plex_client.update(look=False).newer, "1.44.0.2-bb")
         self.assertEqual(len(self.house.to("here", "/updater/check")), 1)
+        # What it was brought to or past, it may say for a while yet.
+        for known, newer in (("1.43.6.11212-fa660d0cd", None), ("1.43.5.99999-aa", None), ("1.9.0.1-aa", None), ("", None), ("new", None),
+                             ("1.43.10.1-aa", "1.43.10.1-aa")):
+            self.house.releases = [{"version": known, "state": "available"}]
+            self.assertEqual(plex_client.update(look=False).newer, newer, known)
 
 
 class TestAtRest(PlexCase):
@@ -852,7 +857,7 @@ class TestStartAndTheHostCommand(PlexCase):
     def run_it(self, *argv) -> tuple[int, str]:
         said = io.StringIO()
         with contextlib.redirect_stdout(said), patch("webbrowser.open") as opened, patch.object(plex_client.os, "chdir"):
-            code = plex_client._main(list(argv))
+            code = plex_client.main(list(argv))
         self.opened = [call.args[0] for call in opened.call_args_list]
         return code, said.getvalue()
 
@@ -898,7 +903,7 @@ class TestStartAndTheHostCommand(PlexCase):
         sqlite3.connect(self.db).close()
         self.house.approved, self.house.up = True, False
         self.assertEqual(self.run_it("sign-in")[0], 0)
-        self.assertIn("He is let in.\nPlex isn't answering here.", self.run_it("sign-in")[1])
+        self.assertIn(f"He is let in.\n{plex_client.NotRunning()}\n", self.run_it("sign-in")[1])
         self.assertIsNotNone(plex_keys.load())
 
     def test_where_his_secret_doesnt_load_it_makes_no_other(self):

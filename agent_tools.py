@@ -1260,7 +1260,8 @@ def find_to_watch(title: str, config: RunnableConfig) -> str:
     try:
         found = plex_guests.find(title, _FILMS_AT_MOST)
     except plex_client.PlexError as e:
-        return f"FAILED: {e} Tell them that, and don't try again now."
+        cure = f" What puts it right, for your owner to do: {e.cure}" if e.cure else ""
+        return f"FAILED: {e}{cure} Tell them that, and don't try again now."
     if not found:
         return "NOTHING in the library answers to that. If they may have meant another title or spelling, try that once."
     show = (" /watch and its title puts up its card there, with its poster and where to open it: tell them so."

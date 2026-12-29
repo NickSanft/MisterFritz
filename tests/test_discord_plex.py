@@ -182,7 +182,11 @@ class TestHisTool(HouseCase):
         self.assertTrue(self.look("sintle").startswith("NOTHING in the library"))
         self.assertTrue(self.look("since").startswith("NOTHING in the library"), "one of theirs from home")
         self.house.up = False
-        self.assertEqual(self.look(), f"FAILED: {plex_client.NotRunning.words} Tell them that, and don't try again now.")
+        away = "The PC that Plex is on isn't answering. It may be off or asleep."
+        self.assertEqual(self.look(), f"FAILED: {away} What puts it right, for your owner to do: Wake that PC, or start Plex Media Server on it. "
+                                      "Tell them that, and don't try again now.")
+        with patch.object(plex_client, "server", side_effect=plex_client.Slow()):
+            self.assertEqual(self.look(), f"FAILED: {plex_client.Slow.words} Tell them that, and don't try again now.")
 
     def test_who_is_offered_it(self):
         def offered(who, **more) -> bool:
@@ -336,6 +340,16 @@ class TestTheCard(FilmCase):
         await self.watch()
         self.assertEqual((self.told[-1], self.there), ((ANN, plex_guests.NoneTicked.words), {}))
 
+    async def test_his_owner_hears_what_puts_it_right_and_others_whose_that_is(self):
+        self.house.up = False
+        away = "The PC that Plex is on isn't answering. It may be off or asleep."
+        for who, more in ((ANN, "That is for <@1> to put right."), (OWNER, "Wake that PC, or start Plex Media Server on it.")):
+            await self.watch(who=who)
+            self.assertEqual((self.told[-1], self.there), ((who, f"{away} {more}"), {}))
+        with patch.object(fritz_utils, "PLEX_URL", "http://127.0.0.1:32400"):
+            await self.watch(who=OWNER)
+        self.assertEqual(self.told[-1][1], f"{plex_client.NotRunning.words} {plex_client.NotRunning.cure}")
+
     async def test_without_its_poster(self):
         here = self.house.here
         with patch.object(self.house, "here", lambda r: httpx.Response(500) if r.url.path.startswith("/photo") else here(r)), \
@@ -481,6 +495,8 @@ class TestTitlesAsTheyType(FilmCase):
 
 
 class TestTheOwnersCommands(FilmCase):
+    WAKE_IT = "The PC that Plex is on isn't answering. It may be off or asleep. Wake that PC, or start Plex Media Server on it."
+
     async def test_nobody_else_s(self):
         """An admin's neither: the films are one person's own."""
         before = plex_guests.named(SERVER), plex_guests.place(SERVER)
@@ -527,7 +543,7 @@ class TestTheOwnersCommands(FilmCase):
         self.house.up = False
         said = await self.plex("who")
         self.assertIn(f"<@{ANN}>", said)
-        self.assertTrue(said.endswith(plex_client.NotRunning.words))
+        self.assertTrue(said.endswith(self.WAKE_IT), said)
 
     async def test_which_libraries(self):
         self.house.libraries.append({"key": "3", "type": "artist", "title": "Music"})
@@ -572,7 +588,7 @@ class TestTheOwnersCommands(FilmCase):
         self.house.libraries = []
         self.assertEqual(await self.plex("libraries"), discord_plex.NO_LIBRARIES)
         self.house.up = False
-        self.assertEqual(await self.plex("libraries"), plex_client.NotRunning.words)
+        self.assertEqual(await self.plex("libraries"), self.WAKE_IT)
 
     async def test_what_discord_is_told_of_them(self):
         commands = {one.name: one for one in self.bot.tree.get_commands()}

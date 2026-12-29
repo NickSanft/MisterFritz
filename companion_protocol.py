@@ -435,7 +435,9 @@ class PlexState(BaseModel):
     whether he is let in, or waits for his owner to do so at `page`, on Plex's
     site. The rest is known once he is in: whose the server is, whether that
     account has a Plex Pass, whether plex.tv says it can be reached from
-    outside, and a version newer than its own."""
+    outside, a version newer than its own, and while there is one, how many
+    are watching something (null when it doesn't say): putting it in breaks
+    that off."""
     enabled: bool
     beside: bool
     server: Literal["up", "unclaimed", "away"]
@@ -447,6 +449,7 @@ class PlexState(BaseModel):
     plex_pass: bool
     open_outside: bool
     newer: str
+    watching: int | None
     libraries: list[PlexLibrary]
 
 

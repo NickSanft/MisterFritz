@@ -20,9 +20,9 @@ admin panel. So there is no "did the imports work" check to write here —
 REACHING THIS MODULE IS THAT CHECK. What is left is the handful of things the
 import graph loads but never exercises, and the few modules it never loads.
 
-Nothing here touches Discord, Ollama, Chroma or any network. `import
-main_discord` was measured to open zero outbound sockets and preflight must not
-be what changes that.
+Nothing here touches Discord, Ollama, Chroma or any network, but for the Plex
+server of an owner who switched that on. `import main_discord` was measured to
+open zero outbound sockets and preflight must not be what changes that.
 """
 from __future__ import annotations
 
@@ -200,6 +200,21 @@ def check_every_kind_of_document_is_read() -> str:
     return f"read {', '.join(SUPPORTED_EXTENSIONS)}"
 
 
+def check_plex_answers() -> str:
+    """Said, and never a failure: a Plex server that is off is no fault of
+    his, and he says so himself when he is asked for a film. Unless
+    PLEX_ENABLED is on, which it isn't in the image, nothing is asked."""
+    import fritz_utils
+    import plex_client
+    if not fritz_utils.PLEX_ENABLED:
+        return "switched off (PLEX_ENABLED)"
+    try:
+        here = plex_client.server()
+    except plex_client.PlexError as e:
+        return f"switched on, and there is no answer: {e} {e.cure}".rstrip()
+    return f"{here.version.split('-')[0]} answers" + ("" if here.claimed else ", and belongs to nobody yet")
+
+
 def check_the_metrics_server_answers() -> str:
     """Started by the real entrypoint, scraped by Prometheus, and probed for
     liveness AND readiness by the kubelet — so an image where this does not
@@ -248,6 +263,7 @@ CHECKS = (
     ("command surface", check_the_command_surface_builds),
     ("document corpora", check_the_document_corpora_are_present),
     ("documents", check_every_kind_of_document_is_read),
+    ("Plex", check_plex_answers),
     ("metrics server", check_the_metrics_server_answers),
 )
 

@@ -55,6 +55,8 @@ WHICH = "More than one answers to that. Choose yours from the list as you type:\
 HERE_IT_IS = "Here it is."
 FOR_WHOM = "Open in Plex is for those my owner shares the library with"
 
+PUT_RIGHT = "That is for {whom} to put right."
+
 OWNERS_ALONE = "That is for my owner alone."
 NO_BOTS = "That one is a bot, and watches nothing."
 YOURS_ANYWAY = "You may ask anywhere: you need no naming."
@@ -101,6 +103,13 @@ def _owner() -> str:
 
 def _account(user) -> str:
     return fritz_utils.canonical_user_id("discord", user.id)
+
+
+def _why(e: plex_client.PlexError, user) -> str:
+    """What is wrong with Plex, for whoever asked: his owner hears what to do
+    about it, anybody else who can."""
+    cure = e.cure if plex_guests.is_owner(_account(user)) else PUT_RIGHT.format(whom=_owner()) if e.cure else ""
+    return f"{e} {cure}".rstrip()
 
 
 async def invited(user_id: str, guild_id: int | None) -> bool:
@@ -292,7 +301,7 @@ async def watch(interaction: discord.Interaction, words: str) -> None:
     try:
         found = await asyncio.to_thread(_looked_up, words)
     except plex_client.PlexError as e:
-        found = linked(str(e))
+        found = linked(_why(e, interaction.user))
     if isinstance(found, str):
         await say(interaction, found, ephemeral=in_a_room, allowed_mentions=_NOBODY)
         return
@@ -353,7 +362,7 @@ def _which() -> str:
     try:
         _, libraries, ticked = _what_there_is()
     except plex_client.PlexError as e:
-        return CANT_TELL.format(why=e)
+        return CANT_TELL.format(why=f"{e} {e.cure}".rstrip())
     shown = [one for one in libraries if one.key in ticked]
     return SHOWS.format(names=_shown(shown)) if shown else SHOWS_NONE
 
@@ -411,7 +420,7 @@ async def libraries(interaction: discord.Interaction) -> None:
     try:
         server, there, ticked = await asyncio.to_thread(_what_there_is)
     except plex_client.PlexError as e:
-        await say(interaction, str(e), ephemeral=True)
+        await say(interaction, _why(e, interaction.user), ephemeral=True)
         return
     if not there:
         await say(interaction, NO_LIBRARIES, ephemeral=True)
