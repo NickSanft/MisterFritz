@@ -1,12 +1,14 @@
 """What his Guild Wars 2 card on the desk holds (plan 28, F14): how far along
-the day's Wizard's Vault is, and when the day resets. With it goes what kind
+the day's Wizard's Vault is and the week's, each with its objectives, for the
+card opened, and when each resets. With it goes what kind
 each legendary in the account's armory is, for its gold mark on a shelf of his
 study there.
 
 He looks at the account by himself for it, which nothing else of his does, so
 only while a desk shows the card, and it says so where it is switched on. A
-look is two requests with the key, in the slower lane, at most every EVERY_S an
-account; none once the day's reward is claimed, until the reset. The armory is
+look is three requests with the key, in the slower lane, at most every EVERY_S
+an account; none once there is nothing left to claim of the day or the week, until
+the next reset. The armory is
 another, every GOLD_EVERY_S, and what kind an item is one more without the key,
 the first time it is met.
 
@@ -26,7 +28,7 @@ import httpx
 import fritz_utils
 import gw2_client
 import gw2_store
-from companion_protocol import TyriaPayload
+from companion_protocol import TyriaObjective, TyriaPayload, TyriaWeek
 
 logger = logging.getLogger(__name__)
 
@@ -36,13 +38,15 @@ NEEDS = ("progression",)
 # The armory: a legendary is finished once in a long while.
 GOLD_EVERY_S = 3600.0
 GOLD_NEEDS = ("inventories", "unlocks")
+# An objective's name, in characters: the longest seen is 87.
+TITLE_MAX = 100
 # The kind of an item ArenaNet can't say the kind of.
 PLAIN = "legendary"
 
 
 class _Look(NamedTuple):
     rev: int                    # of the key's row
-    day: str                    # the UTC day it is of
+    ends: datetime              # the reset it is over at: the day's, or the week's if that is sooner
     tried: float                # time.monotonic(), as the next
     read: float = 0.0           # when `payload` came
     payload: TyriaPayload | None = None         # None: ArenaNet has had no answer
@@ -71,9 +75,10 @@ def _reset(now: datetime) -> datetime:
     return (now + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
 
 
-def _says(now: datetime, done: int = 0, of: int = 0, claimed: bool = False, why: str | None = None) -> TyriaPayload:
+def _says(now: datetime, done: int = 0, of: int = 0, claimed: bool = False, why: str | None = None,
+          daily: list[TyriaObjective] | None = None, week: TyriaWeek | None = None) -> TyriaPayload:
     return TyriaPayload(done=done, of=of, claimed=claimed, why=why, resets_at=_reset(now).isoformat(),
-                        read_at=now.isoformat(timespec="seconds"))
+                        read_at=now.isoformat(timespec="seconds"), daily=daily, week=week)
 
 
 def get(identity: str) -> TyriaPayload | None:
@@ -89,9 +94,9 @@ def _day(identity: str) -> TyriaPayload | None:
     if not gw2_store.usable(row):
         _LOOKS.pop(identity, None)
         return _says(now, why="key")
-    last, today = _LOOKS.get(identity), now.date().isoformat()
-    if last is None or (last.rev, last.day) != (row.rev, today):
-        last = _Look(row.rev, today, float("-inf"))
+    last = _LOOKS.get(identity)
+    if last is None or last.rev != row.rev or now >= last.ends:
+        last = _Look(row.rev, _reset(now), float("-inf"))
     elif _due_in(last, now) > 0:
         return last.payload if _left(last, now) > 0 else None
     # Tried, whatever comes of it: he is at the next no sooner.
@@ -105,7 +110,8 @@ def _day(identity: str) -> TyriaPayload | None:
         _FAILING.add(identity)
         return last.payload if _left(last, now) > 0 else None
     _FAILING.discard(identity)
-    _LOOKS[identity] = _Look(row.rev, today, time.monotonic(), time.monotonic(), payload)
+    ends = _reset(now) if payload.week is None else min(_reset(now), datetime.fromisoformat(payload.week.resets_at))
+    _LOOKS[identity] = _Look(row.rev, ends, time.monotonic(), time.monotonic(), payload)
     return payload
 
 
@@ -166,26 +172,70 @@ def _kind(item: dict) -> str:
     return PLAIN
 
 
+class _Vault(NamedTuple):
+    """A day's or a week's vault: how many of its objectives are done, of how
+    many its reward wants, whether that is claimed, and the objectives."""
+    done: int
+    of: int
+    claimed: bool
+    objectives: list[TyriaObjective]
+
+
+def _vault(period: str, key: str, taken, old: bool) -> _Vault:
+    """The vault of the `period` ("daily", "weekly"). `old`: they haven't been
+    in since it began, and ArenaNet's list is the last one played: nothing of
+    this one's is done, and what its objectives are isn't known."""
+    import gw2_tools        # LangChain at import
+    data = gw2_client.get(f"/v2/account/wizardsvault/{period}", key=key, background=True).data
+    taken()
+    part = data if isinstance(data, dict) else {}
+    counted, of = (gw2_tools._whole(part.get(f"meta_progress_{which}")) for which in ("current", "complete"))
+    if counted is None or not of or of < 0:
+        raise gw2_client.Unavailable()
+    if old:
+        return _Vault(0, of, False, [])
+    listed = part.get("objectives")
+    return _Vault(max(0, min(counted, of)), of, part.get("meta_reward_claimed") is True,
+                  [o for o in map(_objective, listed if isinstance(listed, list) else ()) if o][:gw2_tools.VAULT_LISTED])
+
+
+def _objective(said) -> TyriaObjective | None:
+    """One as ArenaNet says it, or None for one without a name."""
+    import gw2_tools        # LangChain at import
+    title = gw2_tools._tidy(said.get("title"), TITLE_MAX) if isinstance(said, dict) else ""
+    if not title:
+        return None
+    now, of = (max(0, gw2_tools._whole(said.get(f"progress_{which}")) or 0) for which in ("current", "complete"))
+    return TyriaObjective(title=title, track=gw2_tools._word(said.get("track")) or None, now=min(now, of), of=of,
+                          claimed=said.get("claimed") is True)
+
+
+def _week(key: str, taken, now: datetime, old: bool) -> TyriaWeek | None:
+    """The week's, or None when ArenaNet can't say just now: the day's stands
+    without it. So it does when it refuses the key here: it has taken it twice
+    in this look, and refuses good ones at random (gw2_client.py)."""
+    import gw2_tools        # LangChain at import
+    try:
+        vault = _vault("weekly", key, taken, old)
+    except (gw2_client.Unavailable, gw2_client.Disabled, gw2_client.NotFound, gw2_client.Refused, gw2_client.KeyNotAccepted, httpx.HTTPError) as e:
+        logger.info("gw2_card: the week's Wizard's Vault couldn't be read (%s)", type(e).__name__)
+        return None
+    return TyriaWeek(**vault._asdict(), resets_at=gw2_tools._next_weekly(now).isoformat())
+
+
 def _look(identity: str, now: datetime) -> TyriaPayload:
     import gw2_tools        # LangChain at import
     found: list[TyriaPayload] = []
 
     def work(key: str, taken, _granted) -> str:
         # The game's lists of the day are those of the last day played, until
-        # they log in: then nothing of today's is done.
+        # they log in, and so the week's.
         saved = gw2_tools._last_save(key, taken, background=True)
         if saved is None:
             raise gw2_client.Unavailable()
-        data = gw2_client.get("/v2/account/wizardsvault/daily", key=key, background=True).data
-        taken()
-        part = data if isinstance(data, dict) else {}
-        counted, of = (gw2_tools._whole(part.get(f"meta_progress_{which}")) for which in ("current", "complete"))
-        if counted is None or not of or of < 0:
-            raise gw2_client.Unavailable()
-        if gw2_tools._not_since(now, saved)[0]:
-            found.append(_says(now, 0, of))
-        else:
-            found.append(_says(now, max(0, min(counted, of)), of, part.get("meta_reward_claimed") is True))
+        old_day, old_week = gw2_tools._not_since(now, saved)
+        day = _vault("daily", key, taken, old_day)
+        found.append(_says(now, day.done, day.of, day.claimed, daily=day.objectives, week=_week(key, taken, now, old_week)))
         return ""
 
     said = gw2_tools._answer(identity, None, "the card", NEEDS, work)
@@ -195,22 +245,31 @@ def _look(identity: str, now: datetime) -> TyriaPayload:
                            gw2_tools.REJECTED_NOW: "key"}.get(said, "permission"))
 
 
-def _to_reset(now: datetime) -> float:
-    return (_reset(now) - now).total_seconds()
+def _to_reset(now: datetime, look: _Look | None = None) -> float:
+    return ((_reset(now) if look is None else look.ends) - now).total_seconds()
+
+
+def _all_claimed(payload: TyriaPayload | None) -> bool:
+    """Whether there is nothing more to it until the next reset: both rewards
+    are claimed, and each objective, of which the game lists more than a
+    reward wants. The card says how far each of them is."""
+    return payload is not None and payload.week is not None and all(
+        vault.claimed and all(o.claimed for o in objectives)
+        for vault, objectives in ((payload, payload.daily or ()), (payload.week, payload.week.objectives)))
 
 
 def _due_in(look: _Look, now: datetime) -> float:
-    if look.payload is not None and look.payload.claimed:
-        return _to_reset(now)
-    return min(look.tried + EVERY_S - time.monotonic(), _to_reset(now))
+    if _all_claimed(look.payload):
+        return _to_reset(now, look)
+    return min(look.tried + EVERY_S - time.monotonic(), _to_reset(now, look))
 
 
 def _left(look: _Look, now: datetime) -> float:
     if look.payload is None:
         return 0.0
-    if look.payload.claimed:
-        return _to_reset(now)
-    return min(look.read + 2 * EVERY_S - time.monotonic(), _to_reset(now))
+    if _all_claimed(look.payload):
+        return _to_reset(now, look)
+    return min(look.read + 2 * EVERY_S - time.monotonic(), _to_reset(now, look))
 
 
 def next_in(identity: str) -> float:
@@ -221,8 +280,8 @@ def next_in(identity: str) -> float:
 
 
 def ttl_left(identity: str) -> int:
-    """The seconds the last look has left to hold, at least one: to the reset
-    at most, as what is done of a day is of that day."""
+    """The seconds the last look has left to hold, at least one: to the next
+    reset at most, as what is done of a day is of that day, and so a week's."""
     last = _LOOKS.get(identity)
     return max(1, int(_to_reset(_now()) if last is None else _left(last, _now())))
 

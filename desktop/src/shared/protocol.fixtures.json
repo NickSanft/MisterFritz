@@ -4352,7 +4352,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -4368,7 +4392,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -4384,7 +4432,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -4400,7 +4472,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -4413,7 +4509,31 @@
           "why": null,
           "resets_at": "2026-11-28T00:00:00+00:00",
           "read_at": "2026-11-27T03:12:00+00:00",
-          "gold": null
+          "gold": null,
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -4425,7 +4545,145 @@
           "claimed": true,
           "why": null,
           "resets_at": "2026-11-28T00:00:00+00:00",
-          "read_at": "2026-11-27T03:12:00+00:00"
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria with daily null",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": null,
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria from a brain older than daily",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria with week null",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": null
+        }
+      },
+      {
+        "why": "tyria from a brain older than week",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ]
         }
       }
     ],
@@ -7203,7 +7461,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7219,7 +7501,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7235,7 +7541,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7251,7 +7581,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7266,7 +7620,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7282,7 +7660,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7298,7 +7700,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7314,7 +7740,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7329,7 +7779,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7345,7 +7819,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7361,7 +7859,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7377,7 +7899,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7392,7 +7938,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7408,7 +7978,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7424,7 +8018,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7439,7 +8057,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7455,7 +8097,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7471,7 +8137,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7486,7 +8176,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7502,7 +8216,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7518,7 +8256,31 @@
           "gold": [
             "greatsword",
             "ring"
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7531,7 +8293,31 @@
           "why": null,
           "resets_at": "2026-11-28T00:00:00+00:00",
           "read_at": "2026-11-27T03:12:00+00:00",
-          "gold": "x"
+          "gold": "x",
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7546,7 +8332,31 @@
           "read_at": "2026-11-27T03:12:00+00:00",
           "gold": [
             null
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
         }
       },
       {
@@ -7561,7 +8371,916 @@
           "read_at": "2026-11-27T03:12:00+00:00",
           "gold": [
             1
-          ]
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: daily: a string for a list",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": "x",
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: daily: a list holding null where null isn't allowed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            null
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: daily: a list holding a string for an object",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            "x"
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week: a string for an object",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": "x"
+        }
+      },
+      {
+        "why": "tyria: without week.done",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week.done: null where null isn't allowed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": null,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week.done: a string for an int",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": "1",
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week.done: a fraction for an int",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1.5,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: without week.of",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week.of: null where null isn't allowed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": null,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week.of: a string for an int",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": "1",
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week.of: a fraction for an int",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 1.5,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: without week.claimed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week.claimed: null where null isn't allowed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": null,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week.claimed: a string for a bool",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": "true",
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week.claimed: a number for a bool",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": 1,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: without week.resets_at",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week.resets_at: null where null isn't allowed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": null,
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week.resets_at: a number for a string",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": 1,
+            "objectives": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: without week.objectives",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00"
+          }
+        }
+      },
+      {
+        "why": "tyria: week.objectives: null where null isn't allowed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": null
+          }
+        }
+      },
+      {
+        "why": "tyria: week.objectives: a string for a list",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": "x"
+          }
+        }
+      },
+      {
+        "why": "tyria: week.objectives: a list holding null where null isn't allowed",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              null
+            ]
+          }
+        }
+      },
+      {
+        "why": "tyria: week.objectives: a list holding a string for an object",
+        "name": "tyria",
+        "payload": {
+          "done": 3,
+          "of": 4,
+          "claimed": true,
+          "why": null,
+          "resets_at": "2026-11-28T00:00:00+00:00",
+          "read_at": "2026-11-27T03:12:00+00:00",
+          "gold": [
+            "greatsword",
+            "ring"
+          ],
+          "daily": [
+            {
+              "title": "Complete 3 Events",
+              "track": "PvE",
+              "now": 1,
+              "of": 3,
+              "claimed": true
+            }
+          ],
+          "week": {
+            "done": 1,
+            "of": 6,
+            "claimed": true,
+            "resets_at": "2026-11-30T07:30:00+00:00",
+            "objectives": [
+              "x"
+            ]
+          }
         }
       },
       {
@@ -7578,7 +9297,31 @@
             "gold": [
               "greatsword",
               "ring"
-            ]
+            ],
+            "daily": [
+              {
+                "title": "Complete 3 Events",
+                "track": "PvE",
+                "now": 1,
+                "of": 3,
+                "claimed": true
+              }
+            ],
+            "week": {
+              "done": 1,
+              "of": 6,
+              "claimed": true,
+              "resets_at": "2026-11-30T07:30:00+00:00",
+              "objectives": [
+                {
+                  "title": "Complete 3 Events",
+                  "track": "PvE",
+                  "now": 1,
+                  "of": 3,
+                  "claimed": true
+                }
+              ]
+            }
           }
         ]
       }

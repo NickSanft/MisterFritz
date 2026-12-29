@@ -1,5 +1,5 @@
 """His Guild Wars 2 card on the desk (gw2_card.py; plan 28, F14): what a look
-at the day's Wizard's Vault says, and how seldom he looks."""
+at the day's Wizard's Vault and the week's says, and how seldom he looks."""
 import sqlite3
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -17,14 +17,19 @@ from tests.test_gw2_tools import AccountCase, _ACCOUNT_DATA, _KEY, _ok
 
 ME = "discord-1"
 DAILY = "/v2/account/wizardsvault/daily"
+WEEKLY = "/v2/account/wizardsvault/weekly"
 ARMORY = "/v2/account/legendaryarmory"
 NOW = datetime(2026, 12, 9, 12, 0, tzinfo=timezone.utc)
 SAVED = {**_ACCOUNT_DATA, "last_modified": "2026-12-09T11:20:00Z"}
 
 
+def objective(title="Complete 3 Events", now=1, of=3, claimed=False, **more):
+    return {"id": 7, "title": title, "track": "PvE", "acclaim": 10, "progress_current": now, "progress_complete": of, "claimed": claimed, **more}
+
+
 def vault(done=3, of=4, claimed=False, **more):
     return _ok({"meta_progress_current": done, "meta_progress_complete": of, "meta_reward_claimed": claimed,
-                "objectives": [{"title": "A secret of theirs"}], **more})
+                "objectives": [objective(claimed=claimed)], **more})
 
 
 class CardCase(AccountCase):
@@ -40,6 +45,7 @@ class CardCase(AccountCase):
             self.addCleanup(p.stop)
         self.answer("/v2/account", _ok(SAVED))
         self.answer(DAILY, vault())
+        self.answer(WEEKLY, vault(1, 6, objectives=[objective("Complete 10 Events", 1, 10)]))
 
     def later(self, seconds):
         self.clock[0] += seconds
@@ -58,8 +64,48 @@ class TestWhatItSays(CardCase):
         self.save(permissions=("account", "progression"))
         self.assertEqual(gw2_card.get(ME).model_dump(), {
             "done": 3, "of": 4, "claimed": False, "why": None,
-            "resets_at": "2026-12-10T00:00:00+00:00", "read_at": "2026-12-09T12:00:00+00:00", "gold": None})
-        self.assertEqual(self.keys_sent(), [f"Bearer {_KEY}"] * 2)
+            "resets_at": "2026-12-10T00:00:00+00:00", "read_at": "2026-12-09T12:00:00+00:00", "gold": None,
+            "daily": [{"title": "Complete 3 Events", "track": "PvE", "now": 1, "of": 3, "claimed": False}],
+            "week": {"done": 1, "of": 6, "claimed": False, "resets_at": "2026-12-14T07:30:00+00:00",
+                     "objectives": [{"title": "Complete 10 Events", "track": "PvE", "now": 1, "of": 10, "claimed": False}]}})
+        self.assertEqual(self.keys_sent(), [f"Bearer {_KEY}"] * 3)
+
+    def test_an_objective_is_as_the_game_says_it_and_no_longer_than_a_card_holds(self):
+        self.save(permissions=("account", "progression"))
+        self.answer(DAILY, vault(objectives=[
+            objective("Log In", 1, 1, True), objective("Win a  Match\nor two", 5, 3, track="PvP"), objective("x" * 200, -2, 4),
+            {"title": "Of no number", "track": None}, objective(""), objective(None), "Log In", None]))
+        self.assertEqual([tuple(o.model_dump().values()) for o in gw2_card.get(ME).daily], [
+            ("Log In", "PvE", 1, 1, True), ("Win a Match or two", "PvP", 3, 3, False), ("x" * 100, "PvE", 0, 4, False),
+            ("Of no number", None, 0, 0, False)])
+        self.later(900)
+        self.answer(DAILY, vault(objectives=[objective(f"Number {n}") for n in range(40)]))
+        self.assertEqual([o.title for o in gw2_card.get(ME).daily], [f"Number {n}" for n in range(12)])
+        self.later(900)
+        self.answer(DAILY, vault(objectives={"title": "not a list"}))
+        self.assertEqual(gw2_card.get(ME).daily, [])
+
+    def test_the_day_stands_without_a_week_that_cant_be_read(self):
+        self.save(permissions=("account", "progression"))
+        for what, answer in (("down", httpx.Response(503, json={"text": "API not active"})), ("not a list", _ok([])),
+                             ("no count", _ok({"objectives": []})), ("gone", httpx.Response(404, json={"text": "no such id"}))):
+            with self.subTest(what):
+                gw2_card._LOOKS.clear()
+                self.answer(WEEKLY, answer)
+                with self.assertLogs("gw2_card", "INFO") as logs:
+                    self.assertEqual((self.card(), gw2_card.get(ME).week), ((3, 4, False, None), None))
+                self.assertNotIn(_KEY[:8], str(logs.output))
+
+    def test_a_key_refused_at_the_week_alone_is_a_good_one(self):
+        """ArenaNet took it twice a moment before, and refuses good ones now and then."""
+        self.save(permissions=("account", "progression"))
+        for answer in (httpx.Response(401, json={"text": "Invalid access token"}), httpx.Response(400, json={"text": "invalid key"})):
+            gw2_card._LOOKS.clear()
+            self.answer(WEEKLY, answer)
+            self.assertEqual((self.card(), gw2_card.get(ME).week), ((3, 4, False, None), None))
+        self.answer(DAILY, httpx.Response(401, json={"text": "Invalid access token"}))
+        gw2_card._LOOKS.clear()
+        self.assertEqual(self.card()[3], "refused")
 
     def test_more_done_than_it_wants_is_all_of_it(self):
         self.save(permissions=("account", "progression"))
@@ -72,6 +118,18 @@ class TestWhatItSays(CardCase):
         self.answer("/v2/account", _ok({**SAVED, "last_modified": "2026-12-08T23:59:00Z"}))
         self.answer(DAILY, vault(done=4, claimed=True))
         self.assertEqual(self.card(), (0, 4, False, None))
+        said = gw2_card.get(ME)
+        self.assertEqual((said.daily, said.week.done, len(said.week.objectives)), ([], 1, 1), "the week is the same still")
+
+    def test_nor_any_of_the_weeks_since_its_own(self):
+        self.save(permissions=("account", "progression"))
+        self.answer("/v2/account", _ok({**SAVED, "last_modified": "2026-12-07T07:29:00Z"}))
+        self.answer(WEEKLY, vault(6, 6, True))
+        self.assertEqual(gw2_card.get(ME).week.model_dump(), {
+            "done": 0, "of": 6, "claimed": False, "resets_at": "2026-12-14T07:30:00+00:00", "objectives": []})
+        gw2_card._LOOKS.clear()
+        self.answer("/v2/account", _ok({**SAVED, "last_modified": "2026-12-07T07:30:00Z"}))
+        self.assertEqual((gw2_card.get(ME).week.done, gw2_card.get(ME).daily), (6, []))
 
     def test_no_key_is_said_and_nothing_is_asked(self):
         self.assertEqual(self.card(), (0, 0, False, "key"))
@@ -130,8 +188,66 @@ class TestHowSeldomHeLooks(CardCase):
         self.answer(DAILY, vault(done=4))
         self.assertEqual((self.card(), self.looks()), ((4, 4, False, None), 2))
 
-    def test_not_again_that_day_once_it_is_claimed(self):
+    def test_still_for_the_week_once_the_day_is_claimed(self):
         self.answer(DAILY, vault(4, 4, True))
+        self.card()
+        self.assertEqual((gw2_card.next_in(ME), gw2_card.ttl_left(ME)), (900, 1800))
+        self.later(900)
+        self.answer(WEEKLY, vault(2, 6))
+        self.assertEqual((self.card(), gw2_card.get(ME).week.done, self.looks()), ((4, 4, True, None), 2, 2))
+        self.answer(WEEKLY, httpx.Response(503, json={"text": "API not active"}))
+        self.later(900)
+        self.assertEqual((gw2_card.get(ME).week, self.looks()), (None, 3))
+        self.later(900)
+        self.card()
+        self.assertEqual(self.looks(), 4, "a week he couldn't read isn't one that is claimed")
+
+    def test_still_for_an_objective_over_what_the_rewards_want(self):
+        """The week lists nine and wants six: with both rewards claimed, the card still says how far the rest are."""
+        self.answer(DAILY, vault(4, 4, True))
+        done = [objective(f"Number {n}", 3, 3, True) for n in range(6)]
+        for more, looks in (([objective("Complete 10 Events", 4, 10)], 2), ([objective("Complete 10 Events", 10, 10)], 3)):
+            self.answer(WEEKLY, vault(6, 6, True, objectives=done + more))
+            self.card()
+            self.assertEqual((gw2_card.next_in(ME), gw2_card.ttl_left(ME)), (900, 1800))
+            self.later(900)
+            self.assertEqual((self.card()[:3], self.looks()), ((4, 4, True), looks))
+        self.later(900)
+        self.answer(WEEKLY, vault(6, 6, True, objectives=done + [objective("Complete 10 Events", 10, 10, True)]))
+        self.card()
+        self.assertEqual((self.looks(), gw2_card.ttl_left(ME)), (4, 12 * 3600 - 3 * 900), "to the day's end")
+        self.later(900)
+        self.card()
+        self.assertEqual(self.looks(), 4)
+
+    def test_nor_is_a_day_still_to_be_claimed_let_go_for_a_week_that_is(self):
+        """The reward itself, with each objective's already claimed."""
+        self.answer(DAILY, vault(4, 4, objectives=[objective(claimed=True)]))
+        self.answer(WEEKLY, vault(6, 6, True))
+        self.card()
+        self.later(900)
+        self.card()
+        self.assertEqual(self.looks(), 2)
+
+    def test_and_just_after_the_weeks_reset(self):
+        """Monday at 07:30 UTC, in the middle of the game's day."""
+        self.utc[0] = datetime(2026, 12, 14, 7, 20, tzinfo=timezone.utc)
+        self.answer("/v2/account", _ok({**SAVED, "last_modified": "2026-12-14T07:10:00Z"}))
+        self.answer(DAILY, vault(4, 4, True))
+        self.answer(WEEKLY, vault(6, 6, True))
+        self.assertEqual(gw2_card.get(ME).week.resets_at, "2026-12-14T07:30:00+00:00")
+        self.assertEqual((gw2_card.next_in(ME), gw2_card.ttl_left(ME)), (600, 600))
+        self.later(599)
+        self.card()
+        self.assertEqual(self.looks(), 1)
+        self.later(1)
+        said = gw2_card.get(ME)
+        self.assertEqual((self.looks(), said.done, said.claimed), (2, 4, True), "the day is the same still")
+        self.assertEqual((said.week.done, said.week.objectives, said.week.resets_at), (0, [], "2026-12-21T07:30:00+00:00"))
+
+    def test_not_again_that_day_once_it_and_the_week_are_claimed(self):
+        self.answer(DAILY, vault(4, 4, True))
+        self.answer(WEEKLY, vault(6, 6, True))
         self.card()
         self.assertEqual((gw2_card.next_in(ME), gw2_card.ttl_left(ME)), (900, 12 * 3600))
         self.later(11 * 3600)
@@ -218,7 +334,7 @@ class TestTheGoldMarks(CardCase):
         behind = []
         with patch.object(gw2_client, "_JOB_BUCKET", SimpleNamespace(take=lambda: behind.append(1))):
             self.gold()
-        self.assertEqual((len(behind), len(self.requests)), (4, 4), "the save, the vault, the armory, the items")
+        self.assertEqual((len(behind), len(self.requests)), (5, 5), "the save, the day's vault, the week's, the armory, the items")
 
     def test_are_none_with_an_empty_armory_and_asked_after_no_item(self):
         self.holds()
@@ -237,8 +353,9 @@ class TestTheGoldMarks(CardCase):
         self.answer(ARMORY, _ok([{"id": 30703, "count": 0}, {"id": "91234", "count": 1}, None, {"id": True, "count": 1}, {"id": 91234, "count": 2}]))
         self.assertEqual(self.gold(), ["ring"])
 
-    def test_are_asked_for_once_an_hour_and_go_on_once_the_day_is_claimed(self):
+    def test_are_asked_for_once_an_hour_and_go_on_once_all_is_claimed(self):
         self.answer(DAILY, vault(4, 4, True))
+        self.answer(WEEKLY, vault(6, 6, True))
         self.gold()
         self.holds(91234, 30703, 80384)
         for _ in range(3):

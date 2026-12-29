@@ -631,6 +631,28 @@ class OmenPayload(BaseModel):
     picture: str
 
 
+class TyriaObjective(BaseModel):
+    """One of the Wizard's Vault's objectives, by the game's own name for it:
+    `now` of the `of` it wants (both 0 where the game doesn't say), whether it
+    is `claimed`, and its `track` ("PvE", "PvP", "WvW")."""
+    title: str
+    track: str | None
+    now: int
+    of: int
+    claimed: bool
+
+
+class TyriaWeek(BaseModel):
+    """How far the week's vault is, as the day's in TyriaPayload, and when the
+    week ends there (UTC). No objectives: they haven't logged in since it
+    began, so the game doesn't say what they are."""
+    done: int
+    of: int
+    claimed: bool
+    resets_at: str
+    objectives: list[TyriaObjective]
+
+
 class TyriaPayload(BaseModel):
     """How far the identity's Guild Wars 2 day is (plan 28, F14): `done` of
     the `of` objectives the day's Wizard's Vault wants for its reward, and
@@ -638,7 +660,9 @@ class TyriaPayload(BaseModel):
     can't look: there is no `key` he can use, it lacks the `permission`, or
     ArenaNet has `refused` it lately. `read_at` is when he looked. `gold` is
     what kind each legendary in the account's armory is ("greatsword", "ring"),
-    for its mark in the study; None while he doesn't know."""
+    for its mark in the study; None while he doesn't know. `daily` is the
+    day's objectives, for the card opened (none, as a TyriaWeek's, until they
+    log in), and `week` the week's vault; None where they couldn't be read."""
     done: int
     of: int
     claimed: bool
@@ -646,6 +670,8 @@ class TyriaPayload(BaseModel):
     resets_at: str
     read_at: str
     gold: list[str] | None = None
+    daily: list[TyriaObjective] | None = None
+    week: TyriaWeek | None = None
 
 
 WIDGET_PAYLOADS: dict[str, type[BaseModel]] = {

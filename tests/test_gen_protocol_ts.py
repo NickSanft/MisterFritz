@@ -124,6 +124,7 @@ class TestWhatIsGenerated(unittest.TestCase):
                                      ("WeatherPayload", "latitude"), ("WeatherPayload", "longitude"), ("WeatherPayload", "cloud"),
                                      ("WeatherPayload", "hours"),
                                      ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"), ("TyriaPayload", "gold"),
+                                     ("TyriaPayload", "daily"), ("TyriaPayload", "week"),
                                      ("Reminder", "once"), ("Error", "silent"), ("Done", "by_then")},
                          "only these: each weakens the desk's check of its frame or payload")
         self.assertIn("  act?: string | null;", self.ts)

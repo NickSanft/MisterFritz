@@ -622,13 +622,41 @@ export interface OmenPayload {
 }
 
 /**
+ * One of the Wizard's Vault's objectives, by the game's own name for it:
+ * `now` of the `of` it wants (both 0 where the game doesn't say), whether it
+ * is `claimed`, and its `track` ("PvE", "PvP", "WvW").
+ */
+export interface TyriaObjective {
+  title: string;
+  track: string | null;
+  now: number;
+  of: number;
+  claimed: boolean;
+}
+
+/**
+ * How far the week's vault is, as the day's in TyriaPayload, and when the
+ * week ends there (UTC). No objectives: they haven't logged in since it
+ * began, so the game doesn't say what they are.
+ */
+export interface TyriaWeek {
+  done: number;
+  of: number;
+  claimed: boolean;
+  resets_at: string;
+  objectives: TyriaObjective[];
+}
+
+/**
  * How far the identity's Guild Wars 2 day is (plan 28, F14): `done` of
  * the `of` objectives the day's Wizard's Vault wants for its reward, and
  * whether that is `claimed`; and when the day resets (UTC). `why`, where he
  * can't look: there is no `key` he can use, it lacks the `permission`, or
  * ArenaNet has `refused` it lately. `read_at` is when he looked. `gold` is
  * what kind each legendary in the account's armory is ("greatsword", "ring"),
- * for its mark in the study; None while he doesn't know.
+ * for its mark in the study; None while he doesn't know. `daily` is the
+ * day's objectives, for the card opened (none, as a TyriaWeek's, until they
+ * log in), and `week` the week's vault; None where they couldn't be read.
  */
 export interface TyriaPayload {
   done: number;
@@ -638,6 +666,8 @@ export interface TyriaPayload {
   resets_at: string;
   read_at: string;
   gold?: string[] | null;
+  daily?: TyriaObjective[] | null;
+  week?: TyriaWeek | null;
 }
 
 /** Each widget's payload, by its name (a Widget frame's `name`). */
@@ -748,7 +778,7 @@ const PAYLOAD_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["inbox", shape({ unread: int, more: bool, subjects: listOf(str), read_at: orMissing(orNull(str)) })],
   ["bells", shape({ next: orNull(shape({ at: str, words: str, again: bool })), last: orNull(shape({ at: str, words: str, again: bool })) })],
   ["omen", shape({ day: str, number: str, name: str, reversed: bool, says: str, picture: str })],
-  ["tyria", shape({ done: int, of: int, claimed: bool, why: orNull(oneOf(["key", "permission", "refused"])), resets_at: str, read_at: str, gold: orMissing(orNull(listOf(str))) })],
+  ["tyria", shape({ done: int, of: int, claimed: bool, why: orNull(oneOf(["key", "permission", "refused"])), resets_at: str, read_at: str, gold: orMissing(orNull(listOf(str))), daily: orMissing(orNull(listOf(shape({ title: str, track: orNull(str), now: int, of: int, claimed: bool })))), week: orMissing(orNull(shape({ done: int, of: int, claimed: bool, resets_at: str, objectives: listOf(shape({ title: str, track: orNull(str), now: int, of: int, claimed: bool })) }))) })],
 ]);
 
 /** Whether `payload` is widget `name`'s, every field there, of its type.
