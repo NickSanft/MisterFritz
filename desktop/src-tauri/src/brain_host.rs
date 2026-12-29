@@ -32,7 +32,7 @@ use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError};
@@ -55,20 +55,20 @@ pub const PACK_ENV: &str = "FRITZ_BRAIN_PACK";
 
 /// How long each thing is waited for.
 #[derive(Debug, Clone, Copy)]
-struct Waits {
+pub(crate) struct Waits {
     /// For him to stop by himself, before the job ends him.
-    stop: Duration,
+    pub(crate) stop: Duration,
     /// For his port to answer after a start: 3 s here, but a slow disk with
     /// a virus scanner has thousands of files to read first. Short enough
     /// that a brain which never answers is given up within `window`.
-    start: Duration,
+    pub(crate) start: Duration,
     /// Between a failure and the next start, longer each time. One more
     /// failure than there are waits, within `window`, and he is left alone.
-    again: [Duration; 4],
-    window: Duration,
+    pub(crate) again: [Duration; 4],
+    pub(crate) window: Duration,
 }
 
-const WAITS: Waits = Waits {
+pub(crate) const WAITS: Waits = Waits {
     stop: Duration::from_secs(10),
     start: Duration::from_secs(120),
     again: [Duration::from_secs(2), Duration::from_secs(5), Duration::from_secs(15), Duration::from_secs(30)],
@@ -252,7 +252,7 @@ const MOVER: &str = "merge_identity.py";
 pub(crate) struct Pack(PathBuf);
 
 impl Pack {
-    fn python(&self) -> PathBuf {
+    pub(crate) fn python(&self) -> PathBuf {
         self.python_folder().join("python.exe")
     }
 
@@ -263,7 +263,7 @@ impl Pack {
     }
 
     /// One of his own programs.
-    fn app(&self, program: &str) -> PathBuf {
+    pub(crate) fn app(&self, program: &str) -> PathBuf {
         self.0.join("app").join(program)
     }
 
@@ -285,7 +285,7 @@ impl Pack {
 
     /// The one beside `exe`; a debug build's may be anywhere (`PACK_ENV`),
     /// which a release build never reads.
-    fn find(exe: Option<&Path>, debug: bool, env: Option<OsString>) -> Option<Self> {
+    pub(crate) fn find(exe: Option<&Path>, debug: bool, env: Option<OsString>) -> Option<Self> {
         env.filter(|_| debug)
             .map(PathBuf::from)
             .or_else(|| Some(exe?.parent()?.join("brain")))
@@ -614,7 +614,8 @@ fn callable(host: &str) -> String {
 /// His environment: what is passed on of `pc`'s, and what is set for him,
 /// which wins over the same name in his .env. `discord` is his bot's token,
 /// `hearing` the folder of what he hears with, if he has it whole, and
-/// `google` what he is told of Google (`google::told`).
+/// `told` what he is told of Google (`google::told`) and of the cinema
+/// (`cinema_host::told`).
 #[allow(clippy::too_many_arguments)]
 fn environment(
     pc: impl IntoIterator<Item = (OsString, OsString)>,
@@ -624,7 +625,7 @@ fn environment(
     ports: Ports,
     discord: Option<&str>,
     hearing: Option<PathBuf>,
-    google: Vec<(OsString, OsString)>,
+    told: Vec<(OsString, OsString)>,
 ) -> Vec<(OsString, OsString)> {
     let mut his = passed_on(pc);
     let on = || OsString::from("true");
@@ -643,7 +644,7 @@ fn environment(
     }
     his.extend(discord.map(|token| ("DISCORD_BOT_TOKEN".into(), token.into())));
     his.extend(hearing.map(|folder| ("FRITZ_HEARING".into(), folder.into())));
-    his.extend(google);
+    his.extend(told);
     his
 }
 
@@ -657,7 +658,7 @@ fn command(pack: &Pack, home: &Path, env: Vec<(OsString, OsString)>, discord: bo
 // ── What he prints ────────────────────────────────────────────────────────
 
 /// Past this size his log is moved to `brain.log.old` and started afresh.
-const LOG_CAP: u64 = 2 * 1024 * 1024;
+pub(crate) const LOG_CAP: u64 = 2 * 1024 * 1024;
 /// His last lines, shown in Settings when he fails.
 const LINES_KEPT: usize = 12;
 const LINE_MAX_BYTES: usize = 400;
@@ -670,15 +671,19 @@ struct LastLines {
 }
 
 impl LastLines {
-    fn take(&mut self, bytes: &[u8]) {
+    /// Whether one of the lines that ended in `bytes` was `waited_for`.
+    fn take(&mut self, bytes: &[u8], waited_for: Option<&str>) -> bool {
+        let mut came = false;
         for &b in bytes {
             if b == b'\n' {
                 let line = String::from_utf8_lossy(&std::mem::take(&mut self.part)).trim_end().to_owned();
+                came |= Some(line.as_str()) == waited_for;
                 self.keep(line);
             } else if self.part.len() < LINE_MAX_BYTES {
                 self.part.push(b);
             }
         }
+        came
     }
 
     fn keep(&mut self, line: String) {
@@ -699,7 +704,7 @@ impl LastLines {
 
 /// `logs\brain.log`, kept to a size. A log that can't be written is never
 /// why he stops.
-struct Log {
+pub(crate) struct Log {
     path: PathBuf,
     file: Option<fs::File>,
     size: u64,
@@ -708,9 +713,14 @@ struct Log {
 
 impl Log {
     fn open(home: &Path, cap: u64) -> Self {
+        Self::called("brain.log", home, cap)
+    }
+
+    /// The one of another program the desk runs, beside his.
+    pub(crate) fn called(name: &str, home: &Path, cap: u64) -> Self {
         let folder = home.join("logs");
         let _ = fs::create_dir_all(&folder);
-        let mut log = Self { path: folder.join("brain.log"), file: None, size: 0, cap };
+        let mut log = Self { path: folder.join(name), file: None, size: 0, cap };
         log.reopen();
         log
     }
@@ -741,15 +751,25 @@ pub(crate) struct Job(OwnedHandle);
 
 impl Job {
     fn new() -> windows::core::Result<Self> {
+        Self::of(None)
+    }
+
+    /// One in which no more than `most` processes run at once, if that is
+    /// said.
+    pub(crate) fn of(most: Option<u32>) -> windows::core::Result<Self> {
         use windows::Win32::System::JobObjects::{
             CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         };
         // SAFETY: an unnamed job with default security; the handle returned
         // is ours alone, and OwnedHandle closes it once.
         let job = unsafe { Self(OwnedHandle::from_raw_handle(CreateJobObjectW(None, None)?.0)) };
         let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
         limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if let Some(most) = most {
+            limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+            limits.BasicLimitInformation.ActiveProcessLimit = most;
+        }
         // SAFETY: `limits` is the structure this class is set from, live for
         // the call, and its size is the one given.
         unsafe {
@@ -763,7 +783,7 @@ impl Job {
         Ok(job)
     }
 
-    fn handle(&self) -> windows::Win32::Foundation::HANDLE {
+    pub(crate) fn handle(&self) -> windows::Win32::Foundation::HANDLE {
         windows::Win32::Foundation::HANDLE(self.0.as_raw_handle())
     }
 
@@ -789,9 +809,41 @@ const KNOCK: Duration = Duration::from_millis(250);
 /// How long the last of what he printed is waited for once he has ended.
 const LAST_WORDS: Duration = Duration::from_secs(2);
 
+/// Held for as long as a program's own ends of its pipes are open to
+/// inherit: Windows gives them to whatever else is started just then, and
+/// one kept there never ends.
+pub(crate) static STARTING: Mutex<()> = Mutex::new(());
+
+/// What was just started, however that was done.
+pub(crate) struct Begun {
+    /// Waits for it to end; its exit status.
+    pub(crate) wait: Box<dyn FnOnce() -> Option<i32> + Send>,
+    /// Closed, it is asked to stop.
+    pub(crate) input: Option<OwnedHandle>,
+    pub(crate) job: Job,
+    /// All it prints.
+    pub(crate) output: PipeReader,
+}
+
+/// How it is known that it answers.
+pub(crate) enum Answers {
+    /// Something takes a connection at this port of this PC's.
+    At(u16),
+    /// It prints this line: its port may take one before it does.
+    Saying(&'static str),
+}
+
+/// One start: what begins it, how it is known to answer, and where what it
+/// prints is kept.
+pub(crate) struct Start {
+    pub(crate) begin: Box<dyn FnOnce() -> Result<Begun, String>>,
+    pub(crate) answers: Answers,
+    pub(crate) log: Log,
+}
+
 /// A brain that was started. Dropped, its job ends whatever is left of it.
 struct Running {
-    input: Option<ChildStdin>,
+    input: Option<OwnedHandle>,
     job: Job,
     /// Hears nothing, but closes once all he printed has been read.
     read: Receiver<()>,
@@ -815,7 +867,10 @@ fn spawn(mut command: Command) -> Result<(Child, Job, PipeReader), String> {
     let (output, his) = io::pipe().map_err(no_pipe)?;
     let also_his = his.try_clone().map_err(no_pipe)?;
     command.stdin(Stdio::piped()).stdout(his).stderr(also_his).creation_flags(CREATE_NO_WINDOW);
-    let mut child = command.spawn().map_err(|e| format!("It couldn't be started: {e}"))?;
+    let mut child = {
+        let _alone = lock(&STARTING);
+        command.spawn().map_err(|e| format!("It couldn't be started: {e}"))?
+    };
     // `command` holds the pipe's other end, which must close when it does:
     // it goes with this function.
     if let Err(e) = job.hold(&child) {
@@ -823,6 +878,13 @@ fn spawn(mut command: Command) -> Result<(Child, Job, PipeReader), String> {
         return Err(format!("It couldn't be put in its job: {e}"));
     }
     Ok((child, job, output))
+}
+
+/// Start `command` hidden, as a brain is.
+fn begin(command: Command) -> Result<Begun, String> {
+    let (mut child, job, output) = spawn(command)?;
+    let input = child.stdin.take().map(OwnedHandle::from);
+    Ok(Begun { wait: Box::new(move || child.wait().ok().and_then(|s| s.code())), input, job, output })
 }
 
 /// Run `command` to its end, or for `most`, with `input` all it is told; its
@@ -865,33 +927,36 @@ pub(crate) fn run(
     child.wait().map(|s| s.code()).map_err(|e| format!("It couldn't be waited for: {e}"))
 }
 
-/// Start `command` hidden, in a job of its own, with its output into `log`
-/// and `last`; say over `tell` when `port` answers and when it ends.
-fn start(
-    command: Command,
-    port: u16,
-    mut log: Log,
-    last: Arc<Mutex<LastLines>>,
-    run: u64,
-    tell: &Sender<Message>,
-) -> Result<Running, String> {
-    let (mut child, job, mut output) = spawn(command)?;
-    let input = child.stdin.take();
+/// Begin `start`, with its output into its log and `last`; say over `tell`
+/// when it answers and when it ends. `name` is what its threads are called by.
+fn start(name: &str, start: Start, last: Arc<Mutex<LastLines>>, run: u64, tell: &Sender<Message>) -> Result<Running, String> {
+    let Start { begin, answers, mut log } = start;
+    let Begun { wait, input, job, mut output } = begin()?;
     // Once he has gone his port isn't tried any more.
     let gone = Arc::new(AtomicBool::new(false));
     let (reading, read) = mpsc::channel();
+    let (port, says) = match answers {
+        Answers::At(port) => (Some(port), None),
+        Answers::Saying(line) => (None, Some(line)),
+    };
     let threads = [
-        thread::Builder::new().name("brain-log".into()).spawn(move || {
-            let _reading: Sender<()> = reading;
-            let mut block = [0u8; 8192];
-            while let Ok(n @ 1..) = output.read(&mut block) {
-                log.write(&block[..n]);
-                lock(&last).take(&block[..n]);
+        thread::Builder::new().name(format!("{name}-log")).spawn({
+            let tell = tell.clone();
+            move || {
+                let _reading: Sender<()> = reading;
+                let mut block = [0u8; 8192];
+                while let Ok(n @ 1..) = output.read(&mut block) {
+                    log.write(&block[..n]);
+                    if lock(&last).take(&block[..n], says) {
+                        let _ = tell.send(Message::From(run, Event::Answered));
+                    }
+                }
             }
         }),
-        thread::Builder::new().name("brain-knock".into()).spawn({
+        thread::Builder::new().name(format!("{name}-knock")).spawn({
             let (gone, tell) = (gone.clone(), tell.clone());
             move || {
+                let Some(port) = port else { return };
                 let at = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
                 while !gone.load(Ordering::SeqCst) {
                     if TcpStream::connect_timeout(&at, KNOCK).is_ok() {
@@ -902,10 +967,10 @@ fn start(
                 }
             }
         }),
-        thread::Builder::new().name("brain-wait".into()).spawn({
+        thread::Builder::new().name(format!("{name}-wait")).spawn({
             let (gone, tell) = (gone.clone(), tell.clone());
             move || {
-                let status = child.wait().ok().and_then(|s| s.code());
+                let status = wait();
                 gone.store(true, Ordering::SeqCst);
                 let _ = tell.send(Message::From(run, Event::Exited(status)));
             }
@@ -968,17 +1033,17 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What a start needs: the command, the port it will answer at, and where
-/// its output goes. Made anew each time.
-type Prepare = Box<dyn FnMut() -> Result<(Command, u16, Log), String> + Send>;
+/// All there is to do before a start, and the start. Made anew each time.
+pub(crate) type Prepare = Box<dyn FnMut() -> Result<Start, String> + Send>;
 
 struct Shared {
     status: Mutex<Status>,
     changed: Condvar,
 }
 
-/// The one way to the supervisor.
-struct Host {
+/// The one way to the supervisor. The cinema has one of its own
+/// (cinema_host.rs).
+pub(crate) struct Host {
     tell: Sender<Message>,
     shared: Arc<Shared>,
 }
@@ -992,8 +1057,10 @@ impl Drop for Host {
 
 impl Host {
     /// Start the supervisor, with his brain off. `heard` hears each change
-    /// of how he stands, on the supervisor's thread.
-    fn new(
+    /// of how he stands, on the supervisor's thread; `name` is what its own
+    /// threads are called by.
+    pub(crate) fn new(
+        name: &'static str,
         available: bool,
         waits: Waits,
         mut prepare: Prepare,
@@ -1005,7 +1072,7 @@ impl Host {
         let shared = Arc::new(Shared { status: Mutex::new(first), changed: Condvar::new() });
         let (tell, messages) = mpsc::channel();
         let (theirs, tell_me) = (shared.clone(), tell.clone());
-        thread::Builder::new().name("brain-host".into()).spawn(move || {
+        thread::Builder::new().name(format!("{name}-host")).spawn(move || {
             let mut running: Option<Running> = None;
             let last = Arc::new(Mutex::new(LastLines::default()));
             let (mut run, mut hosted) = (0u64, false);
@@ -1050,7 +1117,7 @@ impl Host {
                         Some(Do::Start) => {
                             run += 1;
                             *lock(&last) = LastLines::default();
-                            match prepare().and_then(|(c, port, log)| start(c, port, log, last.clone(), run, &tell_me)) {
+                            match prepare().and_then(|s| start(name, s, last.clone(), run, &tell_me)) {
                                 Ok(r) => {
                                     machine.begun(Instant::now());
                                     running = Some(r);
@@ -1080,13 +1147,18 @@ impl Host {
         let _ = self.tell.send(Message::Owner(event));
     }
 
-    fn status(&self) -> Status {
+    /// Have it run, or no longer.
+    pub(crate) fn want(&self, on: bool) {
+        self.ask(Event::Want(on));
+    }
+
+    pub(crate) fn status(&self) -> Status {
         lock(&self.shared.status).clone()
     }
 
     /// Wait until he stands as `is` has it, for at most `most`; whether he
     /// came to.
-    fn wait_until(&self, most: Duration, is: impl Fn(&Status) -> bool) -> bool {
+    pub(crate) fn wait_until(&self, most: Duration, is: impl Fn(&Status) -> bool) -> bool {
         let status = lock(&self.shared.status);
         let waited = self.shared.changed.wait_timeout_while(status, most, |s| !is(s));
         !waited.unwrap_or_else(PoisonError::into_inner).1.timed_out()
@@ -1141,7 +1213,8 @@ fn made_ready(
         }
     };
     let env = |discord: Option<&str>| {
-        environment(std::env::vars_os(), pack, home, pairing, ports, discord, hearing::his(home), google::told(home))
+        let told = [google::told(home), crate::cinema_host::told()].concat();
+        environment(std::env::vars_os(), pack, home, pairing, ports, discord, hearing::his(home), told)
     };
     let mut log = Log::open(home, LOG_CAP);
     let mv = |identity: &str, copy: &Path| {
@@ -1175,9 +1248,9 @@ impl Desk {
             let now = free_ports().map_err(no_ports)?;
             *lock(&his) = now;
             let (command, log) = made_ready(&pack, &home, &client_id, &version, &pairing, now, &mover_is)?;
-            Ok((command, now.panel, log))
+            Ok(Start { begin: Box::new(move || begin(command)), answers: Answers::At(now.panel), log })
         });
-        let host = Host::new(true, WAITS, prepare, move || Some(url(*lock(&shown))), heard).map_err(|e| e.to_string())?;
+        let host = Host::new("brain", true, WAITS, prepare, move || Some(url(*lock(&shown))), heard).map_err(|e| e.to_string())?;
         Ok(Self { pack: kept, host, token, panel_password, ports, moving })
     }
 }
@@ -1237,6 +1310,8 @@ pub fn init(version: String, heard: impl Fn(&Status) + Send + 'static) {
         }
         heard(s);
     };
+    // First: what he and the cinema share is in his environment.
+    crate::cinema_host::init(&pack, wanted());
     match Desk::new(pack, home(), version, told) {
         Ok(desk) => {
             let desk = DESK.get_or_init(|| desk);
@@ -1321,6 +1396,8 @@ pub fn set_hosted(on: bool) -> Result<(), String> {
     // is saved last.
     crate::settings::update(|s| {
         s.brain.hosted = on;
+        // It is his alone: with a brain run by hand there is none.
+        crate::cinema_host::want(on && s.cinema.on);
         desk.host.ask(Event::Want(on));
     });
     Ok(())
@@ -1784,13 +1861,14 @@ mod tests {
     fn his_last_lines_are_put_together() {
         let mut last = LastLines::default();
         for piece in [&b"one\r\ntw"[..], b"o\r\n\r\n", "thr\u{e9}".as_bytes(), b"e"] {
-            last.take(piece);
+            assert!(!last.take(piece, None));
         }
         assert_eq!(last.all(), ["one", "two", "thr\u{e9}e"]);
-        last.take(b"\n");
-        assert_eq!(last.all().len(), 3);
+        assert!(last.take(b"\n", Some("thr\u{e9}e")), "a line is waited for as a whole");
+        assert!(!last.take(b"one more", Some("one more")) && last.take(b"\r\nand on", Some("one more")));
+        last = LastLines::default();
         for n in 0..LINES_KEPT {
-            last.take(format!("{n}{}\n", "x".repeat(1000)).as_bytes());
+            last.take(format!("{n}{}\n", "x".repeat(1000)).as_bytes(), None);
         }
         let all = last.all();
         assert_eq!(all.len(), LINES_KEPT);
@@ -2096,11 +2174,11 @@ mod tests {
                 *lock(&its) = free;
                 let mut c = Command::new(std::env::current_exe().unwrap());
                 c.args(CHILD).env(ROLE, role).env(PORT, free.to_string());
-                Ok((c, free, Log::open(&logs, LOG_CAP)))
+                Ok(Start { begin: Box::new(move || begin(c)), answers: Answers::At(free), log: Log::open(&logs, LOG_CAP) })
             });
             let (shown, saw) = (port.clone(), seen.clone());
             let url = move || Some(format!("port {}", lock(&shown)));
-            let host = Host::new(true, waits, prepare, url, move |s| lock(&saw).push(s.state)).unwrap();
+            let host = Host::new("brain", true, waits, prepare, url, move |s| lock(&saw).push(s.state)).unwrap();
             Self { host, home, port, seen }
         }
 
@@ -2232,9 +2310,11 @@ mod tests {
     #[test]
     fn what_cant_be_started_is_told() {
         let home = folder("none");
-        let prepare: Prepare =
-            Box::new(move || Ok((Command::new(r"C:\no\such\python.exe"), 1, Log::open(&home, LOG_CAP))));
-        let host = Host::new(true, QUICK, prepare, || None, |_| {}).unwrap();
+        let prepare: Prepare = Box::new(move || {
+            let begin = Box::new(|| begin(Command::new(r"C:\no\such\python.exe")));
+            Ok(Start { begin, answers: Answers::At(1), log: Log::open(&home, LOG_CAP) })
+        });
+        let host = Host::new("brain", true, QUICK, prepare, || None, |_| {}).unwrap();
         host.ask(Event::Want(true));
         assert!(host.wait_until(LONG, |s| s.state == Standing::Failed), "{:?}", host.status());
         assert!(host.status().why.unwrap().starts_with("It couldn't be started: "));

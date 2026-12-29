@@ -60,7 +60,9 @@ custom-protocol = ["tauri/custom-protocol"]
 # Win32_System_Memory; his words for a screen reader (announce.rs)
 # Win32_UI_Accessibility; Windows' own Text size (text_size.rs)
 # UI_ViewManagement; who signed Plex's installer (plex_server.rs)
-# Win32_Security_WinTrust and the two of Cryptography it needs.
+# Win32_Security_WinTrust and the two of Cryptography it needs; the box the
+# cinema runs in (cinema_box.rs) Win32_Security_Isolation and _Authorization,
+# and the doors handed into it Win32_Networking_WinSock.
 windows = { version = "0.61", features = [
   "UI_Shell",
   "UI_ViewManagement",
@@ -72,10 +74,13 @@ windows = { version = "0.61", features = [
   "Win32_Graphics_Gdi",
   "Win32_Media_Audio",
   "Win32_Networking_WinHttp",
+  "Win32_Networking_WinSock",
   "Win32_Security",
+  "Win32_Security_Authorization",
   "Win32_Security_Cryptography",
   "Win32_Security_Cryptography_Catalog",
   "Win32_Security_Cryptography_Sip",
+  "Win32_Security_Isolation",
   "Win32_Security_WinTrust",
   "Win32_Storage_FileSystem",
   "Win32_System_Com",

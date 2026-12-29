@@ -39,6 +39,7 @@ CORE = [
     "cards",
     "chat_auth",
     "chroma_file",
+    "cinema_line",
     "companion_api",
     "companion_bind",
     "companion_protocol",

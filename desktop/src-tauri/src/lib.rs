@@ -25,6 +25,8 @@ mod avatar_state;
 mod brain_host;
 mod bring;
 mod choose;
+mod cinema_box;
+mod cinema_host;
 mod clipboard;
 mod companion;
 mod cover;
@@ -302,8 +304,10 @@ fn leave(app: &AppHandle, why: &str, last: Option<Last>) {
     overlay_windows::before_exit(app);
     // The owner's own wallpaper back before the app has gone.
     wallpaper::before_exit();
-    let up = brain_host::is_up();
-    if up || last.is_some() {
+    // The cinema goes while his brain does, not after it.
+    cinema_host::let_go();
+    let (up, cinema) = (brain_host::is_up(), cinema_host::is_up());
+    if up || cinema || last.is_some() {
         for (label, window) in app.webview_windows() {
             // His own goes altogether: hidden, he'd still say what comes.
             let _ = if label == OVERLAY_LABEL { window.destroy() } else { window.hide() };
@@ -316,6 +320,9 @@ fn leave(app: &AppHandle, why: &str, last: Option<Last>) {
             hotkeys::release(&h);
             if up {
                 brain_host::see_out(brain_host::SEE_OUT);
+            }
+            if cinema {
+                cinema_host::see_out(cinema_host::SEE_OUT);
             }
             if let Some(last) = last {
                 last();
@@ -347,6 +354,8 @@ fn session_ends(app: &AppHandle) {
     }
     logs::startup("Windows is ending the session");
     avatar_state::save_now(app);
+    // Not waited for: Windows gives them five seconds between them.
+    cinema_host::let_go();
     if brain_host::is_up() {
         brain_host::see_out(SESSION_ENDS);
     }
@@ -5392,12 +5401,13 @@ mod tests {
         let quit = body(&all, "fn leave(");
         assert_eq!(first(&quit), "if QUITTING.swap(true, Ordering::SeqCst) {");
         let at = |what: &str| quit.find(what).unwrap_or_else(|| panic!("no {what}"));
-        assert!(at("avatar_state::save_now(app);") < at("if up || last.is_some() {"));
-        assert!(at("wallpaper::before_exit();") < at("if up || last.is_some() {"));
+        let away = "if up || cinema || last.is_some() {";
+        assert!(at("avatar_state::save_now(app);") < at(away));
+        assert!(at("wallpaper::before_exit();") < at(away));
         assert!(at("label == OVERLAY_LABEL { window.destroy() } else { window.hide() }") < at("tray::hide(app);"));
         // On the worker: letting go of a key waits on the main thread.
         // An update's installer goes on with his brain gone, as its files do.
-        let order = [".spawn(move || {", "hotkeys::release(&h);", "if up {\n                brain_host::see_out(brain_host::SEE_OUT);", "last();", "h.exit(0);", "    app.exit(0);"];
+        let order = [".spawn(move || {", "hotkeys::release(&h);", "if up {\n                brain_host::see_out(brain_host::SEE_OUT);", "cinema_host::see_out(cinema_host::SEE_OUT);", "last();", "h.exit(0);", "    app.exit(0);"];
         assert!(quit.ends_with("        return;\n    }\n    app.exit(0);"), "{quit}");
         assert!(order.windows(2).all(|w| at(w[0]) < at(w[1])), "{quit}");
         let keys = body(&all, "fn on_shortcut(");
@@ -5427,6 +5437,7 @@ mod tests {
         let at = |what: &str| f.find(what).unwrap_or_else(|| panic!("no {what}: {f}"));
         assert!(at("if QUITTING.swap(true, Ordering::SeqCst) {\n        return;") < at("avatar_state::save_now(app);"));
         assert!(at("avatar_state::save_now(app);") < at("brain_host::see_out(SESSION_ENDS);"));
+        assert!(at("cinema_host::let_go();") < at("brain_host::see_out(SESSION_ENDS);"), "asked at once, and not waited for");
         // Windows calls an app hung after five seconds without an answer.
         assert!(super::SESSION_ENDS < std::time::Duration::from_secs(5));
         assert!(super::SESSION_ENDS < crate::brain_host::SEE_OUT);

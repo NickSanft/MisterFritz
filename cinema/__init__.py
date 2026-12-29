@@ -1,0 +1,19 @@
+"""The cinema (plan 29, stage 3): a program beside Fritz that will hand a film
+to the people he names, at a link.
+
+It is not a part of the brain. It imports nothing of his, holds none of his
+keys and none of Plex's, and can't read his files: the desk app starts it in a
+box (cinema_box.rs) with no network and no folder but this one and Python's.
+Its only ways in are two listening sockets the desk app opens and hands to it:
+
+- **Fritz's** (talk.py), where he says which rooms there are;
+- **the page's** (page.py), where people will come. Nothing outside this PC
+  reaches it before the door of plan 29's C21 is built.
+
+What there is to know of an evening is in rooms.py, in memory and nowhere else.
+"""
+from __future__ import annotations
+
+# What Fritz and the cinema say to each other, by number: they come in the
+# same pack, but he outlives an update of it until he is started again.
+SPEAKS = 1

@@ -79,8 +79,9 @@ pub fn migrate(s: &mut Settings) -> Vec<String> {
 /// and starting with Windows is the Startup folder's shortcut, set with
 /// `set_autostart` (autostart.rs).
 /// `cards.spread` goes by the file it came from.
-/// `diagnostics.render` is written by hand, for measuring him.
-const READ_ONLY: [&str; 11] = [
+/// `diagnostics.render` is written by hand, for measuring him, and so is
+/// `cinema` until Settings has a row for it (plan 29, C24).
+const READ_ONLY: [&str; 12] = [
     "version",
     "cards.spread",
     "brain.hosted",
@@ -92,6 +93,7 @@ const READ_ONLY: [&str; 11] = [
     "autostart",
     "updates.told",
     "diagnostics.render",
+    "cinema",
 ];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -126,6 +128,8 @@ pub struct Settings {
     pub tour: Tour,
     /// Plan 22 (R7): the ways to reach him he has told of.
     pub tips: Tips,
+    /// Plan 29 (C18): the cinema, run beside his brain.
+    pub cinema: Cinema,
     pub diagnostics: Diagnostics,
 }
 
@@ -154,6 +158,7 @@ impl Default for Settings {
             updates: Updates::default(),
             tour: Tour::default(),
             tips: Tips::default(),
+            cinema: Cinema::default(),
             diagnostics: Diagnostics::default(),
         }
     }
@@ -602,6 +607,14 @@ impl Default for Tour {
     fn default() -> Self {
         Self { spoken: true, offered: false }
     }
+}
+
+/// Off until the owner has it on: nobody has a cinema without knowing it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Cinema {
+    /// The desk runs it, while it runs his brain too. Read at start.
+    pub on: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -2213,6 +2226,7 @@ mod tests {
             ("avatar.clicks", json!("yes"), "avatar.clicks"),
             ("avatar.hiddenFromCapture", json!("yes"), "avatar.hiddenFromCapture"),
             ("brain.hosted", json!(true), "kept by Fritz"),
+            ("cinema.on", json!(true), "kept by Fritz"),
             ("brain", json!({"url": "ws://elsewhere/companion"}), "Fritz keeps himself"),
             ("theme", json!({"mood": "ink"}), "set whole"),
             ("avatar", serde_json::to_value(Avatar::default()).unwrap(), "Fritz keeps himself"),

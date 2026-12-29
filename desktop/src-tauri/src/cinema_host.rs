@@ -1,0 +1,438 @@
+//! The cinema, run by the desk (plan 29, C18): a program of its own beside
+//! the brain, that will hand a film to the people Fritz names. The desk
+//! starts it in a box ([`cinema_box`]), keeps it up, and ends it as it goes.
+//!
+//! - **Only where the brain is the desk's own** (`brain_host::pack`): the
+//!   cinema is in the same pack and runs on the same Python. A brain the
+//!   owner runs by hand has none.
+//!   So it goes as he does when the desk is to run him no longer.
+//! - **Only while it is switched on** (`cinema.on`). Until Settings has a
+//!   row for it (C24) that is written into the settings by hand, and read
+//!   at start.
+//! - **One word is known to both**, made here at each start of Fritz. The
+//!   brain is given it in his environment ([`told`]), and the cinema over its
+//!   input, with its doors. It is in no file, no log and no command line.
+//! - **Two doors, at this PC's own address**: one for Fritz, one for the page.
+//!   Their numbers stay the same for as long as the desk runs, as he is told
+//!   of his only once. The desk holds them open only until the cinema says
+//!   that it does: then somebody who knocks while it is away is refused at
+//!   once, rather than kept waiting.
+//! - **How it is started again** when it fails is the brain's own way
+//!   (`brain_host::Host`).
+//!
+//! What it prints is in `logs\cinema.log`, beside the brain's.
+
+use std::ffi::OsString;
+use std::io::Write;
+use std::net::{Ipv4Addr, TcpListener};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
+
+use crate::brain_host::{self, Answers, Host, Log, Pack, Prepare, Standing, Start, Status, Waits, LOG_CAP, WAITS};
+use crate::cinema_box::{self, Inside, Name};
+
+const BOX: Name = Name("com.divora.fritz.cinema");
+const FOLDER: &str = "cinema";
+const PROGRAM: &str = "__main__.py";
+/// What it prints once both its doors are its own (cinema/__main__.py).
+const READY: &str = "The cinema is ready.";
+
+const ADDRESS: &str = "CINEMA_ADDRESS";
+const WORD: &str = "CINEMA_WORD";
+
+/// What it is started from.
+#[derive(Debug, Clone)]
+struct Parts {
+    program: PathBuf,
+    args: Vec<OsString>,
+    /// All it can read.
+    folders: Vec<PathBuf>,
+    /// Where its log goes, in `logs`.
+    home: PathBuf,
+    name: Name,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Ports {
+    fritz: u16,
+    page: u16,
+}
+
+/// Two listening sockets, before they are the cinema's.
+struct Doors {
+    fritz: TcpListener,
+    page: TcpListener,
+}
+
+impl Doors {
+    fn open(at: Ports) -> Result<Self, String> {
+        let open = |port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("Windows gave no port for it: {e}"));
+        Ok(Self { fritz: open(at.fritz)?, page: open(at.page)? })
+    }
+
+    fn ports(&self) -> Result<Ports, String> {
+        let port = |door: &TcpListener| door.local_addr().map(|a| a.port()).map_err(|e| e.to_string());
+        Ok(Ports { fritz: port(&self.fritz)?, page: port(&self.page)? })
+    }
+
+    /// All it is told, as one line: `cinema/__main__.py`'s `given` reads it.
+    fn line(&self, word: &str, pid: u32) -> Result<String, String> {
+        let doors = serde_json::json!({
+            "fritz": cinema_box::hand_in(&self.fritz, pid)?,
+            "page": cinema_box::hand_in(&self.page, pid)?,
+        });
+        Ok(format!("{}\n", serde_json::json!({ "word": word, "doors": doors })))
+    }
+}
+
+struct Cinema {
+    host: Host,
+    word: String,
+    ports: Ports,
+}
+
+impl Cinema {
+    fn new(parts: Parts, waits: Waits, heard: impl Fn(&Status) + Send + 'static) -> Result<Self, String> {
+        let word = brain_host::secret()?;
+        // Any two that are free, and then those two each time.
+        let ports = Doors::open(Ports { fritz: 0, page: 0 })?.ports()?;
+        let held: Arc<Mutex<Option<Doors>>> = Arc::default();
+        let (its, holding) = (word.clone(), held.clone());
+        let prepare: Prepare = Box::new(move || {
+            let doors = Doors::open(ports)?;
+            let (parts, word, held) = (parts.clone(), its.clone(), held.clone());
+            let log = Log::called("cinema.log", &parts.home, LOG_CAP);
+            let begin = Box::new(move || {
+                let folders: Vec<&Path> = parts.folders.iter().map(PathBuf::as_path).collect();
+                let tell = |inside: &mut Inside| {
+                    let line = doors.line(&word, inside.pid)?;
+                    inside.input.write_all(line.as_bytes()).map_err(|e| format!("It couldn't be told its word: {e}"))
+                };
+                let begun = cinema_box::start(parts.name, &parts.program, &parts.args, &environment(), &folders, tell)?;
+                *lock(&held) = Some(doors);
+                Ok(begun)
+            });
+            Ok(Start { begin, answers: Answers::Saying(READY), log })
+        });
+        let told = move |s: &Status| {
+            // Its own by now, or nobody's.
+            if s.state != Standing::Starting {
+                drop(lock(&holding).take());
+            }
+            heard(s);
+        };
+        let host = Host::new("cinema", true, waits, prepare, || None, told).map_err(|e| e.to_string())?;
+        Ok(Self { host, word, ports })
+    }
+
+    fn told(&self) -> Vec<(OsString, OsString)> {
+        vec![(ADDRESS.into(), format!("127.0.0.1:{}", self.ports.fritz).into()), (WORD.into(), self.word.clone().into())]
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What it sees of this PC's environment: where Windows is, and what Windows
+/// itself wants to know to start anything in a box.
+fn environment() -> Vec<(OsString, OsString)> {
+    ["SYSTEMROOT", "LOCALAPPDATA"].iter().filter_map(|name| Some(((*name).into(), std::env::var_os(name)?))).collect()
+}
+
+/// The cinema in `pack`, if there is one.
+fn parts(pack: &Pack, home: PathBuf) -> Option<Parts> {
+    let folder = pack.app(FOLDER);
+    let main = folder.join(PROGRAM);
+    main.is_file().then(|| Parts {
+        program: pack.python(),
+        args: vec!["-X".into(), "utf8".into(), main.into()],
+        folders: vec![pack.python_folder(), folder],
+        home,
+        name: BOX,
+    })
+}
+
+static CINEMA: OnceLock<Cinema> = OnceLock::new();
+
+/// At start, before the brain is: find the cinema beside him, and run it if
+/// it is switched on and the desk is to run him (`hosted`).
+pub(crate) fn init(pack: &Pack, hosted: bool) {
+    let Some(parts) = parts(pack, brain_host::home()) else {
+        tracing::info!("the cinema: none beside him to run");
+        return;
+    };
+    let heard = |s: &Status| match &s.why {
+        Some(why) => tracing::warn!(state = ?s.state, "the cinema: {why}"),
+        None => tracing::info!(state = ?s.state, "the cinema"),
+    };
+    match Cinema::new(parts, WAITS, heard) {
+        Ok(cinema) => {
+            let on = crate::settings::peek(|s| s.cinema.on);
+            CINEMA.get_or_init(|| cinema);
+            want(on && hosted);
+        }
+        Err(e) => tracing::warn!("the cinema can't be run here: {e}"),
+    }
+}
+
+/// What the brain is told of it, in his environment: whether it runs or not,
+/// as he isn't told again. Nothing where there is none.
+pub(crate) fn told() -> Vec<(OsString, OsString)> {
+    CINEMA.get().map(Cinema::told).unwrap_or_default()
+}
+
+/// Whether there is one to see out before Fritz goes.
+pub(crate) fn is_up() -> bool {
+    CINEMA.get().is_some_and(|c| c.host.status().state != Standing::Off)
+}
+
+/// Have it run, or no longer.
+pub(crate) fn want(on: bool) {
+    if let Some(c) = CINEMA.get() {
+        c.host.want(on);
+    }
+}
+
+/// As Fritz quits: ask it to stop. It is waited for in [`see_out`].
+pub(crate) fn let_go() {
+    want(false);
+}
+
+/// How long it is waited for once the brain has gone. Its job ends it after
+/// that, and nothing of it is worth more.
+pub(crate) const SEE_OUT: Duration = Duration::from_secs(3);
+
+/// Wait until it has gone, `most` at most.
+pub(crate) fn see_out(most: Duration) {
+    if let Some(c) = CINEMA.get() {
+        if !c.host.wait_until(most, |s| s.state == Standing::Off) {
+            tracing::warn!("the cinema hadn't stopped as Fritz quit: the job ends it");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::io::{self, BufRead, Read};
+    use std::net::TcpStream;
+    use std::os::windows::io::{FromRawSocket, RawSocket};
+    use std::process::Command;
+    use std::thread;
+    use std::time::Instant;
+
+    use windows::Win32::Networking::WinSock::{WSASocketW, FROM_PROTOCOL_INFO, WSAPROTOCOL_INFOW, WSA_FLAG_OVERLAPPED};
+
+    use super::*;
+
+    const LONG: Duration = Duration::from_secs(60);
+
+    /// This test program again, as the cinema. It isn't run with the others.
+    const CHILD: [&str; 4] = ["cinema_host::tests::the_cinemas_part", "--exact", "--ignored", "--nocapture"];
+
+    /// What the stand-in is told besides, by a file in its folder.
+    const TRIES: &str = "tries.json";
+
+    fn refused<T>(tried: io::Result<T>) -> String {
+        tried.map_or_else(|e| format!("no ({:?})", e.kind()), |_| "yes".into())
+    }
+
+    /// Not a test: what this program does when it is started as the cinema.
+    /// By hand, with nothing on its input, it does nothing.
+    #[test]
+    #[ignore = "a part of another test: it is started by it"]
+    fn the_cinemas_part() {
+        let mut line = String::new();
+        io::stdin().lock().read_line(&mut line).unwrap();
+        if line.is_empty() {
+            return;
+        }
+        let told: serde_json::Value = serde_json::from_str(&line).unwrap();
+        // Winsock is awake only once something was asked of it.
+        let _ = TcpListener::bind((Ipv4Addr::LOCALHOST, 0));
+        let mine = |whose: &str| {
+            let hex = told["doors"][whose].as_str().unwrap();
+            let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
+            assert_eq!(bytes.len(), size_of::<WSAPROTOCOL_INFOW>());
+            // SAFETY: as many bytes as the structure has, of one that was.
+            unsafe {
+                let shared = std::ptr::read_unaligned(bytes.as_ptr().cast::<WSAPROTOCOL_INFOW>());
+                let any = FROM_PROTOCOL_INFO;
+                let socket = WSASocketW(any, any, any, Some(&shared), 0, WSA_FLAG_OVERLAPPED).unwrap();
+                TcpListener::from_raw_socket(socket.0 as RawSocket)
+            }
+        };
+        let here = std::env::current_exe().unwrap().parent().unwrap().to_owned();
+        let tries: serde_json::Value = serde_json::from_slice(&fs::read(here.join(TRIES)).unwrap()).unwrap();
+        let file = tries["file"].as_str().unwrap();
+        println!("reads what lies beside: {}", refused(fs::read(file)));
+        println!("writes in its own folder: {}", refused(fs::write(here.join("mine.txt"), "x")));
+        println!("starts a program: {}", refused(Command::new("cmd.exe").arg("/c").spawn()));
+        let at = (Ipv4Addr::LOCALHOST, tries["port"].as_u64().unwrap() as u16);
+        println!("reaches another program: {}", refused(TcpStream::connect_timeout(&at.into(), Duration::from_secs(3))));
+        let names: Vec<_> = std::env::vars_os().map(|(name, _)| name.into_string().unwrap()).collect();
+        println!("knows of: {}", names.join(" "));
+        for whose in ["fritz", "page"] {
+            let (door, word) = (mine(whose), told["word"].as_str().unwrap().to_owned());
+            thread::spawn(move || {
+                for caller in door.incoming() {
+                    let _ = write!(caller.unwrap(), "{whose} {word}");
+                }
+            });
+        }
+        println!("{READY}");
+        let _ = io::copy(&mut io::stdin(), &mut io::sink());
+        println!("it was let go");
+        std::process::exit(0);
+    }
+
+    fn said_at(port: u16) -> io::Result<String> {
+        let mut caller = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, port).into(), Duration::from_secs(5))?;
+        caller.set_read_timeout(Some(LONG))?;
+        let mut said = String::new();
+        caller.read_to_string(&mut said).map(|_| said)
+    }
+
+    fn quick() -> Waits {
+        Waits { stop: LONG, start: LONG, again: [Duration::from_millis(20); 4], ..WAITS }
+    }
+
+    fn comes_to(c: &Cinema, state: Standing) {
+        assert!(c.host.wait_until(LONG, |s| s.state == state), "{state:?}: {:?}", c.host.status());
+    }
+
+    /// All of it but the program itself: the box, the word, the doors, and
+    /// that it is started anew at the same ones.
+    #[test]
+    fn it_runs_in_its_box_and_answers_at_its_doors() {
+        let home = crate::scratch::run().join("cinema-host");
+        let _ = fs::remove_dir_all(&home);
+        let folder = home.join("program");
+        fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("stand in.exe");
+        fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+        let (secret, other) = (home.join("secret.txt"), TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap());
+        fs::write(&secret, "the owner's").unwrap();
+        let tries = serde_json::json!({ "file": secret, "port": other.local_addr().unwrap().port() });
+        fs::write(folder.join(TRIES), tries.to_string()).unwrap();
+        let parts = Parts {
+            program,
+            args: CHILD.map(OsString::from).to_vec(),
+            folders: vec![folder],
+            home: home.clone(),
+            name: Name("com.divora.fritz.cinema.test"),
+        };
+        let c = Cinema::new(parts, quick(), |_| {}).unwrap();
+        let (fritz, page) = (c.ports.fritz, c.ports.page);
+        assert_ne!(fritz, page);
+        assert!(said_at(fritz).is_err() && said_at(page).is_err(), "nobody is kept waiting while it is off");
+        let log = || fs::read_to_string(home.join(r"logs\cinema.log")).unwrap();
+        for times in 1..=2 {
+            c.host.want(true);
+            comes_to(&c, Standing::Running);
+            assert_eq!(said_at(fritz).unwrap(), format!("fritz {}", c.word), "{}", log());
+            assert_eq!(said_at(page).unwrap(), format!("page {}", c.word));
+            c.host.want(false);
+            comes_to(&c, Standing::Off);
+            assert!(said_at(fritz).is_err() && said_at(page).is_err());
+            assert_eq!(log().matches("it was let go").count(), times);
+        }
+        let log = log();
+        for what in ["reads what lies beside", "writes in its own folder", "starts a program", "reaches another program"] {
+            assert!(log.contains(&format!("{what}: no (")), "{what}: {log}");
+        }
+        assert!(log.contains("reads what lies beside: no (PermissionDenied)"), "{log}");
+        // Windows adds the last two itself: a folder of the box's own, which
+        // goes when the box does.
+        let knows = log.split("knows of: ").nth(1).unwrap().lines().next().unwrap();
+        assert_eq!(knows, "SYSTEMROOT LOCALAPPDATA TEMP TMP");
+        assert!(!log.contains(&c.word), "its word is in no file");
+    }
+
+    /// One whose program isn't there is told as his brain's is, and holds
+    /// neither door.
+    #[test]
+    fn one_that_cant_be_started_says_so() {
+        let home = crate::scratch::run().join("cinema-none");
+        fs::create_dir_all(&home).unwrap();
+        let parts = Parts {
+            program: home.join("none.exe"),
+            args: Vec::new(),
+            folders: vec![home.clone()],
+            home,
+            name: Name("com.divora.fritz.cinema.none"),
+        };
+        let c = Cinema::new(parts, quick(), |_| {}).unwrap();
+        c.host.want(true);
+        comes_to(&c, Standing::Failed);
+        assert!(c.host.status().why.unwrap().starts_with("It couldn't be started: "));
+        assert!(said_at(c.ports.fritz).is_err());
+        c.host.want(false);
+        comes_to(&c, Standing::Off);
+    }
+
+    #[test]
+    fn it_is_what_the_pack_has() {
+        let there = crate::scratch::run().join("cinema-pack");
+        let pack = Pack::find(None, true, Some(there.clone().into()));
+        assert!(pack.is_none(), "no pack at all");
+        for file in [r"python\python.exe", r"app\main_local.py", r"app\main_discord.py"] {
+            let at = there.join(file);
+            fs::create_dir_all(at.parent().unwrap()).unwrap();
+            fs::write(at, "").unwrap();
+        }
+        let pack = Pack::find(None, true, Some(there.clone().into())).unwrap();
+        assert!(parts(&pack, there.clone()).is_none(), "one from before the cinema");
+        let main = there.join(r"app\cinema\__main__.py");
+        fs::create_dir_all(main.parent().unwrap()).unwrap();
+        fs::write(&main, "").unwrap();
+        let p = parts(&pack, there.clone()).unwrap();
+        assert_eq!(p.program, there.join(r"python\python.exe"));
+        assert_eq!(p.args, ["-X".into(), "utf8".into(), OsString::from(main)]);
+        assert_eq!(p.folders, [there.join("python"), there.join(r"app\cinema")], "his own files aren't among them");
+    }
+
+    /// What the two sides call by the same names.
+    #[test]
+    fn its_program_and_fritz_know_what_it_is_told() {
+        let main = include_str!("../../../cinema/__main__.py");
+        assert!(main.contains(&format!("READY = \"{READY}\"")), "{READY}");
+        for said in ["said[\"word\"]", "said[\"doors\"][whose]", "(\"fritz\", \"page\")", "bytes.fromhex("] {
+            assert!(main.contains(said), "{said}");
+        }
+        let line = include_str!("../../../cinema_line.py");
+        for name in [ADDRESS, WORD] {
+            assert!(line.contains(&format!("\"{name}\"")), "{name}");
+        }
+    }
+
+    /// A live check, by hand, with a real pack:
+    /// `cargo test -- --ignored --nocapture the_real_cinema`. It is run as
+    /// the desk runs it, and scripts/try_cinema.py beside it, with Fritz's
+    /// side of the talk, on the pack's own Python.
+    #[test]
+    #[ignore = "needs a brain pack, named by FRITZ_BRAIN_PACK"]
+    fn the_real_cinema() {
+        let pack = Pack::find(None, true, std::env::var_os("FRITZ_BRAIN_PACK")).expect("FRITZ_BRAIN_PACK names no pack");
+        let home = crate::scratch::run().join("cinema-real");
+        let parts = Parts { name: Name("com.divora.fritz.cinema.real"), ..parts(&pack, home.clone()).expect("no cinema in it") };
+        let began = Instant::now();
+        let c = Cinema::new(parts, WAITS, move |s| println!("{:?} {s:?}", began.elapsed())).unwrap();
+        for _ in 0..2 {
+            c.host.want(true);
+            assert!(c.host.wait_until(LONG, |s| matches!(s.state, Standing::Running | Standing::Failed)));
+            assert_eq!(c.host.status().state, Standing::Running);
+            let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
+            let mut fritz = Command::new(pack.python());
+            fritz.args(["-X", "utf8"]).arg(root.join(r"scripts\try_cinema.py")).arg(c.ports.page.to_string()).envs(c.told());
+            assert!(fritz.status().unwrap().success());
+            c.host.want(false);
+            comes_to(&c, Standing::Off);
+        }
+        let log = fs::read_to_string(home.join(r"logs\cinema.log")).unwrap();
+        println!("{log}");
+        assert!(!log.contains(&c.word));
+    }
+}

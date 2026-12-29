@@ -212,6 +212,9 @@ all = [
 # Flat layout: every module sits at the repo root, so auto-discovery refuses to
 # guess and errors out. The list is explicit on purpose.
 [tool.setuptools]
+# The cinema is a program of its own, which the desktop app runs in a box: one
+# folder is all of it.
+packages = ["cinema"]
 py-modules = [
     "admin_panel",
     "agent_tools",
@@ -224,6 +227,7 @@ py-modules = [
     "cards",
     "chat_auth",
     "chroma_file",
+    "cinema_line",
     "companion_api",
     "companion_bind",
     "companion_protocol",

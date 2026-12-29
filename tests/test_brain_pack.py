@@ -194,7 +194,9 @@ class TestWhatIsInIt(InAFolder):
         for module in PROJECT["tool"]["setuptools"]["py-modules"]:
             source = (REPO / f"{module}.py").read_text(encoding="utf-8")
             read.update(re.findall(r'__file__[()."\w\s]*[,/]\s*"(\w+)"', source))
-        self.assertEqual(read, set(pack.FOLDERS))
+        # The cinema is run by the desktop app, and he has nothing of it.
+        self.assertEqual(read | set(PROJECT["tool"]["setuptools"]["packages"]), set(pack.FOLDERS))
+        self.assertNotIn("cinema", read)
 
     def test_the_corpora_are_the_ones_unstructured_wants(self):
         import unstructured.nlp.tokenize as tokenize

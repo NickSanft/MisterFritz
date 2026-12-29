@@ -200,6 +200,7 @@ class TestWhatLeavesThisPc(unittest.TestCase):
     def test_nothing_new_asks_with_pythons_own_means(self):
         # Each looked at: what it asks is in the list under this.
         known = {
+            "cinema_line.py": None,         # the cinema beside him, at this PC's own address alone
             "companion_bind.py": None,      # which of this PC's addresses to answer at
             "fritz_utils.py": None,         # this PC's proxy settings, and which address is no address
             "google_mcp.py": "google",      # signing out, at oauth2.googleapis.com

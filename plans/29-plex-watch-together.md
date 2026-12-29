@@ -953,6 +953,18 @@ Tried with ffmpeg 9.1 (gyan.dev's essentials build, its checksum the same in two
 
 ### C18. The program and its talk with Fritz (M)
 
+_Built 28 December 2026: the program in `cinema/`, Fritz's side in `cinema_line.py`, and the desk app's in `cinema_host.rs` and its box, `cinema_box.rs`. The three were tried together on the owner's PC: started in the box, an evening opened and ended by its hour, stopped, and started again at the same doors. That was from a test, with a small pack, and not yet from the installed app. It is off, and has no switch until C24. What was settled in the building:_
+
+- _**Not a byte without the word, at either door.** Whoever comes without it, or with what is no request at all, is hung up on. That holds for the page as well, before the web server that will stand in front of it._
+- _**What the cinema says is a stranger's word to Fritz.** It will answer the internet one day, so he takes from it only the few shapes he knows, each checked. Anything else, or an answer to nothing he asked, ends the line._
+- _**The word is never said, only proven.** While the cinema is off another program could be at its port, and Fritz calls there. So each proves to the other that it knows the word, with a proof good for that one line._
+- _**Python's usual loop on Windows won't do for a door.** It shuts one for good when somebody hangs up before he is let in, and says nothing of it: a few broken-off calls in a row were enough. The cinema runs on the other loop, which can hold 511 lines, so it takes 200 at the page's door and hangs up on whoever asks for nothing within ten seconds._
+- _**It knows its evenings and nobody's name.** A room has the film's title, Discord's numbers of who may come, and an hour. All of it is in memory alone. Neither a title, nor a number, nor a link is in its log._
+- _**The desk holds the doors only until the cinema has them.** So somebody who knocks while it is off is refused at once. The doors keep their numbers for as long as the desk runs, as Fritz is told of his only once, when he starts._
+- _**Windows' mark on the folders stays.** To let the box read Python's folder and the cinema's, both are marked with its number, once: about a second for 20,000 files. The box itself is unmade each time it ends._
+- _**Nothing runs for it while nothing goes on.** Fritz looks once as he starts. After that a line is open only once he has had something to say, and he calls again only while an evening is on._
+- _**A brain run by hand has none,** and neither has a desk app built without a brain beside it. The owner's own Fritz is both, so C24 has to settle how he gets it: his brain run by the desk app, or the word handed over the line the two have already._
+
 The package, its two listeners, rooms held in memory, the word shared through the desk app, and the desk app starting and ending it. Nothing answers the internet yet. Tried in tests: no request without the word is answered, and nothing of the brain's is imported. A brain run by hand, without the desk app, has no cinema at first. The desk app starts it boxed in, as C17 found: it opens the two doors itself and hands them in, and the cinema has no other way in or out.
 
 ### C19. The film's rungs (L)
@@ -1166,7 +1178,7 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 | C15 | Made safe, and one real evening | M | C14 |
 | C16 | Straight from Plex, through him (stage 2, in reserve) | M to L | C0's trial of it; C1; C9; a door (C8's server, or a port); your Plex Pass; your say |
 | C17 | The cinema, tried first. **Mostly done 28 December 2026, and it says yes**; the phones, the real sign-in and your own films are left | S | C0; your say (given) |
-| C18 | The cinema's program and its talk with Fritz | M | C17 saying yes |
+| C18 | The cinema's program and its talk with Fritz. **Built 28 December 2026** | M | C17 saying yes |
 | C19 | The film's rungs | L | C1; C18 |
 | C20 | Who is at the door | M | C2; C18; one address added to his application, by you |
 | C21 | The door: a forwarded port | M | C20; your say (Caddy is downloaded; the port is yours to forward) |
@@ -1250,6 +1262,7 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 16. **Who holds play and pause at the cinema.** Default: you, and whoever you name host for the evening.
 17. **C21 fetches Caddy,** and has you forward port 443 on your router. No default: it waits for your word.
 18. **How a named person gets through the door.** Default: Discord's sign-in on the cinema's page, which a link passed on can't get around. A link made for one person, from a button of his, only if C17 shows the sign-in failing on phones.
+19. **Your own Fritz and the cinema (C24).** You run him by hand, beside a desk app built without a brain, and the cinema is run only beside a brain the desk app runs. Default: the desk app hands him the word over the line they have already, and finds the cinema in his folder.
 
 ## Decisions to record (proposed for `DECISIONS.md`, after plan 28's 79 to 86)
 

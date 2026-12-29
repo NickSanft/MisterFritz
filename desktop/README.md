@@ -698,6 +698,18 @@ keeps it waiting for five.
 | `google\` | What it reads Google with (workspace-mcp), once that has been fetched for it, about 196 MB |
 | `google-tokens\` | What Google gave it at sign-in (Settings › Google), its client's secret among it, and workspace-mcp's logs, which name your address. Keep it yours |
 | `logs\brain.log` | What it prints (*Open his log*), the part before as `.old` past 2 MiB |
+| `logs\cinema.log` | What the cinema prints, if you have it on: kept the same way |
+
+**The cinema** (plan 29, C18) is a second program beside his brain, which will
+show a film to the friends Fritz names, at a link. So far it is only its
+beginnings: it shows no film, nothing of it can be reached from outside this
+PC, Settings has no row for it, and it is off unless `cinema.on` is set in his
+settings file by hand. While it is on it is started and stopped with his
+brain ([`cinema_host.rs`](src-tauri/src/cinema_host.rs)), in a box of the kind
+Windows makes for Store apps ([`cinema_box.rs`](src-tauri/src/cinema_box.rs)).
+In there it can read its own folder and Python's, and nothing else of yours;
+it can start no program, and it has no network but the two doors Fritz opens
+at this PC's own address and hands in. A brain you run yourself has none.
 
 The first run sets it up, and Settings has the same rows from then on (plan
 22, R29): where he runs and his models in Brain, and the rest in *About
