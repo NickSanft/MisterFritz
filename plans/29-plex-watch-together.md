@@ -16,6 +16,8 @@ _The owner then asked whether those links can be kept to specific Discord users,
 
 _C0 was tried on the owner's PC the same day, with their word for the download and the install: [What C0 found](#what-c0-found-28-december-2026). It settles the install, the claim, the library and Plex's own stream. What needs a second person, a phone or the owner's own films is still open there._
 
+_C17 was tried the same day, with their word for ffmpeg: [What C17 found](#what-c17-found-28-december-2026). It says yes to the cinema. The phones, the real sign-in and the owner's own films are still open there._
+
 ---
 
 ## The short version
@@ -719,11 +721,11 @@ Written on 28 December 2026. The owner asked whether a separate app that Fritz t
 | In your file | In a friend's browser | What the cinema does |
 |---|---|---|
 | H.264 picture | Plays everywhere **(reported)** | Sent untouched |
-| HEVC picture, 10-bit and HDR too | Safari and iPhones; Chrome, Edge and Firefox on devices whose hardware decodes it **(caniuse)** | Sent untouched to those. The rest get the 1080p made from it |
+| HEVC picture, 10-bit and HDR too | Safari and iPhones; Chrome, Edge and Firefox on devices whose hardware decodes it **(caniuse)**. Edge also wants an extension from Microsoft's Store (C17) | Sent untouched to those. The rest get the 1080p made from it |
 | An MKV file | No browser opens one | Repackaged. Nothing in it is changed |
 | Dolby or DTS sound | No browser on a computer plays it **(caniuse)** | Made anew as AAC, keeping 5.1 |
-| Sound stored without loss | As above | As above. Whether it can be kept without loss as FLAC: **(untried)** |
-| HDR | Shown as HDR on a screen that has it. On another screen the browser turns the colours down itself, well or badly: **(untried)** | Sent untouched. A friend it looks wrong for takes the 1080p |
+| Sound stored without loss | As above | As above. Kept without loss it plays, but fills the browser's room for sound in seconds (C17) |
+| HDR | Shown as HDR on a screen that has it. On another screen the browser turns the colours down itself: right, if a little dark, in Chrome (C17) | Sent untouched. A friend it looks wrong for takes the 1080p |
 | Dolby Vision | Some devices **(hls.js;** untried**)** | Sent as it is if the film also carries plain HDR. Else the made rung |
 | Text subtitles | Shown by the page | Each friend's own choice |
 | Picture subtitles, as on discs | No browser draws them | Drawn into the made rungs. On the untouched rung: not at first |
@@ -803,7 +805,8 @@ The talk stays in Discord's voice channel, and the film's sound comes from the t
 
 **Who is at the door.**
 
-- **Discord says who somebody is.** The page sends a friend to Discord, Discord sends them back with a code, and the cinema exchanges the code for who they are. Discord allows that exchange with no secret, given a proof the cinema made for that one sign-in. **(Discord)**
+- **Discord says who somebody is.** The page sends a friend to Discord, Discord sends them back with a code, and the code is exchanged for who they are. Discord allows that exchange with no secret, given a proof the cinema made for that one sign-in. **(Discord)**
+- **Fritz makes that exchange** and tells the cinema who it is (C17): the cinema has no way out to the internet.
 - It asks for the smallest thing Discord offers: who they are, and no e-mail. It uses the answer once and keeps nothing of Discord's.
 - **Whose application asks:** Fritz's own, so the question a friend sees comes from him. You add one address to it in Discord's Developer Portal. The cinema needs only the application's public number.
 - **The list** is the one he keeps for that server (C2), handed over when the room is made.
@@ -873,7 +876,7 @@ You asked on 28 December whether these links can be kept to specific Discord use
 - A forwarded port leads to one port on one PC. It leads to no other device in your home.
 - Every knock is read by Caddy first, a stranger's too: it has to read a request to find that the word is missing. A forwarded port can't take that away. So Caddy is kept current: he says when its makers have a newer one, and fetches it at your click.
 - The cinema is reached only by a request that carries the word.
-- **Boxed in.** Caddy and the cinema run with fewer rights than you have: that evening's folder, their own settings, and nothing else of yours. A flaw in either should then give up that evening's film, and not this PC or what it can reach at home. How far Windows lets a program started by the desk app be boxed in isn't known yet. **(untried;** C17 finds out**)**
+- **Boxed in.** Caddy and the cinema run with fewer rights than you have: that evening's folder, their own settings, and nothing else of yours. A flaw in either should then give up that evening's film, and not this PC or what it can reach at home. C17 tried it: the cinema can be shut in with no way to your files, your other programs, your home's network or the internet. Caddy needs the network, so its box is looser: your files and programs shut, the network open.
 - The firewall's rule names Caddy and port 443, and nothing wider. Neither program ever asks the router to open anything. Caddy's own control address is switched off. **(Caddy)**
 - He counts what was turned away in an evening and tells you in a line. No address is kept. **(untried)**
 
@@ -893,9 +896,64 @@ After C0, and before any of the cinema is written.
 
 It decides the rungs and the door, and whether the stage is worth it.
 
+### What C17 found (28 December 2026)
+
+Tried with ffmpeg 9.1 (gyan.dev's essentials build, its checksum the same in two places), Chrome and Edge on this PC, and *Sintel*, the one film in the library. For HDR, 42 seconds of it were made into a 4K HDR clip at 43 Mbps. Nothing was opened, and nothing was installed.
+
+**It says yes, as far as it went.** The untouched picture plays, the rungs are quick to make, the line is wide enough, and Windows can box the cinema in tightly. What only you can try is at the end.
+
+1. **The cuts.** His model was loaded all the while.
+
+| Rung | First piece | The whole film (15 minutes) | On disk |
+|---|---|---|---|
+| Original, picture untouched | under 0.1 s | 2 to 3 s | 1.1 GB, as the film |
+| 1080p at 8 Mbps | about 1 to 2 s | 53 s, 17 times as fast as it plays | 0.9 GB |
+| 720p at 3 Mbps | 1.5 s | 30 s, 29 times | 0.3 GB |
+| Sound, 5.1 as AAC | 0.3 s | 29 s | 43 MB |
+| Sound, 5.1 without loss | under 0.1 s | 4 s | 0.6 GB |
+| 1080p in ordinary colours from 4K HDR | 1.2 s | the clip at 7 to 10 times | |
+
+   - So a two-hour film wants about seven minutes for its 1080p, and 12 to 17 from 4K HDR. An evening can start on the spot: the first piece is there in a second or two, and the cutting stays ahead of the film.
+   - **A jump into a part not cut yet** gives its first piece in under two seconds, by starting a cut there.
+   - **His model** wrote 95 words' worth a second beside the 1080p, and 101 to 110 alone.
+   - **The card's slow spells reach the cinema too.** During the trial this laptop's card fell to a fraction of its speed for some minutes, as it has before, with nothing of ours running. The 4K HDR cut then went at three times the film's pace, and his model at 13 words' worth a second, against 17 to 19 alone. Still faster than the film plays, but one more reason for **Make it ready.**
+2. **The browsers.**
+   - **The untouched picture plays in Chrome and Edge,** with 5.1 sound arriving as six channels. The change to 1080p came without a gap, the film where it was. Eight pictures of 600 were dropped.
+   - **4K HEVC in HDR plays in Chrome,** changes to the made 1080p without a gap, and looks right, if a little dark, on a screen that isn't in HDR. **Edge refuses HEVC on this PC:** it wants Microsoft's *HEVC Video Extensions* from the Store. A friend on Edge without them gets the 1080p.
+   - **Neither plays Dolby or DTS sound,** nor says it can play Dolby Vision, as the tables above have it.
+   - **Sound without loss plays,** in Chrome, but the room a browser keeps for sound held 18 seconds of it and not 45. Not worth it: AAC at 384 kbps it is.
+   - **A film plays while it is still being cut,** from its start, in both.
+3. **The line.** Over Wi-Fi the laptop sent 348 Mbps for a minute, never under 315 in any second, and other traffic wasn't slowed. By the sums above, that is ten at the original up to a width of 27 Mbps, six at a disc's widest 40, and of a 4K disc's own picture five at 50, three at 80 and two at 100. A cable to the router would come nearer the 460.
+4. **The door you chose can work.** Your home has what a forwarded port needs. Whether your provider lets port 443 in stays C21's first check.
+5. **Discord's sign-in without a secret** is documented now for any application: the exchange takes the application's public number and the proof made for that sign-in **(Discord)**. The sign-in itself waits for you.
+6. **The box holds.** A stand-in was started in the kind of box Windows makes for Store apps, without an administrator's rights, and from an ordinary terminal as well.
+   - It could read and write its own folder. It could not list your home folder, open Fritz's memory or your films, read or end another program, start one, or reach the internet, your router or Ollama.
+   - **Windows also keeps this PC's own programs from reaching into such a box.** What works: whoever starts it opens the listening door first and hands it in. A knock from outside the box was then answered.
+   - **ffmpeg works in it too,** graphics card included, with the film handed in already open. So it needs no rights to your library.
+   - **Given the internet, the box could reach your router as well.** So the cinema gets no network at all.
+   - A looser box, for a program that needs the network: your files and the other programs are as shut, and the network is open. That is the one for Caddy. **(untried** with Caddy itself**)**
+
+**What it changes**
+
+- **Fritz makes the exchange with Discord, not the cinema.** The cinema hands him the code and the proof, and he answers with who it is. The cinema then never speaks to the internet by itself. While he is being restarted a film plays on, and somebody new waits at the door.
+- **Fritz calls the cinema, never the other way about,** since nothing leads out of the box. He keeps a line open to it, and it asks over that.
+- **C18:** the desk app opens both doors and hands them in. The box wants to be allowed to read the folder his Python lies in, and nothing else.
+- **C19:**
+  - Picture and sound are cut in one go, or shifted by a known amount. Cut apart, the picture came 83 to 125 thousandths of a second after its sound.
+  - Pieces are as long as the film's own key pictures allow: 1 to 12 seconds here, not an even six. Every rung is cut at the same places, or a change of rung stumbles.
+  - ffmpeg can't replace its list of pieces while a browser is reading it, on Windows. So the cinema writes the list it serves, and nobody reads ffmpeg's.
+  - The colours of a 1080p made from HDR came out a little flat. The way they are turned down is worth choosing by eye.
+
+**Left to try, with you**
+
+- An iPhone, an Android phone and Firefox, on your home network. It opens a page of ours to your home for as long as the trial lasts, and Windows asks you once.
+- The real sign-in, on a computer and from inside Discord on a phone. You add one address to his application in the Developer Portal for it.
+- A screen in HDR, and Edge with Microsoft's extension.
+- Your own films: what they are made of can only be read once they are in the library.
+
 ### C18. The program and its talk with Fritz (M)
 
-The package, its two listeners, rooms held in memory, the word shared through the desk app, and the desk app starting and ending it. Nothing answers the internet yet. Tried in tests: no request without the word is answered, and nothing of the brain's is imported. A brain run by hand, without the desk app, has no cinema at first. The desk app starts it boxed in, as far as C17 found Windows to allow.
+The package, its two listeners, rooms held in memory, the word shared through the desk app, and the desk app starting and ending it. Nothing answers the internet yet. Tried in tests: no request without the word is answered, and nothing of the brain's is imported. A brain run by hand, without the desk app, has no cinema at first. The desk app starts it boxed in, as C17 found: it opens the two doors itself and hands them in, and the cinema has no other way in or out.
 
 ### C19. The film's rungs (L)
 
@@ -1107,7 +1165,7 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 | C14 | Discord's side, and Settings | M | C12, C13 |
 | C15 | Made safe, and one real evening | M | C14 |
 | C16 | Straight from Plex, through him (stage 2, in reserve) | M to L | C0's trial of it; C1; C9; a door (C8's server, or a port); your Plex Pass; your say |
-| C17 | The cinema, tried first | S | C0; your say (ffmpeg is downloaded) |
+| C17 | The cinema, tried first. **Mostly done 28 December 2026, and it says yes**; the phones, the real sign-in and your own films are left | S | C0; your say (given) |
 | C18 | The cinema's program and its talk with Fritz | M | C17 saying yes |
 | C19 | The film's rungs | L | C1; C18 |
 | C20 | Who is at the door | M | C2; C18; one address added to his application, by you |
@@ -1161,13 +1219,13 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 1. **Something of ours on the internet (C8, C16, the cinema).** It is the one part where a mistake costs more than a broken feature. An address that lives one evening and serves one film bounds it. It is never the brain's own port, and with the rented server nothing reaches into this PC at all. The straight road (C16) is the same risk with this PC serving: only a film's pieces pass, under an address that dies with the evening, and Plex's key never leaves this PC. The cinema is the largest of these: a program of ours that answers the internet for an evening. What bounds it: it holds none of his keys, it hands one film's pieces to people Discord vouched for, its door is open only while an evening is, and somebody who didn't write it reads it before any friend is let in (C25). With the forwarded port you chose, this PC itself answers the internet on those evenings, and your friends' devices learn your home's address. A well-kept web server stands between the internet and the cinema, and between evenings the port leads to nothing. The door answers nobody without that evening's link, and the two programs behind it are boxed in as far as Windows allows. What stays is that the web server reads every knock before it turns it away.
 2. **The rules.** A film's own licence, whatever the tool. Yours to decide, before C6's evening.
 3. **The untouched picture doesn't play for some friends.** Browsers and devices differ, above all with HEVC and HDR. C17 finds out on your own devices, each film's card says what it will offer, and the made 1080p is there for the rest. Nobody is left out, but not everybody gets the original.
-4. **Your line.** At 460 Mbps it carries ten at the original for all but a 4K disc's own picture. That figure is one measurement: C17 checks what the laptop itself sends, and each friend's own line has to take the film as well.
+4. **Your line.** At 460 Mbps it carries ten at the original for all but a 4K disc's own picture. From the laptop over Wi-Fi C17 measured 348: ten up to a width of 27 Mbps, fewer above it. And each friend's own line has to take the film as well.
 5. **A link is open to whoever holds it.** It goes into a private thread with the named, and dies with the evening. Only a room of our own checks who is pressing (stages 3 and 4).
 6. **Somebody else's site.** WatchParty's room-making call isn't promised to other programs, and any site can change. Two sites behind one shape, and the shared screen as the fallback.
 7. **Plex changes under us.** It changed its prices, its apps and its sign-in in two years. Stage 1 uses only the published API, and the title's links are the borrowed forms: if they stop opening, the card says "look for it in Plex" instead.
 8. **The claim can't be done by a program.** C0 found so: it costs you a sign-in on a page of Plex's, which the server opens by itself. The quiet install works.
 9. **The laptop.** Asleep or shut, there is no film, except in a room at a link whose copy already lies on the rented server. He says so. A film night is a reason for *keep awake*.
-10. **The graphics card is shared.** Making a rung while he answers may slow both. C17 measures it, and a film made ready beforehand avoids it.
+10. **The graphics card is shared.** C17 measured it: he answers nearly as fast. In one of the card's slow spells both crawl, and a film made ready beforehand avoids that.
 11. **Your library's titles are seen** by those you name, and by whoever reads the channel a card lands in.
 12. **Titles as text.** A file's name becomes a title he reads. They are kept short and handed to the model as quoted data, as item names from Guild Wars 2 are.
 13. **Pings that annoy.** He pings once, the named only, and only when you pressed a button that evening.
@@ -1185,8 +1243,8 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 9. **The room inside Discord (stage 4) at all.** Default: decided after the cinema has been used for a few evenings. Its trial (C10) waits for your word: it switches Activities on for his application.
 10. **A small server kept for film nights,** if Discord's gate doesn't open in the larger one. Default: yes, rather than giving the room up.
 11. **A copy first, or straight from Plex (C16)?** Default: neither, while the cinema is on the road. Should it fall through: the copy first. C0's trial of the straight road passed for one film, and it is built after C9 only if you want it. It wants your Plex Pass.
-12. **What the laptop itself sends.** Your line sends 460 Mbps, by your word on 28 December. Default: C17 checks it from the laptop, over the connection it will use for a film.
-13. **C17 fetches ffmpeg,** as C7 would have. No default: it waits for your word.
+12. **What the laptop itself sends.** Your line sends 460 Mbps, by your word on 28 December. C17 measured 348 from the laptop over Wi-Fi, for a minute. Default: a cable for the evenings with a disc's own picture.
+13. **C17 fetches ffmpeg,** as C7 would have. Answered: yes, on 28 December 2026, for the trial. C19 brings it into Settings at your click.
 14. **The name for your home's address (C21).** The door itself is settled: a forwarded port, your choice on 28 December. Default for the name: one your router keeps current by itself if it can, else a free dynamic name.
 15. **Whose name the sign-in shows.** Default: Fritz's own application, with one address added to it in the Developer Portal, which is yours to do.
 16. **Who holds play and pause at the cinema.** Default: you, and whoever you name host for the evening.
