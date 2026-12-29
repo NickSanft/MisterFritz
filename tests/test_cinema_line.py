@@ -3,6 +3,7 @@ with the cinema's own side of it at the other end, and with one that says what
 no cinema does."""
 import asyncio
 import contextlib
+import http.client
 import json
 import os
 import queue
@@ -15,17 +16,20 @@ import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import cinema
 import cinema_line
 import converter_standin as standin
+import discord_sign_in
 from cinema import films, order, rooms, talk
 from cinema.__main__ import LOOP, run
-from cinema_line import SPEAKS, Away, Cinema, Film, No, Now, Over
+from cinema_line import SPEAKS, Away, Cinema, Door, Film, Later, No, Now, Over
 from test_cinema_film import CONVERTER, asked_without_a_film
 
 WORD = "w" * 64
 NOTHING = Now([], [])
+HERE = Door("4711", "https://cinema.test")
 
 
 class _Beside:
@@ -43,7 +47,12 @@ class _Beside:
         async def on():
             self._loop, self._stop = asyncio.get_running_loop(), asyncio.Event()
             doors = socket.create_server(("127.0.0.1", self.port)), socket.create_server(("127.0.0.1", 0))
-            await run(WORD, *doors, films.Films(self.folder, CONVERTER), self._stop, up.set)
+            self.page = doors[1].getsockname()[1]
+            running = asyncio.ensure_future(run(WORD, *doors, films.Films(self.folder, CONVERTER), self._stop, up.set))
+            while not up.is_set() and not running.done():
+                await asyncio.sleep(0.01)
+            self.rooms = running.get_coro().cr_frame.f_locals["rooms"]
+            await running
 
         self._thread = threading.Thread(target=lambda: asyncio.run(on(), loop_factory=LOOP), daemon=True)
         self._thread.start()
@@ -65,9 +74,14 @@ class _Case(unittest.TestCase):
         self.addCleanup(waits.stop)
 
     def _cinema(self, port, word=WORD):
-        there = Cinema(("127.0.0.1", port), word, self.over.put)
+        there = Cinema(("127.0.0.1", port), word, self.over.put, self._who)
+        there.door = HERE
         self.addCleanup(self._let_go, there)
         return there
+
+    def _who(self, door, code, secret):
+        """In Discord's place."""
+        raise AssertionError("nobody has signed in")
 
     @staticmethod
     def _let_go(there):
@@ -193,6 +207,70 @@ class TestWithTheCinema(_Case):
         self.assertEqual({r.id for r in self.fritz.how().rooms}, {r.id for r in got})
         self.assertEqual(len(got), 4)
 
+    def _signs_in(self, room, code="a-code"):
+        """As a browser does: what it is answered at the end, and with which cookies."""
+        def get(path, cookie=""):
+            there = http.client.HTTPConnection("127.0.0.1", self.beside.page, timeout=20)
+            try:
+                there.request("GET", path, headers={"Cookie": cookie} if cookie else {})
+                answer = there.getresponse()
+                answer.read()
+                return answer
+            finally:
+                there.close()
+
+        asked = get(room.path + "in")
+        question = dict(parse_qsl(urlsplit(asked.headers["location"]).query))
+        answer = get("/back?" + urlencode({"code": code, "state": question["state"]}), asked.headers["set-cookie"].partition(";")[0])
+        status = 303 if answer.headers["location"] == room.path else get(answer.headers["location"]).status
+        return status, answer.headers.get_all("set-cookie")
+
+    def test_he_says_who_somebody_is_and_the_cinema_lets_them_in_or_not(self):
+        self.beside.start()
+        room, heard = self._open(), []
+
+        def broken():
+            return 1 / 0
+
+        for says, status in ((lambda: "1", 303), (lambda: "9", 403), (lambda: None, 403), (broken, 503), (lambda: self._raise(Later("x")), 503)):
+            self.fritz._who = lambda door, code, secret, says=says: (heard.append((door, code, len(secret))), says())[1]
+            with self.subTest(status), self.assertLogs("cinema_line") if says is broken else contextlib.nullcontext():
+                got, cookies = self._signs_in(room)
+                self.assertEqual((got, len(cookies)), (status, 2 if status == 303 else 1))
+        self.assertEqual(heard, [(HERE, "a-code", 43)] * 5)
+        self.fritz.door = None
+        self.assertEqual(self._signs_in(room)[0], 503)
+        self.assertEqual(len(heard), 5, "without an address of its own nobody is asked")
+        self.assertEqual(self.fritz.how().rooms[0].came, 1)
+        self.assertEqual(self.fritz._signing_in, 0)
+
+    @staticmethod
+    def _raise(e):
+        raise e
+
+    def test_another_list_for_an_evening(self):
+        self.beside.start()
+        room = self._open()
+        self.assertEqual(self.fritz.name(room.id, [3, "1"], [3]), room)
+        self.fritz._who = lambda *_: "3"
+        self.assertEqual(self._signs_in(room)[0], 303)
+        for no in ((room.id, [], []), (room.id, [1], [2]), ("ab" * 8, [1], [])):
+            with self.assertRaises(No):
+                self.fritz.name(*no)
+
+    def test_more_may_come_to_an_evening_than_one_list_names(self):
+        self.beside.start()
+        room = self._open(3600)
+        it = self.beside.rooms.of(room.id)
+        it.guests.came |= {str(n) for n in range(rooms.MOST_PEOPLE * 3)}
+        self.assertEqual(self.fritz.how().rooms[0].came, 150)
+        self.assertEqual(self.fritz.end(room.id).came, 150)
+
+    def test_without_a_door_no_evening_is_opened(self):
+        self.fritz.door = None
+        with self.assertRaises(No):                                 # there is no cinema either, and he doesn't look
+            self._open()
+
     def test_an_end_that_cant_be_written_down_breaks_nothing(self):
         self.beside.start()
         self.fritz._tell = lambda over: 1 / 0
@@ -268,6 +346,11 @@ class TestWithTheCinema(_Case):
         self.assertEqual(cinema_line._MOST, rooms.MOST_PEOPLE)
         self.assertLessEqual(talk.UNTOLD, cinema_line._MOST)
         self.assertGreater(cinema_line._LONGEST_S, rooms.LONGEST)
+        # They don't count alike, and one that is itself is never cut off.
+        self.assertGreaterEqual(cinema_line._AT_THE_DOOR, 2 * talk.MOST_AT_THE_DOOR)
+        self.assertGreaterEqual(cinema_line._ASKED, 2 * talk.MOST_ASKED)
+        self.assertEqual(cinema_line._WITHIN_S, talk.WITHIN_S)
+        self.assertEqual((discord_sign_in.MOST, discord_sign_in.WITHIN_S), (talk.MOST_ASKED, talk.WITHIN_S))
 
     def test_the_word_itself_is_never_said(self):
         door = socket.create_server(("127.0.0.1", 0))
@@ -291,6 +374,7 @@ class TestWithTheCinema(_Case):
 HOUR = time.time() + 3600
 ROOM = {"room": "ab" * 8, "path": "/" + "p" * 43 + "/", "until": HOUR, "came": 0, "served": 0, "film": None}
 FILM = {"film": "cd" * 8, "key": "1", "size": 5, "done": {"original": 1.0, "made": 0.25}, "broken": ["original"]}
+SIGNS_IN = {"told": "who", "asked": "ef" * 8, "room": "ab" * 8, "code": "a-code", "secret": "s" * 43}
 OVER = {"room": "ab" * 8, "why": "time", "came": 1, "served": 2}
 WELCOME = {"speaks": SPEAKS, "pid": 4711, "rooms": [], "films": [], "over": []}
 
@@ -353,7 +437,7 @@ class TestWithOneThatIsntItself(_Case):
 
     def test_an_answer_that_is_none(self):
         for more in ({"path": "/x/"}, {"path": ROOM["path"] + "\n"}, {"path": None}, {"room": "../x"}, {"until": "soon"}, {"until": float("nan")},
-                     {"until": True}, {"until": 10**400}, {"until": 0}, {"until": HOUR + 6 * 3600}, {"came": -1}, {"came": 51}, {"came": True}, {"served": 1.5}, {"served": 2**70}):
+                     {"until": True}, {"until": 10**400}, {"until": 0}, {"until": HOUR + 6 * 3600}, {"came": -1}, {"came": 10**6}, {"came": True}, {"served": 1.5}, {"served": 2**70}):
             with self.subTest(more), self.assertLogs("cinema_line", "WARNING"), self.assertRaises(Away):
                 self._says({"n": 1, "yes": {**ROOM, **more}}).open("Sintel", [1], [], HOUR)
         for answer in ({"n": 2, "yes": ROOM}, {"n": True, "yes": ROOM}, {"n": [], "yes": ROOM}, {}, {"told": "over"}, {"told": []},
@@ -378,13 +462,45 @@ class TestWithOneThatIsntItself(_Case):
             return json.dumps(what).encode() + b"\n"
 
         answer = line({"n": 1, "yes": {"rooms": [], "films": []}})
-        for more in (line({"n": 2, "yes": ROOM}), line({"n": 1, "no": "x"}), line({"told": "over", **OVER}), line({"told": "more"})):
+        for more in (line({"n": 2, "yes": ROOM}), line({"n": 1, "no": "x"}), line({"told": "over", **OVER}), line({"told": "more"}), line(SIGNS_IN)):
             with self.subTest(more), self.assertLogs("cinema_line", "WARNING"):
                 there = self._says(answer + more * 5000)
                 self.assertEqual(there.how(), NOTHING)
                 self._until(lambda: there._line is None)
             self.assertEqual(there._rooms, {})
         self.assertTrue(self.over.empty())
+
+    def test_a_guest_that_makes_no_sense_ends_the_line_and_discord_isnt_asked(self):
+        opened = json.dumps({"n": 1, "yes": ROOM}).encode() + b"\n"
+        for more in ({"room": "cd" * 8}, {"room": None}, {"asked": "x"}, {"asked": None}, {"code": ""}, {"code": "a b"}, {"code": "a\n"}, {"code": "x" * 513},
+                     {"code": None}, {"code": "é"}, {"secret": "x"}, {"secret": "x" * 44}, {"secret": "&" * 43}, {"secret": []}):
+            with self.subTest(more), self.assertLogs("cinema_line", "WARNING"):
+                there = self._says(opened + json.dumps({**SIGNS_IN, **more}).encode() + b"\n")
+                there.open("Sintel", [1], [], HOUR)
+                self._until(lambda: there._line is None)
+                there._rooms.clear()
+
+    def test_it_cant_have_him_ask_about_more_at_once_than_come(self):
+        go, asked = threading.Event(), []
+        self.addCleanup(go.set)
+        there = self._says(json.dumps({"n": 1, "yes": ROOM}).encode() + b"\n" + (json.dumps(SIGNS_IN).encode() + b"\n") * 100)
+        there._who = lambda *_: (asked.append(1), go.wait(10))[0]
+        there.open("Sintel", [1], [], HOUR)
+        self._until(lambda: len(asked) == cinema_line._AT_THE_DOOR)
+        time.sleep(0.1)
+        self.assertEqual(len(asked), cinema_line._AT_THE_DOOR)
+        self.assertIsNotNone(there._line)
+
+    def test_one_with_more_guests_than_it_lets_through_isnt_itself(self):
+        there = self._says(json.dumps({"n": 1, "yes": ROOM}).encode() + b"\n" + (json.dumps(SIGNS_IN).encode() + b"\n") * (cinema_line._ASKED + 1))
+        asked = []
+        there._who = lambda *_: asked.append(1)
+        with self.assertLogs("cinema_line", "WARNING") as logs:
+            there.open("Sintel", [1], [], HOUR)
+            self._until(lambda: there._line is None)
+        there._rooms.clear()
+        self.assertIn("makes no sense", logs.output[0])
+        self.assertLessEqual(len(asked), cinema_line._ASKED)
 
     def test_an_end_that_makes_no_sense_doesnt_stop_him_calling(self):
         odd = {"told": "over", "room": ROOM["room"], "why": []}

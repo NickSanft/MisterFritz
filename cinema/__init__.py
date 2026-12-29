@@ -10,7 +10,8 @@ Its only ways in are two listening sockets the desk app opens and hands to it:
 - **the page's** (page.py), where people will come. Nothing outside this PC
   reaches it before the door of plan 29's C21 is built.
 
-What there is to know of an evening is in rooms.py, in memory and nowhere else.
+What there is to know of an evening is in rooms.py, and of its guests in
+guests.py: in memory and nowhere else.
 The film is cut by ffmpeg, in the same box: Fritz opens the file and hands it
 in (order.py, films.py), each of its lanes is a run of ffmpeg's or several
 (cuts.py, film.py, boxes.py), and what a player asks for is in lists.py.
@@ -19,4 +20,4 @@ from __future__ import annotations
 
 # What Fritz and the cinema say to each other, by number: they come in the
 # same pack, but he outlives an update of it until he is started again.
-SPEAKS = 2
+SPEAKS = 3

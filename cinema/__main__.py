@@ -73,7 +73,7 @@ async def run(word: str, fritz: socket.socket, page: socket.socket, films: Films
     rooms = Rooms()
     talk = Talk(word, rooms, films)
     listening = await talk.listen(fritz)
-    web = pages.server(rooms)
+    web = pages.server(rooms, talk.who)
     serving = await pages.serve(web, page)
     keeping = asyncio.create_task(talk.keep_time())
     ready()

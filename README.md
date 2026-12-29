@@ -518,7 +518,7 @@ Fritz can be let into the Plex server on this PC, and finds films there ([Plex](
 |---|---|---|
 | `PLEX_ENABLED` | `false` | Fritz looks at the server as he starts and says in his log how it stands, and finds films there for you and those you name. While it is off he asks nothing of it. For the brain the desktop app runs, Settings › Plex has the switch. |
 | `PLEX_URL` | `http://127.0.0.1:32400` | Where the server answers. The key to it goes there with every call, so Fritz warns at startup if it is on another PC over plain `http`. For one there, use the `https` address Plex gives it, which ends in `plex.direct`: its certificate is for that name alone. In a container, the PC's own server is `http://host.docker.internal:32400`. |
-| `CINEMA_ADDRESS` | — | Set by the desktop app for the brain it runs: where the cinema answers him, at this PC's own address. The cinema will show a film to friends at a link (plan 29); it can cut one so far, and has no page to watch it on. Leave it alone elsewhere. |
+| `CINEMA_ADDRESS` | — | Set by the desktop app for the brain it runs: where the cinema answers him, at this PC's own address. The cinema will show a film to friends at a link (plan 29); it can cut one so far and ask who is at its door, and has no page to watch it on. Leave it alone elsewhere. |
 | `CINEMA_WORD` | — | Set by the desktop app as well, anew at every start: the word Fritz and the cinema know each other by. Leave it alone elsewhere. |
 
 ### The desk's widgets, and the time
@@ -910,7 +910,7 @@ Which file does what:
 | His voice and ears | `speech.py`, which voice speaks on Discord; `kokoro_voice.py` and `tts.py`, the two there are; `voice_message.py`; `stt.py`, what he hears; `quiet_spell.py`, which lets go of either after ten quiet minutes |
 | What he keeps | `storage.py`, memories; `document_engine.py`, documents; `scheduler.py`, schedules and reminders; `relay_*.py`, the relay; `gw2_store.py` and `secret_box.py`, Guild Wars 2 keys; `plex_keys.py`, his sign-in to Plex, `plex_guests.py`, who may ask him for a film, and `film_nights.py`, the film nights to come and what is being shown; `identity_store.py`, names; `workspace_store.py`; `uploads.py`, the web chat's pictures. `privacy.py` forgets and exports all of it, and `traces.py` clears what a deleted row leaves in a file |
 | Running him | `fritz_utils.py`, every setting; `observability.py`, metrics, logs and the audit log; `brain_lock.py`, one brain to a memory store; `lifeline.py`, stopping with the desktop app; `preflight.py`; `setup_steps.py` and `bring_over.py`, setting him up, which the desktop app runs too |
-| The cinema | `cinema/`, a program of its own that has nothing of his in it, run by the desktop app in a box; `cinema_line.py`, his side of the talk with it; `film_offer.py`, what of a title it can show |
+| The cinema | `cinema/`, a program of its own that has nothing of his in it, run by the desktop app in a box; `cinema_line.py`, his side of the talk with it; `discord_sign_in.py`, which has Discord say who came to its door; `film_offer.py`, what of a title it can show |
 
 ---
 

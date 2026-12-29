@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import re
 import secrets
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable
 
-if TYPE_CHECKING:
-    import asyncio
+from .guests import Guests
 
+if TYPE_CHECKING:
     from .film import Film
 
 # An evening ends by itself after this long, whatever Fritz says.
@@ -18,6 +19,10 @@ LONGEST = 6 * 60 * 60
 MOST_ROOMS = 4
 MOST_PEOPLE = 50
 TITLE_CHARS = 200
+_NUMBER = re.compile(r"[0-9]{1,20}")
+# What stands before the evening's link. Without a certificate only where
+# nothing leaves this PC, to try it.
+_ADDRESS = re.compile(r"https://(?=.{1,253}(?::|\Z))[a-z0-9-]{1,63}(?:\.[a-z0-9-]{1,63})+(?::[0-9]{1,5})?|http://127\.0\.0\.1:[0-9]{1,5}")
 
 
 class No(Exception):
@@ -31,13 +36,12 @@ class Room:
     # answered.
     word: str = field(repr=False)
     title: str = field(repr=False)
-    people: frozenset[str] = field(repr=False)       # by Discord's own number
-    hosts: frozenset[str] = field(repr=False)        # who holds play and pause
+    guests: Guests = field(repr=False)
+    app: str                                         # Discord's number for the application that asks who they are
+    address: str = field(repr=False)                 # what the door is reached by, up to the first /
     until: float
     film: Film | None = field(default=None, repr=False)     # None: it is still to come
-    came: set[str] = field(default_factory=set, repr=False)
     served: int = 0                                  # bytes of its film
-    lines: set[asyncio.Transport] = field(default_factory=set, repr=False)      # over which some of it goes just now
 
     @property
     def path(self) -> str:
@@ -56,9 +60,18 @@ class Over:
 def _names(said: object, what: str) -> frozenset[str]:
     if not isinstance(said, list) or len(said) > MOST_PEOPLE:
         raise No(f"{what} isn't a list of {MOST_PEOPLE} at most")
-    if not all(isinstance(one, str) and one.isascii() and one.isdigit() and len(one) <= 20 for one in said):
+    if not all(isinstance(one, str) and _NUMBER.fullmatch(one) for one in said):
         raise No(f"{what} has somebody who isn't one of Discord's numbers")
     return frozenset(said)
+
+
+def _list(people: object, hosts: object) -> tuple[frozenset[str], frozenset[str]]:
+    named, holding = _names(people, "people"), _names(hosts, "hosts")
+    if not named:
+        raise No("nobody is named")
+    if not holding <= named:
+        raise No("a host isn't one of the people")
+    return named, holding
 
 
 class Rooms:
@@ -69,32 +82,43 @@ class Rooms:
     def __iter__(self):
         return iter(list(self._open.values()))
 
-    def open(self, title: object, people: object, hosts: object, until: object, film: Film | None = None) -> Room:
+    def open(self, title: object, people: object, hosts: object, until: object, app: object, address: object,
+             film: Film | None = None) -> Room:
         """A room for one film and the people named, until then."""
         if not isinstance(title, str) or not title.strip() or len(title) > TITLE_CHARS:
             raise No(f"the title isn't 1 to {TITLE_CHARS} characters")
-        named, holding = _names(people, "people"), _names(hosts, "hosts")
-        if not named:
-            raise No("nobody is named")
-        if not holding <= named:
-            raise No("a host isn't one of the people")
+        guests = Guests(*_list(people, hosts), self._clock)
+        if not isinstance(app, str) or not _NUMBER.fullmatch(app):
+            raise No("app isn't one of Discord's numbers")
+        if not isinstance(address, str) or not _ADDRESS.fullmatch(address):
+            raise No("the address isn't one that a door can have")
         now = self._clock()
         # A bool is an int, and NaN is under no limit and over none.
         if isinstance(until, bool) or not isinstance(until, (int, float)) or not now < until <= now + LONGEST:
             raise No(f"until isn't a time in the next {LONGEST // 3600} hours")
         if len(self._open) >= MOST_ROOMS:
             raise No(f"there are {MOST_ROOMS} rooms already")
-        room = Room(secrets.token_hex(8), secrets.token_urlsafe(32), title.strip(), named, holding, float(until), film)
+        room = Room(secrets.token_hex(8), secrets.token_urlsafe(32), title.strip(), guests, app, address, float(until), film)
         self._open[room.id] = room
         return room
 
-    def end(self, room_id: object, why: str = "ended") -> Over:
-        room = self._open.pop(room_id, None) if isinstance(room_id, str) else None
+    def of(self, room_id: object) -> Room:
+        room = self._open.get(room_id) if isinstance(room_id, str) else None
         if room is None:
             raise No("there is no such room")
-        for line in list(room.lines):
-            line.abort()
-        return Over(room.id, why, len(room.came), room.served)
+        return room
+
+    def name(self, room_id: object, people: object, hosts: object) -> Room:
+        """Another list for a room there is."""
+        room = self.of(room_id)
+        room.guests.name(*_list(people, hosts))
+        return room
+
+    def end(self, room_id: object, why: str = "ended") -> Over:
+        room = self.of(room_id)
+        del self._open[room.id]
+        room.guests.send_home()
+        return Over(room.id, why, len(room.guests.came), room.served)
 
     def end_all(self, why: str) -> list[Over]:
         return [self.end(room.id, why) for room in self]
@@ -108,6 +132,10 @@ class Rooms:
         """Seconds until the next evening's hour; None while there is none.
         Never past a minute: the PC's clock may be set, or the PC sleep."""
         return min((max(0.0, min(60.0, room.until - self._clock())) for room in self), default=None)
+
+    def lasts(self, room: Room) -> float:
+        """Seconds until its hour."""
+        return room.until - self._clock()
 
     def behind(self, word: str) -> Room | None:
         """The room that word opens, if its evening is still on. Each is

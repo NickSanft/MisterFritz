@@ -701,10 +701,11 @@ keeps it waiting for five.
 | `converter\` | ffmpeg, with which the cinema cuts a film, once you have had it fetched (Settings › Plex, while the cinema is on), about 111 MB |
 | `logs\cinema.log` | What the cinema prints, if you have it on: kept the same way |
 
-**The cinema** (plan 29, C18 and C19) is a second program beside his brain,
+**The cinema** (plan 29, C18 to C20) is a second program beside his brain,
 which will show a film to the friends Fritz names, at a link. So far it is only
-its beginnings: it can cut a film into what a browser is sent, but there is no
-page to watch it on, nothing of it can be reached from outside this PC, and it
+its beginnings: it can cut a film into what a browser is sent, and lets in only
+whom Discord says to be somebody on the evening's list, but there is no page to
+watch it on, nothing of it can be reached from outside this PC, and it
 is off unless `cinema.on` is set in his settings file by hand. While it is on
 it is started and stopped with his brain ([`cinema_host.rs`](src-tauri/src/cinema_host.rs)), in a box of the kind
 Windows makes for Store apps ([`cinema_box.rs`](src-tauri/src/cinema_box.rs)).

@@ -1,37 +1,63 @@
 """The page's side: where the people Fritz named will come.
 
 Every request has to carry the word of an evening that is on, as the first
-part of its path. Whatever comes without it is hung up on: no page, no error,
-not a byte. The web server that will stand in front (plan 29, C21) does the
-same before it, and this doesn't trust it to.
+part of its path; at the one address Discord sends people back to, it is in
+what Discord hands back. Whatever comes without it is hung up on: no page, no
+error, not a byte. The web server that will stand in front (plan 29, C21) does
+the same before it, and this doesn't trust it to.
 
-Behind the word lie the evening's film, for a player to fetch piece by piece
-(`lists.py`), and one page that says the doors aren't open yet. Who may come in
-is asked from C20 on, and the page itself is C23's.
+Behind the word is the door (`guests.py`): somebody without a pass is sent to
+Discord to say who they are, and is told nothing of the evening. The film is
+behind the pass, for a player to fetch piece by piece (`lists.py`). The page
+that plays it is C23's.
 """
 from __future__ import annotations
 
 import asyncio
+import html
+import logging
 import re
 import socket
-from typing import Callable, Hashable, TypeVar
+from dataclasses import dataclass, field
+from typing import Awaitable, Callable, Hashable, TypeVar
+from urllib.parse import parse_qsl
 
 import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
 
-from . import lists
+from . import guests, lists
 from .film import Film, Piece
 from .rooms import Room, Rooms
+from .talk import Later
+
+logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+# Who came back with that code, and what proves the sign-in to be ours.
+Who = Callable[[Room, str, str], Awaitable[str | None]]
 
-_NOT_YET = """<!doctype html>
+_PAGE = """<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
 <title>The cinema</title>
-<p>The doors of this cinema aren't open yet.
+<p>%s
 """
+_LINK = '<p><a href="%s">%s</a>\n'
+_WHO_ARE_YOU = ("This is a private film evening. Discord says who you are, and the evening's list whether you may come in. "
+                "No e-mail address is asked for, and nothing of yours is kept once the evening is over.")
+_ELSEWHERE = "This sign-in was begun in another browser, or too long ago. It has to begin and end in the same one."
+_UNSAID = "Discord didn't say who you are."
+_LATER = "Nobody can ask Discord who you are just now. Give it a minute, then try again."
+_NOT_NAMED = "You aren't on this evening's list. If you have another account on Discord, sign in with that one."
+# Why somebody who came back from Discord isn't in, by the end of the address
+# that says so: its status and its words, and where they may go from there.
+_NO = {
+    "elsewhere": (400, _ELSEWHERE, "", "Begin again"),
+    "unsaid": (403, _UNSAID, "in", "Try again"),
+    "later": (503, _LATER, "in", "Try again"),
+    "not-named": (403, _NOT_NAMED, "in?again", "Another account"),
+}
 
 # Nothing of a page is kept, shown inside another site, or tells another site
 # where somebody came from: the word is in the address.
@@ -57,6 +83,58 @@ _LIST, _VTT = b"application/vnd.apple.mpegurl", b"text/vtt; charset=utf-8"
 _PIECE = re.compile(r"([a-z]+(?:-[0-9]{1,3})?)/(head\.mp4|(0|[1-9][0-9]{0,4})\.m4s)")
 _RUNG_LIST = re.compile(r"([a-z]+(?:-[0-9]{1,3})?)\.m3u8")
 _WORDS = re.compile(r"words-([0-9]{1,3})\.(m3u8|vtt)")
+_CODE = re.compile(r"[A-Za-z0-9._~-]{1,512}")
+_ASKED_BYTES = 4096     # after the ? of an address
+
+
+@dataclass
+class _Answer:
+    status: int
+    kind: bytes
+    body: bytes | Piece
+    more: list[tuple[bytes, bytes]] = field(default_factory=list)
+
+
+def _said(status: int, text: str) -> _Answer:
+    return _Answer(status, _TEXT, text.encode("utf-8"))
+
+
+def _page(status: int, text: str, link: str = "", name: str = "") -> _Answer:
+    body = _PAGE % html.escape(text) + (_LINK % (html.escape(link), html.escape(name)) if link else "")
+    return _Answer(status, _HTML, body.encode("utf-8"))
+
+
+def _on_to(address: str, *cookies: bytes) -> _Answer:
+    return _Answer(303, _TEXT, b"", [(b"location", address.encode("ascii")), *cookies])
+
+
+def _keeps(name: str, value: str, seconds: float) -> tuple[bytes, bytes]:
+    """A cookie that no script reads, no other site's page sends along, and,
+    by the beginning of its name, no neighbour of this address can have set.
+    It comes along when somebody follows a link here, from Discord too."""
+    return b"set-cookie", f"{name}={value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age={max(0, int(seconds))}".encode("ascii")
+
+
+def _cookie(scope, name: str) -> str:
+    for header, value in scope["headers"]:
+        if header == b"cookie":
+            for one in value.split(b";"):
+                # These two and no more: a name with some other blank before
+                # it is another to the browser, which lets a neighbour set it.
+                its, _, what = one.strip(b" \t").partition(b"=")
+                if its == name.encode("ascii"):
+                    return what.decode("latin-1")
+    return ""
+
+
+def _query(scope) -> dict[str, str]:
+    """What comes after the ?, unless something is in it twice."""
+    said = scope["query_string"]
+    if len(said) > _ASKED_BYTES:
+        return {}
+    pairs = parse_qsl(said.decode("latin-1"), keep_blank_values=True)
+    there = dict(pairs)
+    return there if len(there) == len(pairs) else {}
 
 
 class _Quiet(H11Protocol):
@@ -98,73 +176,164 @@ class _Quiet(H11Protocol):
 class Page:
     """The ASGI app."""
 
-    def __init__(self, rooms: Rooms) -> None:
-        self._rooms = rooms
+    def __init__(self, rooms: Rooms, who: Who) -> None:
+        self._rooms, self._who = rooms, who
 
     async def __call__(self, scope, receive, send) -> None:
         # As a browser asks: anything but a path from the root has no word.
         root, _, asked = scope["path"].partition("/")
         word, _, what = asked.partition("/")
+        query = _query(scope)
+        if back := scope["path"] == guests.BACK:
+            word, _, _ = query.get("state", "").partition(".")
         room = None if root else self._rooms.behind(word)
         if room is None:
-            scope["state"]["line"].abort()
-            # To return at once would have uvicorn say something for us.
-            while (await receive())["type"] != "http.disconnect":
-                pass
+            await self._hang_up(scope, receive)
             return
-        status, kind, body = 404, _TEXT, b"There is nothing here."
-        if scope["method"] in ("GET", "HEAD"):
-            if scope["path"] == f"/{word}/":
-                status, kind, body = 200, _HTML, _NOT_YET.encode("utf-8")
-            elif what.startswith("film/") and room.film is not None:
-                try:
-                    kind, body = await self._of_the_film(room.film, what[5:], scope["state"]["line"])
-                    status = 200
-                except KeyError:
-                    pass
-                except TimeoutError:
-                    status, body = 503, b"That isn't cut yet."
+        answer, there = _said(404, "There is nothing here."), room.guests.shown(_cookie(scope, _pass(room)))
+        if scope["method"] == "GET" and back:
+            answer = await self._back(room, scope, query)
+            if self._rooms.behind(word) is not room:    # it ended meanwhile
+                await self._hang_up(scope, receive)
+                return
+        elif scope["method"] not in ("GET", "HEAD") or back:
+            pass
+        elif not what and asked.endswith("/"):
+            answer = _page(200, f"You are in: {room.title}. There is no page to watch it on yet.") if there \
+                else _page(200, _WHO_ARE_YOU, "in", "On to Discord")
+        elif what == "in":
+            seed, address = room.guests.begin(room.app, room.address, room.word, "again" in query)
+            answer = _on_to(address, _keeps(_sign_in(room), seed, guests.SIGN_IN_S))
+        elif what.startswith("no/") and (why := _NO.get(what[3:])):
+            status, text, link, name = why
+            answer = _page(status, text, room.path + link, name)
+        elif what.startswith("film/"):
+            if there is None:
+                answer = _said(403, "Nobody without a pass has any of the film.")
+            elif room.film is not None:
+                await self._film(room, room.film, *there, what[5:], scope, send)
+                return
+        await self._send(answer, scope, send)
+
+    @staticmethod
+    async def _hang_up(scope, receive) -> None:
+        scope["state"]["line"].abort()
+        # To return at once would have uvicorn say something for us.
+        while (await receive())["type"] != "http.disconnect":
+            pass
+
+    @staticmethod
+    async def _send(answer: _Answer, scope, send) -> bool:
+        """All of it, unless it is a piece: then it is still to be sent.
+        Whether they took it; else they are hung up on."""
+        body = answer.body
         size = body.size if isinstance(body, Piece) else len(body)
-        headers = [*_HEADERS, (b"content-type", kind), (b"content-length", str(size).encode("ascii"))]
-        await send({"type": "http.response.start", "status": status, "headers": headers})
-        if isinstance(body, Piece) and scope["method"] == "GET":
-            await self._send_piece(room, body, send, scope["state"]["line"])
-        else:
-            await send({"type": "http.response.body", "body": b"" if isinstance(body, Piece) else body})
+        headers = [*_HEADERS, (b"content-type", answer.kind), (b"content-length", str(size).encode("ascii")), *answer.more]
+        try:
+            async with asyncio.timeout(STALLED_S):
+                await send({"type": "http.response.start", "status": answer.status, "headers": headers})
+                if not isinstance(body, Piece) or scope["method"] == "HEAD":
+                    await send({"type": "http.response.body", "body": b"" if isinstance(body, Piece) else body})
+        except TimeoutError:
+            scope["state"]["line"].abort()
+            await asyncio.sleep(0)                  # and uvicorn knows it has, or calls it a mistake of ours
+            return False
+        return True
+
+    # ── The door ───────────────────────────────────────────────────────────
+
+    async def _back(self, room: Room, scope, query: dict[str, str]) -> _Answer:
+        """Somebody comes back from Discord. They are sent on whatever comes
+        of it: no address with a code that still opens something stays where
+        they may be asked for it."""
+        def no(why: str, *cookies: tuple[bytes, bytes]) -> _Answer:
+            return _on_to(f"{room.path}no/{why}", *cookies)
+
+        secret = room.guests.secret(_cookie(scope, _sign_in(room)), query["state"].partition(".")[2])
+        if secret is None or query.get("iss", guests.DISCORD) != guests.DISCORD:
+            return no("elsewhere")
+        # Its last use, whatever comes of it.
+        used = _keeps(_sign_in(room), "", 0)
+        if not _CODE.fullmatch(code := query.get("code", "")):      # they said no there
+            return no("unsaid", used)
+        try:
+            person = await self._who(room, code, secret)
+        except Later:
+            return no("later", used)
+        if person is None:
+            return no("unsaid", used)
+        if (token := room.guests.let_in(person)) is None:
+            logger.info("Somebody who isn't named was turned away.")
+            return no("not-named", used)
+        logger.info("Somebody came in: %d have.", len(room.guests.came))
+        return _on_to(room.path, used, _keeps(_pass(room), token, self._rooms.lasts(room)))
 
     # ── The film ───────────────────────────────────────────────────────────
 
-    async def _once_there(self, film: Film, look: Callable[[], T | None]) -> T:
+    async def _film(self, room: Room, film: Film, there: bytes, person: str, what: str, scope, send) -> None:
+        """Some of it, for somebody with a pass, and no more at once or
+        altogether than one person watches."""
+        held, line = room.guests, scope["state"]["line"]
+        if held.taken[person] >= guests.ENOUGH * max(film.order.needs, film.order.size):
+            await self._send(_said(403, "You have had all of this film, and more than once."), scope, send)
+            return
+        # A player tries a 503 again, and nothing in the four hundreds.
+        if held.asks[person] >= guests.MOST_ASKS:
+            await self._send(_said(503, "You are asking for too much at once."), scope, send)
+            return
+        held.asks[person] += 1
+        try:
+            try:
+                answer = _Answer(200, *await self._of_the_film(room, film, what, person, line))
+            except TimeoutError:                        # which is an OSError, too
+                answer = _said(503, "That isn't cut yet.")
+            except (KeyError, OSError):                 # or its film is gone
+                answer = _said(404, "There is nothing here.")
+            if not held.good(there):                    # it was waited for, and they are off the list
+                line.abort()
+                await asyncio.sleep(0)
+                return
+            if await self._send(answer, scope, send) and isinstance(answer.body, Piece) and scope["method"] == "GET":
+                await self._send_piece(room, there, person, answer.body, send, line)
+        finally:
+            held.asks[person] -= 1
+
+    async def _once_there(self, film: Film, line: asyncio.Transport, look: Callable[[], T | None]) -> T:
         """What `look` finds, waited for a little: it may just be being cut."""
         until = asyncio.get_running_loop().time() + YET_S
         while (found := look()) is None:
-            if film.over:
+            if film.over or line.is_closing():
                 raise KeyError
             if asyncio.get_running_loop().time() >= until:
                 raise TimeoutError
             await asyncio.sleep(_LOOK_S)
         return found
 
-    async def _of_the_film(self, film: Film, what: str, who: Hashable) -> tuple[bytes, bytes | Piece]:
+    async def _of_the_film(self, room: Room, film: Film, what: str, person: str, line: asyncio.Transport) -> tuple[bytes, bytes | Piece]:
         """A list, a piece or subtitles, as what a player takes it for.
         KeyError for what there isn't, TimeoutError for what isn't yet."""
         if what == "master.m3u8":
-            return _LIST, (await self._once_there(film, lambda: lists.master(film))).encode("utf-8")
+            return _LIST, (await self._once_there(film, line, lambda: lists.master(film))).encode("utf-8")
         if asked := _WORDS.fullmatch(what):
             track = int(asked[1])
-            there = await self._once_there(film, lambda: film.words(track))
+            there = await self._once_there(film, line, lambda: film.words(track))
             if asked[2] == "m3u8":
                 return _LIST, lists.words(film, track).encode("utf-8")
             return _VTT, lists.on_our_clock(await asyncio.to_thread(there.read_bytes))
         if asked := _RUNG_LIST.fullmatch(what):
-            return _LIST, (await self._once_there(film, lambda: lists.pieces(film, asked[1]))).encode("utf-8")
+            return _LIST, (await self._once_there(film, line, lambda: lists.pieces(film, asked[1]))).encode("utf-8")
         if not (asked := _PIECE.fullmatch(what)):
             raise KeyError(what)
         lane, rung = film.rung(asked[1])
         kind = b"audio/mp4" if lane.lane == "sound" else b"video/mp4"
         k = None if asked[3] is None else int(asked[3])
+        # Whoever jumps about waits for what they asked for last. They are one
+        # of those who wait, however many devices they have.
+        newest, mine = room.guests.newest, None
+        waits: Hashable = room.id, person
 
         def look() -> bytes | Piece | None:
+            nonlocal mine
             # Asked first: it may come to its end between the two.
             never = lane.finished if k is None else lane.never(k)
             there = rung.head if k is None else rung.pieces.get(k)
@@ -172,15 +341,19 @@ class Page:
                 if never:
                     raise KeyError(what)
                 if k is not None:
-                    lane.want(k, who)
+                    if mine is None:
+                        newest[person, lane.lane] = mine = object()
+                    if newest[person, lane.lane] is mine:
+                        lane.want(k, waits)
             return there
-        return kind, await self._once_there(film, look)
+        return kind, await self._once_there(film, line, look)
 
-    async def _send_piece(self, room: Room, piece: Piece, send, line: asyncio.Transport) -> None:
+    async def _send_piece(self, room: Room, there: bytes, person: str, piece: Piece, send, line: asyncio.Transport) -> None:
         """An evening that ends takes its film with it, in the middle of a
-        piece too: its lines are cut (`Rooms.end`), and nothing here holds the
-        file any longer."""
-        room.lines.add(line)
+        piece too, and so does a pass: the lines are cut (`Guests`), and
+        nothing here holds the file any longer."""
+        held = room.guests
+        held.lines[line] = there
         left = piece.size
         try:
             with await asyncio.to_thread(open, piece.file, "rb", 0) as file:
@@ -188,10 +361,11 @@ class Page:
                 while left and not line.is_closing():
                     # Off the loop: the disk may be busy, and others wait on it.
                     some = await asyncio.to_thread(file.read, min(left, _AT_ONCE))
-                    if not some or self._rooms.behind(room.word) is not room:
+                    if not some or self._rooms.behind(room.word) is not room or not held.good(there):
                         break
                     left -= len(some)
                     room.served += len(some)
+                    held.taken[person] += len(some)
                     async with asyncio.timeout(STALLED_S):
                         await send({"type": "http.response.body", "body": some, "more_body": left > 0})
         except TimeoutError:
@@ -199,16 +373,25 @@ class Page:
         except OSError:                             # its film is gone
             pass
         finally:
-            room.lines.discard(line)
+            held.lines.pop(line, None)
         if left:
             line.abort()
             await asyncio.sleep(0)                  # and uvicorn knows it has, or calls it a mistake of ours
 
 
-def server(rooms: Rooms) -> uvicorn.Server:
-    """To be given its door: `await server(rooms).serve(sockets=[door])`."""
+def _pass(room: Room) -> str:
+    """Their cookies' names: two evenings may be on at once."""
+    return f"__Host-pass-{room.id}"
+
+
+def _sign_in(room: Room) -> str:
+    return f"__Host-in-{room.id}"
+
+
+def server(rooms: Rooms, who: Who) -> uvicorn.Server:
+    """To be given its door: `await server(…).serve(sockets=[door])`."""
     return uvicorn.Server(uvicorn.Config(
-        Page(rooms), http=_Quiet, ws="none", lifespan="off", log_config=None, access_log=False,
+        Page(rooms, who), http=_Quiet, ws="none", lifespan="off", log_config=None, access_log=False,
         server_header=False, date_header=False, proxy_headers=False, timeout_graceful_shutdown=2))
 
 

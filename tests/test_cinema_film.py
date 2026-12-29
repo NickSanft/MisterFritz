@@ -39,7 +39,7 @@ def handed_in(path):
 
 def asked(path, **more):
     """What he says of it."""
-    return {"handles": handed_in(path), "key": "1", "size": os.path.getsize(path), "lasts": 30.0, "needs": 1000,
+    return {"handles": handed_in(path), "key": "1", "size": os.path.getsize(path), "lasts": 30.0, "needs": 10**7,
             "picture": {"track": 0, "codec": "h264", "original": True, "bright": "", "plain": True},
             "made": [{"name": "large", "width": 1920, "height": 1080, "kbps": 8000}, {"name": "small", "width": 1280, "height": 720, "kbps": 3000}],
             "sounds": [{"track": 1, "channels": 6, "name": "English", "language": "en"}, {"track": 2, "channels": 2, "name": "English", "language": "en"}],

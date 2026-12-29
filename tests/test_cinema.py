@@ -25,6 +25,7 @@ from test_cinema_film import CONVERTER, asked
 
 REPO = Path(__file__).resolve().parent.parent
 WORD = "w" * 64
+DOOR = {"app": "4711", "address": "https://cinema.test"}
 
 
 def hello(word=WORD, ago=0, **more):
@@ -47,7 +48,7 @@ class TestRooms(unittest.TestCase):
         self.rooms = rooms.Rooms(self.clock)
 
     def _open(self, title="Sintel", people=("1", "2"), hosts=("1",), until=None):
-        return self.rooms.open(title, list(people), list(hosts), self.clock.now + 60 if until is None else until)
+        return self.rooms.open(title, list(people), list(hosts), self.clock.now + 60 if until is None else until, **DOOR)
 
     def test_a_room_is_behind_its_own_word_until_its_hour(self):
         a, b = self._open(), self._open("Another")
@@ -78,7 +79,7 @@ class TestRooms(unittest.TestCase):
                 self._open(**what)
         for people in ("12", None, {"1": 1}):
             with self.assertRaises(rooms.No):
-                self.rooms.open("Sintel", people, [], now + 60)
+                self.rooms.open("Sintel", people, [], now + 60, **DOOR)
         self.assertEqual(list(self.rooms), [])
         self._open(until=now + 6 * 3600)
 
@@ -91,7 +92,7 @@ class TestRooms(unittest.TestCase):
 
     def test_an_end_says_how_many_came(self):
         room = self._open()
-        room.came |= {"1", "2"}
+        room.guests.came |= {"1", "2"}
         room.served = 5
         self.assertEqual(self.rooms.end(room.id), rooms.Over(room.id, "ended", 2, 5))
         for gone in (room.id, None, [], "x"):
@@ -167,7 +168,7 @@ class _Running(unittest.IsolatedAsyncioTestCase):
 
     async def _open(self, reader, writer, seconds=60.0, title="Sintel", **more):
         said = await self._say(reader, writer, {"n": 1, "ask": "open", "title": title, "people": ["1", "2"], "hosts": ["1"],
-                                                "until": time.time() + seconds, **more})
+                                                "until": time.time() + seconds, **DOOR, **more})
         return said["yes"]
 
     async def _cut(self, reader, writer, key="1", more=None, **goes):
@@ -184,8 +185,13 @@ def _rooms_of(running):
     return running.get_coro().cr_frame.f_locals["rooms"]
 
 
+def pass_for(room, person="1"):
+    """What a browser sends along that this person has signed in with."""
+    return f"Cookie: {page._pass(room)}={room.guests.let_in(person)}"
+
+
 def _get(path, *headers, method="GET"):
-    return "\r\n".join([f"{method} {path} HTTP/1.1", "Host: cinema.test", *headers, "", ""]).encode()
+    return "\r\n".join([f"{method} {path} HTTP/1.1", "Host: cinema.test", *headers, "", ""]).encode("latin-1")
 
 
 class TestNobodyWithoutTheWord(_Running):
@@ -210,7 +216,9 @@ class TestNobodyWithoutTheWord(_Running):
         reader, writer, _ = await self._line()
         path = (await self._open(reader, writer))["path"]
         for said in (_get("/"), _get("/favicon.ico"), _get("/robots.txt"), _get("/" + "x" * 43 + "/"), _get(path[:-2] + "/"), _get(path[1:]),
-                     _get("/" + path), _get("/x" + path), _get("/", method="OPTIONS"), _get("*", method="OPTIONS"),
+                     _get("/" + path), _get("/x" + path), _get("/back"), _get("/back?state="), _get("/back?code=x&state=" + path[1:-2]),
+                     _get(f"/back?code=x&state={path[1:-1]}.x&state={path[1:-1]}.x"), _get(f"/back?state={path[1:-1]}.x&x=" + "x" * 5000),
+                     _get(f"/back/?state={path[1:-1]}.x"), _get("/", method="OPTIONS"), _get("*", method="OPTIONS"),
                      _get("/", "Upgrade: websocket", "Connection: Upgrade", "Sec-WebSocket-Version: 13", "Sec-WebSocket-Key: eA=="),
                      _get("/", "Expect: 100-continue", "Content-Length: 5", method="POST"),
                      _get("cinema.test:443", method="CONNECT"), _get("/", "x: " + "y" * 100_000),
@@ -378,8 +386,9 @@ class TestTheTalk(_Running):
 class TestTheFilmsPage(_Running):
     """As a player asks for it."""
 
-    async def _get(self, path, method="GET"):
-        said = await self._raw(self.page, _get(path, "Connection: close", method=method))
+    async def _get(self, path, method="GET", person="1"):
+        there = self.shown_in
+        said = await self._raw(self.page, _get(path, "Connection: close", *([pass_for(there, person)] if person else []), method=method))
         head, _, body = (said or b"").partition(b"\r\n\r\n")
         lines = head.decode().lower().split("\r\n")
         return int(lines[0].split(" ")[1]), dict(line.split(": ", 1) for line in lines[1:]), body
@@ -388,6 +397,7 @@ class TestTheFilmsPage(_Running):
         reader, writer, _ = await self._line()
         film = await self._cut(reader, writer, **goes)
         room = await self._open(reader, writer, film=film["film"])
+        self.shown_in = _rooms_of(self.run_).of(room["room"])
         return reader, writer, room, room["path"] + "film/", next(iter(self.films))
 
     async def test_all_a_player_asks_for(self):
@@ -413,6 +423,8 @@ class TestTheFilmsPage(_Running):
         status, headers, words = await self._get(at + "words-3.vtt")
         self.assertEqual((status, headers["content-type"]), (200, "text/vtt; charset=utf-8"))
         self.assertIn(b"words of 0:3", words)
+        with patch.object(film, "words", return_value=self.folder / "gone"):
+            self.assertEqual((await self._get(at + "words-3.vtt"))[0], 404)
         status, headers, nothing = await self._get(at + "small/0.m4s", "HEAD")
         self.assertEqual((status, nothing), (200, b""))
         self.assertGreater(int(headers["content-length"]), 0)
@@ -425,7 +437,12 @@ class TestTheFilmsPage(_Running):
     async def test_nobody_has_a_film_by_another_evenings_link(self):
         reader, writer, room, at, film = await self._shown()
         other = await self._open(reader, writer)
+        self.assertEqual((await self._get(at + "master.m3u8"))[0], 200)
+        self.assertEqual((await self._get(at + "master.m3u8", person=None))[0], 403)
+        self.assertEqual((await self._get(other["path"] + "film/master.m3u8"))[0], 403)
+        self.shown_in = _rooms_of(self.run_).of(other["room"])
         self.assertEqual((await self._get(other["path"] + "film/master.m3u8"))[0], 404)
+        self.assertEqual((await self._get(at + "master.m3u8"))[0], 403)
         self.assertIsNone(await self._raw(self.page, _get(f"/{'x' * 43}/film/master.m3u8")))
         await self._say(reader, writer, {"n": 3, "ask": "end", "room": room["room"]})
         self.assertIsNone(await self._raw(self.page, _get(at + "master.m3u8")))
@@ -452,7 +469,7 @@ class TestTheFilmsPage(_Running):
         big.write_bytes(b"x" * 30_000_000)
         rung.pieces[0] = type(rung.pieces[0])(big, 0, 30_000_000)
         answer, asks = await asyncio.open_connection("127.0.0.1", self.page)
-        asks.write(_get(at + "small/0.m4s"))
+        asks.write(_get(at + "small/0.m4s", pass_for(self.shown_in)))
         return answer, asks, len(await answer.read(100_000))
 
     async def test_whoever_takes_no_more_of_a_piece_is_hung_up_on(self):
@@ -460,7 +477,7 @@ class TestTheFilmsPage(_Running):
             _, _, room, at, film = await self._shown()
             _, asks, _ = await self._one_who_stops(at, film)
             self.addAsyncCleanup(self._closed, asks)
-            [there] = [r for r in _rooms_of(self.run_)]
+            there = self.shown_in.guests
             self.assertEqual(len(there.lines), 1)
             for _ in range(200):
                 if not there.lines:

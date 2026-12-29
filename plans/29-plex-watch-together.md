@@ -978,7 +978,7 @@ _Built 29 December 2026: what a title is made of and what it will offer (`plex_c
 - _**The sound** goes out in its five channels with the original, and in stereo with the rest. Six tracks at most. One that can't be read costs only itself._
 - _**A jump is read from a little before.** Some recordings can be begun anywhere, and be read only from their next key picture on. Begun just where it was wanted, one lost eight seconds at every jump._
 - _**A recording that drops out goes on after it.** The list joins the hole to the piece before it. C23's player has to pass over one it asks for from an older list._
-- _**Whoever waits for a part that isn't cut yet has a turn,** one after another, and each has one such part at a time. So somebody who jumps about holds the others up and can't stop them. "Each" is a line to the page so far, and a person from C20 on._
+- _**Whoever waits for a part that isn't cut yet has a turn,** one after another, and each has one such part at a time. So somebody who jumps about holds the others up and can't stop them._
 - _**Whoever takes nothing for 30 seconds is hung up on,** and all of an evening's lines are cut as it ends. A phone that fell asleep in the middle of a piece would else have kept the whole film on the disk._
 - _**Subtitles** that are text and lie in the film. Those that are pictures, as on discs, and those in a file beside it aren't offered yet; Fritz can say so._
 - _**HDR's colours, turned down:** six ways were compared with a film whose right colours are known. The one taken keeps all up to an ordinary screen's white as it was and rolls off only what is brighter. C17's had made everything darker._
@@ -993,6 +993,23 @@ _Not tried: a film of the owner's own, a disc's 4K among them; whether Plex says
 - Tried in tests with a stand-in for the converter. Then for real, with three films of different make-up.
 
 ### C20. Who is at the door (M)
+
+_Built 29 December 2026: the door in the cinema (`cinema/guests.py`, `page.py`), and Fritz's half of the sign-in (`discord_sign_in.py`). Tried in a real browser on this PC, with a stand-in for Discord at another address: turned away as somebody who isn't named, let in as somebody who is, and let in again by the link alone afterwards. What was settled in the building:_
+
+- _**The link leads to Discord's question and no further.** Whoever opens it is told that this is a private film evening, and neither the film nor anything else of it._
+- _**A sign-in ends in the browser it began in,** within ten minutes and once. So nobody can be signed in as somebody else by an address they were sent. The other way round, a stranger could send a friend of yours the question they were to answer themself, and then ask them for the address they ended up at. So nobody ends up at one: whatever comes of a sign-in, the browser is sent on at once to an address that opens nothing._
+- _**Nothing is kept of a sign-in under way.** The browser holds a random value, and what has to match it is worked out from a key of that evening's. Whoever has the link can begin as many as they like, and fills nothing with it._
+- _**Fritz asks Discord, with no secret of his application's,** and tells the cinema a number, "nobody", or "later". He takes 100 codes in ten minutes, as Discord shuts out an address that keeps coming with codes that are none, and the cinema hands him no more than that. Somebody who has the link and isn't named could use those up, and keep the others waiting at the door. Those who are in already notice nothing._
+- _**Discord's token is used once and forgotten, and not revoked.** Revoking one ends all that person ever allowed the application, on their other devices too. **(Discord)** Who has said yes once isn't asked again at the next evening._
+- _**The pass is a cookie for one browser and one evening.** No script can read it, no other site's page sends it along, and no neighbour of the address can have set it. The cinema keeps its digest alone._
+- _**The list can change while the film runs.** Whoever is taken off is out at once, in the middle of a piece too, and whoever is added may sign in._
+- _**What one person has:** four browsers, the oldest going when a fifth signs in; sixteen requests at once; and five times all there is of the film. A cookie that somebody copies out of their own browser for a friend works, and uses up theirs. Nothing on a page can prevent that, as it can't prevent them showing the friend their screen._
+- _**A person is one of those who wait** for a part that isn't cut yet, however many devices they have, and it is what they asked for last that is made._
+- _**His door has to be told him:** his application's number and the address the cinema is reached by. Until C21 and C24 give him one, he opens no evening._
+
+_One reader who hadn't written it went through the door and found no way in for somebody who only has the link. What they did find was mended, with a test each: a neighbour of the address could still have planted a cookie, with a blank before its name that Python skips and a browser doesn't; codes made up by the thousand would have washed out Fritz's log; and somebody who asked and took no answer kept their line for good. Then each defence was broken on purpose, and a test noticed every time. In the real box, somebody named came in, somebody else didn't, and Sintel was cut behind the pass._
+
+_Not tried: Discord's real sign-in, on a computer and from inside Discord on a phone. For the computer, `python scripts/try_cinema.py sign-in` opens the door to you alone, on this PC, for ten minutes. It wants `http://127.0.0.1:8377/back` among the application's redirects for as long, which is yours to add._
 
 Discord's sign-in, the list, the pass, and the check on every piece. How many lines one person has at once, and that each of them counts as one where a film isn't cut yet (C19). Tried in tests with a forged code, a borrowed pass, a pass from another room, a link opened by somebody who isn't named, a guest taken off the list in the middle of a film, and an evening that has ended.
 
@@ -1198,7 +1215,7 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 | C17 | The cinema, tried first. **Mostly done 28 December 2026, and it says yes**; the phones, the real sign-in and your own films are left | S | C0; your say (given) |
 | C18 | The cinema's program and its talk with Fritz. **Built 28 December 2026** | M | C17 saying yes |
 | C19 | The film's rungs. **Built 29 December 2026** | L | C1; C18 |
-| C20 | Who is at the door | M | C2; C18; one address added to his application, by you |
+| C20 | Who is at the door. **Built 29 December 2026**; Discord's real sign-in is left to try, with you | M | C2; C18; one address added to his application, by you |
 | C21 | The door: a forwarded port | M | C20; your say (Caddy is downloaded; the port is yours to forward) |
 | C22 | The clock | M | C18 |
 | C23 | The cinema's page | L | C19, C20, C22 |

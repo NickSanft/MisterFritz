@@ -5,6 +5,9 @@ him, in a box. It shows a film to the people he names, and he only says to it:
 cut this film, open a room for it and these people until this hour, how is it
 going, end it. `cinema/talk.py` has the words of it.
 
+It asks him one thing: who somebody is that comes back from Discord with a
+code, which he has Discord say (`discord_sign_in`).
+
 - **He calls, and it never does.** The desktop app tells him where it is and
   the word they share, in his environment. A brain run by hand has neither, and
   so no cinema.
@@ -41,15 +44,18 @@ import socket
 import threading
 import sys
 import time
+from collections import deque
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Iterator
 
+import discord_sign_in
+from discord_sign_in import Door, Later
 from observability import audit_log
 
 logger = logging.getLogger(__name__)
 
-SPEAKS = 2                  # the cinema's own SPEAKS: which words these are
+SPEAKS = 3                  # the cinema's own SPEAKS: which words these are
 CONNECT_S = 3.0
 ANSWER_S = 10.0
 LINE_BYTES = 64 * 1024
@@ -65,8 +71,15 @@ _ROOM = re.compile(r"[0-9a-f]{16}")
 _PATH = re.compile(r"/[A-Za-z0-9_-]{43}/")
 _PROOF = re.compile(r"[0-9a-f]{64}")
 _KEY = re.compile(r"[0-9]{1,18}")
+_CODE = re.compile(r"[A-Za-z0-9._~-]{1,512}")
+_SECRET = re.compile(r"[A-Za-z0-9_-]{43}")
 _MOST = 50                  # people in a room, and evenings told of at once
 _ROOMS = 4                  # rooms there are at most, and films
+# Whom it asks about at once, and in so many seconds: twice what the cinema
+# lets through (talk.MOST_AT_THE_DOOR, MOST_ASKED), as they don't count alike.
+_AT_THE_DOOR = 20
+_ASKED, _WITHIN_S = 200, 600.0
+_CAME = 100_000             # to an evening: its list may change as often as he likes
 _HANDLES = 3                # to a film: one for each converter at work
 _LANES = frozenset({"original", "sound", "made"})
 _LONGEST_S = 6 * 60 * 60 + 60   # a room's hour from now, and a minute for luck
@@ -147,7 +160,7 @@ def _room(said: object) -> Room:
     if type(until) not in (int, float) or not 0 < until <= _now() + _LONGEST_S:
         raise _Odd("an hour")
     return Room(_match(_ROOM, said.get("room")), _match(_PATH, said.get("path")), float(until),
-                _count(said.get("came"), _MOST), _count(said.get("served"), 2**63),
+                _count(said.get("came"), _CAME), _count(said.get("served"), 2**63),
                 None if said.get("film") is None else _match(_ROOM, said["film"]))
 
 
@@ -165,7 +178,7 @@ def _film(said: object) -> Film:
 def _over(said: object) -> Over:
     if not isinstance(said, dict) or not isinstance(said.get("why"), str) or said["why"] not in _WHY:
         raise _Odd("an end")
-    return Over(_match(_ROOM, said.get("room")), said["why"], _count(said.get("came"), _MOST), _count(said.get("served"), 2**63))
+    return Over(_match(_ROOM, said.get("room")), said["why"], _count(said.get("came"), _CAME), _count(said.get("served"), 2**63))
 
 
 def _each(said: object, most: int) -> list:
@@ -188,9 +201,13 @@ def _dropped(said: object) -> str:
     return _match(_ROOM, said.get("film") if isinstance(said, dict) else None)
 
 
+def _heard_who(said: object) -> str:
+    return _match(_ROOM, said.get("asked") if isinstance(said, dict) else None)
+
+
 # What is asked, and how its answer is read.
 _READ: dict[str, Callable[[object], object]] = {
-    "open": _room, "how": _now_there, "end": _over, "space": _space, "cut": _film, "drop": _dropped}
+    "open": _room, "name": _room, "how": _now_there, "end": _over, "space": _space, "cut": _film, "drop": _dropped, "is": _heard_who}
 
 
 def proof(word: str, *said: object) -> str:
@@ -307,10 +324,17 @@ class _Line:
 
 class Cinema:
     """The one he knows. `over` hears of each evening's end, once, on a thread
-    of this class's or the caller's."""
+    of this class's or the caller's. `who` says who signed in at the door."""
 
-    def __init__(self, address: tuple[str, int], word: str, over: Callable[[Over], None]) -> None:
-        self._address, self._word, self._tell = address, word, over
+    # Where its guests come in. Without one no evening is opened, and nobody
+    # is asked who they are.
+    door: Door | None = None
+
+    def __init__(self, address: tuple[str, int], word: str, over: Callable[[Over], None],
+                 who: Callable[[Door, str, str], str | None] = discord_sign_in.who) -> None:
+        self._address, self._word, self._tell, self._who = address, word, over, who
+        self._signing_in = 0                # whom he is asking Discord about
+        self._asked: deque[float] = deque(maxlen=_ASKED)    # when it asked, of the last so many
         self._asking = threading.Lock()     # one call or question at a time
         self._lock = threading.Lock()       # what is below
         self._line: _Line | None = None
@@ -339,8 +363,14 @@ class Cinema:
 
     def open(self, title: str, people: Iterable[int | str], hosts: Iterable[int | str], until: float,
              film: str | None = None) -> Room:
+        if self.door is None:
+            raise No("there is no door to ask anybody to")
         return self._answered("open", title=title, people=[str(p) for p in people], hosts=[str(h) for h in hosts],
-                              until=until, film=film)
+                              until=until, film=film, app=self.door.app, address=self.door.address)
+
+    def name(self, room: str, people: Iterable[int | str], hosts: Iterable[int | str]) -> Room:
+        """Another list for that evening. Whoever isn't on it is out at once."""
+        return self._answered("name", room=room, people=[str(p) for p in people], hosts=[str(h) for h in hosts])
 
     def how(self) -> Now:
         return self._answered("how")
@@ -412,6 +442,8 @@ class Cinema:
                     line.answers.put(self._answer(line, said))
                 elif said.get("told") == "over":
                     self._over(_over(said))
+                elif said.get("told") == "who":
+                    self._signs_in(said)
                 else:
                     raise _Odd("what he doesn't know")
         except OSError:
@@ -443,6 +475,39 @@ class Cinema:
         elif isinstance(answer, Over):
             self._over(answer)
         return answer
+
+    def _signs_in(self, said: dict) -> None:
+        """Somebody has come back from Discord."""
+        asked, room = _match(_ROOM, said.get("asked")), _match(_ROOM, said.get("room"))
+        code, secret = _match(_CODE, said.get("code")), _match(_SECRET, said.get("secret"))
+        with self._lock:
+            if room not in self._rooms:
+                raise _Odd("a guest of nothing")
+            now = time.monotonic()
+            if len(self._asked) == self._asked.maxlen and now - self._asked[0] < _WITHIN_S:
+                raise _Odd("more guests than it lets through")
+            self._asked.append(now)
+            if self._signing_in >= _AT_THE_DOOR:
+                return                      # it gives up on them by itself
+            self._signing_in += 1
+        threading.Thread(target=self._say_who, args=(asked, code, secret), name="cinema-who", daemon=True).start()
+
+    def _say_who(self, asked: str, code: str, secret: str) -> None:
+        try:
+            who = "later"
+            try:
+                if self.door is not None:
+                    who = self._who(self.door, code, secret) or "nobody"
+            except Later:                   # it is in his log already
+                pass
+            except Exception:
+                logger.exception("Somebody at the cinema's door has to wait.")
+            self._answered("is", asked=asked, who=who)
+        except (Away, No):                  # whoever it was has gone
+            pass
+        finally:
+            with self._lock:
+                self._signing_in -= 1
 
     def _over(self, over: Over) -> None:
         with self._lock:

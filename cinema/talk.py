@@ -8,17 +8,25 @@ cinema is off. Nothing is said to anybody without the word: a wrong proof, none
 within `PATIENCE`, or something that isn't a line of JSON (a browser's request,
 say), and the line is hung up without an answer.
 
-    he:   {"speaks": 2, "at": 1767000000, "once": "…", "proof": "…"}
-    it:   {"speaks": 2, "proof": "…", "pid": 4711, "rooms": […], "films": […], "over": […]}
+    he:   {"speaks": 3, "at": 1767000000, "once": "…", "proof": "…"}
+    it:   {"speaks": 3, "proof": "…", "pid": 4711, "rooms": […], "films": […], "over": […]}
     he:   {"n": 6, "ask": "cut", "handles": [644, 648, 652], "key": "1", …}
     it:   {"n": 6, "yes": {"film": "…", "done": {"original": 0.02, …}, …}}
-    he:   {"n": 7, "ask": "open", "film": "…", "title": "…", "people": ["…"], "hosts": [], "until": 1767000000}
+    he:   {"n": 7, "ask": "open", "film": "…", "title": "…", "people": ["…"], "hosts": [], "until": 1767000000,
+           "app": "…", "address": "https://…"}
     it:   {"n": 7, "yes": {"room": "…", "path": "/…/"}}      or   {"n": 7, "no": "why"}
+    he:   {"n": 8, "ask": "name", "room": "…", "people": ["…"], "hosts": []}
     it:   {"told": "over", "room": "…", "why": "time", "came": 3, "served": 0}
+    it:   {"told": "who", "asked": "…", "room": "…", "code": "…", "secret": "…"}
+    he:   {"n": 9, "ask": "is", "asked": "…", "who": "…"}
 
 A film comes as handles of Windows' own: the box can open none of the owner's
 files, so he opens it, for reading, and hands it into this process, whose
 number the welcome says. `order.py` has the rest of what a cut is.
+
+A guest comes back from Discord with a code. The cinema can't ask Discord whose
+it is, so he does, and says so: one of Discord's numbers, "nobody", or "later"
+where he can't ask just now.
 
 He keeps the line open, as the cinema has no way to call him: its box lets
 nothing out. A new line with the word takes the place of the one before, which
@@ -33,6 +41,7 @@ import json
 import logging
 import os
 import re
+import secrets
 import socket
 import time
 from collections import deque
@@ -50,12 +59,21 @@ FRESH = 10              # seconds a proof of his is good for, once
 MOST_STRANGERS = 20     # who haven't said their first line yet
 LINE_BYTES = 64 * 1024
 UNTOLD = 50             # evenings that ended while nobody was on the line
+WHO_S = 25.0            # for him to ask Discord who somebody is
+MOST_AT_THE_DOOR = 10   # whom he is asked about at once
+MOST_ASKED = 100        # and in WITHIN_S: he has Discord asked about no more
+WITHIN_S = 600.0
 _HEX = re.compile(r"[0-9a-f]{64}")
+_WHO = re.compile(r"[0-9]{1,20}|nobody|later")
+
+
+class Later(Exception):
+    """Nobody can say just now who that is."""
 
 
 def _said(room: Room) -> dict:
     """A room as he is told of it: he knows its film and its people."""
-    return {"room": room.id, "path": room.path, "until": room.until, "came": len(room.came), "served": room.served,
+    return {"room": room.id, "path": room.path, "until": room.until, "came": len(room.guests.came), "served": room.served,
             "film": room.film.id if room.film else None}
 
 
@@ -74,6 +92,8 @@ class Talk:
         self._strangers = 0
         self._used: dict[str, int] = {}             # his proofs of the last FRESH seconds
         self._untold: deque[Over] = deque(maxlen=UNTOLD)
+        self._at_the_door: dict[str, asyncio.Future[str]] = {}      # whom he is asked about
+        self._asked: deque[float] = deque(maxlen=MOST_ASKED)        # when, of the last so many
         self._changed = asyncio.Event()
 
     async def listen(self, door: socket.socket) -> asyncio.Server:
@@ -97,6 +117,7 @@ class Talk:
             before, self._line = self._line, writer
             if before is not None:
                 before.transport.abort()
+                self._nobody_answers()
             self._say(writer, {"speaks": SPEAKS, "proof": proof(self._word, "cinema", once), "pid": os.getpid(),
                                **self._how(), "over": [asdict(o) for o in self._untold]})
             self._untold.clear()
@@ -110,6 +131,7 @@ class Talk:
             if self._line is writer:
                 self._line = None
                 logger.info("Fritz has hung up.")
+                self._nobody_answers()
             writer.close()
 
     async def _knows_the_word(self, reader: asyncio.StreamReader) -> str | None:
@@ -168,10 +190,17 @@ class Talk:
                 return {"film": film.id}
             case "open":
                 film = None if said.get("film") is None else self._films.of(said["film"])
-                room = self._rooms.open(said.get("title"), said.get("people"), said.get("hosts"), said.get("until"), film)
+                room = self._rooms.open(said.get("title"), said.get("people"), said.get("hosts"), said.get("until"),
+                                        said.get("app"), said.get("address"), film)
                 self._changed.set()
-                logger.info("A room is open: %d may come.", len(room.people))
+                logger.info("A room is open: %d may come.", len(room.guests.people))
                 return _said(room)
+            case "name":
+                room = self._rooms.name(said.get("room"), said.get("people"), said.get("hosts"))
+                logger.info("A room has another list: %d may come.", len(room.guests.people))
+                return _said(room)
+            case "is":
+                return self._told_who(said.get("asked"), said.get("who"))
             case "how":
                 return self._how()
             case "end":
@@ -189,6 +218,45 @@ class Talk:
         for film in shown - {room.film for room in self._rooms} - {None}:
             self._films.drop(film.id)
         return over
+
+    # ── Who somebody is ────────────────────────────────────────────────────
+
+    async def who(self, room: Room, code: str, secret: str) -> str | None:
+        """Discord's number for whoever came back with that code; None if it
+        is nobody's. Later while he can't say, or too many want to know."""
+        if self._line is None or self._line.transport.is_closing() or len(self._at_the_door) >= MOST_AT_THE_DOOR:
+            raise Later
+        loop = asyncio.get_running_loop()
+        if len(self._asked) == self._asked.maxlen and loop.time() - self._asked[0] < WITHIN_S:
+            raise Later
+        self._asked.append(loop.time())
+        asked = secrets.token_hex(8)
+        answer = self._at_the_door[asked] = loop.create_future()
+        try:
+            self._say(self._line, {"told": "who", "asked": asked, "room": room.id, "code": code, "secret": secret})
+            who = await asyncio.wait_for(answer, WHO_S)
+        except TimeoutError:
+            raise Later from None
+        finally:
+            del self._at_the_door[asked]
+        if who == "later":
+            raise Later
+        return None if who == "nobody" else who
+
+    def _told_who(self, asked: object, who: object) -> dict:
+        answer = self._at_the_door.get(asked) if isinstance(asked, str) else None
+        if answer is None or answer.done():
+            raise No("nobody waits for that any more")
+        if not isinstance(who, str) or not _WHO.fullmatch(who):
+            raise No("that is nobody")
+        answer.set_result(who)
+        return {"asked": asked}
+
+    def _nobody_answers(self) -> None:
+        """He was asked over a line that is gone."""
+        for answer in self._at_the_door.values():
+            if not answer.done():
+                answer.set_result("later")
 
     # ── What it tells him by itself ────────────────────────────────────────
 
