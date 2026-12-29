@@ -18,7 +18,7 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
-  SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
+  SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, PLEX_SERVER_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
   askHim, autostartStatus, avatarModel, avatarStatus, bannerAsk, beginAfresh, brainHostStatus, chooseFilms, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, firstDay, getSettings, hearingStatus, muteMicrophone, gw2Ask,
   getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, settingsKept, sharingRefused, openFolder, openPlexApproval, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
@@ -28,6 +28,7 @@ import {
   fetchGoogleParts, googleClient, googlePartsStatus, parseGooglePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
   GOOGLE_SIGN_IN_EVENT, forgetGoogle, googleAccount, openGoogleSignIn, parseGoogleAccount, setGoogleEnabled, signInToGoogle, stopGoogleSignIn,
   type GoogleAccount,
+  installPlex, lookForPlex, parsePlexServer, plexServerStatus, startPlex, stopPlexInstall,
 } from "./api";
 import { onThisPc, type LinkStatus } from "../shared/companion";
 import { afterAsking } from "../shared/asking";
@@ -55,7 +56,7 @@ import { Layout, THE } from "./sections/Layout";
 import type { ClockFormat } from "../wallpaper/widgets/text";
 import { ModelRows, type ModelRowsProps } from "./sections/Model";
 import { Offered } from "./sections/Offered";
-import { Plex } from "./sections/Plex";
+import { Plex, SERVER_ACT } from "./sections/Plex";
 import { Unfinished } from "./sections/Unfinished";
 import { Voice, type FetchProps, type SoundProps } from "./sections/Voice";
 import type { BrainProps } from "./sections/Brain";
@@ -255,6 +256,7 @@ function Page(props: { failures: Failures }): JSX.Element {
         setStatus(() => v);
       },
       status,
+      unread,
       ask,
       props: (): FetchProps<Status> => ({
         status: status(),
@@ -302,6 +304,8 @@ function Page(props: { failures: Failures }): JSX.Element {
   /** What the brain Fritz runs reads Google with, for Settings › Google, as
    * his hearing is. */
   const google = follow("google.parts", "what he reads Google with", googlePartsStatus, fetchGoogleParts);
+  /** Plex Media Server on this PC, for Settings › Plex. */
+  const plexServer = follow(SERVER_ACT, "Plex Media Server", plexServerStatus, installPlex);
   /** The Google client and address in its settings: read with the rest,
    * and kept to the shell's answer to a change, which a read sent before it
    * can't undo. */
@@ -542,6 +546,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     mic.read();
     hearing.read();
     google.read();
+    plexServer.read();
     readClient();
     readAccount();
     void readUpdate().catch((e) => setUpdateUnread(`Couldn't tell whether there is a newer version: ${typeof e === "string" ? e : String(e)}`));
@@ -610,6 +615,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     unlisten.push(listen<unknown>(VOICE_STATUS_EVENT, (e) => voice.told(parseVoiceStatus(e.payload))));
     unlisten.push(listen<unknown>(HEARING_STATUS_EVENT, (e) => hearing.told(parseHearingStatus(e.payload))));
     unlisten.push(listen<unknown>(GOOGLE_PARTS_EVENT, (e) => google.told(parseGooglePartsStatus(e.payload))));
+    unlisten.push(listen<unknown>(PLEX_SERVER_EVENT, (e) => plexServer.told(parsePlexServer(e.payload))));
     unlisten.push(listen<unknown>(GOOGLE_SIGN_IN_EVENT, (e) => {
       const a = parseGoogleAccount(e.payload);
       if (!a) return;
@@ -1219,6 +1225,14 @@ function Page(props: { failures: Failures }): JSX.Element {
               approve={openPlexApproval}
               chooseFolder={chooseFilms}
               looks={looks()}
+              pc={{
+                status: plexServer.status(),
+                unread: plexServer.unread(),
+                look: lookForPlex,
+                install: () => void plexServer.ask(installPlex, "install Plex"),
+                stop: () => void plexServer.ask(stopPlexInstall, "stop fetching Plex"),
+                start: () => void plexServer.ask(startPlex, "start Plex"),
+              }}
             />
 
             <Section id="diagnostics" line="If something goes wrong" desc="Everything stays on this PC.">

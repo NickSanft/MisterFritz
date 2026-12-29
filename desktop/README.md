@@ -914,6 +914,17 @@ and its log names the action and never a folder or a person. *He looks at Plex*
 is `PLEX_ENABLED` in the `.env` of the brain he runs; one of your own has it in
 its own.
 
+The server itself is the app's to see to, where the desk, the brain and the
+server are on one PC ([`plex_server.rs`](src-tauri/src/plex_server.rs)).
+*Install it…* asks Plex which version it has, and says what comes with it before
+anything is fetched. The file has to be the one Plex lists and signed by *Plex,
+Inc.*, and nobody can change it between that check and its run. Remote access
+and Plex's relay are switched off first, for a server that is new here. It is
+fetched to the app's data folder and gone from there after. The row then waits
+for the server to answer, and for you to claim it on the page it opens; *Open
+the page again* starts it anew, and only while it has no owner. *Update Plex…*
+is there when the brain says Plex has a newer version, and goes the same way.
+
 Settings › Google gives the brain he runs what it reads your Gmail, Drive
 and Google Calendar with, a row at a time, each greyed until the one before
 is done (plan 25). *His Google parts* fetches workspace-mcp and all it needs

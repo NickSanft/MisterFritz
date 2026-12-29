@@ -52,6 +52,7 @@ mod overlay_windows;
 mod popup;
 mod peek;
 mod pictures;
+mod plex_server;
 mod power;
 mod prompt;
 mod quiet;
@@ -3127,6 +3128,45 @@ async fn open_plex_approval(webview: tauri::Webview, url: String) -> Result<(), 
     waiting(move || setup::open(plex_approval(&url)?)).await
 }
 
+/// Settings › Plex: whether Plex Media Server is installed on this PC, and
+/// what is being done about it (plex_server.rs). Only Fritz's Settings.
+#[tauri::command]
+async fn plex_server_status(webview: tauri::Webview) -> Result<plex_server::Status, String> {
+    from_the_control(webview.label())?;
+    Ok(plex_server::get()?.status())
+}
+
+/// Settings › Plex's *Install it…* and *Update Plex…*: which version Plex
+/// has, and how big, for the owner to say yes to.
+#[tauri::command]
+async fn look_for_plex(webview: tauri::Webview) -> Result<plex_server::Offer, String> {
+    from_the_control(webview.label())?;
+    waiting(|| plex_server::get()?.look()).await
+}
+
+/// The yes: fetched from Plex, checked, and put in, which Windows asks the
+/// owner about. For the server on this PC, whoever runs his brain.
+#[tauri::command]
+async fn install_plex(webview: tauri::Webview) -> Result<plex_server::Status, String> {
+    from_the_control(webview.label())?;
+    plex_server::get()?.install()
+}
+
+/// Settings › Plex's *Stop*: the fetch ends at its next piece.
+#[tauri::command]
+async fn stop_plex_install(webview: tauri::Webview) -> Result<plex_server::Status, String> {
+    from_the_control(webview.label())?;
+    Ok(plex_server::get()?.stop())
+}
+
+/// Settings › Plex's *Start it*, and *Open the page again* for one that has
+/// no owner yet: it opens that page as it starts.
+#[tauri::command]
+async fn start_plex(webview: tauri::Webview) -> Result<plex_server::Status, String> {
+    from_the_control(webview.label())?;
+    plex_server::get()?.start()
+}
+
 /// A folder of films or shows, chosen in Windows' own window, for a Plex
 /// server on this PC; None when none was.
 #[tauri::command]
@@ -3454,6 +3494,11 @@ pub fn run() {
             banner_ask,
             plex_ask,
             open_plex_approval,
+            plex_server_status,
+            look_for_plex,
+            install_plex,
+            stop_plex_install,
+            start_plex,
             choose_films,
             companion_gw2_answer,
             ptt_take,
@@ -3560,6 +3605,11 @@ pub fn run() {
                 if s.state == brain_host::Standing::Running {
                     let _ = h.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
                 }
+            });
+            let h = handle.clone();
+            plex_server::init(data_dir().join("plex"), move |s| {
+                let _ = h.emit_to(CONTROL_LABEL, plex_server::STATUS_EVENT, s);
+                taskbar::fill(&h, taskbar::What::Plex, (s.stage == plex_server::Stage::Fetching).then_some((s.got, s.size)));
             });
             // Whenever there is another version to offer, it is here, or there
             // is none any more, the tray's menu says so.
@@ -3820,6 +3870,7 @@ mod tests {
         assert_eq!(events["hearingStatus"], crate::hearing::STATUS_EVENT);
         assert_eq!(events["googleParts"], crate::google_parts::STATUS_EVENT);
         assert_eq!(events["googleSignIn"], crate::google_account::SIGN_IN_EVENT);
+        assert_eq!(events["plexServer"], crate::plex_server::STATUS_EVENT);
         assert_eq!(events["brainHost"], crate::brain_host::STATUS_EVENT);
         assert_eq!(events["bringStatus"], crate::bring::STATUS_EVENT);
         assert_eq!(events["setupModels"], crate::setup::MODELS_EVENT);
@@ -3829,7 +3880,7 @@ mod tests {
         assert_eq!(events["controlShown"], super::CONTROL_SHOWN_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 62, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 63, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -4821,6 +4872,11 @@ mod tests {
             ("choose_model", "from_the_control"),
             ("plex_ask", "from_the_control"),
             ("open_plex_approval", "from_the_control"),
+            ("plex_server_status", "from_the_control"),
+            ("look_for_plex", "from_the_control"),
+            ("install_plex", "from_the_control"),
+            ("stop_plex_install", "from_the_control"),
+            ("start_plex", "from_the_control"),
             ("choose_films", "from_the_control"),
             ("brain_host_status", "from_the_control"),
             ("set_brain_hosted", "from_the_control"),

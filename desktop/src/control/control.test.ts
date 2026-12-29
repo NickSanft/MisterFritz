@@ -9,7 +9,7 @@ import {
   SETTINGS_EVENT, SETTINGS_KEPT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBannerAnswer, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
   HEARD, MIC_LEVEL_EVENT, VOICES, VOICE_DEFAULT, parseMicLevel, parseMicrophones, parsePlexAnswer, parseTried,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
-  type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft,
+  type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft, PLEX_SERVER_EVENT, parsePlexOffer, parsePlexServer,
 } from "./api";
 import {
   AUTOSTART_DOES, CLICKS_DESC, HOOK_REFUSED, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, clicksAlert, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
@@ -269,6 +269,15 @@ describe("the control window's wire", () => {
     expect(Object.keys(args.plexAsk({ action: "status" }))).toEqual(c.plexAsk.args);
     expect(Object.keys(args.openPlexApproval("https://app.plex.tv/auth#?"))).toEqual(c.openPlexApproval.args);
     expect(c.chooseFilms.args).toEqual([]);
+    for (const name of ["plexServerStatus", "lookForPlex", "installPlex", "stopPlexInstall", "startPlex"] as const) expect(c[name]).toEqual({ name: CMD[name], args: [] });
+    expect(PLEX_SERVER_EVENT).toBe(fixture.events.plexServer);
+    for (const good of Object.values(fixture.plexServerSamples)) expect(parsePlexServer(good)).toEqual(good);
+    const none = fixture.plexServerSamples.none;
+    for (const bad of [null, { ...none, stage: "asleep" }, { ...none, got: -1 }, { ...none, size: 0.5 }, { ...none, failed: 1 }, { ...none, installed: 1 }, { ...none, more: 1 }]) {
+      expect(parsePlexServer(bad), JSON.stringify(bad)).toBeNull();
+    }
+    expect(parsePlexOffer(fixture.plexOffer)).toEqual(fixture.plexOffer);
+    for (const bad of [null, {}, { version: "", size: 1 }, { version: "1", size: -1 }]) expect(parsePlexOffer(bad)).toBeNull();
     const { type: _, ask_id: __, ...plex } = frames.server.valid.find((f) => f.why === "plex_said")!.frame as Record<string, unknown>;
     expect(parsePlexAnswer(plex)).toEqual(plex);
     expect(parsePlexAnswer({ ...plex, state: null, places: null, people: null })).not.toBeNull();
@@ -1484,7 +1493,7 @@ describe("the control window's look", () => {
     // Nothing of his takes an outline away but from what is never a control.
     expect(FRITZ).not.toMatch(/outline:\s*none/);
     const away = rules(CONTROL).filter((r) => /outline:\s*none/.test(r.body)).flatMap((r) => r.sels);
-    expect(away).toEqual([".unfinished:focus", ".wizard-title:focus:not(:focus-visible)", ".towns:focus"]);
+    expect(away).toEqual([".unfinished:focus", ".wizard-title:focus:not(:focus-visible)", ".towns:focus", ".way-in:focus"]);
     for (const [name, selectors] of Object.entries(COMBOS)) {
       for (const s of SURFACES) {
         expect(contrast(token("--text-hi", selectors), token(s, selectors)), `ring on ${s}, ${name}`).toBeGreaterThanOrEqual(9.7);

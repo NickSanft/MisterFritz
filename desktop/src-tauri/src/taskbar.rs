@@ -1,6 +1,6 @@
 //! Settings' button on the taskbar fills while something of his downloads: a
 //! newer version, his models, his voice, his hearing, what he reads Google
-//! with (plan 28, F15). So a download of gigabytes can be left behind another
+//! with, Plex's server (plan 28, F15). So a download of gigabytes can be left behind another
 //! window and still be seen getting on.
 
 use std::sync::{Mutex, PoisonError};
@@ -17,16 +17,17 @@ pub(crate) enum What {
     Voice,
     Hearing,
     Google,
+    Plex,
 }
 
 /// How far each download is, 0 to 100, and what the button was last told.
 #[derive(Debug, Default)]
 struct Fill {
-    each: [Option<u64>; 5],
+    each: [Option<u64>; 6],
     told: Option<(Option<u64>, Instant)>,
 }
 
-static FILL: Mutex<Fill> = Mutex::new(Fill { each: [None; 5], told: None });
+static FILL: Mutex<Fill> = Mutex::new(Fill { each: [None; 6], told: None });
 /// The same figure is told again after this long: Windows forgets it with
 /// the button, which is gone while Settings is closed.
 const AGAIN: Duration = Duration::from_secs(1);

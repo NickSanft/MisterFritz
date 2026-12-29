@@ -1001,10 +1001,9 @@ fn page(which: &str, application: Option<&str>) -> Result<String, String> {
         "gmailApi" => Ok(format!("{ENABLE_API}gmail.googleapis.com")),
         "calendarApi" => Ok(format!("{ENABLE_API}calendar-json.googleapis.com")),
         "driveApi" => Ok(format!("{ENABLE_API}drive.googleapis.com")),
-        // Settings › Plex's: Plex's own page to have the server from, and the
-        // server's on this PC, where its owner claims it.
+        // Settings › Plex's: Plex's own page to have the server from, should
+        // it not go in by itself (plex_server.rs).
         "plexDownload" => Ok("https://www.plex.tv/media-server-downloads/".to_owned()),
-        "plexHere" => Ok("http://127.0.0.1:32400/web".to_owned()),
         // To a server (0), and not to an account of somebody's (1).
         "discordInvite" => application
             .filter(|id| is_discord_id(id))
@@ -1929,8 +1928,6 @@ mod tests {
         assert!(address("discordInvite").is_err());
         assert_eq!(address("googlePersonal").unwrap(), page("googlePersonal", None).unwrap());
         assert_eq!(address("plexDownload").unwrap(), "https://www.plex.tv/media-server-downloads/");
-        // On this PC and nowhere else: where the server's owner claims it.
-        assert_eq!(address("plexHere").unwrap(), "http://127.0.0.1:32400/web");
     }
 
     /// Settings › Google's pages: the README's two, and Google Cloud's for

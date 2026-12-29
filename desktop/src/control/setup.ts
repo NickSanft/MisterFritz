@@ -61,7 +61,7 @@ export type TokenKept = (typeof TOKENS)[number];
 export const PAGES = [
   "ollama", "discordApplications", "discordInvite", "gw2Keys", "releases",
   "googleGuards", "googleOwnBrain", "googlePersonal", "googleStart", "googleAudience", "googleClients", "gmailApi", "calendarApi", "driveApi",
-  "plexDownload", "plexHere",
+  "plexDownload",
 ] as const;
 export type Page = (typeof PAGES)[number];
 

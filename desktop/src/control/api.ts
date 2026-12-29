@@ -41,6 +41,11 @@ export const CMD = {
   plexAsk: "plex_ask",
   openPlexApproval: "open_plex_approval",
   chooseFilms: "choose_films",
+  plexServerStatus: "plex_server_status",
+  lookForPlex: "look_for_plex",
+  installPlex: "install_plex",
+  stopPlexInstall: "stop_plex_install",
+  startPlex: "start_plex",
   setHotkey: "set_hotkey",
   hotkeysBound: "hotkeys_bound",
   hotkeysTyped: "hotkeys_typed",
@@ -142,6 +147,9 @@ export const MIC_LEVEL_EVENT = "mic:level";
 export const HEARING_STATUS_EVENT = "hearing:status";
 /** The same, of what his brain reads Google with. */
 export const GOOGLE_PARTS_EVENT = "google:parts";
+/** Plex Media Server is being fetched, put in or started, or that ended: its
+ * status, anew. */
+export const PLEX_SERVER_EVENT = "plex:server";
 /** A sign-in to Google went on, or ended: how the account stands, anew. */
 export const GOOGLE_SIGN_IN_EVENT = "google:sign-in";
 /** The brain Fritz runs stands otherwise: its status, anew. */
@@ -414,6 +422,44 @@ export function parseGooglePartsStatus(v: unknown): GooglePartsStatus | null {
   const { anything, ...rest } = o;
   const s = parseHearingStatus(rest);
   return s && { ...s, anything };
+}
+
+/** What is being done about Plex Media Server on this PC: nothing, or it is
+ * fetched, or Windows asks about its installer and that works, or it is
+ * waited for. */
+export const PLEX_STAGES = ["rest", "fetching", "installing", "starting"] as const;
+export type PlexStage = (typeof PLEX_STAGES)[number];
+
+/** Plex Media Server on this PC, as `plex_server_status` reports it (the
+ * shell's plex_server::Status): whether it is installed, running or not;
+ * the bytes fetched, of how many (0 when that isn't known); and why the last
+ * thing done came to nothing. */
+export interface PlexServer {
+  installed: boolean;
+  stage: PlexStage;
+  got: number;
+  size: number;
+  failed: string | null;
+}
+
+export function parsePlexServer(v: unknown): PlexServer | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== "failed,got,installed,size,stage") return null;
+  if (typeof o.installed !== "boolean" || !PLEX_STAGES.includes(o.stage as PlexStage) || !count(o.got) || !count(o.size)) return null;
+  if (o.failed !== null && typeof o.failed !== "string") return null;
+  return { installed: o.installed, stage: o.stage as PlexStage, got: o.got, size: o.size, failed: o.failed };
+}
+
+/** The version of it Plex has to download, and how many bytes that is (0
+ * when Plex doesn't say). */
+export interface PlexOffer {
+  version: string;
+  size: number;
+}
+
+export function parsePlexOffer(v: unknown): PlexOffer | null {
+  const o = obj(v);
+  return o && typeof o.version === "string" && o.version !== "" && count(o.size) ? { version: o.version, size: o.size } : null;
 }
 
 /** The Google client the owner made and the address he reads, as
@@ -1243,6 +1289,35 @@ export async function openPlexApproval(url: string): Promise<void> {
 export async function chooseFilms(): Promise<string | null> {
   const folder = await invoke<unknown>(CMD.chooseFilms);
   return typeof folder === "string" ? folder : null;
+}
+
+/** Whether Plex Media Server is on this PC, and what is being done about it. */
+export async function plexServerStatus(): Promise<PlexServer | null> {
+  return parsePlexServer(await invoke<unknown>(CMD.plexServerStatus));
+}
+
+/** Ask Plex which version it has. The shell's refusal says why there is none
+ * to put in. */
+export async function lookForPlex(): Promise<PlexOffer> {
+  const offer = parsePlexOffer(await invoke<unknown>(CMD.lookForPlex));
+  if (offer === null) throw "What the shell said of Plex's version didn't make sense.";
+  return offer;
+}
+
+/** Fetch the one just looked for, and put it in (told by PLEX_SERVER_EVENT). */
+export async function installPlex(): Promise<PlexServer | null> {
+  return parsePlexServer(await invoke<unknown>(CMD.installPlex));
+}
+
+/** Stop that fetch at its next piece. */
+export async function stopPlexInstall(): Promise<PlexServer | null> {
+  return parsePlexServer(await invoke<unknown>(CMD.stopPlexInstall));
+}
+
+/** Start the server; one that has no owner yet, anew: that opens the page to
+ * claim it on. */
+export async function startPlex(): Promise<PlexServer | null> {
+  return parsePlexServer(await invoke<unknown>(CMD.startPlex));
 }
 
 /** Have the brain, through his window, show his banner on Discord, put it up

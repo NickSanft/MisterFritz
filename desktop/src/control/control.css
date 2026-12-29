@@ -1494,10 +1494,17 @@ input {
 }
 
 /* Settings › About you: how his restart for a choice goes, under the rows; and
-   Settings › Plex: the row he is let in on. */
+   Settings › Plex: the server's row, and the one he is let in on. */
 .row + .way-in > .row,
+.way-in + .way-in > .row,
 .row + .row-said > .row {
   border-top: 1px solid var(--line);
+}
+
+/* The focus is put on the server's row when what was pressed there is gone:
+   it isn't pressed itself. */
+.way-in:focus {
+  outline: none;
 }
 
 /* A part of a section with a name of its own: more panels under the first. */

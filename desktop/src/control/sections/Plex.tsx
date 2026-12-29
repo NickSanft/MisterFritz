@@ -8,21 +8,43 @@
  * and whether he may show it; and the servers on Discord, each with who may
  * ask him there.
  *
+ * The server itself is the PC's matter, so the shell's (plex_server.rs): where
+ * it would be on this PC, it is fetched from Plex, put in, started and
+ * updated from its row, which says first what comes with it. How that goes is
+ * the shell's word; whether it answers, and has an owner, stays his brain's.
+ *
  * It is asked as he connects and as this window is looked at again. By itself
  * it asks only while something is on its way (a sign-in, a library being looked
- * through) and a little after; for up to a minute when he couldn't say all of
- * it, as while he is still logging in to Discord; and not once the window is
- * closed. One question is asked at a time: his brain takes no more from a desk.
+ * through, a server nobody has claimed) and a little after; for up to a minute
+ * when he couldn't say all of it, as while he is still logging in to Discord;
+ * and not once the window is closed. One question is asked at a time: his
+ * brain takes no more from a desk.
  */
-import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch, useContext, type JSX } from "solid-js";
+import { createComputed, createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch, useContext, type JSX } from "solid-js";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Toggle } from "../../divora/components/Toggle";
 import type { LinkStatus, PlexAsked } from "../../shared/companion";
 import type { PlexAction, PlexKind, PlexLibrary, PlexPerson, PlexPlace, PlexState, PlexWho } from "../../shared/protocol";
-import type { BrainHost, PlexAnswer } from "../api";
+import type { BrainHost, PlexAnswer, PlexOffer, PlexServer } from "../api";
 import { createChoosing } from "../choosing";
 import { Act, Confirm, createRefusals, Failing, Row, Section } from "../layout";
 import type { SetupStore } from "../setupStore";
+
+/** Plex Media Server on this PC, as the shell sees to it. */
+export interface PlexHere {
+  /** Null before the shell has said; and why it couldn't, if it couldn't. */
+  status: PlexServer | null;
+  unread: string | null;
+  /** Which version Plex has; it throws why there is none to put in. */
+  look(): Promise<PlexOffer>;
+  /** Fetch that one and put it in; stop the fetch; start it, or start it anew
+   * while it has no owner. Why one didn't begin is said on the row. */
+  install(): void;
+  stop(): void;
+  start(): void;
+}
+/** What is said on the server's row of what the shell didn't do. */
+export const SERVER_ACT = "plex.server";
 
 export interface PlexProps {
   link: LinkStatus | null;
@@ -39,6 +61,7 @@ export interface PlexProps {
   chooseFolder(): Promise<string | null>;
   /** The window came forward: a count of the times. */
   looks: number;
+  pc: PlexHere;
 }
 
 /** How often it is asked while something is on its way, and how many times
@@ -56,6 +79,21 @@ export const HOW_NAMED =
   "Plex tells a film by its folder and its file: Sintel (2010)\\Sintel (2010).mkv. An episode, by the show, the season and its number: The Expanse (2015)\\Season 01\\The Expanse (2015) - s01e01.mkv.";
 export const LET_HIM_IN =
   "Plex's page opens in your browser, and there you allow Mister Fritz. Your password stays between you and Plex. What he may do is find what you have, look through your folders again and add a library.";
+
+const mb = (bytes: number): string => `${Math.round(bytes / 1e6)} MB`;
+/** What the owner says yes to, before anything is fetched. */
+export const comes = (size: number): string =>
+  `${size ? `${mb(size)}, fetched` : "Fetched"} from Plex. Windows asks you once. With it come a start with Windows, a service that updates it, and firewall rules that let the other devices of any network you are on reach it. Fritz switches its remote access off, so that nobody reaches it from outside, unless you had Plex on this PC before: then that stays as you had it. Removing Fritz leaves Plex, and Windows' list of installed apps takes it away.`;
+const BREAKS_OFF = (watching: number | null): string =>
+  watching === null ? " Plex didn't say whether somebody is watching: that would break off." : watching > 0 ? " Somebody is watching something just now: that breaks off." : "";
+export const replaces = (size: number, watching: number | null): string =>
+  `${size ? `${mb(size)}, fetched` : "Fetched"} from Plex. Windows asks you once. Plex stops for a minute or two while it goes in.${BREAKS_OFF(watching)}`;
+/** What the shell is doing about it. */
+export function doingLine(now: PlexServer, unclaimed: boolean): string {
+  if (now.stage === "fetching") return `Fetching it from Plex: ${mb(now.got)}${now.size ? ` of ${mb(now.size)}` : ""}.`;
+  if (now.stage === "installing") return "Windows asks whether it may change this PC: say yes there. If you don't see it ask, its shield waits on the taskbar. Then it goes in.";
+  return `It is starting, which can take a minute.${unclaimed ? " Its page opens in your browser." : ""}`;
+}
 
 const WHO: SegmentedOption<PlexWho>[] = [
   { value: "off", label: "Nobody" },
@@ -98,6 +136,9 @@ export function Plex(props: PlexProps): JSX.Element {
   const refused = createRefusals<string>();
   const failures = useContext(Failing);
   const online = createMemo(() => props.link?.link === "online");
+  /** The server is on this PC, or would be: the shell sees to it. */
+  const near = createMemo(() => state()?.enabled === true && state()!.beside && props.here);
+  const mine = createMemo((): PlexServer | null => (near() ? props.pc.status : null));
   const his = createMemo(() => props.host?.available === true && props.host.hosted);
   const { choose, refused: unkept, Restarting } = createChoosing(props);
 
@@ -120,13 +161,19 @@ export function Plex(props: PlexProps): JSX.Element {
     if (anew) more(LACKING);
     anew = false;
   };
-  /** The row he is let in on: what is pressed there goes as he is. */
+  /** The row he is let in on, and the server's: what is pressed there goes
+   * as he is, or as it is put in. The focus stays on the row then. */
   let way: HTMLDivElement | undefined;
+  let its: HTMLDivElement | undefined;
+  const holds = (): HTMLDivElement | undefined => [way, its].find((row) => row?.contains(document.activeElement));
+  const keep = (row: HTMLDivElement | undefined): void => {
+    if (row && !row.contains(document.activeElement)) (row.querySelector("button") ?? row).focus();
+  };
   const took = (asked: PlexAsked, said: PlexAnswer): void => {
     if (said.state) {
-      const held = way?.contains(document.activeElement);
+      const held = holds();
       setState(said.state);
-      if (held && !way?.contains(document.activeElement)) way?.querySelector("button")?.focus();
+      keep(held);
     }
     if (said.places) setPlaces(said.places);
     else if (OF_DISCORD.includes(asked.action)) {
@@ -198,12 +245,13 @@ export function Plex(props: PlexProps): JSX.Element {
       () => {
         setShut(true);
         setLeaving(false);
+        setOffer(null);
       },
       { defer: true },
     ),
   );
   createEffect(on(() => props.looks, () => setShut(false), { defer: true }));
-  const under = createMemo(() => state()?.sign_in === "waiting" || state()?.libraries.some((l) => l.scanning) === true);
+  const under = createMemo(() => state()?.sign_in === "waiting" || state()?.libraries.some((l) => l.scanning) === true || (state()?.server === "unclaimed" && mine() !== null));
   createEffect(() => under() && more(AFTER));
   const asks = createMemo(() => online() && !shut() && (under() || left() > 0));
   createEffect(() => {
@@ -220,38 +268,140 @@ export function Plex(props: PlexProps): JSX.Element {
   // ── The server ──
   const s = (): PlexState | null => (online() ? state() : null);
   const on_ = () => s()?.enabled === true;
+  const stage = createMemo(() => mine()?.stage ?? "rest");
+  const busy = createMemo(() => stage() !== "rest");
+  /** What failed before the server came to stand as it does: it is over. */
+  const [past, setPast] = createSignal<string | null>(null);
+  createEffect(
+    on(
+      busy,
+      (now, was) => {
+        if (now) setPast(null);
+        // Put in, started, or neither: how it stands now is his brain's to say.
+        else if (was) more(AFTER), void look(true);
+      },
+      { defer: true },
+    ),
+  );
+  createEffect(on(createMemo(() => state()?.server), (now) => void (now && now !== "away" && setPast(mine()?.failed ?? null)), { defer: true }));
+  const failed = () => (mine()?.failed === past() ? null : (mine()?.failed ?? null));
+  /** Why the shell can't see to it, or what it didn't get done. */
+  const trouble = () => (s()!.server === "up" && !s()!.newer ? null : ((near() ? props.pc.unread : null) ?? failed()));
+  // What was pressed goes as the shell gets on with it: noted before the page
+  // is drawn anew, and seen to after.
+  let held: HTMLDivElement | undefined;
+  createComputed(on(stage, () => (held = holds()), { defer: true }));
+  createEffect(on(stage, () => keep(held), { defer: true }));
+  /** What Plex has, for the owner to say yes to: null while nothing is asked. */
+  const [offer, setOffer] = createSignal<PlexOffer | null>(null);
+  const [looksThere, setLooksThere] = createSignal(false);
+  const toServer = (): void => its?.querySelector("button")?.focus();
+  const seek = async (): Promise<void> => {
+    setLooksThere(true);
+    refused.say("page", null);
+    try {
+      // Who is watching now, and not when the window came forward.
+      const [found] = await Promise.all([props.pc.look(), mine()?.installed && look(false)]);
+      setOffer(found);
+    } catch (e) {
+      refused.say("page", words(e));
+    } finally {
+      setLooksThere(false);
+    }
+  };
+  /** That it can't be fetched here, or didn't go in: Plex's own page has it. */
+  const byHand = () => s()!.server === "away" && (mine() === null || (!mine()!.installed && (refused.said("page") !== null || failed() !== null)));
   const serverLine = (now: PlexState): string => {
-    if (now.server === "away") return `${now.why} It is a program of Plex's own, free, for the PC your films are on.`;
-    if (now.server === "unclaimed") return "It belongs to nobody yet. You claim it for your Plex account on its own page.";
+    if (busy()) return doingLine(mine()!, now.server === "unclaimed");
+    if (now.server === "away") {
+      if (mine()?.installed) return now.why;
+      return `${now.why} It is a program of Plex's own, free, for the PC your films are on.${mine() ? " Fritz can fetch it from Plex and put it in." : ""}`;
+    }
+    if (now.server === "unclaimed") return `It belongs to nobody yet. You claim it for your Plex account on its own page${mine() ? ", which it opens in your browser as it starts. This sees it a few seconds after." : "."}`;
     const said = [`Version ${now.version} answers him.`];
-    if (now.newer) said.push(`Plex has a newer one, ${now.newer}: it is installed from Plex's own page or its tray icon.`);
+    if (now.newer) said.push(`Plex has a newer one, ${now.newer}${mine() ? "." : ": it is installed from Plex's own page or its tray icon."}`);
     if (now.open_outside) said.push("It can be reached from outside your network. He doesn't need that: Remote Access, in Plex's settings, turns it off.");
     return said.join(" ");
   };
   const server = () => (
-    <Row title="Plex Media Server" desc={serverLine(s()!)} failed={refused.said("server") ?? refused.said("page")}>
-      <div class="row-line">
-        <Show when={s()!.server === "away"}>
-          <Act class="btn btn-secondary" onClick={() => void openPage("plexDownload")}>
-            Plex's download page
-          </Act>
-        </Show>
-        <Show when={s()!.server === "unclaimed" && s()!.beside && props.here}>
-          <Act class="btn btn-secondary" onClick={() => void openPage("plexHere")}>
-            Open its page
-          </Act>
-        </Show>
-        <Show when={s()!.server !== "up"}>
-          <Act class="btn btn-secondary" can={can()} onClick={() => void run("server", { action: "status" })}>
-            Look again
-          </Act>
-        </Show>
-      </div>
-    </Row>
+    <Show
+      when={offer()}
+      fallback={
+        <Row
+          title="Plex Media Server"
+          live
+          act={SERVER_ACT}
+          desc={serverLine(s()!)}
+          failed={refused.said("server") ?? refused.said("page") ?? trouble()}
+        >
+          <Show
+            when={!busy()}
+            fallback={
+              <Show when={mine()!.stage === "fetching"}>
+                <Act class="btn btn-secondary" onClick={() => props.pc.stop()}>
+                  Stop
+                </Act>
+              </Show>
+            }
+          >
+            <div class="row-line">
+              <Show when={s()!.server === "away" && mine() && !mine()!.installed}>
+                <Act class="btn btn-primary" can={!looksThere()} aria-busy={looksThere() || undefined} onClick={() => void seek()}>
+                  Install it…
+                </Act>
+              </Show>
+              <Show when={byHand()}>
+                <Act class="btn btn-secondary" onClick={() => void openPage()}>
+                  Plex's download page
+                </Act>
+              </Show>
+              <Show when={s()!.server === "away" && mine()?.installed}>
+                <Act class="btn btn-primary" onClick={() => props.pc.start()}>
+                  Start it
+                </Act>
+              </Show>
+              <Show when={s()!.server === "unclaimed" && mine()?.installed}>
+                <Act class="btn btn-secondary" onClick={() => props.pc.start()}>
+                  Open the page again
+                </Act>
+              </Show>
+              <Show when={s()!.server === "up" && s()!.newer && mine()?.installed}>
+                <Act class="btn btn-secondary" can={!looksThere()} aria-busy={looksThere() || undefined} onClick={() => void seek()}>
+                  Update Plex…
+                </Act>
+              </Show>
+              <Show when={s()!.server !== "up"}>
+                <Act class="btn btn-secondary" can={can()} onClick={() => void run("server", { action: "status" })}>
+                  Look again
+                </Act>
+              </Show>
+            </div>
+          </Show>
+        </Row>
+      }
+    >
+      {(it) => (
+        <Confirm
+          title={mine()?.installed ? `Update Plex to ${it().version}?` : `Install Plex Media Server ${it().version}?`}
+          desc={mine()?.installed ? replaces(it().size, s()!.watching) : comes(it().size)}
+          keep="Not now"
+          act={mine()?.installed ? "Update it" : "Install it"}
+          onKeep={() => {
+            setOffer(null);
+            toServer();
+          }}
+          onAct={() => {
+            setOffer(null);
+            toServer();
+            props.pc.install();
+          }}
+        />
+      )}
+    </Show>
   );
-  const openPage = async (which: "plexDownload" | "plexHere"): Promise<void> => {
+  const openPage = async (): Promise<void> => {
     refused.say("page", null);
-    refused.say("page", await props.setup.open(which));
+    refused.say("page", await props.setup.open("plexDownload"));
   };
 
   // ── Letting him in ──
@@ -419,7 +569,9 @@ export function Plex(props: PlexProps): JSX.Element {
         fallback={<Row title="Plex Media Server" desc={!online() ? "Once he's connected, he can say how it stands." : refused.said("server") ? undefined : "Looking…"} failed={refused.said("server")} />}
       >
         <Show when={on_()} fallback={<Show when={!his()}><Row title="He doesn't look at Plex" desc="Put PLEX_ENABLED=true in his .env file, and start him again." /></Show>}>
-          {server()}
+          <div ref={its} class="way-in" tabindex={-1}>
+            {server()}
+          </div>
           <div ref={way} class="way-in">
             {letIn()}
           </div>

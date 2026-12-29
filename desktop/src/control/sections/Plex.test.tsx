@@ -5,11 +5,11 @@ import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import type { LinkStatus, PlexAsked } from "../../shared/companion";
 import { PLEX_ACTION_VALUES, type PlexLibrary, type PlexPlace, type PlexState } from "../../shared/protocol";
-import type { BrainHost, PlexAnswer } from "../api";
+import type { BrainHost, PlexAnswer, PlexOffer, PlexServer } from "../api";
 import { createFailures } from "../failures";
 import { Failing } from "../layout";
 import { fakeSetup, STATUS } from "../setupFake";
-import { AFTER, AGAIN_MS, called, HOW_NAMED, LACKING, LET_HIM_IN, libraryLine, Plex } from "./Plex";
+import { AFTER, AGAIN_MS, called, comes, doingLine, HOW_NAMED, LACKING, LET_HIM_IN, libraryLine, Plex, replaces, SERVER_ACT } from "./Plex";
 
 const link = (name: "online" | "offline") => fixture.companionStatusSamples[name] as LinkStatus;
 const HIS = { ...fixture.brainHostSamples.none, available: true, hosted: true, state: "running" } as BrainHost;
@@ -20,6 +20,9 @@ const OUT: PlexState = {
   enabled: true, beside: true, server: "up", version: "1.43.6.11212", why: "", sign_in: "out", page: "", account: "", plex_pass: false, open_outside: false,
   newer: "", watching: 0, libraries: [],
 };
+const AWAY: PlexState = { ...OUT, server: "away", version: "", why: "Plex isn't answering here. It may not be running." };
+const NOBODYS: PlexState = { ...OUT, server: "unclaimed", why: "The Plex server here belongs to nobody yet." };
+const PC = fixture.plexServerSamples as Record<keyof typeof fixture.plexServerSamples, PlexServer>;
 const PAGE = "https://app.plex.tv/auth#?clientID=0f&code=abc";
 const WAITING: PlexState = { ...OUT, sign_in: "waiting", page: PAGE };
 const IN: PlexState = { ...OUT, sign_in: "in", account: "Zojja", libraries: [FILMS] };
@@ -31,7 +34,7 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
-async function mount(more: { state?: PlexState; places?: PlexPlace[] | null; host?: BrainHost; here?: boolean; at?: "online" | "offline"; plex?: boolean } = {}) {
+async function mount(more: { state?: PlexState; places?: PlexPlace[] | null; host?: BrainHost; here?: boolean; at?: "online" | "offline"; plex?: boolean; pc?: PlexServer | null } = {}) {
   const [now, setLink] = createSignal<LinkStatus | null>(link(more.at ?? "online"));
   const [looks, setLooks] = createSignal(0);
   const at = { state: more.state ?? IN, places: more.places === undefined ? [RATA, GROVE] : more.places, says: {} as Partial<Record<PlexAsked["action"], Partial<PlexAnswer> | string>> };
@@ -49,9 +52,12 @@ async function mount(more: { state?: PlexState; places?: PlexPlace[] | null; hos
   const chooseFolder = vi.fn(async (): Promise<string | null> => "D:\\Holidays");
   const { store } = fakeSetup({ status: { ...STATUS, choices: { ...STATUS.choices, plex: more.plex ?? true } } });
   const failures = createFailures();
+  const [pc, setPc] = createSignal<PlexServer | null>(more.pc === undefined ? PC.here : more.pc);
+  const [unread, setUnread] = createSignal<string | null>(null);
+  const shell = { look: vi.fn(async (): Promise<PlexOffer> => fixture.plexOffer), install: vi.fn(), stop: vi.fn(), start: vi.fn() };
   const view = render(() => (
     <Failing.Provider value={failures}>
-      <Plex link={now()} here={more.here ?? true} setup={store} host={more.host ?? THEIRS} ask={ask} approve={approve} chooseFolder={chooseFolder} looks={looks()} />
+      <Plex link={now()} here={more.here ?? true} setup={store} host={more.host ?? THEIRS} ask={ask} approve={approve} chooseFolder={chooseFolder} looks={looks()} pc={{ status: pc(), unread: unread(), ...shell }} />
     </Failing.Provider>
   ));
   await settle();
@@ -62,7 +68,7 @@ async function mount(more: { state?: PlexState; places?: PlexPlace[] | null; hos
   };
   const row = (title: string) => view.getAllByText(title, { selector: ".row-title" })[0].closest<HTMLElement>(".row")!;
   const rows = () => [...view.container.querySelectorAll(".row-title")].map((t) => t.textContent);
-  return { view, at, ask, asked, order, approve, chooseFolder, store, failures, setLink, look: () => setLooks((n) => n + 1), press, row, rows };
+  return { view, at, shell, setPc, setUnread, ask, asked, order, approve, chooseFolder, store, failures, setLink, look: () => setLooks((n) => n + 1), press, row, rows };
 }
 
 describe("how it stands", () => {
@@ -83,7 +89,7 @@ describe("how it stands", () => {
   });
 
   it("says whether the server answers, and where to have one", async () => {
-    const on = await mount({ state: { ...OUT, server: "away", version: "", why: "Plex isn't answering here. It may not be running." } });
+    const on = await mount({ state: AWAY, pc: null });
     expect(on.asked(), "his servers are nobody's matter yet").toEqual([{ action: "status" }]);
     expect(on.row("Plex Media Server")).toHaveTextContent(/isn't answering here.*program of Plex's own/);
     await on.press("Plex's download page");
@@ -97,24 +103,10 @@ describe("how it stands", () => {
     expect(on.row("Let him in")).toHaveTextContent(LET_HIM_IN);
   });
 
-  it("opens the server's own page for it to be claimed, on its own PC alone", async () => {
-    const nobodys: PlexState = { ...OUT, server: "unclaimed", why: "The Plex server here belongs to nobody yet." };
-    const on = await mount({ state: nobodys });
-    on.store.open.mockResolvedValueOnce("Windows couldn't open it.");
-    await on.press("Open its page");
-    expect(on.store.open).toHaveBeenCalledWith("plexHere");
-    expect(within(on.row("Plex Media Server")).getByRole("alert")).toHaveTextContent("Windows couldn't open it.");
-    on.view.unmount();
-    for (const elsewhere of [{ here: false }, { state: { ...nobodys, beside: false } }]) {
-      const other = await mount({ state: nobodys, ...elsewhere });
-      expect(other.view.queryByRole("button", { name: "Open its page" })).toBeNull();
-      other.view.unmount();
-    }
-  });
-
   it("says of a newer version, and of a way in from outside", async () => {
-    const on = await mount({ state: { ...IN, newer: "1.44.0.1", open_outside: true } });
-    expect(on.row("Plex Media Server")).toHaveTextContent(/a newer one, 1\.44\.0\.1.*from outside your network/);
+    const on = await mount({ state: { ...IN, newer: "1.44.0.1", open_outside: true }, here: false });
+    expect(on.row("Plex Media Server")).toHaveTextContent(/a newer one, 1\.44\.0\.1: it is installed from Plex's own page.*from outside your network/);
+    expect(on.view.queryByRole("button", { name: "Update Plex…" }), "another PC's").toBeNull();
   });
 
   it("says why there is no answer, on its row, until there is one", async () => {
@@ -128,6 +120,170 @@ describe("how it stands", () => {
     on.look();
     await settle();
     expect(on.view.queryByRole("alert")).toBeNull();
+  });
+});
+
+describe("the server itself, on this PC", () => {
+  const its = (on: Awaited<ReturnType<typeof mount>>) => within(on.row("Plex Media Server"));
+  const buttons = (on: Awaited<ReturnType<typeof mount>>) => its(on).queryAllByRole("button").map((b) => b.textContent);
+
+  it("is fetched and put in once the owner has read what comes with it", async () => {
+    const on = await mount({ state: AWAY, pc: PC.none });
+    expect(buttons(on)).toEqual(["Install it…", "Look again"]);
+    await on.press("Install it…");
+    expect(on.shell.install, "nothing is fetched yet").not.toHaveBeenCalled();
+    const asks = on.view.getByRole("group", { name: "Install Plex Media Server 1.43.6.11212?" });
+    expect(asks).toHaveTextContent(comes(fixture.plexOffer.size));
+    for (const told of [/^96 MB, fetched from Plex/, /start with Windows/, /updates it/, /firewall/, /remote access off/, /unless you had Plex on this PC before/, /Removing Fritz leaves Plex/]) expect(comes(96201688)).toMatch(told);
+    expect(comes(0)).toMatch(/^Fetched from Plex/);
+    await on.press("Not now");
+    expect(on.shell.install).not.toHaveBeenCalled();
+    expect(its(on).getByRole("button", { name: "Install it…" })).toHaveFocus();
+    await on.press("Install it…");
+    on.failures.clearAll();
+    await settle();
+    expect(on.view.queryByRole("button", { name: "Install it" }), "it was asked of a window since closed").toBeNull();
+    await on.press("Install it…");
+    vi.advanceTimersByTime(1000);
+    await on.press("Install it");
+    expect(on.shell.install).toHaveBeenCalledOnce();
+
+    // What was pressed is gone: the focus stays on the row.
+    on.setPc(PC.fetching);
+    expect(its(on).getByRole("button", { name: "Stop" })).toHaveFocus();
+    expect(on.row("Plex Media Server")).toHaveTextContent("Fetching it from Plex: 35 MB of 96 MB.");
+    expect(buttons(on)).toEqual(["Stop"]);
+    await on.press("Stop");
+    expect(on.shell.stop).toHaveBeenCalledOnce();
+    on.setPc(PC.installing);
+    expect(on.row("Plex Media Server")).toHaveTextContent(/Windows asks.*say yes there/);
+    expect(buttons(on), "half of it would be worse").toEqual([]);
+    expect(on.row("Plex Media Server").parentElement).toHaveFocus();
+    on.setPc(PC.starting);
+    expect(on.row("Plex Media Server")).toHaveTextContent("It is starting");
+
+    const before = on.asked().length;
+    on.at.state = NOBODYS;
+    on.setPc(PC.here);
+    await settle();
+    expect(on.asked().slice(before), "how it stands now is his brain's to say").toEqual([{ action: "status" }]);
+    expect(buttons(on)).toEqual(["Open the page again", "Look again"]);
+  });
+
+  it("says why it didn't go in, and where to have it by hand", async () => {
+    const on = await mount({ state: AWAY, pc: PC.failed });
+    expect(its(on).getByRole("alert")).toHaveTextContent("Windows wasn't told yes");
+    expect(buttons(on)).toEqual(["Install it…", "Plex's download page", "Look again"]);
+    on.shell.look.mockRejectedValueOnce("Plex can't be reached. Is this PC online?");
+    on.setPc(PC.none);
+    expect(buttons(on)).toEqual(["Install it…", "Look again"]);
+    await on.press("Install it…");
+    expect(its(on).getByRole("alert")).toHaveTextContent("Plex can't be reached. Is this PC online?");
+    await on.press("Plex's download page");
+    expect(on.store.open).toHaveBeenCalledWith("plexDownload");
+    expect(its(on).queryByRole("alert")).toBeNull();
+    on.failures.fail(SERVER_ACT, "Couldn't install Plex: One moment.");
+    expect(its(on).getByRole("alert")).toHaveTextContent("One moment");
+  });
+
+  it("doesn't say of a server that answers why it once didn't", async () => {
+    // A no to Windows, and then put in by hand from Plex's page.
+    const on = await mount({ state: AWAY, pc: PC.failed });
+    on.at.state = NOBODYS;
+    on.setPc({ ...PC.failed, installed: true });
+    on.look();
+    await settle();
+    expect(its(on).queryByRole("alert")).toBeNull();
+    // What fails from then on is told, though it is in the same words.
+    on.setPc({ ...PC.starting });
+    on.setPc({ ...PC.failed, installed: true });
+    await settle();
+    expect(its(on).getByRole("alert")).toHaveTextContent("Windows wasn't told yes");
+    // An update that fails and leaves none running is no old matter.
+    on.at.state = AWAY;
+    on.look();
+    await settle();
+    expect(its(on).getByRole("alert")).toHaveTextContent("Windows wasn't told yes");
+  });
+
+  it("says why the shell can't tell, on its own PC alone", async () => {
+    const on = await mount({ state: AWAY, pc: null });
+    on.setUnread("Couldn't tell whether Plex Media Server is here: One moment.");
+    expect(its(on).getByRole("alert")).toHaveTextContent("Couldn't tell whether");
+    on.at.state = { ...AWAY, beside: false };
+    on.look();
+    await settle();
+    expect(its(on).queryByRole("alert")).toBeNull();
+  });
+
+  it("is started where it is installed and doesn't answer", async () => {
+    const on = await mount({ state: AWAY });
+    expect(on.row("Plex Media Server")).not.toHaveTextContent("program of Plex's own");
+    expect(buttons(on)).toEqual(["Start it", "Look again"]);
+    on.view.getByRole("button", { name: "Start it" }).focus();
+    await on.press("Start it");
+    expect(on.shell.start).toHaveBeenCalledOnce();
+    on.setPc(PC.starting);
+    expect(on.row("Plex Media Server").parentElement).toHaveFocus();
+    // Nor is it taken from anywhere else.
+    on.view.getByRole("button", { name: "Sign him in" }).focus();
+    on.setPc(PC.here);
+    await settle();
+    expect(its(on).queryAllByRole("button").some((b) => b === document.activeElement)).toBe(false);
+  });
+
+  it("opens the page to claim it on again, and sees that it was claimed", async () => {
+    const on = await mount({ state: NOBODYS });
+    await on.press("Open the page again");
+    expect(on.shell.start).toHaveBeenCalledOnce();
+    expect(doingLine({ ...PC.starting }, true)).toContain("Its page opens in your browser.");
+    const before = on.asked().length;
+    await vi.advanceTimersByTimeAsync(3 * AGAIN_MS);
+    expect(on.asked()).toHaveLength(before + 3);
+    on.at.state = OUT;
+    await vi.advanceTimersByTimeAsync(AGAIN_MS);
+    expect(on.row("Plex Media Server")).toHaveTextContent("Version 1.43.6.11212 answers him.");
+    expect(on.row("Let him in")).toHaveTextContent(LET_HIM_IN);
+    await vi.advanceTimersByTimeAsync(20 * AGAIN_MS);
+    expect(on.asked()).toHaveLength(before + 4 + AFTER);
+  });
+
+  it("is updated when the owner says so, told who is watching", async () => {
+    const on = await mount({ state: { ...IN, newer: "1.43.7.11300", watching: 0 } });
+    expect(on.row("Plex Media Server")).toHaveTextContent("Plex has a newer one, 1.43.7.11300.");
+    expect(buttons(on)).toEqual(["Update Plex…"]);
+    on.shell.look.mockResolvedValueOnce({ version: "1.43.7.11300", size: 97_000_000 });
+    // Somebody began since he was last asked.
+    on.at.state = { ...IN, newer: "1.43.7.11300", watching: 1 };
+    await on.press("Update Plex…");
+    expect(on.view.getByRole("group", { name: "Update Plex to 1.43.7.11300?" })).toHaveTextContent(replaces(97_000_000, 1));
+    expect(replaces(97_000_000, 1)).toMatch(/stops for a minute.*Somebody is watching something/);
+    expect(replaces(97_000_000, 0)).not.toContain("watching");
+    expect(replaces(97_000_000, null)).toContain("Plex didn't say whether somebody is watching");
+    vi.advanceTimersByTime(1000);
+    await on.press("Update it");
+    expect(on.shell.install).toHaveBeenCalledOnce();
+    // The last one's end is no more the row's once it is the newest.
+    on.setPc({ ...PC.here, failed: "Couldn't install Plex: it was old." });
+    expect(its(on).getByRole("alert")).toBeInTheDocument();
+    on.at.state = IN;
+    on.look();
+    await settle();
+    expect(its(on).queryByRole("alert")).toBeNull();
+    expect(buttons(on)).toEqual([]);
+  });
+
+  it("is nobody's to put in from another PC, or for a server that is on one", async () => {
+    for (const elsewhere of [{ here: false }, { state: { ...AWAY, beside: false } }]) {
+      const on = await mount({ state: AWAY, pc: PC.none, ...elsewhere });
+      expect(buttons(on)).toEqual(["Plex's download page", "Look again"]);
+      on.view.unmount();
+      const nobodys = await mount({ state: { ...NOBODYS, beside: elsewhere.here === false } , here: elsewhere.here });
+      expect(buttons(nobodys)).toEqual(["Look again"]);
+      await vi.advanceTimersByTimeAsync(10 * AGAIN_MS);
+      expect(nobodys.asked(), "it is claimed somewhere else, whenever").toHaveLength(1);
+      nobodys.view.unmount();
+    }
   });
 });
 

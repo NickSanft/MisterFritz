@@ -62,9 +62,9 @@
       "id": "plex",
       "title": "Plex",
       "short": "Plex",
-      "text": "Only if you let him into your Plex server: he asks plex.tv for the key to it, now and then. What he looks for in it stays on this PC. A film's card on Discord, with its poster, goes through Discord. The server is a program of Plex's own.",
+      "text": "Only if you let him into your Plex server: he asks plex.tv for the key to it, now and then. What he looks for in it stays on this PC. A film's card on Discord, with its poster, goes through Discord. The server is a program of Plex's own: the app fetches it from Plex when you say so.",
       "tools": ["find_to_watch"],
-      "hosts": ["app.plex.tv", "clients.plex.tv", "watch.plex.tv"],
+      "hosts": ["app.plex.tv", "clients.plex.tv", "plex.tv", "watch.plex.tv"],
       "libraries": []
     },
     {

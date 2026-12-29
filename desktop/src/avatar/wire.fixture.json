@@ -57,6 +57,7 @@
     "hearingStatus": "hearing:status",
     "googleParts": "google:parts",
     "googleSignIn": "google:sign-in",
+    "plexServer": "plex:server",
     "brainHost": "brain:host",
     "bringStatus": "bring:status",
     "setupModels": "setup:models",
@@ -95,6 +96,15 @@
     "failed": { "here": false, "anything": true, "fetching": null, "failed": "workspace_mcp-2.8.0-py3-none-any.whl: the connection was dropped", "size": 605388 },
     "here": { "here": true, "anything": true, "fetching": null, "failed": null, "size": 0 }
   },
+  "plexServerSamples": {
+    "none": { "installed": false, "stage": "rest", "got": 0, "size": 0, "failed": null },
+    "fetching": { "installed": false, "stage": "fetching", "got": 34603008, "size": 96201688, "failed": null },
+    "installing": { "installed": false, "stage": "installing", "got": 96201688, "size": 96201688, "failed": null },
+    "starting": { "installed": true, "stage": "starting", "got": 96201688, "size": 96201688, "failed": null },
+    "failed": { "installed": false, "stage": "rest", "got": 96201688, "size": 96201688, "failed": "Couldn't install Plex: Windows wasn't told yes, so nothing was installed." },
+    "here": { "installed": true, "stage": "rest", "got": 0, "size": 0, "failed": null }
+  },
+  "plexOffer": { "version": "1.43.6.11212", "size": 96201688 },
   "googleClientSamples": {
     "none": { "id": null, "secretEnds": null, "address": null },
     "set": { "id": "123456789012-abcdefghijklmnopqrstuvwxyz012345.apps.googleusercontent.com", "secretEnds": "wxYz", "address": "owner@example.com" }
@@ -916,6 +926,26 @@
       "name": "open_plex_approval",
       "args": ["url"]
     },
+    "plexServerStatus": {
+      "name": "plex_server_status",
+      "args": []
+    },
+    "lookForPlex": {
+      "name": "look_for_plex",
+      "args": []
+    },
+    "installPlex": {
+      "name": "install_plex",
+      "args": []
+    },
+    "stopPlexInstall": {
+      "name": "stop_plex_install",
+      "args": []
+    },
+    "startPlex": {
+      "name": "start_plex",
+      "args": []
+    },
     "chooseFilms": {
       "name": "choose_films",
       "args": []
@@ -1293,7 +1323,7 @@
   "setupPages": [
     "ollama", "discordApplications", "discordInvite", "gw2Keys", "releases",
     "googleGuards", "googleOwnBrain", "googlePersonal", "googleStart", "googleAudience", "googleClients", "gmailApi", "calendarApi", "driveApi",
-    "plexDownload", "plexHere"
+    "plexDownload"
   ],
   "ollamaMemorySamples": [
     { "on": false, "his": false, "theirs": [] },

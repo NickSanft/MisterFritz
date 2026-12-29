@@ -108,6 +108,7 @@ beforeEach(() => {
     banner_ask: () => ({ text: "Tonight it would show the full moon.", up: false, picture: "iVBORw0KGgo=" }),
     // Settings › Plex asks how it stands once he's online, too.
     plex_ask: () => ({ text: "", done: true, state: PLEX_OFF, places: null, people: null }),
+    plex_server_status: () => fixture.plexServerSamples.none,
     "plugin:event|listen": (a) => {
       const event = a.event as string;
       listeners.set(event, [...(listeners.get(event) ?? []), a.handler as number]);
@@ -2340,6 +2341,47 @@ describe("the first run in the control window", () => {
     fireEvent.click(await view.findByRole("button", { name: "Sign him in" }));
     await waitFor(() => expect(asked("open_plex_approval").map((c) => c.args)).toEqual([{ url: page }]));
     expect(asked("plex_ask").map((c) => c.args)).toEqual([{ ask: { action: "status" } }, { ask: { action: "status" } }, { ask: { action: "sign_in" } }]);
+  });
+
+  it("Plex Media Server is put in by the shell, which says how it goes", async () => {
+    answers.settings_kept = () => "yes";
+    answers.plex_ask = () => ({ text: "", done: true, places: null, people: null, state: { ...PLEX_OFF, enabled: true, beside: true, why: "Plex isn't answering here." } });
+    answers.plex_server_status = () => fixture.plexServerSamples.none;
+    answers.look_for_plex = () => fixture.plexOffer;
+    answers.install_plex = () => ({ ...fixture.plexServerSamples.fetching, got: 0 });
+    answers.stop_plex_install = () => fixture.plexServerSamples.fetching;
+    answers.start_plex = () => {
+      throw "Plex Media Server isn't installed on this PC.";
+    };
+    const view = render(() => <App />);
+    const plex = () => view.container.querySelector<HTMLElement>("section#plex")!;
+    answers.look_for_plex = () => ({ version: "" });
+    fireEvent.click(await view.findByRole("button", { name: "Install it…" }));
+    await waitFor(() => expect(within(plex()).getByRole("alert")).toHaveTextContent("didn't make sense"));
+    answers.look_for_plex = () => fixture.plexOffer;
+    fireEvent.click(view.getByRole("button", { name: "Install it…" }));
+    fireEvent.click(await view.findByRole("button", { name: "Install it" }));
+    await waitFor(() => expect(plex()).toHaveTextContent("Fetching it from Plex: 0 MB of 96 MB."));
+    expect(asked("install_plex").map((c) => c.args)).toEqual([{}]);
+    emit("plex:server", { stage: "asleep" });
+    emit("plex:server", fixture.plexServerSamples.fetching);
+    await waitFor(() => expect(plex()).toHaveTextContent("35 MB of 96 MB"));
+    fireEvent.click(view.getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(asked("stop_plex_install")).toHaveLength(1));
+    emit("plex:server", fixture.plexServerSamples.here);
+    fireEvent.click(await view.findByRole("button", { name: "Start it" }));
+    await waitFor(() => expect(within(plex()).getByRole("alert")).toHaveTextContent("Couldn't start Plex: Plex Media Server isn't installed on this PC."));
+  });
+
+  it("says of Plex Media Server why the shell can't tell whether it is here", async () => {
+    answers.settings_kept = () => "yes";
+    answers.plex_ask = () => ({ text: "", done: true, places: null, people: null, state: { ...PLEX_OFF, enabled: true, beside: true, why: "Plex isn't answering here." } });
+    answers.plex_server_status = () => {
+      throw "One moment: he is still starting.";
+    };
+    const view = render(() => <App />);
+    const row = () => view.getByText("Plex Media Server", { selector: ".row-title" }).closest<HTMLElement>(".row")!;
+    await waitFor(() => expect(within(row()).getByRole("alert")).toHaveTextContent("Couldn't tell whether Plex Media Server is here: One moment: he is still starting."));
   });
 
   it.each([["ws://127.0.0.1:8001/companion", true], ["wss://brain.example/companion", false]])("takes a folder for Plex where his brain is this PC's: %s", async (url, here) => {

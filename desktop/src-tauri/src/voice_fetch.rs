@@ -176,6 +176,11 @@ pub trait Transport {
     /// `body` ends the request with it), or where it has moved. An answer
     /// other than 200 or a redirect is an error.
     fn get(&mut self, url: &str, body: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<Hop, String>;
+
+    /// How many bytes `url` is, where its server says so without giving it.
+    fn length(&mut self, _url: &str) -> Option<u64> {
+        None
+    }
 }
 
 /// Where `location` points, from `url`: an https URL, or a path on the same
@@ -924,7 +929,8 @@ mod winhttp {
         WinHttpCloseHandle, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders, WinHttpReadData,
         WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts,
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_DISABLE_REDIRECTS, WINHTTP_FLAG_SECURE,
-        WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_LOCATION, WINHTTP_QUERY_STATUS_CODE,
+        WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_QUERY_CONTENT_LENGTH, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_LOCATION,
+        WINHTTP_QUERY_STATUS_CODE,
     };
 
     /// What went wrong, in words where WinHTTP's own are only a number.
@@ -984,24 +990,70 @@ mod winhttp {
                 .map_err(|e| format!("couldn't set WinHTTP's timeouts: {}", said(&e)))?;
             Ok(Self { session })
         }
+
+        /// `method` of `url`, sent and answered: its headers are here.
+        fn send(&self, method: &str, url: &str) -> Result<Sent, String> {
+            let (host, port, path) = split_https(url)?;
+            // SAFETY: a live session handle and owned strings; each handle is
+            // checked, and closed when dropped (the request before its
+            // connection).
+            let connect = Handle::new(
+                unsafe { WinHttpConnect(self.session.0, &HSTRING::from(host.as_str()), port, 0) },
+                "couldn't reach the server",
+            )?;
+            let request = Handle::new(
+                unsafe {
+                    WinHttpOpenRequest(
+                        connect.0,
+                        &HSTRING::from(method),
+                        &HSTRING::from(path.as_str()),
+                        PCWSTR::null(),
+                        PCWSTR::null(),
+                        std::ptr::null(),
+                        WINHTTP_FLAG_SECURE,
+                    )
+                },
+                "couldn't ask the server",
+            )?;
+            // Redirects are followed by `follow`, which keeps each on https.
+            let off = WINHTTP_DISABLE_REDIRECTS.to_ne_bytes();
+            unsafe { WinHttpSetOption(Some(request.0.cast_const()), WINHTTP_OPTION_DISABLE_FEATURE, Some(&off)) }
+                .map_err(|e| format!("couldn't ask the server: {}", said(&e)))?;
+            unsafe { WinHttpSendRequest(request.0, None, None, 0, 0, 0) }
+                .map_err(|e| format!("couldn't ask the server: {}", said(&e)))?;
+            unsafe { WinHttpReceiveResponse(request.0, std::ptr::null_mut()) }
+                .map_err(|e| format!("no answer from the server: {}", said(&e)))?;
+            Ok(Sent { request, _connect: connect })
+        }
     }
 
-    fn status_code(request: &Handle) -> Result<u32, String> {
-        let mut code: u32 = 0;
+    /// A request, and the connection it is on: closed in that order.
+    struct Sent {
+        request: Handle,
+        _connect: Handle,
+    }
+
+    /// A header that is a number.
+    fn number(request: &Handle, which: u32, what: &str) -> Result<u32, String> {
+        let mut number: u32 = 0;
         let mut len: u32 = 4;
         // SAFETY: a four-byte buffer for a number, as asked.
         unsafe {
             WinHttpQueryHeaders(
                 request.0,
-                WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                which | WINHTTP_QUERY_FLAG_NUMBER,
                 PCWSTR::null(),
-                Some((&raw mut code).cast()),
+                Some((&raw mut number).cast()),
                 &mut len,
                 std::ptr::null_mut(),
             )
         }
-        .map_err(|e| format!("no status in the answer: {}", said(&e)))?;
-        Ok(code)
+        .map_err(|e| format!("no {what} in the answer: {}", said(&e)))?;
+        Ok(number)
+    }
+
+    fn status_code(request: &Handle) -> Result<u32, String> {
+        number(request, WINHTTP_QUERY_STATUS_CODE, "status")
     }
 
     fn location(request: &Handle) -> Result<String, String> {
@@ -1032,39 +1084,11 @@ mod winhttp {
 
     impl Transport for WinHttp {
         fn get(&mut self, url: &str, body: &mut dyn FnMut(&[u8]) -> Result<(), String>) -> Result<Hop, String> {
-            let (host, port, path) = split_https(url)?;
-            // SAFETY: a live session handle and owned strings; each handle is
-            // checked, and closed when dropped (the request before its
-            // connection).
-            let connect = Handle::new(
-                unsafe { WinHttpConnect(self.session.0, &HSTRING::from(host.as_str()), port, 0) },
-                "couldn't reach the server",
-            )?;
-            let request = Handle::new(
-                unsafe {
-                    WinHttpOpenRequest(
-                        connect.0,
-                        &HSTRING::from("GET"),
-                        &HSTRING::from(path.as_str()),
-                        PCWSTR::null(),
-                        PCWSTR::null(),
-                        std::ptr::null(),
-                        WINHTTP_FLAG_SECURE,
-                    )
-                },
-                "couldn't ask the server",
-            )?;
-            // Redirects are followed by `follow`, which keeps each on https.
-            let off = WINHTTP_DISABLE_REDIRECTS.to_ne_bytes();
-            unsafe { WinHttpSetOption(Some(request.0.cast_const()), WINHTTP_OPTION_DISABLE_FEATURE, Some(&off)) }
-                .map_err(|e| format!("couldn't ask the server: {}", said(&e)))?;
-            unsafe { WinHttpSendRequest(request.0, None, None, 0, 0, 0) }
-                .map_err(|e| format!("couldn't ask the server: {}", said(&e)))?;
-            unsafe { WinHttpReceiveResponse(request.0, std::ptr::null_mut()) }
-                .map_err(|e| format!("no answer from the server: {}", said(&e)))?;
-            match status_code(&request)? {
+            let sent = self.send("GET", url)?;
+            let request = &sent.request;
+            match status_code(request)? {
                 200 => {}
-                301 | 302 | 303 | 307 | 308 => return location(&request).map(Hop::Redirect),
+                301 | 302 | 303 | 307 | 308 => return location(request).map(Hop::Redirect),
                 code => return Err(answered(code)),
             }
             let mut buf = vec![0u8; 1 << 16];
@@ -1079,6 +1103,11 @@ mod winhttp {
                 }
                 body(&buf[..read as usize])?;
             }
+        }
+
+        fn length(&mut self, url: &str) -> Option<u64> {
+            let sent = self.send("HEAD", url).ok()?;
+            (status_code(&sent.request) == Ok(200)).then(|| number(&sent.request, WINHTTP_QUERY_CONTENT_LENGTH, "length").ok())?.map(u64::from)
         }
     }
 }
