@@ -207,18 +207,21 @@ class TestForgetConversation(unittest.TestCase):
         """Plan 14 PR 14 and PR 13: with the identity's whole conversation, or
         its desk thread; not with another thread of it."""
         import widgets
-        self.addCleanup(widgets._LAST.clear)
-        self.addCleanup(widgets._NOTES.clear)
+        for kept in (widgets._LAST, widgets._WHOLE, widgets._EARLIER, widgets._NOTES):
+            self.addCleanup(kept.clear)
         for forget, gone in ((lambda: self.privacy.forget_conversation("alice"), True),
                              (lambda: self.privacy.forget_conversation("alice", thread_id="alice#desktop"), True),
                              (lambda: self.privacy.forget_conversation("alice", thread_id="alice#web"), False)):
             for who in ("alice", "bob"):
-                widgets.record_exchange(who, "q", "a", None)
+                for answer in ("before", "a\nline by line"):
+                    widgets.record_exchange(who, "q", answer, None)
                 widgets.leave_note(who, "n")
             forget()
-            self.assertEqual(widgets.desk_payload("alice").last is None, gone)
+            alices = widgets.desk_payload("alice")
+            self.assertEqual([not said for said in (alices.last, alices.whole, alices.earlier)], [gone] * 3)
             self.assertEqual(widgets.desk_payload("alice").note is None, gone)
-            self.assertIsNotNone(widgets.desk_payload("bob").last, "another's is kept")
+            bobs = widgets.desk_payload("bob")
+            self.assertTrue(bobs.last and bobs.whole and bobs.earlier, "another's is kept")
             self.assertIsNotNone(widgets.desk_payload("bob").note, "another's is kept")
 
     def test_the_gw2_command_kept_for_their_chat_goes_with_it(self):
@@ -1006,8 +1009,8 @@ class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
         resolves to, so one is under the alt only in a chain: a desk linked
         to the alt (a link is one hop)."""
         import widgets
-        self.addCleanup(widgets._LAST.clear)
-        self.addCleanup(widgets._NOTES.clear)
+        for kept in (widgets._LAST, widgets._WHOLE, widgets._EARLIER, widgets._NOTES):
+            self.addCleanup(kept.clear)
         desk = "desktop-pc"
         with patch.dict(fritz_utils.IDENTITY_LINKS, {desk: self.ALT}):
             self.assertEqual(fritz_utils.resolve_identity(desk), self.ALT)

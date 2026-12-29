@@ -3,7 +3,7 @@ subscribes, each made by plain Python, never the model.
 
 - clock: the brain's time, to the millisecond, and zone (SCHEDULE_TIMEZONE),
   every CLOCK_EVERY_S. The desk keeps it between, turning the minutes itself.
-- weather: Open-Meteo's now and today at WEATHER_LATITUDE and
+- weather: Open-Meteo's now, today and week at WEATHER_LATITUDE and
   WEATHER_LONGITUDE (no key): one fetch every WEATHER_EVERY_S however many
   desks ask, or every RETRY_S while fetches fail, by one fetch they share (a
   desk going doesn't cut it off), offered again just after it is due.
@@ -16,12 +16,14 @@ subscribes, each made by plain Python, never the model.
   cut short, something said); gone with the
   identity's conversation (forget, from privacy.forget_conversation), and a
   turn that was under way when it was forgotten leaves no exchange behind.
-  Beside it, the one-line note he left himself there (leave_note, from the
+  The few before it are kept beside it, for the card opened, and go with it.
+  Beside them, the one-line note he left himself there (leave_note, from the
   owner's desk_note tool), kept the same way: in memory only, gone with the
   conversation, never left by a turn under way when it was forgotten.
   Each change is told to every watcher (companion_api, which sends it on).
 - agenda and inbox (PR 17): the rest of today on the owner's calendar, and
-  their unread mail (how many, the newest subjects): google_mcp's glances,
+  their unread mail (how many, the newest subjects), and for the cards opened
+  the days after it and who the newest mail is from: google_mcp's glances,
   read by its loaded tools themselves (never the model), a desk's look at
   most every five minutes and every two, and kept, so his whats_on_today
   reads the same (his own ask looks whenever none is fresh). Fed to the owner's desks alone (fed_to), with Google on; while
@@ -47,7 +49,7 @@ import re
 import string
 import threading
 import time
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -67,6 +69,7 @@ from companion_protocol import (
     DeskNote,
     DeskPayload,
     OmenPayload,
+    WeatherDay,
     WeatherHour,
     WeatherPayload,
 )
@@ -87,6 +90,8 @@ OPEN_METEO = "https://api.open-meteo.com/v1/forecast"
 # How many hours of the forecast the card is sent, the first the one under
 # way: twelve whole ones after now, with a fetch or two late.
 WEATHER_HOURS = 14
+# And how many of its days, from today, for the card opened.
+WEATHER_DAYS = 7
 
 # How long each widget's news holds, in seconds (0: until the next); the
 # weather's and Google's are sent with what they have left of it, and the
@@ -102,6 +107,10 @@ OWNERS = ("agenda", "inbox")
 
 ASKED_MAX_CHARS = 200
 ANSWERED_MAX_CHARS = 400
+# The last answer on the card opened, and how many exchanges before it that
+# has under it.
+WHOLE_MAX_CHARS = 1000
+EARLIER_KEPT = 3
 # His note: a short line, which the card shows whole, on three lines at most.
 NOTE_MAX_CHARS = 80
 # A reminder's words, on two lines of its card.
@@ -171,13 +180,13 @@ def weather_params(place: tuple[float, float]) -> dict:
         "latitude": f"{place[0]:.2f}",
         "longitude": f"{place[1]:.2f}",
         "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day,cloud_cover",
-        "daily": "temperature_2m_max,temperature_2m_min",
+        "daily": "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max",
         "hourly": "temperature_2m,precipitation_probability,weather_code",
         "forecast_hours": str(WEATHER_HOURS),
         "temperature_unit": "fahrenheit" if fahrenheit else "celsius",
         "wind_speed_unit": "mph" if fahrenheit else "kmh",
         "timezone": "auto",
-        "forecast_days": "1",
+        "forecast_days": str(WEATHER_DAYS),
     }
 
 
@@ -202,6 +211,23 @@ def parse_hours(data: dict, zone: timezone) -> list[WeatherHour] | None:
         except (TypeError, ValueError):
             continue
     return hours or None
+
+
+def parse_days(daily: dict) -> list[WeatherDay] | None:
+    """The forecast's next days, as its hours: those that can be read, or
+    None."""
+    columns = [daily.get(name) for name in
+               ("time", "temperature_2m_max", "temperature_2m_min", "precipitation_probability_max", "weather_code")]
+    if not all(isinstance(column, list) for column in columns):
+        return None
+    days = []
+    for day, high, low, chance, code in list(zip(*columns))[:WEATHER_DAYS]:
+        try:
+            days.append(WeatherDay(day=date.fromisoformat(day).isoformat(), high=float(high), low=float(low),
+                                   chance=None if chance is None else round(chance), code=int(code)))
+        except (TypeError, ValueError):
+            continue
+    return days or None
 
 
 def parse_weather(data: dict) -> WeatherPayload:
@@ -230,6 +256,7 @@ def parse_weather(data: dict) -> WeatherPayload:
         longitude=round(place[1]) if place else None,
         cloud=round(cloud) if cloud is not None else None,
         hours=parse_hours(data, zone),
+        days=parse_days(daily),
     )
 
 
@@ -323,6 +350,10 @@ WEATHER = _Weather()
 # ── desk ─────────────────────────────────────────────────────────────────────
 
 _LAST: dict[str, DeskExchange] = {}
+# Its answer line by line, where that says more (_cut_lines).
+_WHOLE: dict[str, str] = {}
+# The EARLIER_KEPT before it, the newest first.
+_EARLIER: dict[str, list[DeskExchange]] = {}
 # The note he left himself on each identity's desk.
 _NOTES: dict[str, DeskNote] = {}
 # How many times each identity's desk has been forgotten: a turn notes it as
@@ -511,6 +542,13 @@ def _cut(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 
+def _cut_lines(text: str, limit: int) -> str:
+    """`text` cut as _cut does it, but line by line, its empty ones left
+    out."""
+    text = "\n".join(line for line in (_cut(line, limit) for line in text.split("\n")) if line)
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 def generation(identity: str) -> int:
     """The identity's forgettings so far, for record_exchange's and
     leave_note's `since`."""
@@ -519,12 +557,14 @@ def generation(identity: str) -> int:
 
 def record_exchange(identity: str, asked: str, answered: str, mood: str | None,
                     since: int | None = None) -> DeskExchange | None:
-    """The identity's last desk exchange is now this one; or nothing when
+    """The identity's last desk exchange is now this one, the last until now
+    the first of the few before it; or nothing when
     nothing of the answer is left as plain text (an empty fence, an image
     alone: the bubble said nothing either, and the last stands), or when it
     has been forgotten since `since` (its generation when the turn began):
     that conversation is gone, and so is this."""
-    answered = _cut(plain(answered), ANSWERED_MAX_CHARS)
+    said = plain(answered)
+    answered, whole = _cut(said, ANSWERED_MAX_CHARS), _cut_lines(said, WHOLE_MAX_CHARS)
     if not answered:
         return None
     exchange = DeskExchange(asked=_cut(asked, ASKED_MAX_CHARS), answered=answered,
@@ -532,7 +572,14 @@ def record_exchange(identity: str, asked: str, answered: str, mood: str | None,
     with _DESK_LOCK:
         if since is not None and since != generation(identity):
             return None
+        before = _LAST.get(identity)
+        if before is not None:
+            _EARLIER[identity] = [before, *_EARLIER.get(identity, [])][:EARLIER_KEPT]
         _LAST[identity] = exchange
+        if whole != answered:
+            _WHOLE[identity] = whole
+        else:
+            _WHOLE.pop(identity, None)
         _changed(identity)
     return exchange
 
@@ -573,15 +620,18 @@ def note_of(identity: str) -> DeskNote | None:
 
 
 def desk_payload(identity: str) -> DeskPayload:
-    return DeskPayload(last=_LAST.get(identity), note=_NOTES.get(identity))
+    return DeskPayload(last=_LAST.get(identity), note=_NOTES.get(identity), whole=_WHOLE.get(identity),
+                       earlier=_EARLIER.get(identity))
 
 
 def forget(identity: str) -> None:
-    """The identity's desk exchange and note gone (its conversation
+    """The identity's desk exchanges and note gone (its conversation
     forgotten), and any turn under way for it leaves neither behind."""
     with _DESK_LOCK:
         _FORGOTTEN[identity] = generation(identity) + 1
         had_last = _LAST.pop(identity, None) is not None
+        _WHOLE.pop(identity, None)
+        _EARLIER.pop(identity, None)
         had_note = _NOTES.pop(identity, None) is not None
         if had_last or had_note:
             _changed(identity)

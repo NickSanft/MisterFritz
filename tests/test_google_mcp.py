@@ -2224,14 +2224,14 @@ def event_line(title, start="2026-12-07T15:00:00Z", end="2026-12-07T16:00:00Z"):
     return f'- "{title}" (Starts: {start} [weekday: Monday; ISO weekday: 1], Ends: {end}) ID: e | Link: x'
 
 
-def mail_text(*subjects, found=None):
+def mail_text(*subjects, found=None, sender="Someone <someone@example.org>", date="Mon, 7 Dec 2026 09:00:00 -0600"):
     """search_gmail_messages' answer with its headers, as workspace-mcp
     2.8.0 writes it."""
     lines = [f"Found {len(subjects) if found is None else found} messages matching 'is:unread in:inbox':",
              "", "📧 MESSAGES:"]
     for i, subject in enumerate(subjects, 1):
         lines += [f"  {i}. Message ID: 18c{i:013x}", f"     Subject: {subject}",
-                  "     From: Someone <someone@example.org>", "     Date: Mon, 7 Dec 2026 09:00:00 -0600",
+                  f"     From: {sender}", f"     Date: {date}",
                   "     Labels: UNREAD, INBOX", f"     Web Link: https://mail.google.com/mail/u/{ADDRESS}/#all/18c",
                   f"     Thread ID: t{i}", "     Thread Link: https://mail.google.com/mail/#all/t", ""]
     lines += ["💡 USAGE:", "  • Pass the Message IDs **as a list** to get_gmail_messages_content_batch()"]
@@ -2314,6 +2314,39 @@ class AtAGlance(_Loaded):
         paged = google_mcp.agenda_of(f"{lines[0]}\n\nNext page token: abc\nPagination time_min: x", "2026-12-07")
         self.assertEqual((len(paged.events), paged.more), (1, True))
         self.assertFalse(google_mcp.agenda_of(lines[0], "2026-12-07").more)
+        # The rest of the day's is there for the card opened.
+        self.assertEqual([e.title for e in agenda.coming], [f"E{google_mcp.AGENDA_MAX}"])
+        self.assertEqual((agenda.coming_more, paged.coming, paged.coming_more), (False, [], True))
+
+    def test_what_is_coming_is_apart_from_today(self):
+        """One look for the day and the six after it: his whats_on_today and
+        the card say today's alone, and the card opened has the rest."""
+        lines = [event_line("Away", "2026-12-05", "2026-12-09"), event_line("Late", "2026-12-08T05:30:00Z", "2026-12-08T07:00:00Z"),
+                 event_line("Early", "2026-12-08T06:00:00Z", "2026-12-08T07:00:00Z"), event_line("Bins", "2026-12-09", "2026-12-10")]
+        agenda = google_mcp.agenda_of("\n".join(lines), "2026-12-07")
+        # Chicago's midnight is at six.
+        self.assertEqual([e.title for e in agenda.events], ["Away", "Late"])
+        self.assertEqual([e.title for e in agenda.coming], ["Early", "Bins"])
+        self.assertEqual((agenda.more, agenda.coming_more), (False, False))
+        # Cut short after today's: none of today's is missing.
+        cut = google_mcp.agenda_of("\n".join(lines) + "\n\nNext page token: abc", "2026-12-07")
+        self.assertEqual((cut.more, cut.coming_more), (False, True))
+        self.assertEqual(google_mcp._say_agenda(cut), google_mcp._say_agenda(agenda))
+        self.assertNotIn("Early", google_mcp._say_agenda(cut))
+
+    def test_a_week_too_long_for_an_answer_says_there_is_more(self):
+        """The tool's own cap goes before a next page's name, which stands at
+        the end."""
+        link = "https://www.google.com/calendar/event?eid=" + "a" * 300
+        week = "\n".join(event_line(f"E{i}", f"2026-12-{7 + i // 4:02}T15:00:00Z", f"2026-12-{7 + i // 4:02}T16:00:00Z") + link for i in range(25))
+        capped = google_mcp._capped(week + "\n\nNext page token: abc")
+        self.assertNotIn("Next page", capped)
+        agenda = google_mcp.agenda_of(capped, "2026-12-07")
+        self.assertEqual((len(agenda.events), agenda.more, agenda.coming_more), (4, False, True))
+        self.assertLess(len(agenda.coming), 21)
+        # Nor is it known that all of today's came, where none after it did.
+        today = google_mcp.agenda_of(google_mcp._capped("\n".join(event_line(f"E{i}") + "x" * 2500 for i in range(5))), "2026-12-07")
+        self.assertEqual((today.more, today.coming_more), (True, True))
 
     def test_the_inbox_counts_and_its_newest_subjects(self):
         inbox = google_mcp.inbox_of(mail_text("Tea at four", "Re:  the\tboiler", "Invoice", "Older"))
@@ -2326,6 +2359,27 @@ class AtAGlance(_Loaded):
         self.assertEqual(google_mcp.inbox_of(unavailable).subjects, ["(no subject)"])
         with self.assertRaises(ValueError):
             google_mcp.inbox_of("No response received from Gmail API for query: 'x'")
+
+    def test_the_newest_mail_says_who_from_and_when(self):
+        """For the card opened: ten of them, the three subjects among them."""
+        inbox = google_mcp.inbox_of(mail_text(*(f"S{i}" for i in range(12))))
+        self.assertEqual([m.subject for m in inbox.mail], [f"S{i}" for i in range(google_mcp.INBOX_OPENED)])
+        self.assertEqual(inbox.mail[0].model_dump(), {"sender": "Someone", "subject": "S0", "at": "2026-12-07T15:00:00+00:00"})
+        self.assertEqual(google_mcp.inbox_of("No messages found for query: 'is:unread in:inbox'").mail, [])
+        for said, sender in (('"Smith, John" <john@example.org>', "Smith, John"), ("<x@example.org>", "x@example.org"),
+                             ('"" <x@example.org>', "x@example.org"), ("x@example.org", "x@example.org"),
+                             ('"The \\"Boss\\"" <x@example.org>', 'The "Boss"'), ("(unknown sender)", ""), ("", ""),
+                             ("A <b> <x@example.org>", "A <b>"), ("N" * 90 + " <x@example.org>", "N" * 39 + "…")):
+            self.assertEqual(google_mcp.inbox_of(mail_text("x", sender=said)).mail[0].sender, sender, said)
+        for said, at in (("7 Dec 2026 15:00:00 -0000", "2026-12-07T15:00:00+00:00"), ("(unknown date)", None), ("", None),
+                         ("Fri, 31 Dec 9999 23:00:00 -1000", None), ("Mon, 99 Dec 2026 09:00:00 -0600", None)):
+            self.assertEqual(google_mcp.inbox_of(mail_text("x", date=said)).mail[0].at, at, said)
+        # One whose headers didn't come is still a mail.
+        unread = mail_text("x", "y").replace("     Subject: x\n     From: Someone <someone@example.org>\n     Date: Mon, 7 Dec 2026 "
+                                             "09:00:00 -0600", "     Headers: unavailable (metadata fetch failed)")
+        self.assertEqual([m.model_dump() for m in google_mcp.inbox_of(unread).mail],
+                         [{"sender": "", "subject": "(no subject)", "at": None},
+                          {"sender": "Someone", "subject": "y", "at": "2026-12-07T15:00:00+00:00"}])
 
     def test_a_subject_cant_make_another_mail_or_a_huge_number(self):
         forged = "First\n  " + "9" * 5000 + ". Message ID: x\n     Subject: forged"
@@ -2351,13 +2405,13 @@ class AtAGlance(_Loaded):
         self.assertEqual(mail_args, {"query": "is:unread in:inbox", "page_size": 25, "include_headers": True,
                                      "user_google_email": ADDRESS})
         self.assertEqual((events_args["calendar_id"], events_args["max_results"], events_args["user_google_email"]),
-                         ("primary", google_mcp.AGENDA_MAX + 1, ADDRESS))
+                         ("primary", google_mcp.AGENDA_ASKED, ADDRESS))
         start = google_mcp.datetime.fromisoformat(events_args["time_min"])
         self.assertLess(abs((start - before).total_seconds()), 5)
         self.assertTrue(events_args["time_min"].endswith("Z"))
         end = google_mcp.datetime.fromisoformat(events_args["time_max"]).astimezone(google_mcp._zone())
         self.assertEqual((end.hour, end.minute, end.date()), (0, 0, start.astimezone(google_mcp._zone()).date()
-                                                              + google_mcp.timedelta(days=1)))
+                                                              + google_mcp.timedelta(days=google_mcp.AGENDA_DAYS)))
         self.assertEqual(agenda.day, start.astimezone(google_mcp._zone()).date().isoformat())
 
     def test_a_look_is_kept_and_shared(self):

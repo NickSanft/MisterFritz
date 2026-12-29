@@ -122,7 +122,9 @@ class TestWhatIsGenerated(unittest.TestCase):
         this it would lose each of them whole."""
         self.assertEqual(gen.ADDED, {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place"),
                                      ("WeatherPayload", "latitude"), ("WeatherPayload", "longitude"), ("WeatherPayload", "cloud"),
-                                     ("WeatherPayload", "hours"),
+                                     ("WeatherPayload", "hours"), ("WeatherPayload", "days"),
+                                     ("DeskPayload", "whole"), ("DeskPayload", "earlier"),
+                                     ("AgendaPayload", "coming"), ("AgendaPayload", "coming_more"), ("InboxPayload", "mail"),
                                      ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"), ("TyriaPayload", "gold"),
                                      ("TyriaPayload", "daily"), ("TyriaPayload", "week"),
                                      ("Reminder", "once"), ("Error", "silent"), ("Done", "by_then")},

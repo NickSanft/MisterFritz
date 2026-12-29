@@ -66,8 +66,10 @@ ALIASES = {"Cap": cp.Cap, "TurnState": cp.TurnState, "ErrorCode": cp.ErrorCode,
 # desks, by model: an older brain's frame or payload hasn't them, and refused
 # for that it would be lost whole.
 ADDED = {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place"),
-         *(("WeatherPayload", name) for name in ("latitude", "longitude", "cloud", "hours")),
-         ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"), *(("TyriaPayload", name) for name in ("gold", "daily", "week")), ("Reminder", "once"),
+         *(("WeatherPayload", name) for name in ("latitude", "longitude", "cloud", "hours", "days")),
+         ("DeskPayload", "whole"), ("DeskPayload", "earlier"), ("AgendaPayload", "read_at"), ("AgendaPayload", "coming"),
+         ("AgendaPayload", "coming_more"), ("InboxPayload", "read_at"), ("InboxPayload", "mail"),
+         *(("TyriaPayload", name) for name in ("gold", "daily", "week")), ("Reminder", "once"),
          ("Error", "silent"), ("Done", "by_then")}
 # A TypeScript name for a model whose own would shadow a global (Error) or be
 # taken for another module's type (settings.ts's Mood, the colours).
@@ -154,13 +156,19 @@ SAMPLE_BY_MODEL = {
     ("WeatherHour", "at"): "2026-11-26T22:00-06:00",
     ("WeatherHour", "chance"): 60,
     ("WeatherHour", "code"): 61,
+    ("WeatherDay", "day"): "2026-11-26",
+    ("WeatherDay", "chance"): 60,
+    ("WeatherDay", "code"): 61,
     ("DeskExchange", "asked"): "what time is it",
     ("DeskExchange", "answered"): "A quarter past nine, sir.",
     ("DeskExchange", "at"): "2026-11-27T03:15:00+00:00",
+    ("DeskPayload", "whole"): "A quarter past nine, sir.\nAnd all is well.",
     ("DeskNote", "text"): "Mind the kettle at four.",
     ("DeskNote", "at"): "2026-11-27T03:20:00+00:00",
     ("AgendaPayload", "read_at"): "2026-11-27T03:10:00+00:00",
     ("InboxPayload", "read_at"): "2026-11-27T03:14:00+00:00",
+    ("InboxMail", "sender"): "Zojja",
+    ("InboxMail", "at"): "2026-11-27T02:50:00+00:00",
     ("BellPayload", "at"): "2026-11-27T22:00:00+00:00",
     ("BellPayload", "words"): "Take the bread out.",
     ("OmenPayload", "day"): "2026-11-27",

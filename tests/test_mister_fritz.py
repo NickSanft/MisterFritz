@@ -1799,7 +1799,7 @@ class TestTheOwnersDeskNote(unittest.TestCase):
         self.addCleanup(mister_fritz._AGENT_CACHE.clear)
         import widgets
         self.widgets = widgets
-        for d in (widgets._LAST, widgets._NOTES, widgets._FORGOTTEN):
+        for d in (widgets._LAST, widgets._WHOLE, widgets._EARLIER, widgets._NOTES, widgets._FORGOTTEN):
             p = patch.dict(d, clear=True)
             p.start()
             self.addCleanup(p.stop)

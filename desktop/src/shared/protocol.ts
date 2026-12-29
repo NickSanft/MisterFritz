@@ -475,6 +475,19 @@ export interface WeatherHour {
 }
 
 /**
+ * One day of the forecast, the place's own: its date, how warm and how
+ * cold it gets, the worst WMO code of it, and the most the `chance` of rain
+ * or snow comes to, in percent (null when it isn't known).
+ */
+export interface WeatherDay {
+  day: string;
+  high: number;
+  low: number;
+  chance: number | null;
+  code: number;
+}
+
+/**
  * Now and today at the brain's WEATHER_LATITUDE and WEATHER_LONGITUDE,
  * from Open-Meteo. `code` is the WMO weather code and `summary` its words;
  * `observed_at` is Open-Meteo's time for `now`, ISO 8601 with the place's
@@ -491,7 +504,8 @@ export interface WeatherHour {
  *
  * `hours` are the forecast's next ones (plan 28, F10), from the hour under
  * way: null when Open-Meteo sent none that can be read, and an older brain
- * leaves them out.
+ * leaves them out. `days` are its next ones, from today, for the card
+ * opened: null and left out as those are.
  */
 export interface WeatherPayload {
   temperature: number;
@@ -510,6 +524,7 @@ export interface WeatherPayload {
   longitude?: number | null;
   cloud?: number | null;
   hours?: WeatherHour[] | null;
+  days?: WeatherDay[] | null;
 }
 
 /**
@@ -537,11 +552,16 @@ export interface DeskNote {
 /**
  * His desk: the last exchange at a desk of this identity since the
  * brain started, or none yet; and the note he left himself there, or
- * none.
+ * none. For the card opened, which an older brain leaves out: `whole` is the
+ * last answer line by line and to its first thousand or so characters, null
+ * where that says no more than `answered`; and `earlier` the few exchanges
+ * before the last, the newest first, null for none.
  */
 export interface DeskPayload {
   last: DeskExchange | null;
   note: DeskNote | null;
+  whole?: string | null;
+  earlier?: DeskExchange[] | null;
 }
 
 /**
@@ -564,25 +584,46 @@ export interface AgendaEvent {
  * are `more` after them. `read_at` is when it was read (ISO 8601, UTC),
  * which a look that fails sends again as it was; an older brain leaves it
  * out. Fed to the owner's desks alone.
+ *
+ * For the card opened, which an older brain leaves out too: `coming` is what
+ * follows those events, in order, today's and then the next six days', and
+ * `coming_more` whether there are more in those days than it has.
  */
 export interface AgendaPayload {
   day: string;
   events: AgendaEvent[];
   more: boolean;
   read_at?: string | null;
+  coming?: AgendaEvent[] | null;
+  coming_more?: boolean | null;
+}
+
+/**
+ * One unread mail: who it says it is from (a name, or the address where
+ * it gives none; empty when it couldn't be read), its subject, cut as the
+ * inbox's, and when it says it was sent (ISO 8601, UTC), null when that
+ * can't be read.
+ */
+export interface InboxMail {
+  sender: string;
+  subject: string;
+  at: string | null;
 }
 
 /**
  * The owner's unread mail in their inbox (PR 17): how many, counted to
  * twenty-five (`more`: that many or more), and the newest few subjects,
  * newest first, each cut to its first eighty or so characters. `read_at`
- * is when it was read, as the agenda's. Fed to the owner's desks alone.
+ * is when it was read, as the agenda's. `mail` is the newest ten, those few
+ * among them, for the card opened; an older brain leaves it out. Fed to the
+ * owner's desks alone.
  */
 export interface InboxPayload {
   unread: number;
   more: boolean;
   subjects: string[];
   read_at?: string | null;
+  mail?: InboxMail[] | null;
 }
 
 /**
@@ -772,10 +813,10 @@ export function isServerFrame(x: unknown): x is ServerFrame {
 /** Each widget's payload's fields, by the widget's name. */
 const PAYLOAD_CHECKS: ReadonlyMap<string, Check> = new Map<string, Check>([
   ["clock", shape({ now: str, zone: str })],
-  ["weather", shape({ temperature: num, feels_like: num, high: num, low: num, unit: oneOf(["F", "C"]), code: int, summary: str, wind: num, wind_unit: oneOf(["mph", "km/h"]), is_day: bool, observed_at: str, place: orMissing(orNull(str)), latitude: orMissing(orNull(int)), longitude: orMissing(orNull(int)), cloud: orMissing(orNull(int)), hours: orMissing(orNull(listOf(shape({ at: str, temperature: num, chance: orNull(int), code: int })))) })],
-  ["desk", shape({ last: orNull(shape({ asked: str, answered: str, mood: orNull(oneOf(MOOD_NAME_VALUES)), at: str })), note: orNull(shape({ text: str, at: str })) })],
-  ["agenda", shape({ day: str, events: listOf(shape({ title: str, start: str, end: str, all_day: bool })), more: bool, read_at: orMissing(orNull(str)) })],
-  ["inbox", shape({ unread: int, more: bool, subjects: listOf(str), read_at: orMissing(orNull(str)) })],
+  ["weather", shape({ temperature: num, feels_like: num, high: num, low: num, unit: oneOf(["F", "C"]), code: int, summary: str, wind: num, wind_unit: oneOf(["mph", "km/h"]), is_day: bool, observed_at: str, place: orMissing(orNull(str)), latitude: orMissing(orNull(int)), longitude: orMissing(orNull(int)), cloud: orMissing(orNull(int)), hours: orMissing(orNull(listOf(shape({ at: str, temperature: num, chance: orNull(int), code: int })))), days: orMissing(orNull(listOf(shape({ day: str, high: num, low: num, chance: orNull(int), code: int })))) })],
+  ["desk", shape({ last: orNull(shape({ asked: str, answered: str, mood: orNull(oneOf(MOOD_NAME_VALUES)), at: str })), note: orNull(shape({ text: str, at: str })), whole: orMissing(orNull(str)), earlier: orMissing(orNull(listOf(shape({ asked: str, answered: str, mood: orNull(oneOf(MOOD_NAME_VALUES)), at: str })))) })],
+  ["agenda", shape({ day: str, events: listOf(shape({ title: str, start: str, end: str, all_day: bool })), more: bool, read_at: orMissing(orNull(str)), coming: orMissing(orNull(listOf(shape({ title: str, start: str, end: str, all_day: bool })))), coming_more: orMissing(orNull(bool)) })],
+  ["inbox", shape({ unread: int, more: bool, subjects: listOf(str), read_at: orMissing(orNull(str)), mail: orMissing(orNull(listOf(shape({ sender: str, subject: str, at: orNull(str) })))) })],
   ["bells", shape({ next: orNull(shape({ at: str, words: str, again: bool })), last: orNull(shape({ at: str, words: str, again: bool })) })],
   ["omen", shape({ day: str, number: str, name: str, reversed: bool, says: str, picture: str })],
   ["tyria", shape({ done: int, of: int, claimed: bool, why: orNull(oneOf(["key", "permission", "refused"])), resets_at: str, read_at: str, gold: orMissing(orNull(listOf(str))), daily: orMissing(orNull(listOf(shape({ title: str, track: orNull(str), now: int, of: int, claimed: bool })))), week: orMissing(orNull(shape({ done: int, of: int, claimed: bool, resets_at: str, objectives: listOf(shape({ title: str, track: orNull(str), now: int, of: int, claimed: bool })) }))) })],

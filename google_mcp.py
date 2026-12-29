@@ -107,6 +107,7 @@ import time
 import urllib.error
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from urllib.parse import unquote, urlencode
 from zoneinfo import ZoneInfo
 
@@ -115,7 +116,7 @@ from langchain_core.tools import BaseTool, tool
 
 import fritz_utils
 import setup_steps
-from companion_protocol import AgendaEvent, AgendaPayload, InboxPayload
+from companion_protocol import AgendaEvent, AgendaPayload, InboxMail, InboxPayload
 from observability import METRICS
 
 logger = logging.getLogger(__name__)
@@ -1056,10 +1057,14 @@ def _without_links(text: str) -> str:
     return re.sub(r"https?://\S+", "[a link]", text)
 
 
+# What a long answer ends with, in place of the rest.
+_CUT = "\n[… cut short]"
+
+
 def _capped(text: str) -> str:
     if len(text) <= RESULT_MAX_CHARS:
         return text
-    return text[:RESULT_MAX_CHARS] + "\n[… cut short]"
+    return text[:RESULT_MAX_CHARS] + _CUT
 
 
 # Google's own HTTP errors, as workspace-mcp quotes them (its status, and the
@@ -1481,12 +1486,20 @@ LOADING_POLL_S = 2.0
 # The events kept, and the unread mail's subjects kept.
 AGENDA_MAX = 5
 INBOX_SHOWN = 3
+# And for the desk's cards opened: how many days the agenda goes to, today's
+# among them, and how many events are asked for of them all; and how many of
+# the unread mail it has with who each is from.
+AGENDA_DAYS = 7
+AGENDA_ASKED = 25
+INBOX_OPENED = 10
 # The unread mail is counted to this (one search's page, its headers read
 # for each): past it, "25 or more".
 INBOX_COUNTED = 25
 INBOX_QUERY = "is:unread in:inbox"
 # A title or a subject is cut to this.
 GLANCE_MAX_CHARS = 80
+# And who a mail is from, to this.
+SENDER_MAX_CHARS = 40
 GLANCE_TOOL = "whats_on_today"
 GLANCE_LINE = ("What is left on the owner's calendar today, and their unread mail (how many, the newest "
                "subjects), from a look a few minutes old at most (the owner's Google, read-only)")
@@ -1499,19 +1512,45 @@ GLANCE_LINE = ("What is left on the owner's calendar today, and their unread mai
 # (a header's encoded word can) and the next mail's number and a subject
 # after it can still show its words in the next mail's place: the text
 # can't tell them apart, and it is only which words are shown (a mail's
-# subject is its sender's to write, and nothing is done with it).
+# subject is its sender's to write, as who it says it is from and when are,
+# and nothing is done with them).
 _EVENT = re.compile(r'^- "(.*)" \(Starts: (\S+)(?: \[[^\]\n]*\])?, Ends: (\S+)(?: \[[^\]\n]*\])?\)(.*)$', re.M)
 _FOUND = re.compile(r"\AFound (\d{1,6}) messages matching ")
 _NO_MAIL = "No messages found for query"
-_MAIL = re.compile(r"^  (\d{1,4})\. Message ID: [^\n]*\n     (?:Subject: ([^\n]*)|Headers: unavailable)", re.M)
+_MAIL = re.compile(r"^  (\d{1,4})\. Message ID: [^\n]*\n     (?:Subject: ([^\n]*)(?:\n     From: ([^\n]*)\n     Date: ([^\n]*))?"
+                   r"|Headers: unavailable)", re.M)
+_NOBODY = "(unknown sender)"
+# `"Smith, John" <john@example.org>`, by its name; with none, the address.
+_FROM = re.compile(r'"?(.*?)"? ?<([^<>]*)>')
 _DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 _RUNS = re.compile(r"\s+")
 
 
-def _glance_text(text: str) -> str:
-    """A title or a subject on one line, cut to GLANCE_MAX_CHARS."""
+def _glance_text(text: str, most: int = GLANCE_MAX_CHARS) -> str:
+    """A title or a subject on one line, cut to `most`."""
     text = _RUNS.sub(" ", text).strip()
-    return text if len(text) <= GLANCE_MAX_CHARS else text[: GLANCE_MAX_CHARS - 1].rstrip() + "…"
+    return text if len(text) <= most else text[: most - 1].rstrip() + "…"
+
+
+def _sender(said: str) -> str:
+    """Who a mail's From says it is from; nothing where it says nobody."""
+    said = _RUNS.sub(" ", said).strip()[:500]
+    if said == _NOBODY:
+        return ""
+    named = _FROM.fullmatch(said)
+    return _glance_text((named.group(1).replace('\\"', '"') or named.group(2)) if named else said, SENDER_MAX_CHARS)
+
+
+def _sent(said: str) -> str | None:
+    """When a mail's Date says it was sent, in UTC; None where it can't be
+    read."""
+    try:
+        at = parsedate_to_datetime(said)
+        # "-0000": its writer's clock, whose zone it doesn't say.
+        at = at.replace(tzinfo=timezone.utc) if at.tzinfo is None else at
+        return at.astimezone(timezone.utc).isoformat(timespec="seconds")
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def _zone() -> ZoneInfo:
@@ -1534,66 +1573,74 @@ def _read(name: str, args: dict, config) -> str:
 
 
 def agenda_of(text: str, day: str) -> AgendaPayload:
-    """get_events' answer as the agenda: its events in order, cancelled ones
-    and ones without a time left out, AGENDA_MAX at most."""
-    events = []
+    """get_events' answer as the agenda of `day` and what is coming after it:
+    its events in order, cancelled ones and ones without a time left out, the
+    day's first AGENDA_MAX apart from the rest."""
+    events, later = [], []
     for title, start, end, rest in _EVENT.findall(text):
         if rest.startswith(" Status: cancelled"):
             continue
         all_day = bool(_DAY.fullmatch(start))
         try:
             if all_day:
-                date.fromisoformat(start)
+                on = date.fromisoformat(start).isoformat()
                 date.fromisoformat(end)
             else:
                 starts, ends = datetime.fromisoformat(start), datetime.fromisoformat(end)
                 if starts.tzinfo is None or ends.tzinfo is None:
                     continue    # a time with no offset is no time anywhere
+                on = starts.astimezone(_zone()).date().isoformat()
                 start, end = starts.isoformat(), ends.isoformat()
-        except ValueError:
+        except (ValueError, OverflowError):
             continue
-        events.append(AgendaEvent(title=_glance_text(title) or "(no title)", start=start, end=end,
-                                  all_day=all_day))
-    return AgendaPayload(day=day, events=events[:AGENDA_MAX],
-                         more=len(events) > AGENDA_MAX or "\nNext page token:" in text)
+        (events if on <= day else later).append(
+            AgendaEvent(title=_glance_text(title) or "(no title)", start=start, end=end, all_day=all_day))
+    # They come by when they start: one after today says all of today's came.
+    # A long answer is cut before it could name a next page.
+    cut = "\nNext page token:" in text or text.endswith(_CUT)
+    return AgendaPayload(day=day, events=events[:AGENDA_MAX], more=len(events) > AGENDA_MAX or (cut and not later),
+                         coming=events[AGENDA_MAX:] + later, coming_more=cut)
 
 
 def inbox_of(text: str) -> InboxPayload:
     """search_gmail_messages' answer (with its headers) as the inbox: how
-    many came (to INBOX_COUNTED) and the first INBOX_SHOWN subjects, in its
-    order (the newest first). ValueError for an answer of another shape."""
+    many came (to INBOX_COUNTED), the first INBOX_SHOWN subjects, and the
+    first INBOX_OPENED mails, in its order (the newest first). ValueError for
+    an answer of another shape."""
     if text.startswith(_NO_MAIL):
-        return InboxPayload(unread=0, more=False, subjects=[])
+        return InboxPayload(unread=0, more=False, subjects=[], mail=[])
     found = _FOUND.match(text)
     if found is None:
         raise ValueError("Gmail's answer wasn't a list of mail.")
-    subjects, wanted = [], 1
-    for number, subject in _MAIL.findall(text):
-        if int(number) != wanted:
+    mail = []
+    for number, subject, sender, sent in _MAIL.findall(text):
+        if int(number) != len(mail) + 1:
             continue
-        subjects.append(_glance_text(subject) or "(no subject)")
-        wanted += 1
-        if wanted > INBOX_SHOWN:
+        mail.append(InboxMail(sender=_sender(sender), subject=_glance_text(subject) or "(no subject)", at=_sent(sent)))
+        if len(mail) == INBOX_OPENED:
             break
     unread = int(found.group(1))
-    return InboxPayload(unread=unread, more=unread >= INBOX_COUNTED, subjects=subjects)
+    return InboxPayload(unread=unread, more=unread >= INBOX_COUNTED, subjects=[m.subject for m in mail[:INBOX_SHOWN]],
+                        mail=mail)
 
 
-def _midnight(now: datetime) -> datetime:
-    """The midnight that ends `now`'s day, in its zone."""
-    return datetime.combine(now.date() + timedelta(days=1), datetime.min.time(), tzinfo=now.tzinfo)
+def _midnight(now: datetime, days: int = 1) -> datetime:
+    """The midnight that ends `now`'s day, in its zone, or the last of as
+    many `days` from it."""
+    return datetime.combine(now.date() + timedelta(days=days), datetime.min.time(), tzinfo=now.tzinfo)
 
 
 def _fetch_agenda(config) -> AgendaPayload:
     """The rest of today on the owner's primary calendar: from now (an event
-    under way too) to midnight in the brain's zone (SCHEDULE_TIMEZONE).
+    under way too) to midnight in the brain's zone (SCHEDULE_TIMEZONE); and,
+    in the same look, the days after it, AGENDA_DAYS with today.
     Listed as Google lists them, so a meeting the owner has declined is
     among them, as Google's calendar shows one (telling it apart would
     need each event's details, its description among them: long, and the
     sender's to write)."""
     now = datetime.now(_zone())
-    text = _read("get_events", {"calendar_id": "primary", "time_min": _utc(now), "time_max": _utc(_midnight(now)),
-                                "max_results": AGENDA_MAX + 1}, config)
+    text = _read("get_events", {"calendar_id": "primary", "time_min": _utc(now), "time_max": _utc(_midnight(now, AGENDA_DAYS)),
+                                "max_results": AGENDA_ASKED}, config)
     return agenda_of(text, now.date().isoformat())
 
 

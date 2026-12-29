@@ -3766,6 +3766,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -3792,6 +3801,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -3824,6 +3842,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -3853,6 +3880,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -3878,6 +3914,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -3910,6 +3955,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -3935,6 +3989,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -3967,6 +4030,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -3992,6 +4064,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -4024,6 +4105,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -4052,6 +4142,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -4074,7 +4173,16 @@
           "latitude": 1,
           "longitude": 1,
           "cloud": 1,
-          "hours": null
+          "hours": null,
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -4095,7 +4203,75 @@
           "place": "place",
           "latitude": 1,
           "longitude": 1,
-          "cloud": 1
+          "cloud": 1,
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
+        }
+      },
+      {
+        "why": "weather with days null",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": null
+        }
+      },
+      {
+        "why": "weather from a brain older than days",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -4111,7 +4287,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -4122,7 +4307,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -4138,7 +4332,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -4154,7 +4357,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -4170,7 +4382,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -4186,7 +4407,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -4199,7 +4429,100 @@
             "mood": "dry",
             "at": "2026-11-27T03:15:00+00:00"
           },
-          "note": null
+          "note": null,
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
+        }
+      },
+      {
+        "why": "desk with whole null",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
+          },
+          "whole": null,
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
+        }
+      },
+      {
+        "why": "desk from a brain older than whole",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
+          },
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
+        }
+      },
+      {
+        "why": "desk with earlier null",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": null
+        }
+      },
+      {
+        "why": "desk from a brain older than earlier",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well."
         }
       },
       {
@@ -4216,7 +4539,16 @@
             }
           ],
           "more": true,
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -4233,7 +4565,16 @@
             }
           ],
           "more": true,
-          "read_at": null
+          "read_at": null,
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -4249,7 +4590,104 @@
               "all_day": true
             }
           ],
-          "more": true
+          "more": true,
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
+        }
+      },
+      {
+        "why": "agenda with coming null",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": null,
+          "coming_more": true
+        }
+      },
+      {
+        "why": "agenda from a brain older than coming",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming_more": true
+        }
+      },
+      {
+        "why": "agenda with coming_more null",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": null
+        }
+      },
+      {
+        "why": "agenda from a brain older than coming_more",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ]
         }
       },
       {
@@ -4261,7 +4699,14 @@
           "subjects": [
             "subjects"
           ],
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -4273,7 +4718,14 @@
           "subjects": [
             "subjects"
           ],
-          "read_at": null
+          "read_at": null,
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -4284,7 +4736,39 @@
           "more": true,
           "subjects": [
             "subjects"
+          ],
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
           ]
+        }
+      },
+      {
+        "why": "inbox with mail null",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": [
+            "subjects"
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": null
+        }
+      },
+      {
+        "why": "inbox from a brain older than mail",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": [
+            "subjects"
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00"
         }
       },
       {
@@ -4769,6 +5253,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -4795,6 +5288,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -4827,6 +5329,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -4852,6 +5363,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -4884,6 +5404,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -4913,6 +5442,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -4938,6 +5476,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -4970,6 +5517,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -4999,6 +5555,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5024,6 +5589,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5056,6 +5630,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5085,6 +5668,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5110,6 +5702,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5142,6 +5743,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5168,6 +5778,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5200,6 +5819,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5225,6 +5853,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5257,6 +5894,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5283,6 +5929,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5315,6 +5970,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5340,6 +6004,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5372,6 +6045,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5401,6 +6083,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5426,6 +6117,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5458,6 +6158,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5487,6 +6196,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5512,6 +6230,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5544,6 +6271,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5570,6 +6306,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5602,6 +6347,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5627,6 +6381,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5659,6 +6422,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5685,6 +6457,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5717,6 +6498,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5742,6 +6532,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5774,6 +6573,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5800,6 +6608,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5832,6 +6649,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5858,6 +6684,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5890,6 +6725,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5916,6 +6760,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -5948,6 +6801,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -5974,6 +6836,15 @@
             {
               "at": "2026-11-26T22:00-06:00",
               "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
               "chance": 60,
               "code": 61
             }
@@ -6006,6 +6877,15 @@
               "chance": 60,
               "code": 61
             }
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -6028,7 +6908,16 @@
           "latitude": 1,
           "longitude": 1,
           "cloud": 1,
-          "hours": "x"
+          "hours": "x",
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
         }
       },
       {
@@ -6052,6 +6941,15 @@
           "cloud": 1,
           "hours": [
             null
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
           ]
         }
       },
@@ -6075,6 +6973,109 @@
           "longitude": 1,
           "cloud": 1,
           "hours": [
+            "x"
+          ],
+          "days": [
+            {
+              "day": "2026-11-26",
+              "high": 12.5,
+              "low": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ]
+        }
+      },
+      {
+        "why": "weather: days: a string for a list",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": "x"
+        }
+      },
+      {
+        "why": "weather: days: a list holding null where null isn't allowed",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
+            null
+          ]
+        }
+      },
+      {
+        "why": "weather: days: a list holding a string for an object",
+        "name": "weather",
+        "payload": {
+          "temperature": 12.5,
+          "feels_like": 12.5,
+          "high": 12.5,
+          "low": 12.5,
+          "unit": "F",
+          "code": 2,
+          "summary": "Partly cloudy",
+          "wind": 12.5,
+          "wind_unit": "mph",
+          "is_day": true,
+          "observed_at": "2026-11-26T21:15-06:00",
+          "place": "place",
+          "latitude": 1,
+          "longitude": 1,
+          "cloud": 1,
+          "hours": [
+            {
+              "at": "2026-11-26T22:00-06:00",
+              "temperature": 12.5,
+              "chance": 60,
+              "code": 61
+            }
+          ],
+          "days": [
             "x"
           ]
         }
@@ -6106,6 +7107,15 @@
                 "chance": 60,
                 "code": 61
               }
+            ],
+            "days": [
+              {
+                "day": "2026-11-26",
+                "high": 12.5,
+                "low": 12.5,
+                "chance": 60,
+                "code": 61
+              }
             ]
           }
         ]
@@ -6117,7 +7127,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6128,7 +7147,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6143,7 +7171,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6159,7 +7196,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6175,7 +7221,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6190,7 +7245,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6206,7 +7270,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6222,7 +7295,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6237,7 +7319,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6253,7 +7344,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6269,7 +7369,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6284,7 +7393,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6300,7 +7418,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6316,7 +7443,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6328,7 +7464,16 @@
             "answered": "A quarter past nine, sir.",
             "mood": "dry",
             "at": "2026-11-27T03:15:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6341,7 +7486,16 @@
             "mood": "dry",
             "at": "2026-11-27T03:15:00+00:00"
           },
-          "note": "x"
+          "note": "x",
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6356,7 +7510,16 @@
           },
           "note": {
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6372,7 +7535,16 @@
           "note": {
             "text": null,
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6388,7 +7560,16 @@
           "note": {
             "text": 1,
             "at": "2026-11-27T03:20:00+00:00"
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6403,7 +7584,16 @@
           },
           "note": {
             "text": "Mind the kettle at four."
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6419,7 +7609,16 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": null
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6435,7 +7634,99 @@
           "note": {
             "text": "Mind the kettle at four.",
             "at": 1
-          }
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
+        }
+      },
+      {
+        "why": "desk: whole: a number for a string",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
+          },
+          "whole": 1,
+          "earlier": [
+            {
+              "asked": "what time is it",
+              "answered": "A quarter past nine, sir.",
+              "mood": "dry",
+              "at": "2026-11-27T03:15:00+00:00"
+            }
+          ]
+        }
+      },
+      {
+        "why": "desk: earlier: a string for a list",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": "x"
+        }
+      },
+      {
+        "why": "desk: earlier: a list holding null where null isn't allowed",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            null
+          ]
+        }
+      },
+      {
+        "why": "desk: earlier: a list holding a string for an object",
+        "name": "desk",
+        "payload": {
+          "last": {
+            "asked": "what time is it",
+            "answered": "A quarter past nine, sir.",
+            "mood": "dry",
+            "at": "2026-11-27T03:15:00+00:00"
+          },
+          "note": {
+            "text": "Mind the kettle at four.",
+            "at": "2026-11-27T03:20:00+00:00"
+          },
+          "whole": "A quarter past nine, sir.\nAnd all is well.",
+          "earlier": [
+            "x"
+          ]
         }
       },
       {
@@ -6452,7 +7743,16 @@
             "note": {
               "text": "Mind the kettle at four.",
               "at": "2026-11-27T03:20:00+00:00"
-            }
+            },
+            "whole": "A quarter past nine, sir.\nAnd all is well.",
+            "earlier": [
+              {
+                "asked": "what time is it",
+                "answered": "A quarter past nine, sir.",
+                "mood": "dry",
+                "at": "2026-11-27T03:15:00+00:00"
+              }
+            ]
           }
         ]
       },
@@ -6469,7 +7769,16 @@
             }
           ],
           "more": true,
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -6486,7 +7795,16 @@
             }
           ],
           "more": true,
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -6503,7 +7821,16 @@
             }
           ],
           "more": true,
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -6512,7 +7839,16 @@
         "payload": {
           "day": "day",
           "more": true,
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -6522,7 +7858,16 @@
           "day": "day",
           "events": null,
           "more": true,
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -6532,7 +7877,16 @@
           "day": "day",
           "events": "x",
           "more": true,
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -6544,7 +7898,16 @@
             null
           ],
           "more": true,
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -6556,7 +7919,16 @@
             "x"
           ],
           "more": true,
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -6572,7 +7944,16 @@
               "all_day": true
             }
           ],
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -6589,7 +7970,16 @@
             }
           ],
           "more": null,
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -6606,7 +7996,16 @@
             }
           ],
           "more": "true",
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -6623,7 +8022,16 @@
             }
           ],
           "more": 1,
-          "read_at": "2026-11-27T03:10:00+00:00"
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
         }
       },
       {
@@ -6640,7 +8048,129 @@
             }
           ],
           "more": true,
-          "read_at": 1
+          "read_at": 1,
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": true
+        }
+      },
+      {
+        "why": "agenda: coming: a string for a list",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": "x",
+          "coming_more": true
+        }
+      },
+      {
+        "why": "agenda: coming: a list holding null where null isn't allowed",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            null
+          ],
+          "coming_more": true
+        }
+      },
+      {
+        "why": "agenda: coming: a list holding a string for an object",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            "x"
+          ],
+          "coming_more": true
+        }
+      },
+      {
+        "why": "agenda: coming_more: a string for a bool",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": "true"
+        }
+      },
+      {
+        "why": "agenda: coming_more: a number for a bool",
+        "name": "agenda",
+        "payload": {
+          "day": "day",
+          "events": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "more": true,
+          "read_at": "2026-11-27T03:10:00+00:00",
+          "coming": [
+            {
+              "title": "title",
+              "start": "start",
+              "end": "end",
+              "all_day": true
+            }
+          ],
+          "coming_more": 1
         }
       },
       {
@@ -6658,7 +8188,16 @@
               }
             ],
             "more": true,
-            "read_at": "2026-11-27T03:10:00+00:00"
+            "read_at": "2026-11-27T03:10:00+00:00",
+            "coming": [
+              {
+                "title": "title",
+                "start": "start",
+                "end": "end",
+                "all_day": true
+              }
+            ],
+            "coming_more": true
           }
         ]
       },
@@ -6670,7 +8209,14 @@
           "subjects": [
             "subjects"
           ],
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6682,7 +8228,14 @@
           "subjects": [
             "subjects"
           ],
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6694,7 +8247,14 @@
           "subjects": [
             "subjects"
           ],
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6706,7 +8266,14 @@
           "subjects": [
             "subjects"
           ],
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6717,7 +8284,14 @@
           "subjects": [
             "subjects"
           ],
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6729,7 +8303,14 @@
           "subjects": [
             "subjects"
           ],
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6741,7 +8322,14 @@
           "subjects": [
             "subjects"
           ],
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6753,7 +8341,14 @@
           "subjects": [
             "subjects"
           ],
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6762,7 +8357,14 @@
         "payload": {
           "unread": 1,
           "more": true,
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6772,7 +8374,14 @@
           "unread": 1,
           "more": true,
           "subjects": null,
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6782,7 +8391,14 @@
           "unread": 1,
           "more": true,
           "subjects": "x",
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6794,7 +8410,14 @@
           "subjects": [
             null
           ],
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6806,7 +8429,14 @@
           "subjects": [
             1
           ],
-          "read_at": "2026-11-27T03:14:00+00:00"
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
         }
       },
       {
@@ -6818,7 +8448,57 @@
           "subjects": [
             "subjects"
           ],
-          "read_at": 1
+          "read_at": 1,
+          "mail": [
+            {
+              "sender": "Zojja",
+              "subject": "subject",
+              "at": "2026-11-27T02:50:00+00:00"
+            }
+          ]
+        }
+      },
+      {
+        "why": "inbox: mail: a string for a list",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": [
+            "subjects"
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": "x"
+        }
+      },
+      {
+        "why": "inbox: mail: a list holding null where null isn't allowed",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": [
+            "subjects"
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            null
+          ]
+        }
+      },
+      {
+        "why": "inbox: mail: a list holding a string for an object",
+        "name": "inbox",
+        "payload": {
+          "unread": 1,
+          "more": true,
+          "subjects": [
+            "subjects"
+          ],
+          "read_at": "2026-11-27T03:14:00+00:00",
+          "mail": [
+            "x"
+          ]
         }
       },
       {
@@ -6831,7 +8511,14 @@
             "subjects": [
               "subjects"
             ],
-            "read_at": "2026-11-27T03:14:00+00:00"
+            "read_at": "2026-11-27T03:14:00+00:00",
+            "mail": [
+              {
+                "sender": "Zojja",
+                "subject": "subject",
+                "at": "2026-11-27T02:50:00+00:00"
+              }
+            ]
           }
         ]
       },

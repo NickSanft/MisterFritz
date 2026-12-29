@@ -21,20 +21,23 @@ import fritz_utils
 import google_mcp
 import oracle
 import widgets
-from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskPayload, InboxPayload, WeatherHour, WeatherPayload
+from companion_protocol import WIDGET_PAYLOADS, ClockPayload, DeskPayload, InboxPayload, WeatherDay, WeatherHour, WeatherPayload
 
 # What Open-Meteo answers for weather_params(), trimmed to what is read.
 OPEN_METEO_ANSWER = {
     "latitude": 35.85, "longitude": -86.39, "utc_offset_seconds": -21600, "timezone": "America/Chicago",
     "current": {"time": "2026-11-26T15:15", "interval": 900, "temperature_2m": 51.3,
                 "apparent_temperature": 47.9, "weather_code": 2, "wind_speed_10m": 7.4, "is_day": 1, "cloud_cover": 41},
-    "daily": {"time": ["2026-11-26"], "temperature_2m_max": [58.1], "temperature_2m_min": [39.2]},
+    "daily": {"time": ["2026-11-26", "2026-11-27"], "temperature_2m_max": [58.1, 49.0], "temperature_2m_min": [39.2, 33.4],
+              "weather_code": [3, 71], "precipitation_probability_max": [35, None]},
     "hourly": {"time": ["2026-11-26T15:00", "2026-11-26T16:00", "2026-11-26T17:00"], "temperature_2m": [51.6, 50.2, 48.9],
                "precipitation_probability": [0, 35, None], "weather_code": [2, 3, 61]},
 }
 HOURS = [WeatherHour(at="2026-11-26T15:00-06:00", temperature=51.6, chance=0, code=2),
          WeatherHour(at="2026-11-26T16:00-06:00", temperature=50.2, chance=35, code=3),
          WeatherHour(at="2026-11-26T17:00-06:00", temperature=48.9, chance=None, code=61)]
+DAYS = [WeatherDay(day="2026-11-26", high=58.1, low=39.2, chance=35, code=3),
+        WeatherDay(day="2026-11-27", high=49.0, low=33.4, chance=None, code=71)]
 
 
 def run(coro):
@@ -71,9 +74,9 @@ class TestTheWeather(unittest.TestCase):
         self.assertEqual(widgets.weather_params((35.8456, -86.3903)), {
             "latitude": "35.85", "longitude": "-86.39",
             "current": "temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day,cloud_cover",
-            "daily": "temperature_2m_max,temperature_2m_min",
+            "daily": "temperature_2m_max,temperature_2m_min,weather_code,precipitation_probability_max",
             "hourly": "temperature_2m,precipitation_probability,weather_code", "forecast_hours": "14",
-            "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "timezone": "auto", "forecast_days": "1",
+            "temperature_unit": "fahrenheit", "wind_speed_unit": "mph", "timezone": "auto", "forecast_days": "7",
         })
         with patch.object(fritz_utils, "WEATHER_UNIT", "celsius"):
             params = widgets.weather_params((51.5, -0.12))
@@ -83,7 +86,7 @@ class TestTheWeather(unittest.TestCase):
         self.assertEqual(widgets.parse_weather(OPEN_METEO_ANSWER), WeatherPayload(
             temperature=51.3, feels_like=47.9, high=58.1, low=39.2, unit="F", code=2, summary="Partly cloudy",
             wind=7.4, wind_unit="mph", is_day=True, observed_at="2026-11-26T15:15-06:00",
-            place="Murfreesboro, Tennessee", latitude=36, longitude=-86, cloud=41, hours=HOURS))
+            place="Murfreesboro, Tennessee", latitude=36, longitude=-86, cloud=41, hours=HOURS, days=DAYS))
         with patch.object(fritz_utils, "WEATHER_UNIT", "celsius"):
             p = widgets.parse_weather(OPEN_METEO_ANSWER)
         self.assertEqual((p.unit, p.wind_unit), ("C", "km/h"))
@@ -111,6 +114,28 @@ class TestTheWeather(unittest.TestCase):
         # No more than were asked for, whatever comes.
         many = {name: [column[0]] * 40 for name, column in hourly.items()}
         self.assertEqual(len(hours(**many)), widgets.WEATHER_HOURS)
+
+    def test_days_that_cannot_be_read_cost_no_more_than_themselves(self):
+        """Its week, for the card opened: today's own two figures come
+        without it."""
+        daily = OPEN_METEO_ANSWER["daily"]
+
+        def days(**changed):
+            payload = widgets.parse_weather({**OPEN_METEO_ANSWER, "daily": {**daily, **changed}})
+            self.assertEqual((payload.high, payload.low), (58.1, 39.2))
+            return payload.days
+
+        self.assertEqual(days(weather_code=[3, "x"]), DAYS[:1])
+        self.assertEqual(days(temperature_2m_max=[58.1, None]), DAYS[:1])
+        self.assertEqual(days(time=["soon", "2026-11-27"]), DAYS[1:])
+        self.assertEqual(days(precipitation_probability_max=[0, 34.6])[1].chance, 35)
+        self.assertIsNone(days(time=[]))
+        self.assertIsNone(days(weather_code=None))
+        old = {name: daily[name] for name in ("temperature_2m_max", "temperature_2m_min")}
+        self.assertIsNone(widgets.parse_weather({**OPEN_METEO_ANSWER, "daily": old}).days)
+        # No more than were asked for, whatever comes.
+        many = {name: [column[0]] * 20 for name, column in daily.items()}
+        self.assertEqual(len(days(**many)), widgets.WEATHER_DAYS)
 
     def test_the_payload_names_its_place(self):
         """The card says where the weather is for (plan 22, R5): the name
@@ -311,7 +336,7 @@ class TestTheWeather(unittest.TestCase):
 
 class TestHisDesk(unittest.TestCase):
     def setUp(self):
-        for d in (widgets._LAST, widgets._NOTES, widgets._FORGOTTEN):
+        for d in (widgets._LAST, widgets._WHOLE, widgets._EARLIER, widgets._NOTES, widgets._FORGOTTEN):
             p = patch.dict(d, clear=True)
             p.start()
             self.addCleanup(p.stop)
@@ -445,6 +470,39 @@ class TestHisDesk(unittest.TestCase):
         self.assertIsNone(last.mood)
         self.assertEqual(self.told, ["desktop-x", "desktop-x"])
 
+    def test_the_last_answer_whole_where_that_says_more(self):
+        """For the card opened: its lines are lines, and it goes on where the
+        shut card's is cut."""
+        def whole(answer):
+            widgets.record_exchange("desktop-x", "q", answer, None)
+            p = widgets.desk_payload("desktop-x")
+            return p.last.answered, p.whole
+
+        self.assertEqual(whole("A quarter  past nine,\tsir."), ("A quarter past nine, sir.", None))
+        self.assertEqual(whole("Two things:\n\n- **Tea**\n-  coal\n"), ("Two things: - Tea - coal", "Two things:\n- Tea\n- coal"))
+        answered, told = whole("word " * 90)
+        self.assertEqual((len(answered) <= widgets.ANSWERED_MAX_CHARS, told), (True, ("word " * 90).strip()))
+        answered, told = whole("word\n" * 900)
+        self.assertEqual((len(told) <= widgets.WHOLE_MAX_CHARS, told[-5:]), (True, "word…"))
+        self.assertEqual(whole(chr(0x85)), (chr(0x85), None))
+
+    def test_the_few_before_the_last_the_newest_first(self):
+        self.assertIsNone(widgets.desk_payload("desktop-x").earlier)
+        widgets.record_exchange("desktop-x", "q0", "a\nb", None)
+        self.assertIsNone(widgets.desk_payload("desktop-x").earlier)
+        for i in range(1, 6):
+            widgets.record_exchange("desktop-x", f"q{i}", "a\nb", None)
+        widgets.record_exchange("desktop-x", "nothing", "```\n```", None)
+        p = widgets.desk_payload("desktop-x")
+        self.assertEqual((p.last.asked, [e.asked for e in p.earlier]), ("q5", ["q4", "q3", "q2"]))
+        self.assertEqual([e.answered for e in p.earlier], ["a b"] * widgets.EARLIER_KEPT)
+        self.assertIsNone(widgets.desk_payload("desktop-y").earlier, "each identity its own")
+        # Gone with the conversation, all of them, and none comes back.
+        widgets.forget("desktop-x")
+        self.assertEqual(widgets.desk_payload("desktop-x"), DeskPayload(last=None, note=None))
+        widgets.record_exchange("desktop-x", "anew", "a", None)
+        self.assertIsNone(widgets.desk_payload("desktop-x").earlier)
+
     def test_each_identity_its_own(self):
         widgets.record_exchange("desktop-a", "a?", "A.", None)
         self.assertIsNone(widgets.desk_payload("desktop-b").last)
@@ -506,7 +564,7 @@ class TestHisNote(unittest.TestCase):
     watcher, gone with the conversation."""
 
     def setUp(self):
-        for d in (widgets._LAST, widgets._NOTES, widgets._FORGOTTEN):
+        for d in (widgets._LAST, widgets._WHOLE, widgets._EARLIER, widgets._NOTES, widgets._FORGOTTEN):
             p = patch.dict(d, clear=True)
             p.start()
             self.addCleanup(p.stop)

@@ -1509,7 +1509,7 @@ WEATHER_ANSWER = {
 WEATHER = {"temperature": 51.3, "feels_like": 47.9, "high": 58.1, "low": 39.2, "unit": "F", "code": 2,
            "summary": "Partly cloudy", "wind": 7.4, "wind_unit": "mph", "is_day": True,
            "observed_at": "2026-11-26T15:15-06:00", "place": "Murfreesboro, Tennessee", "latitude": 36, "longitude": -86,
-           "cloud": 41, "hours": None}
+           "cloud": 41, "hours": None, "days": None}
 
 
 class TestWidgets(CompanionTest):
@@ -1519,7 +1519,7 @@ class TestWidgets(CompanionTest):
 
     def setUp(self):
         super().setUp()
-        for d in (widgets._LAST, widgets._NOTES, widgets._FORGOTTEN):
+        for d in (widgets._LAST, widgets._WHOLE, widgets._EARLIER, widgets._NOTES, widgets._FORGOTTEN):
             self.stack.enter_context(patch.dict(d, clear=True))
         self.weather = MagicMock()
 
@@ -1557,7 +1557,8 @@ class TestWidgets(CompanionTest):
         while len(got) < 3:
             f = self.widget(ws)
             got[f["name"]] = f
-        self.assertEqual(got["desk"], {"type": "widget", "name": "desk", "payload": {"last": None, "note": None}, "ttl_s": 0})
+        self.assertEqual(got["desk"], {"type": "widget", "name": "desk", "ttl_s": 0,
+                                       "payload": {"last": None, "note": None, "whole": None, "earlier": None}})
         clock = got["clock"]["payload"]
         self.assertEqual((clock["zone"], got["clock"]["ttl_s"]), ("UTC", 120))
         self.assertTrue(clock["now"].endswith("+00:00"))
@@ -1613,7 +1614,7 @@ class TestWidgets(CompanionTest):
         self.subscribe(ws, "inbox")
         self.assertEqual(self.fed(ws)[0], ["inbox"])
         self.assertEqual(self.widget(ws, "inbox"), {"type": "widget", "name": "inbox", "ttl_s": 200, "payload": {
-            "unread": 3, "more": False, "subjects": ["Tea"], "read_at": "2026-12-07T10:00:00+00:00"}})
+            "unread": 3, "more": False, "subjects": ["Tea"], "read_at": "2026-12-07T10:00:00+00:00", "mail": None}})
         # And again just after its next look is due (here at once, and
         # SLACK_S past it).
         self.assertEqual(self.widget(ws, "inbox")["name"], "inbox")
@@ -1651,7 +1652,7 @@ class TestWidgets(CompanionTest):
         self.assertEqual(fetched, [], "a look then is only whether they are: no call")
         google_mcp._TOOLS["search_gmail_messages"] = (MagicMock(), "Searches mail.")
         self.assertEqual(self.widget(ws, "inbox", timeout=5.0)["payload"],
-                         {"unread": 1, "more": False, "subjects": ["Tea"], "read_at": ANY})
+                         {"unread": 1, "more": False, "subjects": ["Tea"], "read_at": ANY, "mail": None})
         self.assertEqual(len(fetched), 1)
 
     def test_no_weather_to_be_had_sends_none(self):
