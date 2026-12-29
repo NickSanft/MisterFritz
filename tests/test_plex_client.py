@@ -60,6 +60,7 @@ class PlexHouse:
         self.tv_tokens: set[str] = set()
         self.jwk, self.nonces = None, set()
         self.made, self.films, self.watching, self.releases = [], [_film()], [], []
+        self.poster = b"\xff\xd8JPEG"
         self.libraries = [{"key": "1", "type": "movie", "title": "Films", "refreshing": False,
                            "Location": [{"id": 1, "path": "C:\\Films"}]}]
         self.asked: list[tuple[str, httpx.Request]] = []
@@ -116,7 +117,7 @@ class PlexHouse:
             held = [f for f in self.films if f["ratingKey"] == path.rsplit("/", 1)[1]]
             return self.held(Metadata=held) if held else httpx.Response(404, text="<html>Not Found</html>")
         if path == "/photo/:/transcode":
-            return httpx.Response(200, content=b"\xff\xd8JPEG", headers={"content-type": "image/jpeg"})
+            return httpx.Response(200, content=self.poster, headers={"content-type": "image/jpeg"})
         if path == "/library/sections/all" and method == "GET":
             return self.held(Directory=self.libraries)
         if path == "/library/sections" and method == "POST":

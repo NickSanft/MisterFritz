@@ -202,7 +202,7 @@ class TestWhatDiscordTellsHim(unittest.TestCase):
         "guilds": "servers, their channels and roles, and being added to one (discord_servers)",
         "guild_messages": "what is said to him in a server, and taken back (discord_turns)",
         "dm_messages": "what is said to him in private, and the replies the relay carries",
-        "voice_states": "who is in which voice channel (/join, /voice), when nobody is left, and his own call",
+        "voice_states": "who is in which voice channel (/join, /voice), who shows a film there (discord_film_night), when nobody is left, and his own call",
     }
 
     def test_he_asks_for_what_he_uses_and_no_more(self):
@@ -226,7 +226,7 @@ class TestWhatDiscordTellsHim(unittest.TestCase):
     def test_nothing_of_his_listens_for_what_he_is_not_told(self):
         """Every event he handles is one of those above, or his own."""
         heard = {"on_ready", "on_resumed", "on_message", "on_raw_message_delete", "on_raw_bulk_message_delete",
-                 "on_guild_join", "on_interaction"}
+                 "on_guild_join", "on_interaction", "on_voice_state_update"}
         here = {name for name in vars(main_discord.client) if name.startswith("on_")}
         self.assertEqual(here | set(main_discord.client.extra_events), heard)
 

@@ -3,7 +3,12 @@ with which his owner says who may ask, and for what (plex_guests).
 
 A card is for everybody in the channel and for good: what is under it is two
 links, and one button that works once he is started anew. What Plex says of a
-film goes on it as text alone, and nowhere near the model.
+film goes on it as text alone, and nowhere near the model. That button tells
+his owner of more than the others: how to show the film to them, and to call
+them to it (discord_film_night).
+
+A YouTube link in /watch is for anybody: nothing of his owner's is in it
+(plan 28, F40).
 
 Settings › Plex at the desk does most of the same: it asks here who is in his
 servers (Servers, plex_desk).
@@ -46,10 +51,17 @@ _TYPES_S, _AT_ONCE, _MOST_OFFERED = 2.0, 4, 20
 # What a title that was chosen from those is sent as. Nobody types it.
 _CHOSEN = re.compile(r"plex:([0-9]{1,18})")
 _LINK = re.compile(r"\s*https?://", re.IGNORECASE)
+# A video's own number in any address of YouTube's that has one.
+_YOUTUBE = re.compile(r"\s*(?:https?://)?(?:(?:(?:www|m|music)\.)?youtube\.com/(?:watch/?\?(?:[^#\s]*&)?v=|shorts/|live/|embed/)|youtu\.be/)"
+                      r"([a-z0-9_-]{11})(?![a-z0-9_-])", re.IGNORECASE)
+# Discord's own Watch Together, which plays YouTube's: a link to it needs no
+# permission, never runs out, and lets nobody into a server.
+WATCH_TOGETHER = "https://discord.com/activities/880218394199220334"
 
 NOT_NAMED = "The films here are by invitation, and you aren't on the list for this server. Ask {whom}."
 NOT_HERE = "The films I know of are my owner's, and I haven't been told to show them here. Ask {whom}."
-NO_LINKS = "A link I can't open in a card yet. Give me a title, and I look for it in the Plex library here."
+NO_LINKS = "Of links I know what to do with a YouTube video's alone. Give me that, or a title, and I look for it in the Plex library here."
+FROM_YOUTUBE = ("📺 {url}\nTo watch it together, sit in a voice channel, press *Watch Together* and paste the link in there:\n```\n{url}\n```")
 NOTHING_THERE = ("Nothing in the library here answers to “{words}”. The beginning of a word finds it, and a misspelling doesn't.")
 WHICH = "More than one answers to that. Choose yours from the list as you type:\n{titles}"
 HERE_IT_IS = "Here it is."
@@ -125,6 +137,11 @@ async def invited(user_id: str, guild_id: int | None) -> bool:
         return False
 
 
+# What his owner is told beside that, and given to press: discord_film_night's,
+# once it is there. It has the press, put off, and the film's key.
+for_his_owner = None
+
+
 # --- What Plex says, made fit for a message -------------------------------------
 
 
@@ -136,32 +153,17 @@ def _said(text: str, most: int) -> str:
     return relay_format.inert(text).replace("://", ":\u200b//")
 
 
-def _length(minutes: int) -> str:
-    hours, rest = divmod(minutes, 60)
-    return " ".join(filter(None, (f"{hours} h" if hours else "", f"{rest} min" if rest or not hours else "")))
+def name_of(title: plex_client.Title) -> str:
+    """Its name in full, as his messages have it."""
+    return _said(plex_guests.called(title), 200)
 
 
-def _facts(title: plex_client.Title) -> list[str]:
-    """What it is, how long, and for whom."""
-    if title.kind == "episode":
-        what = " ".join(filter(None, ("An episode", f"{title.season}×{title.episode:02}" if title.season is not None and title.episode is not None else "")))
-    else:
-        what = {"film": "A film", "season": "A season"}.get(title.kind, "A show")
-    long = f"{'some ' if title.kind == 'show' else ''}{_length(title.minutes)}{' an episode' if title.kind == 'show' else ''}" if title.minutes else ""
-    return [one for one in (what, long, title.rated) if one]
-
-
-def _called(title: plex_client.Title) -> str:
-    """Its name in full: an episode's is seldom enough."""
-    name = f"{title.show}: {title.name}" if title.show else title.name
-    return f"{name} ({title.year})" if title.year and not title.show else name
-
-
-def card(title: plex_client.Title, poster: bytes | None) -> Card:
-    parts = [" · ".join(relay_format.inert(one) for one in _facts(title))]
+def card(title: plex_client.Title, poster: bytes | None, now: str = "") -> Card:
+    """Its card, with a word first of what is happening `now` with it."""
+    parts = [*filter(None, [now]), " · ".join(relay_format.inert(one) for one in plex_guests.facts(title))]
     if title.about:
         parts.append(_said(title.about, _ABOUT_CHARS))
-    return Card("library", _said(_called(title), 200), tuple(parts), FOR_WHOM,
+    return Card("library", name_of(title), tuple(parts), FOR_WHOM,
                 Picture("poster.jpg", poster, f"The poster of {title.name}") if poster else None)
 
 
@@ -192,24 +194,32 @@ class TogetherButton(discord.ui.DynamicItem[discord.ui.Button], template=r"fritz
 
     async def callback(self, interaction: discord.Interaction) -> None:
         METRICS.increment("discord_plex.together")
-        await interaction.response.send_message(TOGETHER.format(whom=_owner()), ephemeral=True, allowed_mentions=_NOBODY)
+        said = TOGETHER.format(whom=_owner())
+        if for_his_owner is None or interaction.guild is None or not plex_guests.is_owner(_account(interaction.user)):
+            await interaction.response.send_message(said, ephemeral=True, allowed_mentions=_NOBODY)
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        more, view = await for_his_owner(interaction, self.key)
+        await say(interaction, f"{said}\n\n{more}", ephemeral=True, allowed_mentions=_NOBODY, **({"view": view} if view else {}))
 
 
-def _under(title: plex_client.Title, server: str) -> list[discord.ui.Item]:
+def _under(title: plex_client.Title, server: str, join: str | None) -> list[discord.ui.Item]:
     page = on_its_page(title)
-    return [discord.ui.Button(label="Open in Plex", url=in_plex(title, server)),
+    return [*([discord.ui.Button(label="Join", url=join)] if join else []),
+            discord.ui.Button(label="Open in Plex", url=in_plex(title, server)),
             *([discord.ui.Button(label="Plex's page on it", url=page)] if page else []), TogetherButton(title.key)]
 
 
-def _view(shown: Card | None, title: plex_client.Title, server: str) -> discord.ui.LayoutView | discord.ui.View:
-    """The card with what is under it, or that alone, for its words."""
+def under(shown: Card | None, title: plex_client.Title, server: str, join: str | None = None) -> discord.ui.LayoutView | discord.ui.View:
+    """The card with what is under it, or that alone, for its words. `join` is
+    the voice channel it is shown in."""
     view = discord.ui.LayoutView(timeout=None) if shown else discord.ui.View(timeout=None)
     if shown:
         box = shown.box()
-        box.add_item(discord.ui.ActionRow(*_under(title, server)))
+        box.add_item(discord.ui.ActionRow(*_under(title, server, join)))
         view.add_item(box)
     else:
-        for item in _under(title, server):
+        for item in _under(title, server, join):
             view.add_item(item)
     # Before it is sent, as the relay's (relay_router.relay_view says why).
     view.stop()
@@ -220,13 +230,13 @@ async def _put_up(interaction: discord.Interaction, title: plex_client.Title, se
     """For everybody there, as a card, or in words where Discord refuses it."""
     shown = card(title, poster)
     try:
-        await discord_seals.sent(lambda: say(interaction, None, view=_view(shown, title, server), ephemeral=False,
+        await discord_seals.sent(lambda: say(interaction, None, view=under(shown, title, server), ephemeral=False,
                                              file=shown.file(), allowed_mentions=_NOBODY))
     except discord.HTTPException as e:
         if e.status != 400:
             raise
         logger.warning("Discord refused a film's card (%s): it goes up in words.", e.code)
-        await discord_seals.sent(lambda: say(interaction, shown.in_words(), view=_view(None, title, server),
+        await discord_seals.sent(lambda: say(interaction, shown.in_words(), view=under(None, title, server),
                                              ephemeral=False, file=shown.file(), allowed_mentions=_NOBODY))
 
 
@@ -258,8 +268,8 @@ async def offered(user_id: str, guild_id: int | None, words: str) -> list[discor
 
 
 def _in_a_list(title: plex_client.Title) -> str:
-    facts = " · ".join(["", *_facts(title)[:2]])
-    return relay_format.plain(_called(title))[:100 - len(facts)] + facts
+    facts = " · ".join(["", *plex_guests.facts(title)[:2]])
+    return relay_format.plain(plex_guests.called(title))[:100 - len(facts)] + facts
 
 
 def _looked_up(words: str) -> tuple[plex_client.Title, str, bytes | None] | str:
@@ -267,15 +277,17 @@ def _looked_up(words: str) -> tuple[plex_client.Title, str, bytes | None] | str:
     if chosen := _CHOSEN.fullmatch(words.strip()):
         key = chosen[1]
     else:
-        found = plex_guests.find(words, _MOST_OFFERED)
-        # Named in full it is that one, whatever else it is the beginning of.
-        same = [one for one in found if one.name.casefold() == " ".join(words.split()).casefold()]
-        meant = same if len(same) == 1 else found
+        meant = plex_guests.meant(words, _MOST_OFFERED)
         if not meant:
             return NOTHING_THERE.format(words=_said(words, 100))
         if len(meant) > 1:
             return WHICH.format(titles="\n".join(f"- {_said(_in_a_list(one), 100)}" for one in meant[:8]))
         key = meant[0].key
+    return looked_at(key)
+
+
+def looked_at(key: str) -> tuple[plex_client.Title, str, bytes | None]:
+    """That title, its server and its poster, if there is one. It blocks."""
     title, server = plex_guests.look(key)
     try:
         poster = plex_client.poster(title)
@@ -285,15 +297,29 @@ def _looked_up(words: str) -> tuple[plex_client.Title, str, bytes | None] | str:
     return title, server, poster
 
 
+async def _from_youtube(interaction: discord.Interaction, video: str) -> None:
+    """Its link, with a button that opens where it can be pasted. Discord shows
+    the video under it. Its own address, without what the one given had to say
+    of who shared it."""
+    METRICS.increment("discord_plex.youtube")
+    view = discord.ui.View(timeout=None)
+    view.add_item(discord.ui.Button(label="Watch Together", url=WATCH_TOGETHER))
+    view.stop()
+    await interaction.response.send_message(FROM_YOUTUBE.format(url=f"https://www.youtube.com/watch?v={video}"), view=view)
+
+
 async def watch(interaction: discord.Interaction, words: str) -> None:
+    if video := _YOUTUBE.match(words):
+        await _from_youtube(interaction, video[1])
+        return
+    if _LINK.match(words):
+        await interaction.response.send_message(NO_LINKS, ephemeral=True)
+        return
     in_a_room = interaction.guild_id is not None
     if not await invited(_account(interaction.user), interaction.guild_id):
         there = in_a_room and await asyncio.to_thread(plex_guests.place, interaction.guild_id) != "off"
         await interaction.response.send_message((NOT_NAMED if there else NOT_HERE).format(whom=_owner()), ephemeral=True,
                                                 allowed_mentions=_NOBODY)
-        return
-    if _LINK.match(words):
-        await interaction.response.send_message(NO_LINKS, ephemeral=True)
         return
     # For them alone until there is something to show: what isn't there is
     # nobody else's to read.

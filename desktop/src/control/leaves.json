@@ -6,7 +6,7 @@
       "title": "Discord",
       "short": "Discord",
       "text": "Once he is on Discord, all he is told and all he says there goes through Discord: answers, reminders, polls and the messages he carries. Ask him about your mail or your game there, and the answer goes the same way.",
-      "tools": ["channel_poll", "create_poll", "propose_event", "relay_message", "schedule_message"],
+      "tools": ["channel_poll", "create_poll", "propose_event", "propose_film_night", "relay_message", "schedule_message"],
       "hosts": ["discord.com"],
       "libraries": ["aiohttp", "discord"]
     },
@@ -62,7 +62,7 @@
       "id": "plex",
       "title": "Plex",
       "short": "Plex",
-      "text": "Only if you let him into your Plex server: he asks plex.tv for the key to it, now and then. What he looks for in it stays on this PC. A film's card on Discord, with its poster, goes through Discord. The server is a program of Plex's own: the app fetches it from Plex when you say so.",
+      "text": "Only if you let him into your Plex server: he asks plex.tv for the key to it, now and then. What he looks for in it stays on this PC. A film's card or event on Discord, with its poster, goes through Discord. The server is a program of Plex's own: the app fetches it from Plex when you say so.",
       "tools": ["find_to_watch"],
       "hosts": ["app.plex.tv", "clients.plex.tv", "plex.tv", "watch.plex.tv"],
       "libraries": []

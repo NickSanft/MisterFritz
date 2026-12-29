@@ -2747,10 +2747,10 @@ class PlexCommands(commands.Cog):
                                     error: app_commands.AppCommandError) -> None:
         await handle_app_command_error(interaction, error)
 
-    @app_commands.command(name="watch", description="Find a film or a show in the Plex library here, and put up its card")
+    @app_commands.command(name="watch", description="Put up the card of a film in the Plex library here, or a YouTube link to watch together")
     @app_commands.allowed_contexts(guilds=True, dms=True)
-    @app_commands.describe(title="What it is called. Titles are offered as you type, if you are invited")
-    async def watch_slash(self, interaction: discord.Interaction, title: app_commands.Range[str, 1, 100]):
+    @app_commands.describe(title="What it is called, or a YouTube link. Titles are offered as you type, if you are invited")
+    async def watch_slash(self, interaction: discord.Interaction, title: app_commands.Range[str, 1, 300]):
         METRICS.increment("discord_commands.watch")
         if fritz_utils.secret_shaped(title):
             await _refuse_key(interaction)

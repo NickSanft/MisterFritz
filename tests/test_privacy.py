@@ -1053,11 +1053,11 @@ class TestAForgetReachesTheAccountThatAsked(PrivacyCase):
         import plex_guests
         for guild, who in ((9, self.MAIN), (7, self.ALT), (9, self.ALT), (7, "discord-3")):
             plex_guests.name(guild, who)
-        self.assertEqual(self.privacy.export_films(self.MAIN), {"may_ask_in_servers": [9]})
-        self.assertEqual(self.privacy.export_user_data(self.ALT, self.manager)["films"], {"may_ask_in_servers": [7, 9]})
+        self.assertEqual(self.privacy.export_films(self.MAIN), {"may_ask_in_servers": [9], "film_night_in_servers": []})
+        self.assertEqual(self.privacy.export_user_data(self.ALT, self.manager)["films"], {"may_ask_in_servers": [7, 9], "film_night_in_servers": []})
         self.assertIs(self.privacy.forget_films(self.ALT), True)
         self.assertEqual((plex_guests.named(7), plex_guests.named(9)), (["discord-3"], []))
-        self.assertEqual(self.privacy.export_films(self.ALT), {"may_ask_in_servers": []})
+        self.assertEqual(self.privacy.export_films(self.ALT), {"may_ask_in_servers": [], "film_night_in_servers": []})
         self.assertIs(self.privacy.forget_films(self.ALT), False)
 
     def test_forget_all_from_the_alt_leaves_nothing_under_the_alts_own_id(self):

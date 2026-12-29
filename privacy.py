@@ -449,23 +449,28 @@ def export_games(user_id: str) -> dict:
 
 def forget_films(user_id: str) -> bool:
     """Take them off every server's list of who may ask for films
-    (plex_guests). An account is named itself: see _reached_by."""
+    (plex_guests), and off that of whom he calls to one (film_nights). An
+    account is named itself: see _reached_by."""
     identities = _reached_by(user_id)
     if not identities:
         return False
+    import film_nights
     import plex_guests
     try:
         with traces.left_in(fritz_utils.SCHEDULE_DB):
-            return any([plex_guests.forget(identity) for identity in identities])
+            return any([forget(identity) for identity in identities for forget in (plex_guests.forget, film_nights.forget)])
     except Exception as e:
         raise _failed("forget_films", ", ".join(identities), e) from e
 
 
 def export_films(user_id: str) -> dict:
-    """The servers in which they are on that list."""
+    """The servers in which they are on that list, and those with a film they
+    show or are to be called to."""
+    import film_nights
     import plex_guests
     try:
-        return {"may_ask_in_servers": sorted({guild for identity in _reached_by(user_id) for guild in plex_guests.export(identity)})}
+        return {name: sorted({guild for identity in _reached_by(user_id) for guild in of(identity)})
+                for name, of in (("may_ask_in_servers", plex_guests.export), ("film_night_in_servers", film_nights.export))}
     except Exception as e:
         raise _failed("export_films", user_id, e) from e
 

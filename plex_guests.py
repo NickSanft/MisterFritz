@@ -13,11 +13,14 @@ what anybody looked for. It reaches nothing that reaches the agent, and only
 from __future__ import annotations
 
 import contextlib
+import re
 import sqlite3
 
 import fritz_utils
 import plex_client
 
+# A title as he writes it, with the year it is from.
+_OF_YEAR = re.compile(r"(.*\S)\s*\(((?:18|19|20)\d\d)\)")
 # As many titles of a kind as are looked through, the most that Plex is asked
 # for: those of a library that isn't ticked are among them.
 _LOOKS_AT = 50
@@ -148,6 +151,19 @@ def find(words: str, most: int) -> list[plex_client.Title]:
     return his[:most]
 
 
+def meant(words: str, most: int) -> list[plex_client.Title]:
+    """Which of them `words` may mean: one that is called just that is that
+    one, whatever else it is the beginning of. "Dune (2021)" is that year's."""
+    words, year = " ".join(words.split()), None
+    if of := _OF_YEAR.fullmatch(words):
+        words, year = of[1], int(of[2])
+    found = find(words, _LOOKS_AT)
+    if year:
+        found = [one for one in found if one.year == year] or found
+    same = [one for one in found if one.name.casefold() == words.casefold()]
+    return same if len(same) == 1 else found[:most]
+
+
 def look(key: str) -> tuple[plex_client.Title, str]:
     """That title in full, and the number of the server it is on. One he may
     not show is as one that isn't there."""
@@ -156,3 +172,27 @@ def look(key: str) -> tuple[plex_client.Title, str]:
     if title.library not in shown:
         raise plex_client.NotFound()
     return title, server
+
+
+# ── How he says it ─────────────────────────────────────────────────────────
+
+
+def length(minutes: int) -> str:
+    hours, rest = divmod(minutes, 60)
+    return " ".join(filter(None, (f"{hours} h" if hours else "", f"{rest} min" if rest or not hours else "")))
+
+
+def facts(title: plex_client.Title) -> list[str]:
+    """What it is, how long, and for whom."""
+    if title.kind == "episode":
+        what = " ".join(filter(None, ("An episode", f"{title.season}×{title.episode:02}" if title.season is not None and title.episode is not None else "")))
+    else:
+        what = {"film": "A film", "season": "A season"}.get(title.kind, "A show")
+    long = f"{'some ' if title.kind == 'show' else ''}{length(title.minutes)}{' an episode' if title.kind == 'show' else ''}" if title.minutes else ""
+    return [one for one in (what, long, title.rated) if one]
+
+
+def called(title: plex_client.Title) -> str:
+    """Its name in full: an episode's is seldom enough."""
+    name = f"{title.show}: {title.name}" if title.show else title.name
+    return f"{name} ({title.year})" if title.year and not title.show else name

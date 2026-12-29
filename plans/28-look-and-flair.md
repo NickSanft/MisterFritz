@@ -1009,7 +1009,8 @@ without it.
 > held back from the circle. No hour is marked: each reader's is another, and
 > Discord writes theirs beneath. The hour on the picture would be his owner's.
 
-**F40 `/watch`, a YouTube video together** (S). You asked for this after the
+**F40 `/watch`, a YouTube video together** (S). _Built 2026-12-28 with plan 29's
+C5, with the plain link._ You asked for this after the
 rest, so the checkers haven't seen it. He can't play the video himself (see "not
 taken", 13), but Discord's own *Watch Together* can, and it plays in step for
 everybody who is in it. `/watch <link>` answers with the video's link, ready to
@@ -1119,7 +1120,7 @@ out.
       Groovy and Rythm were closed for that in 2021, and the tools for it break
       whenever YouTube changes something.
 
-    F40 is what is left.
+    F40 was built with plan 29's C5.
 
 ## What would tire you by the tenth day
 

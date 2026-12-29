@@ -46,6 +46,7 @@ from agent_tools import (
     GW2_REFUSING,
     EVENT_LINE,
     FILMS_LINE,
+    FILM_NIGHT_LINE,
     NOT_THIS_TURN,
     POLL_LINES,
     QUOTED_REFUSING,
@@ -69,6 +70,7 @@ from agent_tools import (
     make_relay_tool,
     make_schedule_message_tool,
     propose_event,
+    propose_film_night,
     search_documents,
     search_memories_internal,
     update_user_profile,
@@ -735,6 +737,7 @@ TOOL_NOTICES = {
     "create_poll": "🗳️ Putting it to a vote.",
     "channel_poll": "🗳️ Seeing to the poll.",
     "propose_event": "📅 Drawing up an event.",
+    "propose_film_night": "📅 Planning a film night.",
     "find_to_watch": "📚 Looking along the shelf of films.",
     "gw2_account": "🗺️ Looking over your Guild Wars 2 account.",
     "gw2_wallet": "💰 Counting your Guild Wars 2 purse.",
@@ -773,6 +776,7 @@ TOOL_ACTS: dict[str, str] = {
     "create_poll": "write",
     "channel_poll": "read",
     "propose_event": "write",
+    "propose_film_night": "write",
     "find_to_watch": "read",
     "gw2_account": "read",
     "gw2_wallet": "read",
@@ -2199,6 +2203,8 @@ def _offered_to(metadata: dict, soon: bool = False) -> _Offered:
     per_user, decided = _per_user_tools(user_id, surface=metadata.get("surface"),
                                         private=metadata.get("private") is True, plex=metadata.get("plex") is True)
     extra_tools.update(per_user)
+    if has_events and "find_to_watch" in per_user:      # both are in the key below
+        extra_tools["propose_film_night"] = (propose_film_night, FILM_NIGHT_LINE)
     # The key is exactly what the closure tools capture. schedule_message,
     # list_my_schedules and cancel_reminder are bound to channel_id and
     # user_id, so those MUST be in the key or one person would inherit
@@ -3055,6 +3061,7 @@ def ask_stuff(
     (discord_polls.Here). Given, it is offered create_poll and channel_poll.
     `events`, likewise, is what it may do about the
     server's events (discord_events.Here): it is offered propose_event.
+    With `plex` as well, propose_film_night.
     `plex` is whether whoever asks may ask for films where they are
     (plex_guests.may_ask): it is offered find_to_watch.
 
@@ -3339,7 +3346,8 @@ _MENTIONS_A_PATH = re.compile(r"[A-Za-z]:[\\/]|/[^\s]*/|\\\\")
 # tool's counted as Google's or GW2's, by no name of its own), never with its
 # error's content, which for a bad call is LangGraph's "Error invoking tool
 # ... with kwargs {...}".
-_WORDS_TOOLS = frozenset({"desk_note", "relay_message", "create_poll", "propose_event", "schedule_message", "find_to_watch"})
+_WORDS_TOOLS = frozenset({"desk_note", "relay_message", "create_poll", "propose_event", "propose_film_night", "schedule_message",
+                          "find_to_watch"})
 
 
 def _words_tool(name: str) -> bool:

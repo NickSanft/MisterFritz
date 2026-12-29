@@ -373,7 +373,7 @@ _What was settled in the building:_
 - _**The account itself is named,** not whoever it is linked to._
 - _**"Plex's page on it"** is what the second button is called. *In the Plex app* waits until somebody has pressed it on a phone._
 - _**He finds by title alone.** Plex brings up the films of an actor or a director too, marked as such, and he leaves those out. "What comedies have we got" has no answer yet._
-- _**A link typed into `/watch`** gets a line for now: F40 comes with C5._
+- _**A link typed into `/watch`** got a line at first; with C5 a YouTube video's gets F40._
 
 - **Who may ask, by server.** A table of his own: for each server, switched on or not, and the members named.
   - `/plex here` switches it on for this server (you alone). `/plex allow @member`, `/plex remove @member` and `/plex who` keep the list. A server can also be set to *everyone here*, which suits a small one.
@@ -439,6 +439,20 @@ _Built 28 December 2026. Not tried on a real newer version, since Plex had none 
 - _**No line in Diagnostics:** Settings › Plex begins with one, and a second would say the same of the same question._
 
 ### C5. Film night: the event, the usher, and Plex's own (M)
+
+_Built 28 December 2026: `discord_film_night.py`, with what it keeps in `film_nights.py`, and his tool `propose_film_night`. Tried against stand-ins alone, on Discord's library itself: not yet on Discord, nor with somebody's real screen. What was settled in the building:_
+
+- _**The words of the event are code's.** The model names a title, a day and a place. Which film that is, its name and how long the evening is come from the library: the film's length, half an hour beside it, and up to the next half hour. Where more than one film answers, he asks which._
+- _**He looks at the event again before its time.** Discord tells him nothing of a change to one, short of another intent, so he asks each hour and once more when it is due. One that was put off waits for its new time. After an hour's lateness nothing goes up any more._
+- _**The ways are under Watch together,** for you alone, beneath the steps for Plex's own: the card itself has no button that only one person may use._
+- _**A pause of two minutes is no end.** Whoever shares another window stops for a moment, and nobody is called twice for it._
+- _**One film in a server at a time.** Another takes its place, and one that nobody begins is dropped after twelve hours._
+- _**It outlasts a restart of his.** What is shown is in `fritz.db`, and he looks again at each login whether you still share your screen._
+- _**Whom to call is kept no longer than it is needed.** The names go from `fritz.db` as he calls them, and a `/forget` before that takes one off._
+- _**`/plex stop` counts for the evenings to come,** but for one you asked for yourself. The event stays on the calendar: whoever made it can call it off._
+- _**A card or a call goes up once,** though Discord's answer to it be lost: he asks again under the same number, which Discord knows it by. That Discord then puts up no second one is by its documentation, and untried._
+- _**The card doesn't say who has joined Plex's own.** C0 didn't see the server's list of playbacks show it, as that takes a second account._
+- _**F40** takes the plain link, for anybody who can use `/watch`: nothing of yours is in it. Whether it starts Watch Together in the channel you sit in is still to be seen with two people._
 
 - **With the events he already makes.** "Film night on Friday at 8, Alien" becomes a server event with the poster as its picture, and at eight he posts the card where it was asked.
 - **The usher, for friends who have only Discord.**
@@ -1081,7 +1095,7 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 | C2 | Who may ask; `find_to_watch`; `/watch`; the card. **Built 28 December 2026** | M | C1 |
 | C3 | Settings › Plex: install, sign in, claim, library, lists. **Built 28 December 2026** | L | C0, C1 |
 | C4 | Updates, being away, diagnostics. **Built 28 December 2026** | S | C3 |
-| C5 | Film night: the event, the usher, Plex's own; F40 under the same command | M | C2 |
+| C5 | Film night: the event, the usher, Plex's own; F40 under the same command. **Built 28 December 2026** | M | C2 |
 | C6 | A room at a link, tried by hand | S | Two friends and an evening |
 | C7 | A copy for the evening, from the file Plex names | L | C1; C6 choosing it; your say (a download) |
 | C8 | Where the copy is fetched from | M to L | C7; your say (a door; renting a server is yours) |

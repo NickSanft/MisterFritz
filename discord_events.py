@@ -11,6 +11,9 @@ to start one in a voice channel, which Discord doesn't do at its time.
 Over it stands his circle with the moon as it is that night (plan 28, F37),
 drawn anew when it is made, by the same moment: so it is the picture that was
 shown. One that can't be drawn, or put up there, is done without.
+
+A film night (plan 29, C5) is one of a film in his owner's library: its poster
+is on the picture, and `films` has its card put up when the time comes.
 """
 from __future__ import annotations
 
@@ -26,6 +29,8 @@ import discord_banner
 import discord_here
 import discord_pictures
 import fritz_utils
+import plex_client
+import plex_guests
 from discord_answers import say
 from discord_colours import VIOLET
 from discord_seals import dressed
@@ -60,6 +65,7 @@ THEY_MAY_NOT = ("FAILED: they may not make an event there themselves (they lack 
 # What stands in the message, and what a press is told.
 SHALL_I = "📅 Shall I put this among the server's events?"
 MADE = "📅 It is among the server's events, for everybody to mark: {url}"
+ITS_CARD = "\nWhen its time comes I put the film's card up here."
 START_IT = "\nOnce you are gathered there, press *Start it*: one in a voice channel doesn't begin by itself."
 BEGUN = "📅 It has begun: {url}"
 NEVER_MIND = "*Very well: no event.*"
@@ -80,6 +86,12 @@ WOULD_NOT = "Discord won't have it: {why}"
 NO_ANSWER = "Discord gave me no answer, so I can't say whether that was done. Do look at the server's events before you press again."
 
 COVER = "that-night.png"
+FILM_NIGHT = "Film night: {film}"
+# How long one is beyond the film itself, to gather and to talk of it.
+BESIDE_MIN = 30
+# Has the poster of a film, and puts its card up at the time of its event:
+# discord_film_night's, once it is there.
+films = None
 _BAD_FORM = 50035               # what Discord calls a request with something in it that it won't take
 _WHEN, _WHERE = "When", "Where"
 _IN = re.compile(r"in (\d{1,9}) ?(minute|min|hour|hr|h|day)s?")
@@ -97,9 +109,14 @@ def _moment(start: str) -> datetime:
     return datetime.now(timezone.utc).replace(second=0, microsecond=0) + timedelta(**{_UNITS[wait[2]]: int(wait[1])})
 
 
-async def _cover(starts: datetime) -> bytes | None:
+async def _cover(starts: datetime, film: str = "") -> bytes | None:
     """What an event of that night has over it, unless it can't be drawn."""
     try:
+        if poster := await films.poster(film) if film and films else None:
+            try:
+                return await asyncio.to_thread(lambda: discord_pictures.film_cover(discord_banner.tonight(starts), poster))
+            except (OSError, ValueError) as e:
+                logger.warning("A film night does without its poster: %s", type(e).__name__)
         return await asyncio.to_thread(lambda: discord_pictures.cover(discord_banner.tonight(starts)))
     except Exception as e:
         logger.warning("An event does without its cover: %s", type(e).__name__)
@@ -153,7 +170,15 @@ class Here(discord_here.Here):
         super().__init__(asked, loop)
         self._proposed: set[tuple[str, datetime]] = set()
 
-    def propose(self, name: str, start: str, where: str, hours: float | None, about: str) -> str:
+    def film_night(self, title: plex_client.Title, start: str, where: str) -> str:
+        """An evening with that film: until some time after it ends. The words
+        are his, and Plex's no further than its name."""
+        hours = (((title.minutes + BESIDE_MIN + 29) // 30) / 2) if title.minutes and title.kind in ("film", "episode") else None
+        name = " ".join(FILM_NIGHT.format(film=plex_guests.called(title)).split())
+        return self.propose(name if len(name) <= NAME_CHARS else name[:NAME_CHARS - 1] + "…", start, where, hours,
+                            " · ".join(plex_guests.facts(title)), film=title.key)
+
+    def propose(self, name: str, start: str, where: str, hours: float | None, about: str, film: str = "") -> str:
         name, where, about = " ".join(name.split()), " ".join(where.split()), about.strip()
         if not name:
             return NO_NAME
@@ -177,12 +202,12 @@ class Here(discord_here.Here):
         if len(self._proposed) >= MOST_A_TURN:
             return ENOUGH
         self._proposed.add(this)
-        said = self._wait_for(self._propose(name, starts, ends, where, about))
+        said = self._wait_for(self._propose(name, starts, ends, where, about, film))
         if said.startswith("FAILED:") and said != discord_here.NO_WORD:
             self._proposed.discard(this)
         return said
 
-    async def _propose(self, name: str, starts: datetime, ends: datetime | None, where: str, about: str) -> str:
+    async def _propose(self, name: str, starts: datetime, ends: datetime | None, where: str, about: str, film: str) -> str:
         me, asker = self._asked.guild.me, self._asked.author
         channel, may = self._voice_channel(where), discord_here.may(me, self._channel)
         lacks = " and ".join(filter(None, [_lacks(me, channel), "" if may.embed_links else "Embed Links"]))
@@ -199,12 +224,12 @@ class Here(discord_here.Here):
             shows.add_field(name="Until", value=discord.utils.format_dt(ends, "F"), inline=False)
         shows.add_field(name=_WHERE, value=channel.mention if channel else _marked(where or SOMEWHERE), inline=False)
         in_reply = {"reference": self._asked.to_reference(fail_if_not_exists=False)} if may.read_message_history else {}
-        cover = await _cover(starts) if may.attach_files else None
+        cover = await _cover(starts, film) if may.attach_files else None
         if cover:
             shows.set_image(url=f"attachment://{COVER}")
             in_reply["file"] = discord.File(io.BytesIO(cover), COVER)
         await self._channel.send(dressed(SHALL_I), embed=shows, view=_under(
-            MakeButton(asker.id, int(starts.timestamp()), int(ends.timestamp()) if ends else 0, channel.id if channel else 0),
+            MakeButton(asker.id, int(starts.timestamp()), int(ends.timestamp()) if ends else 0, channel.id if channel else 0, film),
             NeverMindButton(asker.id)), **in_reply)
         return PROPOSED.format(starts=stamp(starts))
 
@@ -250,17 +275,17 @@ def _under(*buttons) -> discord.ui.View:
 
 
 class MakeButton(_Button, discord.ui.DynamicItem[discord.ui.Button],
-                 template=r"fritz:event:make:(?P<asker>\d{1,20}):(?P<starts>\d{1,12}):(?P<ends>\d{1,12}):(?P<channel>\d{1,20})"):
+                 template=r"fritz:event:make:(?P<asker>\d{1,20}):(?P<starts>\d{1,12}):(?P<ends>\d{1,12}):(?P<channel>\d{1,20})(?::(?P<film>\d{1,12}))?"):
     """[Make it], beneath an event he proposed."""
 
-    def __init__(self, asker: int, starts: int, ends: int, channel: int) -> None:
-        self.asker, self.starts, self.ends, self.channel = asker, starts, ends, channel     # 0 for no end, or no channel
-        super().__init__(discord.ui.Button(label="Make it", style=discord.ButtonStyle.success,
-                                           custom_id=f"fritz:event:make:{asker}:{starts}:{ends}:{channel}"))
+    def __init__(self, asker: int, starts: int, ends: int, channel: int, film: str = "") -> None:
+        self.asker, self.starts, self.ends, self.channel, self.film = asker, starts, ends, channel, film     # 0 for no end, or no channel
+        super().__init__(discord.ui.Button(label="Make it", style=discord.ButtonStyle.success, custom_id=":".join(
+            ["fritz:event:make", *map(str, (asker, starts, ends, channel)), *([film] if film else [])])))
 
     @classmethod
     async def from_custom_id(cls, interaction, item, match, /):
-        return cls(*(int(match[name]) for name in ("asker", "starts", "ends", "channel")))
+        return cls(*(int(match[name]) for name in ("asker", "starts", "ends", "channel")), match["film"] or "")
 
     async def _pressed(self, interaction) -> None:
         if interaction.user.id != self.asker:
@@ -277,13 +302,24 @@ class MakeButton(_Button, discord.ui.DynamicItem[discord.ui.Button],
             await say(interaction, event, ephemeral=True)
             return
         METRICS.increment("discord_events")
-        made = dressed(MADE.format(url=event.url)) + (START_IT if self.channel else "")
+        made = dressed(MADE.format(url=event.url)) + (START_IT if self.channel else "") + (ITS_CARD if await self._expected(event, interaction) else "")
         under = _under(*([StartButton(self.asker, event.id)] if self.channel else []), CallOffButton(self.asker, event.id))
         try:
             await interaction.edit_original_response(content=made, view=under)
         except Exception as e:
             logger.info("An event was made, and its message couldn't say so: %s", type(e).__name__)
             await say(interaction, made, ephemeral=True, view=under)
+
+    async def _expected(self, event: discord.ScheduledEvent, interaction) -> bool:
+        """Whether its film's card goes up in time."""
+        if not (self.film and films):
+            return False
+        try:
+            await films.expect(event, interaction.channel_id, self.film, self.asker)
+        except Exception as e:
+            logger.warning("A film night was made, and its card won't go up: %s", type(e).__name__)
+            return False
+        return True
 
     async def _make(self, interaction) -> discord.ScheduledEvent | str:
         """The event, or why there is none."""
@@ -313,7 +349,7 @@ class MakeButton(_Button, discord.ui.DynamicItem[discord.ui.Button],
         else:
             what |= {"entity_type": discord.EntityType.voice, "channel": channel}
         # One that they were shown.
-        cover = await _cover(starts) if shown.image else None
+        cover = await _cover(starts, self.film) if shown.image else None
         try:
             try:
                 return await guild.create_scheduled_event(**what, **({"image": cover} if cover else {}))
@@ -377,14 +413,14 @@ class StartButton(_OnOneMade, discord.ui.DynamicItem[discord.ui.Button],
         await interaction.response.defer()
         said = BEGUN_ALREADY
         try:
-            event = await _there(interaction.guild, self.event)
+            event = await there(interaction.guild, self.event)
             if event and event.status is discord.EventStatus.scheduled:
                 try:
                     event, said = await event.start(reason=f"Started by {interaction.user} ({interaction.user.id})"), None
                 except discord.HTTPException:
                     # Somebody else's press was first; or this one, whose
                     # answer was lost: the library then asks once more.
-                    event = await _there(interaction.guild, self.event)
+                    event = await there(interaction.guild, self.event)
                     if event and event.status is discord.EventStatus.scheduled:
                         raise
         except Exception as e:
@@ -426,7 +462,7 @@ class _Sure(discord.ui.View):
         await interaction.response.defer()
         now, said = OVER, GONE_ALREADY      # as well of one that took place
         try:
-            event = await _there(interaction.guild, self.event)
+            event = await there(interaction.guild, self.event)
             if event:
                 await event.delete(reason=f"Called off by {interaction.user} ({interaction.user.id})")
                 now, said = CALLED_OFF, IT_IS_OFF
@@ -443,7 +479,7 @@ class _Sure(discord.ui.View):
         await interaction.edit_original_response(content=said, view=None)
 
 
-async def _there(guild: discord.Guild, number: int) -> discord.ScheduledEvent | None:
+async def there(guild: discord.Guild, number: int) -> discord.ScheduledEvent | None:
     """The event, unless it is over or was taken away."""
     try:
         event = await guild.fetch_scheduled_event(number, with_counts=False)

@@ -13,7 +13,7 @@ import io
 import math
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 ART = Path(__file__).resolve().parent / "discord_art"
 _FONT = ART / "fonts" / "bricolage-grotesque-latin-wght-normal.woff2"
@@ -222,6 +222,27 @@ def cover(eighth: int) -> bytes:
         whole = behind.convert("RGBA")
         whole.alpha_composite(its.convert("RGBA"), tuple(at - side // 2 for at, side in zip(_MOON_AT, its.size)))
     return _png(whole.convert("RGB"))
+
+
+# Where a film's poster stands on that night's cover, clear of his circle.
+_POSTER = (76, 48, 332, 432)
+# The most of a poster that is worked on: Plex is asked for one of 400 by 600.
+_POSTER_POINTS = 4_000_000
+
+
+def film_cover(eighth: int, poster: bytes) -> bytes:
+    """The same for a film night: its poster beside the circle, in a thin
+    frame. One that is no picture, or too large, raises ValueError or OSError."""
+    with Image.open(io.BytesIO(poster), formats=("JPEG", "PNG", "WEBP")) as its:
+        if its.width * its.height > _POSTER_POINTS:
+            raise ValueError("the poster is too large")
+        left, top, right, bottom = _POSTER
+        shown = ImageOps.fit(its.convert("RGB"), (right - left, bottom - top), Image.Resampling.LANCZOS)
+    with Image.open(io.BytesIO(cover(eighth))) as behind:
+        whole = behind.convert("RGB")
+    whole.paste(shown, (left, top))
+    ImageDraw.Draw(whole).rectangle((left - 5, top - 5, right + 4, bottom + 4), outline=GOLD, width=2)
+    return _png(whole)
 
 
 # --- Dice ----------------------------------------------------------------------
