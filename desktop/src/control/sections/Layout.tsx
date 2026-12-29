@@ -53,7 +53,7 @@ import { clockText, type ClockFormat } from "../../wallpaper/widgets/text";
 import { MIN_SCALE, WIDGETS, placeOf, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
 import { Segmented, type SegmentedOption } from "../../divora/components/Segmented";
 import { Toggle } from "../../divora/components/Toggle";
-import { CARDS_AT_FIRST, type Cards, type Scene } from "../../shared/settings";
+import { CARDS_AT_FIRST, turnedCards, type Cards, type Scene } from "../../shared/settings";
 import type { CardStates, CardWords, LayoutView } from "../api";
 import { CARD_NAMES, absentFor, cardLine, cardsLine, type HisBrain, type Known } from "../cardStates";
 import { Act, Row, Section } from "../layout";
@@ -106,9 +106,9 @@ export const THE: Readonly<Record<WidgetName, string>> = {
   tyria: "Tyria",
 };
 
-/** The cards that hold the owner's own words, or have more to say, and the
- * two ways each says it: whole, or less. */
-const SAYS: Partial<Record<WidgetName, { key: "deskWords" | "agendaTitles" | "inboxSubjects" | "bellWords" | "tyriaOpen"; title: string; desc: string; all: string; less: string }>> = {
+/** The cards that hold the owner's own words, and the two ways each says
+ * them: whole, or less. */
+const SAYS: Partial<Record<WidgetName, { key: "deskWords" | "agendaTitles" | "inboxSubjects" | "bellWords"; title: string; desc: string; all: string; less: string }>> = {
   desk: {
     key: "deskWords",
     title: "What his desk says",
@@ -137,14 +137,22 @@ const SAYS: Partial<Record<WidgetName, { key: "deskWords" | "agendaTitles" | "in
     all: "Words",
     less: "Times only",
   },
-  tyria: {
-    key: "tyriaOpen",
-    title: "What Tyria says",
-    desc: "Open, it has the day's objectives and the week's, over the cards beside it. With Clicks on him on, a click on the card on your bare desktop opens it too, and another shuts it. The copy above always has it shut, as that is how it is placed.",
-    all: "Objectives",
-    less: "The day's count",
-  },
 };
+
+/** The cards that open (Widgets.tsx), and the setting without which one has
+ * no more to say than it does shut. */
+const OPENS: readonly { name: WidgetName; needs?: keyof typeof WHY_SHUT }[] = [
+  { name: "clock" },
+  { name: "weather" },
+  { name: "desk", needs: "deskWords" },
+  { name: "agenda" },
+  { name: "inbox", needs: "inboxSubjects" },
+  { name: "tyria" },
+];
+const WHY_SHUT = {
+  deskWords: "It says his note only, as you chose above.",
+  inboxSubjects: "It says the count only, as you chose above.",
+} as const;
 type Much = "all" | "less";
 const muchOf = (says: { all: string; less: string }): SegmentedOption<Much>[] => [
   { value: "all", label: says.all },
@@ -745,7 +753,7 @@ export function Layout(props: LayoutProps): JSX.Element {
                 layer={1 + WIDGETS.filter(undrawn).length}
                 places={places()}
                 settled={props.saved ?? {}}
-                cards={{ ...(props.cards ?? CARDS_AT_FIRST), tyriaOpen: false }}
+                cards={{ ...(props.cards ?? CARDS_AT_FIRST), open: [] }}
                 words={props.words}
                 online={props.online}
                 askKey={props.askKey}
@@ -863,6 +871,36 @@ export function Layout(props: LayoutProps): JSX.Element {
           </>
         )}
       </For>
+      <Show when={OPENS.some((c) => shown(c.name))}>
+        <Row
+          title="Cards that are open"
+          desc="Open, a card has all it can say and lies over those beside it. With Clicks on him on, a click on it, on your bare desktop, does the same. The copy above has each shut."
+          act="cards.open"
+        >
+          <div class="seg" role="group" aria-label="Cards that are open">
+            <For each={OPENS.filter((c) => shown(c.name))}>
+              {({ name, needs }) => {
+                const open = () => props.cards?.open ?? [];
+                const why = () => (needs && !(props.cards ?? CARDS_AT_FIRST)[needs] ? WHY_SHUT[needs] : undefined);
+                const on = () => open().includes(name) && !why();
+                return (
+                  <button
+                    type="button"
+                    class="seg-btn"
+                    classList={{ "is-on": on() }}
+                    aria-pressed={on()}
+                    disabled={!props.cards || !!why()}
+                    title={why()}
+                    onClick={() => props.set("cards.open", turnedCards(open(), name))}
+                  >
+                    {CARD_NAMES[name]}
+                  </button>
+                );
+              }}
+            </For>
+          </div>
+        </Row>
+      </Show>
       <Row
         title="Drawings on the cards"
         desc="With them, a card is larger and its figures bigger. One with no room for that, near another card or on a short screen, stays small."

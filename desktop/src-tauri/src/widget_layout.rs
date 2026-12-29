@@ -21,7 +21,9 @@
 //! The same report says where each card is (plan 18, M7): in physical
 //! pixels from the monitor's corner, rounded outward, its scale in it, so
 //! Fritz can hop to it without the shell working out the layout again. A
-//! card's place changes no size, so Settings isn't told of it.
+//! card's place changes no size, so Settings isn't told of it. And whether it
+//! has more to say than it does shut, which only its page knows: a click opens
+//! such a one (`opening_now`; hook.rs).
 //!
 //! Where Fritz himself stands there is in the view too (plan 22, R27), so
 //! the copy shows the cards beside him and his circle: his window, and his
@@ -54,7 +56,7 @@ pub type Sizes = BTreeMap<String, Size>;
 
 /// Where a drawn card is on its page, in physical pixels from its monitor's
 /// corner: the page's CSS pixels by its uncapped `devicePixelRatio`, rounded
-/// outward, the card's scale in it.
+/// outward, the card's scale in it; and whether it `opens`, or is open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rect {
@@ -62,6 +64,7 @@ pub struct Rect {
     pub top: i32,
     pub right: i32,
     pub bottom: i32,
+    pub opens: bool,
 }
 
 /// Each drawn card's place, by its widget's name.
@@ -364,19 +367,20 @@ pub fn half_on(card: Bounds, work: Bounds) -> bool {
     area(card) > 0 && intersects(card, work) && 2 * area(both) >= area(card)
 }
 
-/// Where widget `name`'s card is on the screen, in physical pixels: as the
+/// Where widget `name`'s card is on the screen, in physical pixels, and the
+/// work area there: as the
 /// primary monitor's page, `label`, last reported it, measured on the
 /// primary as it is now (another page's report, left by one closed, is
 /// none of its), moved by `origin`, that page's corner on the screen, which
-/// must be the monitor's; and at least half on its work area. Pure.
-fn card_of(
+/// must be the monitor's. Pure.
+fn place_of(
     reports: &BTreeMap<String, Report>,
     monitors: &[workerw::Monitor],
     label: &str,
     name: &str,
     origin: (i32, i32),
     text: Text,
-) -> Result<Bounds, &'static str> {
+) -> Result<(Bounds, Bounds), &'static str> {
     let (Some(m), Some(now)) = (primary_monitor(monitors), primary_of(monitors, text)) else {
         return Err(NOT_MEASURED);
     };
@@ -391,7 +395,20 @@ fn card_of(
         right: r.right.saturating_add(origin.0),
         bottom: r.bottom.saturating_add(origin.1),
     };
-    if !half_on(card, m.work) {
+    Ok((card, m.work))
+}
+
+/// `place_of`, of a card at least half on the monitor's work area. Pure.
+fn card_of(
+    reports: &BTreeMap<String, Report>,
+    monitors: &[workerw::Monitor],
+    label: &str,
+    name: &str,
+    origin: (i32, i32),
+    text: Text,
+) -> Result<Bounds, &'static str> {
+    let (card, work) = place_of(reports, monitors, label, name, origin, text)?;
+    if !half_on(card, work) {
         return Err(OFF_WORK);
     }
     Ok(card)
@@ -405,6 +422,25 @@ pub fn card_now(label: &str, name: &str, origin: (i32, i32), primary: workerw::M
     }
     let text = Text::now();
     card_of(&kept().reports, &[primary], label, name, origin, text)
+}
+
+/// The cards that open at a click, and where each is, however much of it is
+/// off the screen: one too tall for it when open is still to be shut. Pure.
+fn opening_of(reports: &BTreeMap<String, Report>, primary: workerw::Monitor, label: &str, origin: (i32, i32), text: Text) -> Vec<(&'static str, Bounds)> {
+    let opens = |name: &str| reports.get(label).and_then(|r| r.rects.get(name)).is_some_and(|r| r.opens);
+    WIDGETS
+        .into_iter()
+        .filter(|name| opens(name))
+        .filter_map(|name| Some((name, place_of(reports, &[primary], label, name, origin, text).ok()?.0)))
+        .collect()
+}
+
+/// `opening_of` with the kept reports, of the cards the owner has there.
+pub fn opening_now(label: &str, origin: (i32, i32), primary: workerw::Monitor) -> Vec<(&'static str, Bounds)> {
+    let text = Text::now();
+    let mut cards = opening_of(&kept().reports, primary, label, origin, text);
+    crate::settings::peek(|s| cards.retain(|(name, _)| s.cards.shows(name)));
+    cards
 }
 
 /// What Settings › Layout shows now, for Settings, which then has it (so a
@@ -557,7 +593,7 @@ mod tests {
     }
 
     fn rect(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
-        Rect { left, top, right, bottom }
+        Rect { left, top, right, bottom, opens: false }
     }
 
     fn rects(pairs: &[(&str, Rect)]) -> Rects {
@@ -588,10 +624,11 @@ mod tests {
             assert!(rects_problem(&bad, &drawn).is_some(), "{bad:?}");
         }
         // Only the four numbers, by name; the fixture's sample is one.
-        assert!(serde_json::from_value::<Rect>(json!({"left": 1, "top": 2, "right": 3, "bottom": 4, "x": 5})).is_err());
-        assert!(serde_json::from_value::<Rect>(json!({"left": 1, "top": 2, "right": 3})).is_err());
+        assert!(serde_json::from_value::<Rect>(json!({"left": 1, "top": 2, "right": 3, "bottom": 4, "opens": true, "x": 5})).is_err());
+        assert!(serde_json::from_value::<Rect>(json!({"left": 1, "top": 2, "right": 3, "opens": true})).is_err());
+        assert!(serde_json::from_value::<Rect>(json!({"left": 1, "top": 2, "right": 3, "bottom": 4})).is_err());
         let fixture: Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
-        assert_eq!(serde_json::from_value::<Rect>(fixture["rectSample"].clone()).unwrap(), rect(2856, 141, 3729, 648));
+        assert_eq!(serde_json::from_value::<Rect>(fixture["rectSample"].clone()).unwrap(), Rect { opens: true, ..rect(2856, 141, 3729, 648) });
     }
 
     /// A card's place is kept with its report, checked; a new place alone
@@ -678,6 +715,32 @@ mod tests {
             card_of(&there, &[elsewhere], "wallpaper-2-1", "clock", (-200, -1080), PLAIN),
             Ok(Bounds { left: -190, top: -1060, right: -40, bottom: -980 })
         );
+    }
+
+    /// Those that open are the ones whose page says so, where each is, most
+    /// of one off the screen too; and none by another page's report.
+    #[test]
+    fn the_cards_that_open_are_those_their_page_says() {
+        let main = monitor(0, 1032, 96, true);
+        let a = sizes(&[("clock", 4.0, 7.0), ("weather", 4.0, 7.0), ("desk", 9.0, 12.0), ("tyria", 4.0, 7.0)]);
+        let opens = |r: Rect| Rect { opens: true, ..r };
+        let r = rects(&[
+            ("tyria", opens(rect(500, 20, 700, 100))),
+            ("clock", opens(rect(10, 20, 160, 100))),
+            ("weather", rect(200, 20, 400, 100)),
+            ("desk", opens(rect(1800, 900, 2200, 1100))),
+        ]);
+        let mut reports = BTreeMap::new();
+        reports.insert("wallpaper-0-1".to_owned(), Report { sizes: a, rects: r, on: measured_on(on(&main)).unwrap(), n: 1 });
+        let at = |left, right| Bounds { left, top: 20, right, bottom: 100 };
+        let low = Bounds { left: 1800, top: 900, right: 2200, bottom: 1100 };
+        assert_eq!(card_of(&reports, &[main], "wallpaper-0-1", "desk", (0, 0), PLAIN), Err(OFF_WORK));
+        assert_eq!(opening_of(&reports, main, "wallpaper-0-1", (0, 0), PLAIN), [("clock", at(10, 160)), ("desk", low), ("tyria", at(500, 700))]);
+        for (label, origin, primary) in [("wallpaper-0-2", (0, 0), main), ("wallpaper-0-1", (1, 0), main), ("wallpaper-0-1", (0, 0), monitor(0, 1000, 96, true))] {
+            assert!(opening_of(&reports, primary, label, origin, PLAIN).is_empty(), "{label} {origin:?}");
+        }
+        let src = include_str!("widget_layout.rs").replace("\r\n", "\n");
+        assert!(src.contains("crate::settings::peek(|s| cards.retain(|(name, _)| s.cards.shows(name)));"), "of those the owner has there");
     }
 
     /// Settings' own look is what it then has.

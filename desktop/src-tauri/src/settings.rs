@@ -470,7 +470,7 @@ impl Default for WidgetPos {
 /// Which of the study scene's cards are drawn, and how much is said on
 /// those that hold the owner's own words, or have more to say (Settings ›
 /// Layout; settings.ts `Cards`). The last three are off until the owner says
-/// otherwise (plan 28, F14) and Tyria shut, and the rest on.
+/// otherwise (plan 28, F14), and the rest on; and every one is shut.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Cards {
@@ -491,9 +491,10 @@ pub struct Cards {
     pub inbox_subjects: bool,
     /// His reminders' words on the bells; else when they are alone.
     pub bell_words: bool,
-    /// Tyria is open, with the day's objectives and the week's; else how many
-    /// are done alone. A click on the card turns it over (hook.rs).
-    pub tyria_open: bool,
+    /// Those that are open, with all they have to say, over the others: the
+    /// last opened last, and over the rest. A click on one turns it over
+    /// (hook.rs).
+    pub open: Vec<String>,
     /// Those with the room are drawn large, with their drawings; else every
     /// one small.
     pub drawings: bool,
@@ -519,7 +520,7 @@ impl Default for Cards {
             agenda_titles: true,
             inbox_subjects: true,
             bell_words: true,
-            tyria_open: false,
+            open: Vec::new(),
             drawings: true,
             spread: true,
         }
@@ -544,6 +545,16 @@ impl Cards {
             "tyria" => self.tyria,
             _ => false,
         }
+    }
+
+    /// Those open once widget `name`'s card is turned over: shut if it was
+    /// open, else over the others.
+    pub fn turned(&self, name: &str) -> Vec<String> {
+        let mut open: Vec<String> = self.open.iter().filter(|n| *n != name).cloned().collect();
+        if open.len() == self.open.len() {
+            open.push(name.to_owned());
+        }
+        open
     }
 }
 
@@ -762,6 +773,16 @@ pub fn repair(s: &mut Settings) -> Vec<String> {
             fixed.push(format!("{field} is {value:?}, not one of {ok:?}"));
             value.clone_from(default);
         }
+    }
+    let mut open: Vec<String> = Vec::new();
+    for name in &s.cards.open {
+        if WIDGETS.contains(&name.as_str()) && !open.contains(name) {
+            open.push(name.clone());
+        }
+    }
+    if open != s.cards.open {
+        fixed.push("cards.open isn't some of his cards, each once".to_owned());
+        s.cards.open = open;
     }
     if !(0.0..=1.0).contains(&s.theme.motion) {
         fixed.push(format!("theme.motion {} isn't between 0 and 1", s.theme.motion));
@@ -1566,12 +1587,39 @@ mod tests {
             let next = with_value(&Settings::default(), path, Value::Bool(false)).unwrap();
             assert_eq!(serde_json::to_value(&next.cards).unwrap()[on], json!(false), "{path}");
         }
-        // Tyria is shut until it is opened, and one in an older file is too.
-        assert!(!Cards::default().tyria_open && !some.cards.tyria_open);
-        assert!(with_value(&Settings::default(), "cards.tyriaOpen", Value::Bool(true)).unwrap().cards.tyria_open);
+        // Every one is shut until it is opened, and in an older file too.
+        assert!(Cards::default().open.is_empty() && some.cards.open.is_empty());
+        let set = |open: Value| with_value(&Settings::default(), "cards.open", open).map(|s| s.cards.open);
+        assert_eq!(set(json!(["tyria", "clock"])).unwrap(), ["tyria", "clock"]);
+        for wrong in [json!(["portal"]), json!(["clock", "clock"]), json!("clock"), json!(true), json!([1])] {
+            assert!(set(wrong.clone()).is_err(), "{wrong}");
+        }
         assert!(!Cards::default().shows("portal"));
         assert!(with_value(&Settings::default(), "cards.portal", Value::Bool(false)).is_err());
         assert!(with_value(&Settings::default(), "cards.clock", Value::from("no")).is_err());
+    }
+
+    /// A click turns a card over: the last opened is over the others, and
+    /// one shut leaves them in their order. What a file has that isn't a card,
+    /// or has twice, goes by itself.
+    #[test]
+    fn the_cards_open_are_kept_in_their_order() {
+        let mut cards = Cards::default();
+        for (name, open) in [
+            ("clock", &["clock"][..]),
+            ("desk", &["clock", "desk"]),
+            ("tyria", &["clock", "desk", "tyria"]),
+            ("desk", &["clock", "tyria"]),
+            ("desk", &["clock", "tyria", "desk"]),
+            ("clock", &["tyria", "desk"]),
+        ] {
+            cards.open = cards.turned(name);
+            assert_eq!(cards.open, open, "{name}");
+        }
+        let mut s = Settings { cards: Cards { open: ["desk", "portal", "clock", "desk"].map(str::to_owned).to_vec(), ..Cards::default() }, ..Settings::default() };
+        assert_eq!(repair(&mut s), ["cards.open isn't some of his cards, each once"]);
+        assert_eq!(s.cards.open, ["desk", "clock"]);
+        assert!(repair(&mut s).is_empty());
     }
 
     /// The scene's widgets and their bounds are the pages' (layout.ts).

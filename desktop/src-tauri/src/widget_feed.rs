@@ -154,17 +154,6 @@ fn keep_only_in(all: &mut BTreeMap<String, Kept>, fed: &[String]) -> Vec<String>
     gone
 }
 
-/// Whether what is kept of `name` has more than its card says shut: the
-/// day's objectives there (text.ts's `tyriaText`), which an older brain
-/// doesn't send, nor one that can't look at the account.
-pub fn has_more(name: &str) -> bool {
-    feed().get(name).is_some_and(|k| more_in(&k.payload))
-}
-
-fn more_in(payload: &Value) -> bool {
-    payload.get("daily").is_some_and(Value::is_array)
-}
-
 /// Every widget kept, with its age at `now`.
 pub fn now_at(now: Instant) -> Vec<Seen> {
     feed()
@@ -198,20 +187,6 @@ fn stands(s: Seen) -> Stands {
 mod tests {
     use super::*;
 
-    /// More than the card says shut is the day's objectives, none of them
-    /// too: an older brain sends none, nor one that can't look.
-    #[test]
-    fn a_card_has_more_once_the_brain_says_the_objectives() {
-        for (payload, more) in [
-            (json!({"done": 2, "daily": [{"title": "Log In"}], "week": null}), true),
-            (json!({"done": 0, "daily": []}), true),
-            (json!({"why": "key", "daily": null, "week": null}), false),
-            (json!({"done": 2}), false),
-        ] {
-            assert_eq!(more_in(&payload), more, "{payload}");
-        }
-        assert!(!has_more("nobodys"));
-    }
     use serde_json::json;
     use std::time::Duration;
 

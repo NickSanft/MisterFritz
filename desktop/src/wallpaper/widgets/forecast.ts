@@ -11,8 +11,8 @@
  * Pure: the caller passes the clock.
  */
 import type { WeatherPayload } from "../../shared/protocol";
-import { fallingBy } from "../../shared/weather";
-import { hourIn, hoursAndMinutes, timeParts, type ClockFormat } from "./text";
+import { fallingBy, skyOf, type SkySigil } from "../../shared/weather";
+import { formatter, hourIn, hoursAndMinutes, timeParts, type ClockFormat } from "./text";
 
 export const HOUR_MS = 60 * 60_000;
 /** How many hours are said and drawn. */
@@ -224,4 +224,53 @@ export function hourText(at: number, fmt: ClockFormat = {}, zone?: string): stri
   const whole = parts.some((p) => p.type === "dayPeriod") && parts.some((p) => p.type === "minute" && p.value === "00");
   if (!whole) return parts.map((p) => p.value).join("");
   return parts.filter((p) => p.type === "hour" || p.type === "dayPeriod").map((p) => p.value).join(" ");
+}
+
+/** A day of the week to come, on the card opened. */
+export interface DayAhead {
+  /** "Today", then "Wed". */
+  day: string;
+  sky: SkySigil;
+  /** The chance of rain or snow ("60%"), where it is worth saying. */
+  chance: string | null;
+  low: string;
+  high: string;
+  /** Where its warmth starts in the week's, and how much of that it is, in
+   * percent. */
+  from: number;
+  wide: number;
+}
+
+/** How far ahead of UTC, in milliseconds, an ISO time says it is. */
+function ahead(at: string): number {
+  const m = /([+-])(\d{2}):(\d{2})$/.exec(at);
+  return m ? (m[1] === "-" ? -1 : 1) * (Number(m[2]) * 60 + Number(m[3])) * 60_000 : 0;
+}
+
+/** The days the brain told of that aren't over at `now`, by the date where
+ * the weather is for; null for fewer than two, which say no more than the
+ * card does shut. A code of rain with little chance of it is a cloud: a
+ * day's is the worst of its hours. */
+export function weekOf(p: WeatherPayload, now: number | null, fmt: ClockFormat = {}): DayAhead[] | null {
+  const today = new Date(nowOf(p, now) + ahead(p.observed_at));
+  if (!Number.isFinite(today.getTime())) return null;
+  const date = today.toISOString().slice(0, 10);
+  const days = (p.days ?? []).filter((d) => d.day >= date && Number.isFinite(Date.parse(d.day)) && d.low <= d.high);
+  if (days.length < 2) return null;
+  const least = Math.min(...days.map((d) => d.low));
+  const span = Math.max(...days.map((d) => d.high)) - least || 1;
+  const share = (v: number): number => Math.round((v / span) * 1000) / 10;
+  const weekday = formatter(fmt.locale, { weekday: "short", timeZone: "UTC" });
+  return days.map((d) => {
+    const dry = d.chance !== null && d.chance < POSSIBLE;
+    return {
+      day: d.day === date ? "Today" : weekday.format(new Date(Date.parse(d.day))),
+      sky: skyOf({ code: dry && fallingBy(d.code) !== null ? 3 : d.code, is_day: true }),
+      chance: d.chance === null || dry ? null : `${d.chance}%`,
+      low: `${Math.round(d.low)}°`,
+      high: `${Math.round(d.high)}°`,
+      from: share(d.low - least),
+      wide: share(d.high - d.low),
+    };
+  });
 }

@@ -532,6 +532,9 @@ the brand violet is only 3.3 to 3.9:1 on dark cards.
 > input, so the click is the mouse hook's to see (`hook.rs`); it never keeps it
 > from Explorer, and asks Explorer first whether an icon was picked. He looks
 > until nothing of the week is left to claim either, not the day's reward alone.
+> The same day, at their asking again, the first five cards open too, each with
+> what it leaves out shut (`desktop/README.md`, *The study scene*); the bells
+> and the omen have nothing more to say.
 
 ### C. His mark, Settings and the first run
 

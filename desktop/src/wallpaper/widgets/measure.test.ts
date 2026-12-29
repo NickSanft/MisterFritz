@@ -7,16 +7,16 @@ const WORK = { x: 0, y: 0, width: 1920, height: 1032 };
 
 describe("the cards' places, for his hop to one", () => {
   it("are in the monitor's own pixels, rounded outward so all of the card is in", () => {
-    expect(rectOf({ left: 10.7, top: 20.7, right: 160.2, bottom: 100.1 }, 1)).toEqual({ left: 10, top: 20, right: 161, bottom: 101 });
-    expect(rectOf({ left: 10.2, top: 20.7, right: 160.2, bottom: 100.1 }, 1.5)).toEqual({ left: 15, top: 31, right: 241, bottom: 151 });
+    expect(rectOf({ left: 10.7, top: 20.7, right: 160.2, bottom: 100.1 }, 1)).toEqual({ left: 10, top: 20, right: 161, bottom: 101, opens: false });
+    expect(rectOf({ left: 10.2, top: 20.7, right: 160.2, bottom: 100.1 }, 1.5)).toEqual({ left: 15, top: 31, right: 241, bottom: 151, opens: false });
     // Whole pixels stay whole, a float's error under a pixel not making one more.
-    expect(rectOf({ left: 0, top: 0, right: 116 / 7, bottom: 10 }, 1.75)).toEqual({ left: 0, top: 0, right: 29, bottom: 18 });
-    expect(rectOf({ left: 244 / 7, top: 0, right: 100, bottom: 10 }, 1.75)).toEqual({ left: 61, top: 0, right: 175, bottom: 18 });
+    expect(rectOf({ left: 0, top: 0, right: 116 / 7, bottom: 10 }, 1.75)).toEqual({ left: 0, top: 0, right: 29, bottom: 18, opens: false });
+    expect(rectOf({ left: 244 / 7, top: 0, right: 100, bottom: 10 }, 1.75)).toEqual({ left: 61, top: 0, right: 175, bottom: 18, opens: false });
     // Off the page's corner, as a card half off the screen is.
-    expect(rectOf({ left: -40.5, top: -3, right: 20, bottom: 7 }, 2)).toEqual({ left: -81, top: -6, right: 40, bottom: 14 });
+    expect(rectOf({ left: -40.5, top: -3, right: 20, bottom: 7 }, 2)).toEqual({ left: -81, top: -6, right: 40, bottom: 14, opens: false });
     // A bad scale is 1.
     for (const dpr of [0, -2, Number.NaN, Number.POSITIVE_INFINITY]) {
-      expect(rectOf({ left: 1, top: 2, right: 3, bottom: 4 }, dpr), String(dpr)).toEqual({ left: 1, top: 2, right: 3, bottom: 4 });
+      expect(rectOf({ left: 1, top: 2, right: 3, bottom: 4 }, dpr), String(dpr)).toEqual({ left: 1, top: 2, right: 3, bottom: 4, opens: false });
     }
     // No area, or not a box at all: no place.
     for (const box of [
@@ -31,12 +31,13 @@ describe("the cards' places, for his hop to one", () => {
   });
 
   it("are the same only when every card is where it was", () => {
-    const a = { left: 1, top: 2, right: 3, bottom: 4 };
+    const a = { left: 1, top: 2, right: 3, bottom: 4, opens: false };
     expect(sameRects({}, {})).toBe(true);
     expect(sameRects({ clock: a }, { clock: { ...a } })).toBe(true);
     for (const k of ["left", "top", "right", "bottom"] as const) {
       expect(sameRects({ clock: a }, { clock: { ...a, [k]: a[k] + 1 } }), k).toBe(false);
     }
+    expect(sameRects({ clock: a }, { clock: { ...a, opens: true } }), "and opens as it did").toBe(false);
     expect(sameRects({ clock: a }, {})).toBe(false);
     expect(sameRects({}, { desk: a })).toBe(false);
     expect(sameRects({ clock: a }, { desk: a })).toBe(false);
@@ -48,7 +49,7 @@ describe("the cards measured for Settings › Layout", () => {
     expect(SIZES_CMD).toBe(fixture.commands.widgetSizesSeen.name);
     expect(Object.keys(sizesArgs({}, {}, fixture.measuredSample))).toEqual(fixture.commands.widgetSizesSeen.args);
     // A place as the shell reads it (widget_layout.rs's Rect).
-    expect(rectOf({ left: 1428.2, top: 70.6, right: 1864.3, bottom: 323.9 }, 2)).toEqual(fixture.rectSample);
+    expect(rectOf({ left: 1428.2, top: 70.6, right: 1864.3, bottom: 323.9 }, 2, true)).toEqual(fixture.rectSample);
     // The screen as the shell reads it (widget_layout.rs's Measured).
     expect(Object.keys(measuredOn(WORK, 2, 1200, 1)).sort()).toEqual(Object.keys(fixture.measuredSample).sort());
     expect([...WIDGETS]).toEqual(fixture.widgetLayout.widgets);

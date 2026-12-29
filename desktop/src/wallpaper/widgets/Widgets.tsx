@@ -19,9 +19,15 @@
  * have those that hold their own words say less (plan 28, F9). Three more
  * are off until they are asked for (F14): his bells, the reminders to come
  * and the last that did; the day's omen, the card /oracle deals them on
- * Discord; and how far their day in Guild Wars 2 is, which opens over the
- * others, at a click the shell sees (hook.rs) or in Settings, with the day's
- * objectives and the week's.
+ * Discord; and how far their day in Guild Wars 2 is.
+ *
+ * All but the bells and the omen open, at a click the shell sees (hook.rs)
+ * or in Settings, while they have more to say than they do shut: the clock
+ * the month, the sun and the moon, the weather its week, his desk the whole
+ * of his last answer and the few exchanges before it, the agenda the days to
+ * come, the inbox who each mail is from, and Tyria the day's objectives and
+ * the week's. An open one is over the others, the last opened over the rest,
+ * and stays as it was left.
  */
 import { For, Show, createMemo, mergeProps, onCleanup, type JSX } from "solid-js";
 import { isWidgetPayload, type OmenPayload, type WeatherPayload, type WidgetPayloads } from "../../shared/protocol";
@@ -30,13 +36,13 @@ import { skyOf } from "../../shared/weather";
 import type { Cards } from "../../shared/settings";
 import type { Screen } from "../screen";
 import { WIDGETS, cssPlace, firstPlaces, placeOf, type Place, type WidgetName } from "./layout";
-import { ARC, RULER, arcOf, rulerOf, type Arc, type Ruler } from "./day";
-import { CURVE, curveOf, outlookText, type Curve, type Label } from "./forecast";
+import { ARC, RULER, arcOf, monthOf, rulerOf, skyLines, type Arc, type Month, type Ruler } from "./day";
+import { CURVE, curveOf, outlookText, weekOf, type Curve, type DayAhead, type Label } from "./forecast";
 import { EXCHANGE, NOTE, RANG, WEATHER, eventKey, mailKeys, type Ink } from "./ink";
 import { AWAY_PX, LARGE_PX, USUAL_PX, held, largeOnes } from "./measure";
 import {
-  agendaText, asOfText, awayText, bellsText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, omenText, tyriaText, weatherText,
-  type ClockFormat, type TaskText, type VaultText,
+  agendaMoreText, agendaText, asOfText, awayText, bellsText, clockText, deskEmptyText, deskMoreText, deskNoteText, deskText, inboxMoreText,
+  inboxText, omenText, tyriaText, weatherText, type AgendaRow, type ClockFormat, type TaskText, type VaultText,
 } from "./text";
 import { PlateMarks } from "../../shared/Plate";
 import "./widgets.css";
@@ -185,18 +191,39 @@ function drawnIn(w: CardProps, at: { left: number; top: number; scale: number })
   return `translate(${by(work.x, work.width, at.left)}, ${by(work.y, work.height, at.top)}) `;
 }
 
-/** A widget's card. `open`, it is over the others, and drawn in from an edge
+/** What `name`'s card has once opened, `more` (null where that is no more
+ * than it says shut), while it is open; else null. */
+const whileOpen = <T,>(w: WidgetsProps, name: WidgetName, more: T | null): T | null => (w.cards.open.includes(name) ? more : null);
+
+/** That a click opens a card, or shuts it: a mark at its right, for one with
+ * `more` to say. */
+const Fold = (props: { more: boolean; open: boolean }): JSX.Element => (
+  <Show when={props.more}>
+    <svg class="card-fold" viewBox="0 0 12 12" aria-hidden="true">
+      <path d={props.open ? "M2 8 L6 4 L10 8" : "M2 4 L6 8 L10 4"} />
+    </svg>
+  </Show>
+);
+
+/** A widget's card. One with `more` to say opens at a click; `open`, it is
+ * over the others, the last opened over the rest, and drawn in from an edge
  * it would reach past. */
-function Card(props: { name: WidgetName; widgets: CardProps; open?: boolean; children: JSX.Element }): JSX.Element {
+function Card(props: { name: WidgetName; widgets: CardProps; more?: boolean; open?: boolean; children: JSX.Element }): JSX.Element {
   const at = () => drawnAt(props.widgets, props.name);
+  const over = () => (props.open ? props.widgets.cards.open.indexOf(props.name) + 1 : undefined);
   onCleanup(() => props.widgets.cardAt?.(props.name, null));
   return (
     <div
       ref={(card) => props.widgets.cardAt?.(props.name, card)}
       class="widget plate"
-      classList={{ large: props.widgets.large.has(props.name), open: props.open === true }}
+      classList={{ large: props.widgets.large.has(props.name), opens: props.more === true, open: props.open === true }}
       data-widget={props.name}
-      style={{ left: `${at().left}px`, top: `${at().top}px`, transform: `${props.open ? drawnIn(props.widgets, at()) : ""}scale(${at().scale})` }}
+      style={{
+        left: `${at().left}px`,
+        top: `${at().top}px`,
+        transform: `${props.open ? drawnIn(props.widgets, at()) : ""}scale(${at().scale})`,
+        "z-index": over(),
+      }}
     >
       <PlateMarks />
       {props.children}
@@ -231,6 +258,17 @@ const Day = (props: { arc: Arc }): JSX.Element => (
   </svg>
 );
 
+/** The month, its days under the days of the week, today's marked. */
+const Days = (props: { of: Month }): JSX.Element => (
+  <div class="month">
+    <div class="month-title">{props.of.title}</div>
+    <div class="month-days mono">
+      <For each={props.of.week}>{(d) => <span class="month-week">{d}</span>}</For>
+      <For each={props.of.days}>{(d) => <span classList={{ "month-today": d === props.of.today }}>{d}</span>}</For>
+    </div>
+  </div>
+);
+
 function Clock(props: { widgets: CardProps }): JSX.Element {
   const large = () => props.widgets.large.has("clock");
   const text = () => {
@@ -242,10 +280,17 @@ function Clock(props: { widgets: CardProps }): JSX.Element {
     const [p, now] = [payloadOf(props.widgets, "clock"), brainNow(props.widgets)];
     return large() && p && now !== null ? arcOf(p, payloadOf(props.widgets, "weather"), now, props.widgets.format) : null;
   };
+  /** The month, and today's sky in words. */
+  const more = () => {
+    const [p, now] = [payloadOf(props.widgets, "clock"), brainNow(props.widgets)];
+    const month = p && now !== null ? monthOf(now, p.zone, props.widgets.format) : null;
+    return month && { month, sky: skyLines(p!, payloadOf(props.widgets, "weather"), now!, props.widgets.format) };
+  };
+  const open = () => whileOpen(props.widgets, "clock", more());
   return (
     <Show when={text()}>
       {(t) => (
-        <Card name="clock" widgets={props.widgets}>
+        <Card name="clock" widgets={props.widgets} more={more() !== null} open={open() !== null}>
           <div class="clock-time mono">
             <For each={t().face}>
               {(f, i) => (
@@ -259,8 +304,26 @@ function Clock(props: { widgets: CardProps }): JSX.Element {
           <div class="clock-date">
             <Sigil name="clock" size={16} />
             {t().date}
+            <Fold more={more() !== null} open={open() !== null} />
           </div>
           <Show when={awayOn(props.widgets, "clock") === null && arc()}>{(a) => <Day arc={a()} />}</Show>
+          <Show when={open()}>
+            {(m) => (
+              <>
+                <Days of={m().month} />
+                <div class="sky-lines">
+                  <For each={m().sky}>
+                    {(l) => (
+                      <>
+                        <span class="widget-small">{l.what}</span>
+                        <span>{l.says}</span>
+                      </>
+                    )}
+                  </For>
+                </div>
+              </>
+            )}
+          </Show>
         </Card>
       )}
     </Show>
@@ -279,6 +342,28 @@ const Hours = (props: { curve: Curve }): JSX.Element => (
   </svg>
 );
 
+/** The week: each day's sky, its chance of rain, and how warm it gets, of
+ * the warmth of the whole. */
+const Week = (props: { of: readonly DayAhead[] }): JSX.Element => (
+  <div class="week">
+    <For each={props.of}>
+      {(d) => (
+        <>
+          <span>{d.day}</span>
+          <Sigil name={d.sky} size={16} />
+          <span class="week-chance mono">{d.chance}</span>
+          <span class="week-low mono">{d.low}</span>
+          <svg class="week-span" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
+            <rect class="week-all" width="100" height="6" rx="1" />
+            <rect class="week-warm" x={d.from} width={Math.max(d.wide, 3)} height="6" rx="1" />
+          </svg>
+          <span class="mono">{d.high}</span>
+        </>
+      )}
+    </For>
+  </div>
+);
+
 function Weather(props: { widgets: CardProps }): JSX.Element {
   const large = () => props.widgets.large.has("weather");
   const payload = () => payloadOf(props.widgets, "weather");
@@ -287,10 +372,14 @@ function Weather(props: { widgets: CardProps }): JSX.Element {
     return p ? how(p, brainNow(props.widgets), props.widgets.format, zoneOf(props.widgets)) : null;
   };
   const text = () => said((p, now, fmt, zone) => weatherText(p, fmt, zone, now));
+  const more = () => said(weekOf);
+  const open = () => whileOpen(props.widgets, "weather", more());
+  /** Open, a small card has the room for its next hours too. */
+  const hours = () => large() || (open() !== null && props.widgets.cards.drawings);
   return (
     <Show when={text()}>
       {(t) => (
-        <Card name="weather" widgets={props.widgets}>
+        <Card name="weather" widgets={props.widgets} more={more() !== null} open={open() !== null}>
           <div class="widget-head">
             <Sigil name={skyOf(payload())} size={16} />
             <span class="widget-title weather-title">
@@ -300,6 +389,7 @@ function Weather(props: { widgets: CardProps }): JSX.Element {
               </Show>
             </span>
             <Show when={large() && t().at}>{(at) => <span class="widget-small mono weather-at">{at()}</span>}</Show>
+            <Fold more={more() !== null} open={open() !== null} />
           </div>
           <Show
             when={large()}
@@ -326,10 +416,11 @@ function Weather(props: { widgets: CardProps }): JSX.Element {
           <div class="widget-small mono">
             <span>{t().feels}</span> · <span>{t().range}</span> · <span>{t().wind}</span>
           </div>
-          <Show when={large()}>
+          <Show when={hours()}>
             <Show when={said(outlookText)}>{(outlook) => <div class="weather-outlook">{outlook()}</div>}</Show>
             <Show when={awayOn(props.widgets, "weather") === null && said(curveOf)}>{(curve) => <Hours curve={curve()} />}</Show>
           </Show>
+          <Show when={open()}>{(week) => <Week of={week()} />}</Show>
         </Card>
       )}
     </Show>
@@ -347,13 +438,20 @@ function Desk(props: { widgets: CardProps }): JSX.Element {
     const p = desk();
     return p ? deskNoteText(p, props.widgets.format, zoneOf(props.widgets), brainNow(props.widgets)) : null;
   };
+  /** Nothing more where it says his note alone. */
+  const more = () => {
+    const p = desk();
+    return p && words() ? deskMoreText(p, props.widgets.format, zoneOf(props.widgets), brainNow(props.widgets)) : null;
+  };
+  const open = () => whileOpen(props.widgets, "desk", more());
   return (
     <Show when={desk()}>
-      <Card name="desk" widgets={props.widgets}>
+      <Card name="desk" widgets={props.widgets} more={more() !== null} open={open() !== null}>
         <div class="widget-head">
           <Sigil name="desk" size={16} />
           <span class="widget-title">His desk</span>
           <Show when={text()?.at}>{(at) => <span class="widget-small mono desk-at">{at()}</span>}</Show>
+          <Fold more={more() !== null} open={open() !== null} />
         </div>
         {/* What he meant to be seen, before what was said (plan 22, R28). */}
         <Show when={note()}>
@@ -370,9 +468,24 @@ function Desk(props: { widgets: CardProps }): JSX.Element {
             <>
               <New widgets={props.widgets} fact={EXCHANGE} />
               <div class="desk-asked">“{t().asked}”</div>
-              <div class="desk-answered">{t().answered}</div>
+              <div class="desk-answered">{open()?.answered ?? t().answered}</div>
             </>
           )}
+        </Show>
+        <Show when={open()?.earlier.length}>
+          <div class="card-part">
+            <span class="card-part-title">Before that</span>
+          </div>
+          <For each={open()!.earlier}>
+            {(e) => (
+              <div class="desk-earlier">
+                <div class="desk-asked">
+                  “{e.asked}”<Show when={e.at}>{(at) => <span class="widget-small mono"> · {at()}</span>}</Show>
+                </div>
+                <div class="desk-answered">{e.answered}</div>
+              </div>
+            )}
+          </For>
         </Show>
       </Card>
     </Show>
@@ -388,6 +501,26 @@ const Today = (props: { ruler: Ruler }): JSX.Element => (
   </svg>
 );
 
+/** A line an event: when, what, and, on the card opened, how long. */
+const Events = (props: { of: readonly AgendaRow[]; widgets: WidgetsProps; long: boolean }): JSX.Element => (
+  <div class="agenda-list" classList={{ long: props.long }}>
+    <For each={props.of}>
+      {(row) => (
+        <>
+          <span class="agenda-when mono">
+            <Show when={row.event}>{(e) => <New widgets={props.widgets} fact={eventKey(e())} />}</Show>
+            {row.when}
+          </span>
+          <span class="agenda-title">{row.title}</span>
+          <Show when={props.long}>
+            <span class="agenda-long widget-small">{row.long}</span>
+          </Show>
+        </>
+      )}
+    </For>
+  </div>
+);
+
 function Agenda(props: { widgets: CardProps }): JSX.Element {
   const ruler = () => {
     const p = payloadOf(props.widgets, "agenda");
@@ -397,14 +530,21 @@ function Agenda(props: { widgets: CardProps }): JSX.Element {
     const p = payloadOf(props.widgets, "agenda");
     return p ? agendaText(p, brainNow(props.widgets), props.widgets.format, zoneOf(props.widgets), props.widgets.cards.agendaTitles) : null;
   };
+  const more = () => {
+    const p = payloadOf(props.widgets, "agenda");
+    return p ? agendaMoreText(p, brainNow(props.widgets), props.widgets.format, zoneOf(props.widgets), props.widgets.cards.agendaTitles) : null;
+  };
+  const open = () => whileOpen(props.widgets, "agenda", more());
+  const rows = () => open()?.today ?? text()!.rows;
   return (
     <Show when={text()}>
       {(t) => (
-        <Card name="agenda" widgets={props.widgets}>
+        <Card name="agenda" widgets={props.widgets} more={more() !== null} open={open() !== null}>
           <div class="widget-head">
             <Sigil name="calendar" size={16} />
             <span class="widget-title">Agenda</span>
             <Show when={!t().another && asOf(props.widgets, "agenda")}>{(at) => <span class="widget-small mono widget-as-of">{at()}</span>}</Show>
+            <Fold more={more() !== null} open={open() !== null} />
           </div>
           <Show when={!t().another && awayOn(props.widgets, "agenda") === null && ruler()}>
             {(r) => (
@@ -418,23 +558,28 @@ function Agenda(props: { widgets: CardProps }): JSX.Element {
             )}
           </Show>
           <Show when={t().empty}>{(e) => <div class="agenda-empty">{e()}</div>}</Show>
-          <Show when={t().rows.length > 0}>
-            <div class="agenda-list">
-              <For each={t().rows}>
-                {(row) => (
-                  <>
-                    <span class="agenda-when mono">
-                      <Show when={row.event}>{(e) => <New widgets={props.widgets} fact={eventKey(e())} />}</Show>
-                      {row.when}
-                    </span>
-                    <span class="agenda-title">{row.title}</span>
-                  </>
-                )}
-              </For>
-            </div>
-            <Show when={t().more}>
+          <Show when={rows().length > 0}>
+            <Events of={rows()} widgets={props.widgets} long={open() !== null} />
+            <Show when={t().more && open() === null}>
               <div class="agenda-more widget-small">and more today</div>
             </Show>
+          </Show>
+          <Show when={open()}>
+            {(m) => (
+              <>
+                <For each={m().days} fallback={m().rest === null && <div class="card-part agenda-empty">Nothing in the six days after.</div>}>
+                  {(d) => (
+                    <>
+                      <div class="card-part">
+                        <span class="card-part-title">{d.day}</span>
+                      </div>
+                      <Events of={d.rows} widgets={props.widgets} long />
+                    </>
+                  )}
+                </For>
+                <Show when={m().rest}>{(rest) => <div class="agenda-more widget-small">{rest()}</div>}</Show>
+              </>
+            )}
           </Show>
         </Card>
       )}
@@ -472,10 +617,17 @@ function Inbox(props: { widgets: CardProps }): JSX.Element {
     const p = payloadOf(props.widgets, "inbox");
     return p ? inboxText(p, props.widgets.cards.inboxSubjects) : null;
   };
+  const more = () => {
+    const p = payloadOf(props.widgets, "inbox");
+    return p ? inboxMoreText(p, brainNow(props.widgets), props.widgets.format, zoneOf(props.widgets), props.widgets.cards.inboxSubjects) : null;
+  };
+  const open = () => whileOpen(props.widgets, "inbox", more());
+  /** The mark of the `i`th mail's news, of those that can have one. */
+  const news = (i: number) => mailKeys(text()!.subjects)[i];
   return (
     <Show when={text()}>
       {(t) => (
-        <Card name="inbox" widgets={props.widgets}>
+        <Card name="inbox" widgets={props.widgets} more={more() !== null} open={open() !== null}>
           {/* On a large card, and by a count that holds: wax is not taken back. */}
           <Show when={props.widgets.large.has("inbox") && asOf(props.widgets, "inbox") === null && t().figure}>{(figure) => <Seal figure={figure()} low={low()} />}</Show>
           <div class="widget-head">
@@ -483,16 +635,38 @@ function Inbox(props: { widgets: CardProps }): JSX.Element {
             <span class="widget-title">Inbox</span>
             <Show when={t().count}>{(c) => <span class="mono inbox-count">{c()}</span>}</Show>
             <Show when={asOf(props.widgets, "inbox")}>{(at) => <span class="widget-small mono widget-as-of">{at()}</span>}</Show>
+            <Fold more={more() !== null} open={open() !== null} />
           </div>
           <Show when={t().empty}>{(e) => <div class="inbox-empty">{e()}</div>}</Show>
-          <For each={t().subjects}>
-            {(s, i) => (
+          <Show
+            when={open()}
+            fallback={
+              <For each={t().subjects}>
+                {(s, i) => (
+                  <>
+                    <New widgets={props.widgets} fact={news(i())!} />
+                    <div class="inbox-subject">{s}</div>
+                  </>
+                )}
+              </For>
+            }
+          >
+            {(m) => (
               <>
-                <New widgets={props.widgets} fact={mailKeys(t().subjects)[i()]!} />
-                <div class="inbox-subject">{s}</div>
+                <For each={m().mail}>
+                  {(mail, i) => (
+                    <div class="inbox-mail">
+                      <Show when={news(i())}>{(fact) => <New widgets={props.widgets} fact={fact()} />}</Show>
+                      <span class="inbox-sender">{mail.sender}</span>
+                      <Show when={mail.at}>{(at) => <span class="widget-small mono">{at()}</span>}</Show>
+                      <div class="inbox-subject">{mail.subject}</div>
+                    </div>
+                  )}
+                </For>
+                <Show when={m().rest}>{(rest) => <div class="agenda-more widget-small">{rest()}</div>}</Show>
               </>
             )}
-          </For>
+          </Show>
         </Card>
       )}
     </Show>
@@ -638,30 +812,26 @@ function Tyria(props: { widgets: CardProps }): JSX.Element {
     const p = payloadOf(props.widgets, "tyria");
     return p ? tyriaText(p, brainNow(props.widgets)) : null;
   };
+  const more = () => text()?.more ?? null;
   /** What it has once opened, while it is. */
-  const more = () => (props.widgets.cards.tyriaOpen && text()?.more) || null;
+  const open = () => whileOpen(props.widgets, "tyria", more());
   return (
     <Show when={text()}>
       {(t) => (
-        <Card name="tyria" widgets={props.widgets} open={more() !== null}>
+        <Card name="tyria" widgets={props.widgets} more={more() !== null} open={open() !== null}>
           <div class="widget-head">
             <Sigil name="laurel" size={16} />
             <span class="widget-title">Tyria</span>
             <Show when={(t().resets && asOf(props.widgets, "tyria")) ?? t().resets}>{(at) => <span class="widget-small mono widget-as-of">{at()}</span>}</Show>
-            {/* That a click opens it, or shuts it. */}
-            <Show when={t().more}>
-              <svg class="tyria-fold" viewBox="0 0 12 12" aria-hidden="true">
-                <path d={more() ? "M2 8 L6 4 L10 8" : "M2 4 L6 8 L10 4"} />
-              </svg>
-            </Show>
+            <Fold more={more() !== null} open={open() !== null} />
           </div>
           <Vault of={t()} />
-          <Show when={more()}>
+          <Show when={open()}>
             {(m) => (
               <>
                 <Tasks of={m().tasks} none={m().none} />
-                <div class="tyria-week">
-                  <span class="tyria-span">This week</span>
+                <div class="card-part">
+                  <span class="card-part-title">This week</span>
                   <Show when={m().week.resets}>{(at) => <span class="widget-small mono widget-as-of">{at()}</span>}</Show>
                 </div>
                 <Vault of={m().week} />

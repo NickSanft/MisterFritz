@@ -158,7 +158,7 @@ export function mountWidgets(
       const size = sizeOf(box, s.work, v.dpr, v.height, v.text);
       // A place only with a size: the shell takes no place for a card it
       // has no size of.
-      const rect = size && rectOf(card.getBoundingClientRect(), v.dpr);
+      const rect = size && rectOf(card.getBoundingClientRect(), v.dpr, card.classList.contains("opens"));
       if (size) sizes[name] = size;
       if (rect) rects[name] = rect;
     }
@@ -189,8 +189,10 @@ export function mountWidgets(
 
   render(() => {
     // Another monitor, a new scale or work area: the same cards are
-    // another share of the screen. Moved, they are somewhere else.
-    createEffect(on([screen, view, saved, shown], measure, { defer: true }));
+    // another share of the screen. Moved, they are somewhere else. And with
+    // news, or the day over, one may have more to say, or no more, at the
+    // size it was.
+    createEffect(on([screen, view, saved, shown, heard, tick], measure, { defer: true }));
     // Moved, or another share of the screen: the nodes clear them anew.
     if (moved) createEffect(on([screen, view, saved, shown], () => moved(), { defer: true }));
     return (

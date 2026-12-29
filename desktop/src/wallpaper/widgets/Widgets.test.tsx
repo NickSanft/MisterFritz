@@ -438,7 +438,7 @@ describe("the widgets on the scene", () => {
   it("are never faded, the clock least of all, and their small print can be read", () => {
     const { container } = render(() => <Widgets {...props({ heard: everyone(), lit: {}, away: true, cards: { ...CARDS_AT_FIRST, ...ASKED } })} />);
     for (const n of WIDGETS) {
-      expect([...card(container, n)!.classList], n).toEqual(["widget", "plate", "large"]);
+      expect([...card(container, n)!.classList], n).toEqual(["widget", "plate", "large", ...(n === "clock" ? ["opens"] : [])]);
       expect(card(container, n)!.style.opacity, n).toBe("");
     }
     const css = readFileSync(join(process.cwd(), "src", "wallpaper", "widgets", "widgets.css"), "utf8").replace(/\r\n/g, "\n");
@@ -682,6 +682,125 @@ describe("the widgets on the scene", () => {
     expect(over.textContent).toBe("TyriaA new day there. He hasn't looked yet.");
   });
 
+  describe("opened, the standard five", () => {
+    const at = (h: number, m = 0) => `2026-12-07T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00-06:00`;
+    /** Each as a brain of now tells it, Monday 7 December at ten. */
+    const TOLD = {
+      clock: MORNING,
+      weather: { ...WEATHER, observed_at: "2026-12-07T09:45-06:00", latitude: 42, longitude: -88,
+        days: [{ day: "2026-12-07", high: 58.1, low: 39.2, chance: 80, code: 61 }, { day: "2026-12-08", high: 45, low: 30, chance: 10, code: 3 }] },
+      desk: { ...DESK, last: { ...DESK.last, at: "2026-12-07T15:12:00Z" }, whole: "Nothing at all, sir.\nI looked twice.",
+        earlier: [{ asked: "Is it cold?", answered: "It is, sir.", mood: null, at: "2026-12-07T15:02:00Z" }] },
+      agenda: { ...AGENDA, more: true, coming: [{ title: "Dinner", start: at(19), end: at(20, 30), all_day: false }, { title: "Boiler service", start: "2026-12-08T09:00:00-06:00", end: "2026-12-08T10:00:00-06:00", all_day: false }], coming_more: false },
+      inbox: { ...INBOX, mail: [
+        { sender: "Sam", subject: "Tea at four", at: "2026-12-07T15:58:00Z" }, { sender: "Holloway & Sons", subject: "Invoice 1042", at: "2026-12-05T15:00:00Z" },
+        { sender: "", subject: "Re: the boiler", at: null }] },
+    };
+    const NAMES = Object.keys(TOLD) as (keyof typeof TOLD)[];
+    const cards = (off: object = {}, more: Partial<WidgetsProps> = {}, told: object = {}) => {
+      const heard = Object.fromEntries(Object.entries({ ...TOLD, ...told }).map(([n, payload]) => [n, { payload, at: 0 }]));
+      return render(() => <Widgets {...props({ heard, lit: { clock: true, weather: true, desk: true, agenda: true, inbox: true }, cards: { ...SMALL, ...off }, ...more })} />).container;
+    };
+    const one = (name: keyof typeof TOLD, off: object = {}, more: Partial<WidgetsProps> = {}, told: object = {}) => card(cards({ open: [name], ...off }, more, told), name)!;
+    const texts = (c: HTMLElement, of: string) => [...c.querySelectorAll(of)].map((e) => e.textContent);
+    const has = (c: HTMLElement) => [c.classList.contains("opens"), c.classList.contains("open"), c.querySelector(".card-fold") !== null];
+
+    it("have the month, and the sun and the moon, on the clock", () => {
+      const c = one("clock");
+      expect(has(c)).toEqual([true, true, true]);
+      expect(texts(c, ".month-title")).toEqual(["December 2026"]);
+      expect(texts(c, ".month-week").join("")).toBe("SMTWTFS");
+      const days = texts(c, ".month-days > span:not(.month-week)");
+      expect([days.slice(0, 3), days.at(-1), texts(c, ".month-today")]).toEqual([["", "", "1"], "31", ["7"]]);
+      const lines = texts(c, ".sky-lines > span");
+      expect(lines.filter((_, i) => i % 2 === 0)).toEqual(["Sun", "Daylight", "Moon"]);
+      expect(lines[5]).toBe("Waning crescent, new on Dec 8");
+    });
+
+    it("have the week on the weather, and on a small card its next hours", () => {
+      const hours = Array.from({ length: 13 }, (_, i) => ({ at: new Date(Date.parse(at(9)) + i * 60 * MIN).toISOString(), temperature: 50, chance: 0, code: 3 }));
+      // No room for a large one, with the clock right under it.
+      const saved = { weather: { x: 0, y: 0, scale: 1 }, clock: { x: 0, y: 13, scale: 1 } };
+      const c = one("weather", { drawings: true, spread: false }, { saved }, { weather: { ...TOLD.weather, hours } });
+      expect([c.classList.contains("large"), ...has(c)]).toEqual([false, true, true, true]);
+      expect(texts(c, ".week > span")).toEqual(["Today", "80%", "39°", "58°", "Tue", "", "30°", "45°"]);
+      expect([...c.querySelectorAll<SVGElement>(".week-warm")].map((r) => r.getAttribute("x"))).toEqual(["32.7", "0"]);
+      expect(c.querySelector(".weather-hours")).not.toBeNull();
+      // Without the drawings, the week alone; and it is there while shut in neither.
+      expect(one("weather", {}, {}, { weather: { ...TOLD.weather, hours } }).querySelector(".weather-hours")).toBeNull();
+      expect(one("weather", { open: [] }).querySelector(".week")).toBeNull();
+    });
+
+    it("have the whole of his answer on his desk, line by line, and what was said before it", () => {
+      const c = one("desk");
+      expect(texts(c, ".widget > .desk-answered")).toEqual(["Nothing at all, sir.\nI looked twice."]);
+      expect(texts(c, ".card-part")).toEqual(["Before that"]);
+      expect(texts(c, ".desk-earlier")).toEqual(["“Is it cold?” · 9:02 AMIt is, sir."]);
+      const none = one("desk", {}, {}, { desk: { ...TOLD.desk, earlier: [] } });
+      expect([has(none), texts(none, ".card-part")]).toEqual([[true, true, true], []]);
+      expect(texts(one("desk", { open: [] }), ".desk-answered")).toEqual(["Nothing at all, sir."]);
+    });
+
+    it("have the days to come on the agenda, and how long each event is", () => {
+      const c = one("agenda");
+      expect(texts(c, ".card-part")).toEqual(["Tomorrow"]);
+      expect([...c.querySelectorAll(".agenda-list")].map((l) => [...l.children].map((e) => e.textContent))).toEqual([
+        ["now", "Design review", "until 10:30 AM", "all day", "Holiday", "", "12:00 PM", "Lunch with Sam", "1 h", "7:00 PM", "Dinner", "1 h 30 min"],
+        ["9:00 AM", "Boiler service", "1 h"],
+      ]);
+      expect(texts(c, ".agenda-more")).toEqual([]);
+      expect(texts(one("agenda", { open: [] }), ".agenda-more")).toEqual(["and more today"]);
+      expect(texts(one("agenda", {}, {}, { agenda: { ...TOLD.agenda, coming: [] } }), ".card-part")).toEqual(["Nothing in the six days after."]);
+      // Not where there are some that it has no word of, or no room for.
+      const cut = one("agenda", {}, {}, { agenda: { ...TOLD.agenda, coming: [], coming_more: true } });
+      expect([texts(cut, ".card-part"), texts(cut, ".agenda-more")]).toEqual([[], ["and more this week"]]);
+      // By their times alone, still.
+      const less = one("agenda", { agendaTitles: false }).textContent!;
+      for (const title of ["Design review", "Dinner", "Boiler", "Holiday", "Lunch"]) expect(less).not.toContain(title);
+      expect(less).toContain("until 8:30 PM");
+    });
+
+    it("have who each mail is from in the inbox, and when", () => {
+      const ink: Ink = new Map([[mailKeys(INBOX.subjects)[0]!, "wet"]]);
+      const c = one("inbox", {}, { ink });
+      expect(texts(c, ".inbox-mail")).toEqual(["Sam9:58 AMTea at four", "Holloway & SonsDec 5Invoice 1042", "Unknown senderRe: the boiler"]);
+      expect([...c.querySelectorAll(".inbox-mail")].map((m) => m.querySelector(".ink.wet, .ink") !== null)).toEqual([true, false, false]);
+      expect(texts(c, ".agenda-more")).toEqual(["and 1 more unread"]);
+      expect([one("inbox", { open: [] }).querySelector(".inbox-mail"), texts(one("inbox", { open: [] }), ".inbox-subject")]).toEqual([null, INBOX.subjects]);
+    });
+
+    it("say while shut that they open, and nothing more", () => {
+      const c = cards();
+      for (const name of NAMES) expect(has(card(c, name)!), name).toEqual([true, false, true]);
+      const bare = cards({}, {}, { ...Object.fromEntries(NAMES.map((n) => [n, everything()[n]!.payload])) });
+      expect(NAMES.map((n) => [n, ...has(card(bare, n)!)])).toEqual([["clock", true, false, true], ...["weather", "desk", "agenda", "inbox"].map((n) => [n, false, false, false])]);
+      const words = (all: HTMLElement) => NAMES.map((n) => card(all, n)!.textContent);
+      // The weather was another day's, and his desk another time's, there.
+      expect([words(c)[0], words(c)[4]]).toEqual([words(bare)[0], words(bare)[4]]);
+    });
+
+    it("stay shut where they are to say less, or know no more, with no mark that they open", () => {
+      for (const [name, off, told] of [["desk", { deskWords: false }, {}], ["inbox", { inboxSubjects: false }, {}], ["inbox", {}, { inbox: { ...TOLD.inbox, mail: null } }],
+        ["agenda", {}, { agenda: AGENDA }], ["weather", {}, { weather: { ...TOLD.weather, days: null } }], ["desk", {}, { desk: DESK }]] as const) {
+        const c = one(name, off, {}, told);
+        expect(has(c), `${name} ${JSON.stringify(off)}`).toEqual([false, false, false]);
+        expect(c.querySelector(".card-part, .inbox-mail, .week")).toBeNull();
+      }
+    });
+
+    it("lie over the others, the last opened over the rest", () => {
+      const over = (open: string[]) => { const c = cards({ open }); return NAMES.map((n) => card(c, n)!.style.zIndex); };
+      expect(over([])).toEqual(["", "", "", "", ""]);
+      expect(over(["inbox", "clock", "agenda"])).toEqual(["2", "", "", "3", "1"]);
+      expect(over(["clock", "inbox"])).toEqual(["1", "", "", "", "2"]);
+    });
+
+    it("aren't the bells or the omen, which have said all they know", () => {
+      const c = render(() => <Widgets {...props({ heard: everyone(), tick: MIN, cards: { ...SMALL, ...ASKED, open: ["bells", "omen"] } })} />).container;
+      for (const name of ["bells", "omen"]) expect(has(card(c, name)!), name).toEqual([false, false, false]);
+    });
+  });
+
   describe("Tyria, opened", () => {
     const DAILY = [
       { title: "Log In", track: "PvE", now: 1, of: 1, claimed: true },
@@ -689,23 +808,23 @@ describe("the widgets on the scene", () => {
     ];
     const WEEK = { done: 1, of: 6, claimed: false, resets_at: "2026-12-14T07:30:00Z", objectives: [{ title: "Complete 10 Events", track: "PvE", now: 10, of: 10, claimed: false }] };
     const tyria = (more: object = {}, off: object = {}, w: Partial<WidgetsProps> = {}) =>
-      card(three({ heard: { ...everyone(), tyria: { payload: { ...TYRIA, daily: DAILY, week: WEEK, ...more }, at: MIN } }, ...w }, { drawings: false, spread: false, tyriaOpen: true, ...off }), "tyria")!;
+      card(three({ heard: { ...everyone(), tyria: { payload: { ...TYRIA, daily: DAILY, week: WEEK, ...more }, at: MIN } }, ...w }, { drawings: false, spread: false, open: ["tyria"], ...off }), "tyria")!;
     const rows = (c: HTMLElement) => [...c.querySelectorAll(".tyria-task")].map((r) => [r.className.split(" ")[1], ...[...r.querySelectorAll(":scope > span")].map((s) => s.textContent)]);
 
     it("has the day's objectives and the week's", () => {
       const open = tyria();
       expect(open.classList.contains("open")).toBe(true);
       expect(rows(open)).toEqual([["open", "Win a Match · PvP", "0/1"], ["claimed", "Log In", "done"], ["ready", "Complete 10 Events", "claim it"]]);
-      expect(open.querySelector(".tyria-week")!.textContent).toBe("This weekresets in 7 days");
+      expect(open.querySelector(".card-part")!.textContent).toBe("This weekresets in 7 days");
       expect([...open.querySelectorAll(".tyria-vault")].map((v) => [v.textContent, v.querySelectorAll(".pip.done").length, v.querySelectorAll(".pip").length]))
         .toEqual([["2 of 4 done", 2, 4], ["1 of 6 done", 1, 6]]);
-      expect([...open.querySelectorAll(".tyria-fold, .tyria-mark, .pips")].every((s) => s.getAttribute("aria-hidden") === "true")).toBe(true);
+      expect([...open.querySelectorAll(".card-fold, .tyria-mark, .pips")].every((s) => s.getAttribute("aria-hidden") === "true")).toBe(true);
     });
 
     it("is as it was while shut, but for the mark that it opens", () => {
-      const shut = tyria({}, { tyriaOpen: false });
+      const shut = tyria({}, { open: ["clock"] });
       expect([shut.classList.contains("open"), shut.textContent, rows(shut)]).toEqual([false, "Tyriaresets in 8 hours2 of 4 done", []]);
-      const fold = (c: HTMLElement) => c.querySelector(".tyria-fold path")?.getAttribute("d");
+      const fold = (c: HTMLElement) => c.querySelector(".card-fold path")?.getAttribute("d");
       expect(fold(shut)).toBeTruthy();
       expect(fold(tyria())).toBeTruthy();
       expect(fold(shut)).not.toBe(fold(tyria()));
@@ -714,13 +833,13 @@ describe("the widgets on the scene", () => {
     it("stays shut, with no such mark, where he knows no more", () => {
       for (const more of [{ daily: undefined, week: undefined }, { why: "key", daily: null, week: null }]) {
         const c = tyria(more);
-        expect([c.classList.contains("open"), c.querySelector(".tyria-fold"), rows(c)], JSON.stringify(more)).toEqual([false, null, []]);
+        expect([c.classList.contains("open"), c.classList.contains("opens"), c.querySelector(".card-fold"), rows(c)], JSON.stringify(more)).toEqual([false, false, null, []]);
       }
     });
 
     it("is drawn in from an edge it would reach past, by its own size", () => {
       const at = { x: 80, y: 70, scale: 1.5 };
-      const [open, shut] = [true, false].map((tyriaOpen) => tyria({}, { tyriaOpen }, { saved: { tyria: at } }));
+      const [open, shut] = [["tyria"], []].map((which) => tyria({}, { open: which }, { saved: { tyria: at } }));
       expect(shut!.style.transform).toBe("scale(1.5)");
       // 1920 by 1032: a fifth of the one to its right, three tenths of the
       // other below it.
@@ -730,12 +849,12 @@ describe("the widgets on the scene", () => {
     });
 
     it("leaves the others as they were, large or small", () => {
-      const large = (tyriaOpen: boolean) => {
-        const c = three({ heard: { ...everyone(), tyria: { payload: { ...TYRIA, daily: DAILY, week: WEEK }, at: MIN } } }, { tyriaOpen });
+      const large = (open: string[]) => {
+        const c = three({ heard: { ...everyone(), tyria: { payload: { ...TYRIA, daily: DAILY, week: WEEK }, at: MIN } } }, { open });
         return [...c.querySelectorAll<HTMLElement>(".widget.large")].map((e) => [e.dataset.widget, e.style.left, e.style.top]);
       };
-      expect(large(true)).toEqual(large(false));
-      expect(large(true).length).toBeGreaterThan(0);
+      expect(large(["tyria", "clock", "inbox"])).toEqual(large([]));
+      expect(large(["tyria"]).length).toBeGreaterThan(0);
     });
   });
 

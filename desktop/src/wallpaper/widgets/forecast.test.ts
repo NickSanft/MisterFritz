@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WeatherPayload } from "../../shared/protocol";
-import { AHEAD, AHEAD_LEAST, CURVE, HOUR_MS, curveOf, hourText, outlookText, smooth } from "./forecast";
+import { AHEAD, AHEAD_LEAST, CURVE, HOUR_MS, curveOf, hourText, outlookText, smooth, weekOf } from "./forecast";
 
 const US = { locale: "en-US" };
 const ZONE = "America/Chicago";
@@ -213,5 +213,44 @@ describe("the next twelve hours, drawn (plan 28, F10)", () => {
       expect([x, y]).toEqual([pts[i + 1]!.x, pts[i + 1]!.y]);
     });
     expect([smooth([]), smooth([{ x: 1, y: 2 }])]).toEqual(["", "M1 2"]);
+  });
+});
+
+describe("the week, on the weather opened", () => {
+  const day = (d: string, low: number, high: number, chance: number | null = 0, code = 3) => ({ day: `2026-${d}`, low, high, chance, code });
+  const week = (days: ReturnType<typeof day>[] | null, now: number | null = NOW, more: Partial<WeatherPayload> = {}) => weekOf(weather({}, { days, ...more }), now, US);
+
+  it("is each day's sky and how warm it is, of the warmth of them all", () => {
+    expect(week([day("11-29", 39.6, 58.4, 60, 61), day("11-30", 29.6, 49.6), day("12-01", 34.6, 69.6, null, 71)])).toEqual([
+      { day: "Today", sky: "skyRain", chance: "60%", low: "40°", high: "58°", from: 25, wide: 47 },
+      { day: "Mon", sky: "skyCloud", chance: null, low: "30°", high: "50°", from: 0, wide: 50 },
+      { day: "Tue", sky: "skySnow", chance: null, low: "35°", high: "70°", from: 12.5, wide: 87.5 },
+    ]);
+    // All as warm as one another.
+    expect(week([day("11-29", 40, 40), day("11-30", 40, 40)])!.map((d) => [d.from, d.wide])).toEqual([[0, 0], [0, 0]]);
+  });
+
+  it("has a cloud where rain is unlikely, whatever the worst of its hours", () => {
+    expect(week([day("11-29", 30, 40, 24, 61), day("11-30", 30, 40, 25, 61)])!.map((d) => [d.sky, d.chance])).toEqual([["skyCloud", null], ["skyRain", "25%"]]);
+  });
+
+  it("begins with today where the weather is for, and leaves out the days that are over", () => {
+    const days = [day("11-29", 30, 40), day("11-30", 30, 40), day("12-01", 30, 40)];
+    const names = (now: string | null, more: object = {}) => week(days, now === null ? null : Date.parse(now), more)?.map((d) => d.day) ?? null;
+    // Half past eleven at night there is the next day already by UTC.
+    expect(names("2026-11-29T23:30:00-06:00")).toEqual(["Today", "Mon", "Tue"]);
+    expect(names("2026-11-30T00:01:00-06:00")).toEqual(["Today", "Tue"]);
+    expect(names("2026-11-30T00:01:00-06:00", { observed_at: "2026-11-30T15:15+09:00" })).toEqual(["Today", "Tue"]);
+    expect(names("2026-11-29T23:30:00-06:00", { observed_at: "2026-11-30T14:30+09:00" }), "in Tokyo").toEqual(["Today", "Tue"]);
+    // By the reading's own time until the clock has spoken.
+    expect(names(null)).toEqual(["Today", "Mon", "Tue"]);
+    expect(names("2026-12-01T09:00:00-06:00"), "one alone says no more than the card does").toBeNull();
+  });
+
+  it("is nothing by an older brain, or of what can't be read", () => {
+    expect(week(null)).toBeNull();
+    expect(weekOf(weather(), NOW, US)).toBeNull();
+    expect(week([day("11-29", 30, 40), day("11-31x", 30, 40), day("12-01", 50, 40)])).toBeNull();
+    expect(week([day("11-29", 30, 40), day("11-30", 30, 40)], null, { observed_at: "yesterday" })).toBeNull();
   });
 });

@@ -38,6 +38,9 @@ export interface Rect {
   top: number;
   right: number;
   bottom: number;
+  /** It has more to say than it does shut, so a click opens it, or it is
+   * open and a click shuts it (hook.rs). */
+  opens: boolean;
 }
 
 /** Each drawn card's place, by its widget. */
@@ -85,23 +88,24 @@ export function sizeOf(box: { width: number; height: number }, work: Area, dpr: 
 
 /** A card drawn at `box` (CSS pixels from the page's corner, as drawn) on
  * a page at `dpr` (uncapped: the monitor's own pixels, which the shell
- * keeps), in those pixels, rounded outward so all of it is in; null while
- * it has no area. Pure. */
-export function rectOf(box: { left: number; top: number; right: number; bottom: number }, dpr: number): Rect | null {
+ * keeps), in those pixels, rounded outward so all of it is in, and whether
+ * it `opens` at a click; null while it has no area. Pure. */
+export function rectOf(box: { left: number; top: number; right: number; bottom: number }, dpr: number, opens = false): Rect | null {
   const d = Number.isFinite(dpr) && dpr > 0 ? dpr : 1;
   // A hair under a whole pixel is that pixel: 1.5 × 0.1 is 0.15000000000000002.
   const out = (v: number, round: (x: number) => number) => round(Math.round(v * d * 1e6) / 1e6);
   const r = { left: out(box.left, Math.floor), top: out(box.top, Math.floor), right: out(box.right, Math.ceil), bottom: out(box.bottom, Math.ceil) };
   if (![r.left, r.top, r.right, r.bottom].every(Number.isFinite) || !(r.right > r.left) || !(r.bottom > r.top)) return null;
-  return r;
+  return { ...r, opens };
 }
 
-/** Whether two reports put the cards in the same places. Pure. */
+/** Whether two reports put the cards in the same places, and have the same
+ * ones open at a click. Pure. */
 export function sameRects(a: Rects, b: Rects): boolean {
   return WIDGETS.every((n) => {
     const x = a[n];
     const y = b[n];
-    return x === y || (x !== undefined && y !== undefined && x.left === y.left && x.top === y.top && x.right === y.right && x.bottom === y.bottom);
+    return x === y || (x !== undefined && y !== undefined && x.left === y.left && x.top === y.top && x.right === y.right && x.bottom === y.bottom && x.opens === y.opens);
   });
 }
 

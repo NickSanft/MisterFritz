@@ -1226,7 +1226,7 @@
     "agendaTitles": true,
     "inboxSubjects": true,
     "bellWords": true,
-    "tyriaOpen": false,
+    "open": [],
     "drawings": true,
     "spread": true
   },
@@ -1256,7 +1256,8 @@
     "left": 2856,
     "top": 141,
     "right": 3729,
-    "bottom": 648
+    "bottom": 648,
+    "opens": true
   },
   "widgetStatesSample": {
     "fed": ["clock", "weather", "desk"],

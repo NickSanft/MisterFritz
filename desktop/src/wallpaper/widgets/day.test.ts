@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AgendaEvent, AgendaPayload, ClockPayload, WeatherPayload } from "../../shared/protocol";
-import { ARC, RULER, arcOf, moonPath, rulerOf } from "./day";
+import { ARC, RULER, arcOf, monthOf, moonPath, rulerOf, skyLines } from "./day";
 import { inText } from "./text";
 
 const GB = { locale: "en-GB" };
@@ -112,6 +112,64 @@ describe("the day on the clock card (plan 28, F11)", () => {
     expect(moonPath(0.75, true, 10)).toBe("M0 -10A10 10 0 0 1 0 10A5 10 0 0 1 0 -10Z");
     expect(moonPath(0.25, false, 10)).toBe("M0 -10A10 10 0 0 0 0 10A5 10 0 0 1 0 -10Z");
     expect(moonPath(0.75, false, 10)).toBe("M0 -10A10 10 0 0 0 0 10A5 10 0 0 0 0 -10Z");
+  });
+});
+
+describe("the month on the clock opened", () => {
+  const month = (now: string, fmt: object = US, zone = "America/Chicago") => monthOf(Date.parse(now), zone, fmt);
+
+  it("has its days under the days of the owner's week", () => {
+    // December 2026 began on a Tuesday.
+    const us = month("2026-12-28T12:00:00-06:00")!;
+    expect([us.title, us.week.join(""), us.today]).toEqual(["December 2026", "SMTWTFS", 28]);
+    expect([us.days.slice(0, 4), us.days.length]).toEqual([[null, null, 1, 2], 33]);
+    const gb = month("2026-12-28T12:00:00-06:00", GB)!;
+    expect([gb.week.join(""), gb.days.slice(0, 3), gb.days.length]).toEqual(["MTWTFSS", [null, 1, 2], 32]);
+    // One that begins with the week has none before it, and February 28 or 29.
+    expect(month("2027-02-10T12:00:00-06:00", GB)!.days).toEqual(Array.from({ length: 28 }, (_, i) => i + 1));
+    expect(month("2028-02-10T12:00:00-06:00")!.days.at(-1)).toBe(29);
+  });
+
+  it("is the clock's own zone's, whatever this PC's", () => {
+    const now = "2027-01-01T02:00:00Z";
+    expect([month(now)!.title, month(now)!.today]).toEqual(["December 2026", 31]);
+    expect([month(now, US, "Asia/Tokyo")!.title, month(now, US, "Asia/Tokyo")!.today]).toEqual(["January 2027", 1]);
+    expect(month(now, US, "Nowhere/Atall")).toBeNull();
+  });
+});
+
+describe("the sky today in words, on the clock opened", () => {
+  const place = (observed_at: string, more: Partial<WeatherPayload> = {}): WeatherPayload => ({
+    temperature: 20, feels_like: 20, high: 25, low: 15, unit: "C", code: 0, summary: "Clear", wind: 5, wind_unit: "km/h", is_day: true,
+    observed_at, latitude: 49, longitude: 2, ...more,
+  });
+  const says = (now: string, w: WeatherPayload | null = null, fmt: object = GB, zone = "Europe/Paris") =>
+    Object.fromEntries(skyLines({ now, zone }, w, Date.parse(now), fmt).map((l) => [l.what, l.says]));
+
+  it("has the sun's day as the drawing has it, and how long that is", () => {
+    const now = "2026-06-21T14:00:00+02:00";
+    const w = place("2026-06-21T14:00+02:00");
+    const drawn = arcOf({ now, zone: "Europe/Paris" }, w, Date.parse(now), GB)!.times.map((t) => t.text);
+    expect(says(now, w).Sun).toBe(drawn.join(" to "));
+    expect(says(now, w).Daylight).toMatch(/^16 h( (5|10|15) min)?$/);
+  });
+
+  it("says nothing of a sun it doesn't know, or that doesn't rise or set", () => {
+    expect(Object.keys(says("2026-06-21T14:00:00+02:00"))).toEqual(["Moon"]);
+    expect(Object.keys(says("2026-06-21T14:00:00+02:00", place("2026-06-21T07:00-05:00"))), "another place's").toEqual(["Moon"]);
+    expect(Object.keys(says("2026-06-21T14:00:00+02:00", place("2026-06-21T14:00+02:00", { latitude: 78, longitude: 16 }), GB, "Arctic/Longyearbyen"))).toEqual(["Moon"]);
+  });
+
+  it("calls the moon as the almanac does, and says when she is next full, or new", () => {
+    // Full on 24 December 2026 at 1:28 UTC, new on 7 January at 20:24, her
+    // quarters on 17 and 30 December.
+    for (const [day, said] of [
+      ["2026-12-10T12:00:00Z", "Waxing crescent, full on 24 Dec"], ["2026-12-17T06:00:00Z", "First quarter, full on 24 Dec"], ["2026-12-20T12:00:00Z", "Waxing gibbous, full on 24 Dec"],
+      ["2026-12-24T01:28:00Z", "Full, new on 7 Jan"], ["2026-12-28T12:00:00Z", "Waning gibbous, new on 7 Jan"], ["2026-12-30T19:00:00Z", "Last quarter, new on 7 Jan"],
+      ["2027-01-04T12:00:00Z", "Waning crescent, new on 7 Jan"], ["2027-01-07T14:00:00Z", "New, full on 22 Jan"], ["2027-01-08T02:00:00Z", "New, full on 22 Jan"],
+    ] as const) expect(says(day, null, GB, "UTC").Moon, day).toBe(said);
+    // By the clock's own zone: the full moon was still the 23rd in Chicago.
+    expect(says("2026-12-20T12:00:00Z", null, US, "America/Chicago").Moon).toBe("Waxing gibbous, full on Dec 23");
   });
 });
 

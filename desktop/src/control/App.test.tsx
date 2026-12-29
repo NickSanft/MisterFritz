@@ -386,11 +386,11 @@ describe("the control window", () => {
     await waitFor(() => expect(view.getByText("Out: he's hidden.")).toBeInTheDocument());
     // The shell's word that it went in.
     emit("hook:status", HOOK_IN);
-    await waitFor(() => expect(view.getByText("In while he or the Tyria card is there to click; the slowest answer took 0.04 ms.")).toBeInTheDocument());
+    await waitFor(() => expect(view.getByText("In while he or a card that opens is there to click; the slowest answer took 0.04 ms.")).toBeInTheDocument());
     // Something that isn't a status is no word at all.
     emit("hook:status", { installed: "yes" });
     await new Promise((r) => setTimeout(r, 0));
-    expect(view.getByText("In while he or the Tyria card is there to click; the slowest answer took 0.04 ms.")).toBeInTheDocument();
+    expect(view.getByText("In while he or a card that opens is there to click; the slowest answer took 0.04 ms.")).toBeInTheDocument();
     // Asked again after the switch.
     const before = asked("mouse_hook_status").length;
     answers.mouse_hook_status = () => ({ ...HOOK_OUT, on: false, why: fixture.hookOff.switch });
@@ -400,7 +400,7 @@ describe("the control window", () => {
     // And when the window comes forward.
     answers.mouse_hook_status = () => HOOK_IN;
     window.dispatchEvent(new Event("focus"));
-    await waitFor(() => expect(view.getByText("In while he or the Tyria card is there to click; the slowest answer took 0.04 ms.")).toBeInTheDocument());
+    await waitFor(() => expect(view.getByText("In while he or a card that opens is there to click; the slowest answer took 0.04 ms.")).toBeInTheDocument());
     expect(asked("mouse_hook_status").length).toBe(before + 2);
   });
 
@@ -437,7 +437,7 @@ describe("the control window", () => {
     const view = render(() => <App />);
     await waitFor(() => expect(asked("mouse_hook_status")).toHaveLength(1));
     emit("hook:status", HOOK_IN);
-    await waitFor(() => expect(view.getByText("In while he or the Tyria card is there to click; the slowest answer took 0.04 ms.")).toBeInTheDocument());
+    await waitFor(() => expect(view.getByText("In while he or a card that opens is there to click; the slowest answer took 0.04 ms.")).toBeInTheDocument());
     answer(HOOK_OUT);
     await new Promise((r) => setTimeout(r, 0));
     expect(view.queryByText("Out: he's hidden.")).toBeNull();
@@ -2740,8 +2740,8 @@ describe("the first run in the control window", () => {
         "cards.inboxSubjects": ["What your inbox says", "Count only"],
         "cards.drawings": ["Drawings on the cards"],
         "cards.omen": ["Omen"],
+        "cards.open": ["Cards that are open", "Weather"],
         "cards.tyria": ["Tyria"],
-        "cards.tyriaOpen": ["What Tyria says", "Objectives"],
         "cards.weather": ["Weather"],
         "diagnostics.foregroundLog": ["Record which app has the keyboard"],
         "quiet.withWindows": ["Quiet when you're busy"],
@@ -2766,8 +2766,10 @@ describe("the first run in the control window", () => {
       for (const [path, [title, choice]] of Object.entries(rows)) {
         const row = within(rowOf(view, title));
         const select = row.queryByRole("combobox");
-        const radios = choice && !select ? row.getAllByRole("radio") : [];
+        const button = choice ? row.queryByRole("button", { name: choice }) : null;
+        const radios = choice && !select && !button ? row.getAllByRole("radio") : [];
         if (select) fireEvent.change(select, { target: { value: choice } });
+        else if (button) fireEvent.click(button);
         else fireEvent.click(choice ? radios.find((r) => r.getAttribute("aria-checked") === "false")! : row.getByRole("switch"));
         await waitFor(() => expect(saidOn(view, title), path).toBe(`Couldn't change ${CHANGES[path as Change]}: ${REFUSED}`));
         expect(asked("set_setting").at(-1)!.args.path, title).toBe(path);

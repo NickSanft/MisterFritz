@@ -251,7 +251,7 @@ describe("the cards' sizes, for Settings › Layout", () => {
     try {
       const told: unknown[] = [];
       const w = mountWidgets(document.createElement("div"), async (s) => told.push(s));
-      w.setCards({ ...CARDS_AT_FIRST, tyria: true, tyriaOpen: true });
+      w.setCards({ ...CARDS_AT_FIRST, tyria: true, open: ["tyria"] });
       t.sizes.tyria = [400, 520];
       w.hear("tyria", { done: 1, of: 4, claimed: false, why: null, resets_at: "2026-12-30T00:00:00Z", read_at: "2026-12-29T02:05:00Z",
         daily: [{ title: "Log In", track: "PvE", now: 1, of: 1, claimed: false }], week: null }, 1800);
@@ -262,6 +262,36 @@ describe("the cards' sizes, for Settings › Layout", () => {
       const shut = [USUAL_PX, LARGE_PX].map((px) => sizeOf(px.tyria, WORK, 1, 1080, 1));
       expect(shut).toContainEqual((told.at(-1) as { tyria: unknown }).tyria);
     } finally {
+      t.restore();
+    }
+  });
+
+  it("are told again as a card comes to have more to say, at the size it was: a click opens it from then on", async () => {
+    const t = watched();
+    const was = HTMLElement.prototype.getBoundingClientRect;
+    HTMLElement.prototype.getBoundingClientRect = () => ({ left: 10, top: 10, right: 310, bottom: 110, width: 300, height: 100 }) as DOMRect;
+    t.sizes.inbox = t.sizes.agenda = [300, 100];
+    try {
+      const opens: unknown[] = [];
+      const w = mountWidgets(document.createElement("div"), async (_, r) => opens.push([r.inbox?.opens, r.agenda?.opens]));
+      const inbox = { unread: 1, more: false, subjects: ["Tea at four"] };
+      const agenda = { day: "2026-12-07", events: [], more: false };
+      w.hear("clock", { now: "2026-12-07T23:59:30-06:00", zone: "America/Chicago" }, 0);
+      w.hear("inbox", { ...inbox, mail: null }, 0);
+      w.hear("agenda", agenda, 0);
+      w.setView(1, 1080);
+      w.setScreen({ primary: true, work: WORK, icons: 0 });
+      await answered();
+      w.hear("inbox", { ...inbox, mail: [{ sender: "Sam", subject: "Tea at four", at: null }] }, 0);
+      await answered();
+      w.hear("agenda", { ...agenda, coming: [] }, 0);
+      await answered();
+      // Its look, as the shell last asked, is no more than it was.
+      w.hear("agenda", { ...agenda, coming: [] }, 0);
+      await answered();
+      expect(opens).toEqual([[false, false], [true, false], [true, true]]);
+    } finally {
+      HTMLElement.prototype.getBoundingClientRect = was;
       t.restore();
     }
   });
@@ -386,13 +416,13 @@ describe("the cards' sizes, for Settings › Layout", () => {
       w.setView(1.5, 1080);
       w.setScreen({ primary: true, work: WORK, icons: 0 });
       expect(told).toHaveLength(1);
-      expect(told[0]![1]).toEqual({ clock: { left: 150, top: 75, right: 376, bottom: 196 } });
+      expect(told[0]![1]).toEqual({ clock: { left: 150, top: 75, right: 376, bottom: 196, opens: true } });
       await answered();
       // Moved in the layout: no new size, but its new place told.
       at.clock = [400, 300];
       w.setSaved({ clock: { x: 20, y: 30, scale: 1 } });
       expect(told).toHaveLength(2);
-      expect(told[1]).toEqual([told[0]![0], { clock: { left: 600, top: 450, right: 826, bottom: 570 } }]);
+      expect(told[1]).toEqual([told[0]![0], { clock: { left: 600, top: 450, right: 826, bottom: 570, opens: true } }]);
       await answered();
       // Told where it already is: nothing new.
       w.setSaved({ clock: { x: 20, y: 30, scale: 1 } });

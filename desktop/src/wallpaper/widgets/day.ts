@@ -4,12 +4,13 @@
  * of today with each event at its length. The sun and the moon are worked out
  * here (shared/sky.ts), asking nobody, for the place the weather came for,
  * which is told to the nearest degree and no nearer: so a rise and a set are
- * said to five minutes. Pure: the caller passes the clock.
+ * said to five minutes. And on the clock opened, the same in words, and the
+ * month. Pure: the caller passes the clock.
  */
 import type { AgendaPayload, ClockPayload, WeatherPayload } from "../../shared/protocol";
 import { days, phase, placeOf, standing, sun, type Place } from "../../shared/sky";
 import { HOUR_MS, type Label } from "./forecast";
-import { dayIn, hourIn, inText, timeParts, untilText, type ClockFormat } from "./text";
+import { dayIn, formatter, hourIn, hoursAndMinutes, inText, timeParts, untilText, type ClockFormat } from "./text";
 
 const MIN_MS = 60_000;
 const tenth = (v: number): number => Math.round(v * 10) / 10;
@@ -78,36 +79,53 @@ export function moonPath(lit: number, waxing: boolean, r: number): string {
   return `M0 ${-r}A${r} ${r} 0 0 ${side} 0 ${r}A${across} ${r} 0 0 ${lit < 0.5 ? 1 - side : side} 0 ${-r}Z`;
 }
 
-/** The day at the clock card's time, by the place the weather came for. Null
+/** The sun over a day: how high at each look, from the day's beginning, and
+ * when it comes up or goes down. */
+interface Sun {
+  place: Place;
+  from: number;
+  at: number[];
+  heights: number[];
+  /** By the look before which it crosses the horizon. */
+  crossings: { i: number; at: number; up: boolean }[];
+}
+
+/** The sun at the clock card's day, by the place the weather came for. Null
  * without one, or where the clock's zone isn't that place's: it would draw a
  * morning there against an afternoon here. */
-export function arcOf(clock: ClockPayload, weather: WeatherPayload | null, now: number, fmt: ClockFormat = {}): Arc | null {
+function sunOf(clock: ClockPayload, weather: WeatherPayload | null, now: number): Sun | null {
   const place = placeOf(weather);
   const here = hourOf(now, clock.zone);
   if (!weather || !place || !here || offsetOf(clock.now) !== offsetOf(weather.observed_at)) return null;
   const from = here.from - here.hour * HOUR_MS;
-  const high = (at: number): number => heightOf(at, place);
-  const xOf = (at: number): number => ((at - from) / (24 * HOUR_MS)) * ARC.width;
-
   const at = Array.from({ length: (24 * HOUR_MS) / STEP_MS + 1 }, (_, i) => from + i * STEP_MS);
-  const heights = at.map(high);
+  const heights = at.map((t) => heightOf(t, place));
+  const crossings = heights.flatMap((h, i) => {
+    const up = h > RISEN;
+    if (i === 0 || up === heights[i - 1]! > RISEN) return [];
+    return [{ i, at: at[i - 1]! + (STEP_MS * (RISEN - heights[i - 1]!)) / (h - heights[i - 1]!), up }];
+  });
+  return { place, from, at, heights, crossings };
+}
+
+/** The day at the clock card's time, drawn; null where its sun isn't known. */
+export function arcOf(clock: ClockPayload, weather: WeatherPayload | null, now: number, fmt: ClockFormat = {}): Arc | null {
+  const day = sunOf(clock, weather, now);
+  if (!day) return null;
+  const { place, from, at, heights } = day;
+  const high = (t: number): number => heightOf(t, place);
+  const xOf = (t: number): number => ((t - from) / (24 * HOUR_MS)) * ARC.width;
   const top = Math.max(...heights);
   // As high over the horizon as the season has it, and never flat.
   const tall = HIGH.least + (HIGH.most - HIGH.least) * Math.max(0, Math.min(1, top / 90));
   const yOf = (h: number): number => ARC.horizon - Math.max(0, ((h - RISEN) / (top - RISEN)) * tall);
-  /** When it crosses the horizon between two looks. */
-  const crossing = (i: number): number => at[i - 1]! + (STEP_MS * (RISEN - heights[i - 1]!)) / (heights[i]! - heights[i - 1]!);
 
   let path = "";
-  const crossed: number[] = [];
+  const crossed = day.crossings.map((c) => c.at);
   heights.forEach((h, i) => {
     const up = h > RISEN;
-    const was = i > 0 && heights[i - 1]! > RISEN;
-    if (i > 0 && up !== was) {
-      const edge = crossing(i);
-      crossed.push(edge);
-      path += `${up ? "M" : "L"}${tenth(xOf(edge))} ${ARC.horizon}`;
-    }
+    const edge = day.crossings.find((c) => c.i === i);
+    if (edge) path += `${up ? "M" : "L"}${tenth(xOf(edge.at))} ${ARC.horizon}`;
     // Every half an hour is as smooth as it is drawn.
     if (up && (i % 3 === 0 || i === at.length - 1)) path += `${path === "" ? "M" : "L"}${tenth(xOf(at[i]!))} ${tenth(yOf(h))}`;
   });
@@ -136,6 +154,105 @@ function heightOf(at: number, place: Place): number {
 function fiveText(at: number, fmt: ClockFormat, zone: string): string {
   const when = new Date(Math.round(at / (5 * MIN_MS)) * 5 * MIN_MS);
   return (timeParts(when, fmt, zone) ?? []).filter((p) => p.type !== "dayPeriod").map((p) => p.value).join("").trim();
+}
+
+/** The month the clock's day is in, for its card opened. */
+export interface Month {
+  /** "December 2026". */
+  title: string;
+  /** The days of the week, a letter or so each, in the owner's order. */
+  week: string[];
+  /** The days, each under its own; none before the first of them. */
+  days: (number | null)[];
+  today: number;
+}
+
+/** The day the owner's week begins on, 0 for Sunday, as their language has
+ * it; Monday where this browser can't say. */
+function weekBegins(locale: string | undefined): number {
+  type Weeks = { getWeekInfo?: () => { firstDay: number }; weekInfo?: { firstDay: number } };
+  try {
+    const of = new Intl.Locale(locale ?? new Intl.DateTimeFormat().resolvedOptions().locale) as unknown as Weeks;
+    return (of.getWeekInfo?.() ?? of.weekInfo)!.firstDay % 7;
+  } catch {
+    return 1;
+  }
+}
+
+/** The month at `now` in `zone`; null for a zone that can't be read. */
+export function monthOf(now: number, zone: string, fmt: ClockFormat = {}): Month | null {
+  const day = dayIn(now, zone);
+  if (!day) return null;
+  const [y, m, today] = day.split("-").map(Number) as [number, number, number];
+  const first = new Date(Date.UTC(y, m - 1, 1));
+  const begins = weekBegins(fmt.locale);
+  const letter = formatter(fmt.locale, { weekday: "narrow", timeZone: "UTC" });
+  // 1 January 2023 was a Sunday.
+  const week = Array.from({ length: 7 }, (_, i) => letter.format(new Date(Date.UTC(2023, 0, 1 + ((begins + i) % 7)))));
+  const before = Array.from({ length: (first.getUTCDay() - begins + 7) % 7 }, () => null);
+  const days = Array.from({ length: new Date(Date.UTC(y, m, 0)).getUTCDate() }, (_, i) => i + 1);
+  return { title: formatter(fmt.locale, { month: "long", year: "numeric", timeZone: "UTC" }).format(first), week, days: [...before, ...days], today };
+}
+
+/** Something of the sky today, in words. */
+export interface SkyLine {
+  what: string;
+  says: string;
+}
+
+/** How near a quarter the moon is said to be at it: half a day of its
+ * month. */
+const AT_IT = 0.5 / 29.53;
+
+/** What the moon is called at `at` of its phases (sky.ts's `phase`). */
+function moonName(at: number): string {
+  const near = (to: number): boolean => Math.abs(at - to) <= AT_IT;
+  if (near(0) || near(1)) return "New";
+  if (near(0.25)) return "First quarter";
+  if (near(0.5)) return "Full";
+  if (near(0.75)) return "Last quarter";
+  return `${at < 0.5 ? "Waxing" : "Waning"} ${at < 0.25 || at > 0.75 ? "crescent" : "gibbous"}`;
+}
+
+/** When the moon next comes to `to` of its phases after `now`, to within a
+ * few minutes. */
+function moonAt(to: number, now: number): number {
+  // How far on it is by then, of a month: from under one to over it.
+  const left = (at: number): number => (phase(days(at)).at - to + 1) % 1;
+  const day = 24 * HOUR_MS;
+  let from = now;
+  while (left(from + day) > left(from)) from += day;
+  let [a, b] = [from, from + day];
+  while (b - a > 5 * MIN_MS) {
+    const mid = (a + b) / 2;
+    if (left(mid) < left(a)) b = mid;
+    else a = mid;
+  }
+  return b;
+}
+
+/** The sun today, as the clock's drawing has it, how long it is up, and the
+ * moon and when it is next full, or new. The sun left out where it isn't
+ * known, or where it neither rises nor sets. */
+export function skyLines(clock: ClockPayload, weather: WeatherPayload | null, now: number, fmt: ClockFormat = {}): SkyLine[] {
+  const zone = clock.zone;
+  const out: SkyLine[] = [];
+  const sun = sunOf(clock, weather, now);
+  const [rise, set] = [true, false].map((up) => sun?.crossings.find((c) => c.up === up)?.at);
+  if (rise !== undefined && set !== undefined && rise < set) {
+    const fives = (at: number): number => Math.round(at / (5 * MIN_MS)) * 5 * MIN_MS;
+    const said = (at: number): string => hoursAndMinutes(new Date(fives(at)), fmt, zone) ?? "";
+    const long = (fives(set) - fives(rise)) / MIN_MS;
+    out.push({ what: "Sun", says: `${said(rise)} to ${said(set)}` });
+    out.push({ what: "Daylight", says: `${Math.floor(long / 60)} h${long % 60 > 0 ? ` ${long % 60} min` : ""}` });
+  }
+  const { at } = phase(days(now));
+  const name = moonName(at);
+  // The next of the two it has a name for, and not the one it is at.
+  const next = name === "New" ? "full" : name === "Full" ? "new" : at < 0.5 ? "full" : "new";
+  const on = formatter(fmt.locale, { month: "short", day: "numeric", timeZone: zone }).format(new Date(moonAt(next === "full" ? 0.5 : 0, now)));
+  out.push({ what: "Moon", says: `${name}, ${next} on ${on}` });
+  return out;
 }
 
 export interface Ruler {

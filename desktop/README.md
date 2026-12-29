@@ -92,9 +92,9 @@ round him, measured from the model itself, so a click on him can be told
 from one beside him or in the room over his head. It is the shape only,
 never anything about the pointer.
 
-While he is on screen, or your *Tyria* card is, a mouse hook
+While he is on screen, or one of his cards that opens is, a mouse hook
 (`src-tauri/src/hook.rs`) watches the mouse buttons across the desktop to
-tell a press on his body, or on that card, from one beside it. His body is his to the left and right buttons: a click there
+tell a press on his body, or on such a card, from one beside it. His body is his to the left and right buttons: a click there
 never reaches the window behind him, while one beside him or in the room
 over his head goes through as before.
 
@@ -127,13 +127,13 @@ and it is in *What he said*. It is greyed out
 while there is nothing to stop, and leaves a held push-to-talk and the tour
 (which has its own *Stop*) alone. Esc in the box with nothing typed does
 the same.
-A click on the *Tyria* card, where nothing but the desktop is over it,
-opens it, and another shuts it (*The study scene*). The desktop has that
-click as well, so one on an icon that lies over the card is the icon's
-alone.
-The hook is in only while he or that card can be clicked: never under a
+A click on a card that has more to say, where nothing but the desktop is
+over it, opens it, and another shuts it (*The study scene*). Where two lie
+over one another, it is the upper one's. The desktop has that click as well,
+so one on an icon that lies over the card is the icon's alone.
+The hook is in only while he or such a card can be clicked: never under a
 fullscreen app or presentation mode, on the lock screen or with the display
-asleep, nor, without the card, while he is hidden or arranged or away at a
+asleep, nor, with no such card, while he is hidden or arranged or away at a
 card. It keeps no record of where you
 click (the log names gestures, never a point), ignores clicks a script or a
 remote tool injects, and lets the middle button, the wheel and moves pass
@@ -303,7 +303,7 @@ remote control apps, which then don't show him to you either. You still see
 him; what captures the screen gets what is behind him. It takes himself
 with his bubble, the *Ask Fritz* box, *What he said* and the tour's panel.
 It can't take the study scene, which lives in the desktop's own layer, so
-its cards (your inbox's subjects and his desk's last exchange among them)
+its cards (what is in your inbox and his desk's last exchange among them)
 still show where no window covers them, unless you turn the scene off
 (Settings › Appearance); nor his menu, which is Windows' own; nor his
 voice, which a recording of the PC's sound still hears; and Settings is left
@@ -1644,7 +1644,39 @@ ring clear of the cards, as long as one has room for them all apart (else
 where they would be, some under a card's glass);
 where each sits is kept in
 `widgetLayout`, as a share of the screen less the taskbar, and they grow
-with a tall monitor. Nothing on them moves, and nothing takes a click.
+with a tall monitor. Nothing on them moves, and the page takes no click: one
+on a card is the mouse hook's to see.
+
+A card that has more to say than it does has a small arrow by its corner, and
+a click on it, on your bare desktop, opens it (*Clicks on him* on); another
+shuts it. Open, it has:
+
+- *the clock*: the month, when the sun rises and sets and how long it is up,
+  as its drawing has them, and the moon by name with when she is next full,
+  or new;
+- *the weather*: seven days, each with its sky, its chance of rain from 25%
+  up and its lowest and highest, drawn on the week's; on a small card its next
+  hours too;
+- *his desk*: your last question, to two hundred characters, and the whole of
+  his answer, to a thousand or twenty-four lines, and the three before it, cut
+  short;
+- *your agenda*: all that is left of today, with how long each is, then each
+  of the next six days that has something on, up to sixteen lines;
+- *your inbox*: who the newest ten are from, about what, and when;
+- *Tyria*: each of the day's objectives and the week's, how far each is,
+  those with a reward to claim first and those claimed last, and how long the
+  week has.
+
+It lies over the cards beside it, wider if its lines are long, and is drawn in
+from an edge of the screen it would reach past. Several may be open, the last
+opened over the others, and each stays as you left it, through a restart too
+(`cards.open`, in the order they were opened). *Cards that are open*, in
+Settings › Layout, turns each without a click on it. A card is placed and
+sized as it is shut, and the copy there has it so. One that is to say less
+says no more opened: his desk with *His note only* and the inbox with *Count
+only* don't open, and the agenda with *Times only* has its days by their times
+alone. The bells and the omen have said all they know. By a brain from before
+this only the clock opens, and his desk where its last exchange is cut short.
 
 You move them in Settings › Layout
 ([`sections/Layout.tsx`](src/control/sections/Layout.tsx), plumbing from
@@ -1674,13 +1706,7 @@ last reminder that came, for half a day; *Omen*, your card of the day out of
 his old deck, on a large card with its picture, upside down when it lies so;
 and *Tyria*, the day's vault in Guild Wars 2 as a pip an objective, and how
 long until the day resets there (in his study, your legendaries in gold as
-well). *Tyria* opens at a click on it, on your bare desktop, or in Settings
-(`cards.tyriaOpen`): it then has each of the day's objectives and the week's,
-how far each is, those with a reward to claim first and those claimed last,
-and how long the week has. Open, it is wider and lies over the cards beside
-it, drawn in from an edge of the screen it would reach past; another click
-shuts it. It is placed and sized as it is shut, and the copy has it so. It needs a brain that sends the objectives, and has a small arrow by
-its corner while it can open. They sit under your inbox at first, small on
+well). They sit under your inbox at first, small on
 a screen with no room for more, and on a short one the omen goes under his
 desk. One you hide is
 nowhere on the desktop, its node goes from his circle, and he isn't asked for

@@ -6,7 +6,8 @@ import {
   type TyriaPayload, type WeatherPayload,
 } from "../../shared/protocol";
 import {
-  CLOCK_FORMAT_CMD, NEW_MS, RANG_MS, agendaText, asOfText, awayText, bellsText, clockText, deskEmptyText, deskNoteText, deskText, inboxText, omenText,
+  AGENDA_LINES, CLOCK_FORMAT_CMD, NEW_MS, RANG_MS, agendaMoreText, agendaText, asOfText, awayText, bellsText, clockText, deskEmptyText, deskMoreText,
+  deskNoteText, deskText, inboxMoreText, inboxText, omenText,
   inText, parseClockFormat, tyriaText, untilNextMinute, weatherText, whenText,
 } from "./text";
 import { WIDGETS } from "./layout";
@@ -407,6 +408,86 @@ describe("the agenda's words", () => {
     expect(plain(agendaText(odd, MORNING, { locale: "en-US" }, CHICAGO).rows)).toEqual([{ when: "3:00 PM", title: "Kept" }]);
     // A zone this browser doesn't know: no day to keep to, the page's own times.
     expect(agendaText(odd, MORNING, { locale: "en-US" }, "Mars/Olympus").rows.map((r) => r.title)).toEqual(["Kept"]);
+  });
+});
+
+describe("his desk opened", () => {
+  const last = (asked: string, answered: string) => ({ asked, answered, mood: null, at: "2026-12-07T16:00:00Z" });
+  const more = (p: Partial<DeskPayload>) => deskMoreText({ last: null, note: null, ...p }, { locale: "en-US" }, "America/Chicago", Date.parse("2026-12-07T17:00:00Z"));
+
+  it("has the whole answer, and what was said before it", () => {
+    expect(more({ last: last("Well?", "One. Two."), whole: "One.\nTwo.", earlier: [last("And?", "Quite."), { ...last("Hm?", "Hm."), at: "2026-12-01T16:00:00Z" }] })).toEqual({
+      answered: "One.\nTwo.", earlier: [{ asked: "And?", answered: "Quite.", at: "10:00 AM" }, { asked: "Hm?", answered: "Hm.", at: "Dec 1" }],
+    });
+  });
+
+  it("is more than it says shut only where that may be cut short, by an older brain too", () => {
+    expect(more({ last: last("What's on tonight?", "Nothing at all, sir.") })).toBeNull();
+    expect(more({ last: last("What's on tonight?", "Nothing at all, sir."), whole: null, earlier: [] })).toBeNull();
+    expect(more({ last: last("What's on tonight?", "Nothing. ".repeat(12)) })).toEqual({ answered: "Nothing. ".repeat(12), earlier: [] });
+    expect(more({ last: last("What is on tonight, and what is on tomorrow?", "Nothing.") })).toEqual({ answered: "Nothing.", earlier: [] });
+    expect(more({ last: null, earlier: [last("And?", "Quite.")] })).toBeNull();
+  });
+});
+
+describe("the agenda opened", () => {
+  const on = (day: string, from: string, to: string, title = "E") => ({ title, start: `2026-12-${day}T${from}:00-06:00`, end: `2026-12-${day}T${to}:00-06:00`, all_day: false });
+  const whole = (from: string, to: string, title = "D") => ({ title, start: `2026-12-${from}`, end: `2026-12-${to}`, all_day: true });
+  const NOW = Date.parse("2026-12-07T10:00:00-06:00");
+  const more = (p: Partial<AgendaPayload>, now: number | null = NOW, titles = true) =>
+    agendaMoreText({ day: "2026-12-07", events: [], more: false, coming: [], coming_more: false, ...p }, now, { locale: "en-US" }, "America/Chicago", titles);
+  const lines = (rows: { when: string; title: string; long?: string }[]) => rows.map((r) => [r.when, r.title, r.long]);
+
+  it("has the rest of today, then each day with something on, and how long each is", () => {
+    const got = more({
+      events: [on("07", "09:30", "09:45", "Over"), on("07", "09:50", "10:30", "Review"), whole("06", "10", "Fair"), on("07", "12:00", "12:00", "Bell")],
+      coming: [on("07", "19:00", "21:05", "Dinner"), on("08", "09:00", "09:45", "Boiler"), whole("10", "11", "Holiday"), { ...on("10", "22:00", "23:00", "Train"), end: "2026-12-12T06:00:00-06:00" }],
+    })!;
+    expect(lines(got.today)).toEqual([["now", "Review", "until 10:30 AM"], ["all day", "Fair", "until Wed"], ["12:00 PM", "Bell", "until 12:00 PM"], ["7:00 PM", "Dinner", "2 h 5 min"]]);
+    expect(got.days.map((d) => [d.day, lines(d.rows)])).toEqual([
+      ["Tomorrow", [["9:00 AM", "Boiler", "45 min"]]], ["Thu, Dec 10", [["all day", "Holiday", undefined], ["10:00 PM", "Train", "until Sat"]]]]);
+    expect(got.rest).toBeNull();
+  });
+
+  it("goes by the clock's zone, whatever an event's own", () => {
+    const got = more({ coming: [{ ...on("08", "00:00", "01:00"), start: "2026-12-08T04:00:00Z", end: "2026-12-08T05:00:00Z" }, { ...on("08", "00:00", "01:00"), start: "2026-12-08T06:00:00Z", end: "2026-12-08T07:00:00Z" }] })!;
+    expect([lines(got.today), got.days.map((d) => [d.day, lines(d.rows)])]).toEqual([[["10:00 PM", "E", "1 h"]], [["Tomorrow", [["12:00 AM", "E", "1 h"]]]]]);
+  });
+
+  it("is no taller than its lines, and says what else there is", () => {
+    const many = Array.from({ length: AGENDA_LINES + 3 }, (_, i) => on(i < 10 ? "08" : "09", "09:00", "10:00"));
+    const got = more({ coming: many })!;
+    expect([got.days.map((d) => d.rows.length), got.rest]).toEqual([[10, AGENDA_LINES - 10], "and 3 more this week"]);
+    expect(more({ coming: many.slice(0, 2), coming_more: true })!.rest).toBe("and more this week");
+  });
+
+  it("says times alone where the titles aren't to be read", () => {
+    const got = more({ events: [on("07", "12:00", "13:00", "Doctor")], coming: [on("08", "09:00", "10:00", "Lawyer"), whole("08", "09", "Trial")] }, NOW, false)!;
+    expect(JSON.stringify([lines(got.today), got.days.map((d) => lines(d.rows))])).toBe(
+      JSON.stringify([[["12:00 PM", "until 1:00 PM", undefined]], [[["all day", "1 event", undefined], ["9:00 AM", "until 10:00 AM", undefined]]]]));
+  });
+
+  it("is nothing of another day's, or by an older brain; and before the clock has spoken, what came", () => {
+    expect(more({}, NOW + 86_400_000)).toBeNull();
+    for (const coming of [null, undefined]) expect(more({ coming })).toBeNull();
+    expect(more({})).toEqual({ today: [], days: [], rest: null });
+    expect(lines(more({ events: [on("07", "09:30", "09:45", "Over")] }, null)!.today)).toEqual([["9:30 AM", "Over", "15 min"]]);
+  });
+});
+
+describe("the inbox opened", () => {
+  const mail = [{ sender: "Sam", subject: "Tea at four", at: "2026-12-07T15:58:00Z" }, { sender: "", subject: "(no subject)", at: null }];
+  const more = (p: Partial<InboxPayload>, subjects = true) =>
+    inboxMoreText({ unread: 2, more: false, subjects: ["Tea at four"], mail, ...p }, Date.parse("2026-12-07T16:00:00Z"), { locale: "en-US" }, "America/Chicago", subjects);
+
+  it("has who each is from and when, and how many there are besides", () => {
+    expect(more({})).toEqual({ mail: [{ sender: "Sam", subject: "Tea at four", at: "9:58 AM" }, { sender: "Unknown sender", subject: "(no subject)", at: null }], rest: null });
+    expect(more({ unread: 9 })!.rest).toBe("and 7 more unread");
+    expect(more({ unread: 25, more: true })!.rest).toBe("and at least 23 more unread");
+  });
+
+  it("is nothing where it is to say its count alone, with nothing unread, or by an older brain", () => {
+    expect([more({}, false), more({ unread: 0, mail: [] }), more({ mail: null }), more({ mail: undefined }), more({ mail: [] })]).toEqual([null, null, null, null, null]);
   });
 });
 

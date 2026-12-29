@@ -9,8 +9,8 @@
 //! never rung, and his page hears when a window hides it, so that he says
 //! where he left it. A scene drawn still (no motion) draws no ring.
 //!
-//! One card opens at a click on it ([`opens`]), which the mouse hook sees:
-//! the scene takes no input of its own.
+//! A card that has more to say opens at a click on it ([`opens`]), which the
+//! mouse hook sees: the scene takes no input of its own.
 
 use tauri::AppHandle;
 
@@ -53,18 +53,25 @@ pub fn card_named(name: &str) -> Option<&'static str> {
     crate::settings::WIDGETS.into_iter().find(|w| *w == name)
 }
 
-/// The card a click opens, and another shuts (hook.rs).
-pub const OPENS: &str = "tyria";
+/// The cards a click opens, or shuts (hook.rs), and where each is on the
+/// screen, as they lie over one another: the topmost first. None while the
+/// scene doesn't draw them, or they have no more to say. A window may be over
+/// one: the press itself asks Windows whose it is there.
+pub fn opens() -> Vec<(&'static str, Bounds)> {
+    let (on, open) = crate::settings::peek(|s| (s.wallpaper.on, s.cards.open.clone()));
+    let Some(s) = on.then(study).flatten() else {
+        return Vec::new();
+    };
+    topmost_first(crate::widget_layout::opening_now(&s.label, s.origin, s.primary), &open)
+}
 
-/// Where that card is on the screen; none while the scene doesn't draw it,
-/// or it has no more to say. A window may be over it: the press itself asks
-/// Windows whose it is there.
-pub fn opens() -> Option<Bounds> {
-    if !crate::settings::peek(|s| s.wallpaper.on && s.cards.shows(OPENS)) || !crate::widget_feed::has_more(OPENS) {
-        return None;
-    }
-    let s = study()?;
-    crate::widget_layout::card_now(&s.label, OPENS, s.origin, s.primary).ok()
+/// `cards`, which come in the page's order, as they lie on it: those `open`
+/// over the rest, the last opened over the others; and of the rest a later
+/// one over an earlier. Pure.
+fn topmost_first(mut cards: Vec<(&'static str, Bounds)>, open: &[String]) -> Vec<(&'static str, Bounds)> {
+    cards.reverse();
+    cards.sort_by_key(|(name, _)| std::cmp::Reverse(open.iter().position(|n| n == name)));
+    cards
 }
 
 /// Why there is no scene on the primary monitor: turned off, or not there
@@ -163,22 +170,24 @@ mod tests {
         &src[at..at + src[at..].find("\n}\n").unwrap()]
     }
 
-    /// The card a click opens is one of his, and is looked for only while the
-    /// owner has it on the scene and the brain has said more for it.
+    /// Where two that open lie over one another, a click is the upper one's,
+    /// as the page draws them (Widgets.tsx's `z-index`).
     #[test]
-    fn the_card_that_opens_is_one_of_his() {
-        assert_eq!(card_named(OPENS), Some("tyria"));
+    fn the_cards_that_open_are_told_the_topmost_first() {
+        let at = |left| Bounds { left, top: 0, right: left + 10, bottom: 10 };
+        let cards = vec![("clock", at(0)), ("weather", at(1)), ("desk", at(2)), ("tyria", at(3))];
+        let order = |open: &[&str]| {
+            let open: Vec<String> = open.iter().map(|n| (*n).to_owned()).collect();
+            let all = topmost_first(cards.clone(), &open);
+            assert!(all.iter().all(|c| cards.contains(c)), "each at its own place");
+            all.into_iter().map(|(name, _)| name).collect::<Vec<_>>()
+        };
+        assert_eq!(order(&[]), ["tyria", "desk", "weather", "clock"]);
+        assert_eq!(order(&["clock"]), ["clock", "tyria", "desk", "weather"]);
+        assert_eq!(order(&["tyria", "omen", "clock"]), ["clock", "tyria", "desk", "weather"]);
         let src = source();
         let opens = body(&src, "pub fn opens(");
-        let mut at = 0;
-        for step in [
-            "!crate::settings::peek(|s| s.wallpaper.on && s.cards.shows(OPENS)) || !crate::widget_feed::has_more(OPENS)",
-            "return None;",
-            "let s = study()?;",
-            "crate::widget_layout::card_now(&s.label, OPENS, s.origin, s.primary).ok()",
-        ] {
-            at += opens[at..].find(step).unwrap_or_else(|| panic!("{step}"));
-        }
+        assert!(opens.contains("(s.wallpaper.on, s.cards.open.clone())") && opens.contains("let Some(s) = on.then(study).flatten() else {"), "{opens}");
     }
 
     /// The cards his page names are his cards, by their names.

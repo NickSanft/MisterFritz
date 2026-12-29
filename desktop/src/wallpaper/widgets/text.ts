@@ -45,9 +45,9 @@ export function parseClockFormat(v: unknown): ClockFormat {
   return out;
 }
 
-/** The most formatters kept: the cards write in five ways between them, in
- * the clock's zone, so this is several zones' or languages' worth. */
-const KEPT_MOST = 16;
+/** The most formatters kept: the cards write in some twelve ways between
+ * them, opened, so this is a couple of zones' or languages' worth. */
+const KEPT_MOST = 32;
 const kept = new Map<string, Intl.DateTimeFormat>();
 
 /** The formatter for `locale` and `how`, made once and used again. Each
@@ -57,7 +57,7 @@ const kept = new Map<string, Intl.DateTimeFormat>();
  * nobody saw (plan 26). One with no zone is in the PC's own, which can
  * change while the page is open, so it is made anew. Throws, as a new one
  * does, on a zone this browser doesn't know. */
-function formatter(locale: string | undefined, how: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+export function formatter(locale: string | undefined, how: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
   if (how.timeZone === undefined) return new Intl.DateTimeFormat(locale, how);
   const key = JSON.stringify([locale, how]);
   const have = kept.get(key);
@@ -312,6 +312,29 @@ export function untilText(end: number, today: string | null, fmt: ClockFormat = 
   return `until ${formatter(fmt.locale, { ...(days < 7 ? { weekday: "short" } : { month: "short", day: "numeric" }), timeZone: zone }).format(when)}`;
 }
 
+/** An exchange before the last, on the card opened. */
+export interface DeskMoreText {
+  /** The last answer, line by line. */
+  answered: string;
+  earlier: { asked: string; answered: string; at: string | null }[];
+}
+
+/** What of a question and of an answer the shut card is sure to show whole,
+ * his note on it. */
+const DESK_FITS = { asked: 34, answered: 100 } as const;
+
+/** What his desk has once it is opened, which draws the last question whole
+ * too; null where the shut card says it all. */
+export function deskMoreText(p: DeskPayload, fmt: ClockFormat = {}, zone?: string, now: number | null = null): DeskMoreText | null {
+  const { last, whole, earlier } = p;
+  if (!last) return null;
+  if (!whole && !earlier?.length && last.asked.length <= DESK_FITS.asked && last.answered.length <= DESK_FITS.answered) return null;
+  return {
+    answered: whole ?? last.answered,
+    earlier: (earlier ?? []).map((e) => ({ asked: e.asked, answered: e.answered, at: whenText(Date.parse(e.at), now, fmt, zone) })),
+  };
+}
+
 export interface AgendaRow {
   /** "all day", "now" for one under way, or when it starts. */
   when: string;
@@ -320,6 +343,9 @@ export interface AgendaRow {
   title: string;
   /** The event it is, as ink.ts knows it; none for several together. */
   event?: AgendaEvent;
+  /** How long it is, or until when; none for one of a whole day, nor where
+   * that is its title. */
+  long?: string;
 }
 
 export interface AgendaText {
@@ -343,28 +369,102 @@ export interface AgendaText {
 export function agendaText(p: AgendaPayload, now: number | null, fmt: ClockFormat = {}, zone?: string, titles = true): AgendaText {
   const today = now === null ? null : dayIn(now, zone);
   if (today !== null && p.day !== today) return { rows: [], more: false, empty: "Today's isn't in yet.", another: true };
+  const rows = rowsOf(p.events, now, today ?? p.day, fmt, zone, titles);
+  if (rows.length > 0) return { rows, more: p.more, empty: null, another: false };
+  return { rows, more: p.more, empty: p.more ? "More later today." : "Nothing more today.", another: false };
+}
+
+/** How long something of `ms` is: "45 min", "1 h", "2 h 30 min". */
+function longText(ms: number): string {
+  const minutes = Math.round(ms / 60_000);
+  const [h, m] = [Math.floor(minutes / 60), minutes % 60];
+  return [h > 0 ? `${h} h` : "", m > 0 || h === 0 ? `${m} min` : ""].filter((s) => s !== "").join(" ");
+}
+
+/** Until when an all-day event is on, `end` being the day after its last,
+ * where `day` isn't that. */
+function lastDayText(end: string, day: string, fmt: ClockFormat): string | undefined {
+  const over = Date.parse(end);
+  return over - DAY_MS > Date.parse(day) ? untilText(over, day, fmt, "UTC") : undefined;
+}
+
+/** A line for each of `events` not over at `now`, as the card says them on
+ * `day` (agendaText's rules). */
+function rowsOf(events: readonly AgendaEvent[], now: number | null, day: string, fmt: ClockFormat, zone: string | undefined, titles: boolean): AgendaRow[] {
   const rows: AgendaRow[] = [];
   const timeOf = (at: number): string | null => hoursAndMinutes(new Date(at), fmt, zone) ?? hoursAndMinutes(new Date(at), fmt);
   let whole = 0;
-  for (const e of p.events) {
+  for (const e of events) {
     if (e.all_day) {
       if (!DAY.test(e.start) || !DAY.test(e.end)) continue;
       // Google's end is the day after the last.
-      if (today !== null && e.end <= today) continue;
+      if (now !== null && e.end <= day) continue;
       whole += 1;
-      if (titles) rows.push({ when: "all day", title: e.title, event: e });
+      if (titles) rows.push({ when: "all day", title: e.title, event: e, long: lastDayText(e.end, day, fmt) });
       continue;
     }
     const start = Date.parse(e.start);
     const end = Date.parse(e.end);
     if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
     if (now !== null && end <= now) continue;
-    const at = now !== null && start <= now ? "now" : timeOf(start);
-    if (at !== null) rows.push({ when: at, title: titles ? e.title : untilText(end, p.day, fmt, zone), event: e });
+    const on = now !== null && start <= now;
+    const at = on ? "now" : timeOf(start);
+    if (at === null) continue;
+    const until = untilText(end, day, fmt, zone);
+    const long = on || end - start >= DAY_MS || end <= start ? until : longText(end - start);
+    rows.push(titles ? { when: at, title: e.title, event: e, long } : { when: at, title: until, event: e });
   }
   if (whole > 0 && !titles) rows.unshift({ when: "all day", title: whole === 1 ? "1 event" : `${whole} events` });
-  if (rows.length > 0) return { rows, more: p.more, empty: null, another: false };
-  return { rows, more: p.more, empty: p.more ? "More later today." : "Nothing more today.", another: false };
+  return rows;
+}
+
+/** The agenda opened: all of today's that he was told of, and the days after
+ * it that have something on. */
+export interface AgendaMoreText {
+  today: AgendaRow[];
+  days: { day: string; rows: AgendaRow[] }[];
+  /** What there is besides these; null for nothing. */
+  rest: string | null;
+}
+
+/** The most lines an open agenda has under its days. */
+export const AGENDA_LINES = 16;
+
+/** What the agenda has once it is opened: null by an older brain, which
+ * tells of today alone, and for another day's. */
+export function agendaMoreText(p: AgendaPayload, now: number | null, fmt: ClockFormat = {}, zone?: string, titles = true): AgendaMoreText | null {
+  const today = now === null ? null : dayIn(now, zone);
+  if (!p.coming || (today !== null && p.day !== today)) return null;
+  const by = new Map<string, AgendaEvent[]>([[p.day, []]]);
+  for (const e of [...p.events, ...p.coming]) {
+    const on = e.all_day ? e.start : dayIn(Date.parse(e.start), zone);
+    if (on === null) continue;
+    // One that began before today is on today.
+    const day = on < p.day ? p.day : on;
+    by.set(day, [...(by.get(day) ?? []), e]);
+  }
+  let room = AGENDA_LINES;
+  let over = 0;
+  const days = [...by.keys()].sort().map((day) => {
+    const all = rowsOf(by.get(day)!, now, day, fmt, zone, titles);
+    const rows = all.slice(0, room);
+    room -= rows.length;
+    over += all.length - rows.length;
+    return { day, rows };
+  });
+  return {
+    today: days[0]!.rows,
+    days: days.slice(1).filter((d) => d.rows.length > 0).map((d) => ({ ...d, day: dayText(d.day, p.day, fmt) })),
+    rest: p.coming_more ? "and more this week" : over > 0 ? `and ${over} more this week` : null,
+  };
+}
+
+/** A day to come, by its date: "Tomorrow", or "Thu, Dec 31". */
+function dayText(day: string, today: string, fmt: ClockFormat): string {
+  const at = Date.parse(day);
+  if (!Number.isFinite(at)) return day;
+  if (at - Date.parse(today) === DAY_MS) return "Tomorrow";
+  return formatter(fmt.locale, { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(at));
 }
 
 export interface InboxText {
@@ -385,6 +485,25 @@ export function inboxText(p: InboxPayload, subjects = true): InboxText {
   if (!(p.unread > 0)) return { count: null, figure: null, subjects: [], empty: "Nothing unread." };
   const figure = `${p.unread}${p.more ? "+" : ""}`;
   return { count: `${figure} unread`, figure, subjects: subjects ? p.subjects.slice(0, 3) : [], empty: null };
+}
+
+/** The inbox opened: who each of the newest is from, about what, and when. */
+export interface InboxMoreText {
+  mail: { sender: string; subject: string; at: string | null }[];
+  /** How many there are besides these; null for none. */
+  rest: string | null;
+}
+
+/** What the inbox has once it is opened: null with nothing unread, by an
+ * older brain, which tells of three subjects alone, and where the `subjects`
+ * aren't to be said, as who it is from says as much. */
+export function inboxMoreText(p: InboxPayload, now: number | null, fmt: ClockFormat = {}, zone?: string, subjects = true): InboxMoreText | null {
+  if (!subjects || !(p.unread > 0) || !p.mail?.length) return null;
+  const rest = p.unread - p.mail.length;
+  return {
+    mail: p.mail.map((m) => ({ sender: m.sender || "Unknown sender", subject: m.subject, at: m.at === null ? null : whenText(Date.parse(m.at), now, fmt, zone) })),
+    rest: rest > 0 ? `and ${p.more ? "at least " : ""}${rest} more unread` : null,
+  };
 }
 
 /** How long the last reminder that came stays on the card, for somebody who

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createSignal } from "solid-js";
-import { fireEvent, render } from "@solidjs/testing-library";
+import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import { DEFAULTS, LARGE_DEFAULTS, WIDGETS, type Place, type WidgetName } from "../../wallpaper/widgets/layout";
 import { CARDS_AT_FIRST, type Cards, type Scene } from "../../shared/settings";
@@ -825,16 +825,25 @@ describe("Settings › Layout", () => {
       expect(t.set.mock.calls.at(-1)).toEqual(["cards.bellWords", false]);
     });
 
-    it("has Tyria open or shut, as a click on it has, and shut until then", () => {
-      const t = setup({ cards: { tyria: true } });
-      const checked = (name: string) => radio(t, name).getAttribute("aria-checked");
-      expect([checked("Objectives"), checked("The day's count")]).toEqual(["false", "true"]);
-      fireEvent.click(radio(t, "Objectives"));
-      expect(t.set.mock.calls).toEqual([["cards.tyriaOpen", true]]);
-      t.setCards({ tyria: true, tyriaOpen: true });
-      expect([checked("Objectives"), checked("The day's count")]).toEqual(["true", "false"]);
-      t.setCards({ tyria: false, tyriaOpen: true });
-      expect(t.queryByRole("radio", { name: "Objectives" })).toBeNull();
+    it("has each card open or shut, as a click on it has, and shut until then", () => {
+      const t = setup();
+      const all = () => within(t.getByRole("group", { name: "Cards that are open" })).getAllByRole<HTMLButtonElement>("button");
+      const open = () => all().filter((b) => b.getAttribute("aria-pressed") === "true").map((b) => b.textContent);
+      const press = (name: string) => fireEvent.click(all().find((b) => b.textContent === name)!);
+      expect([all().map((b) => b.textContent), open()]).toEqual([["Clock", "Weather", "His desk", "Agenda", "Inbox"], []]);
+      press("Agenda");
+      t.setCards({ tyria: true, bells: true, omen: true, open: ["agenda", "clock"] });
+      expect([all().at(-1)!.textContent, all().length, open()], "the bells and the omen don't").toEqual(["Tyria", 6, ["Clock", "Agenda"]]);
+      // The last opened is over the others; one shut leaves them as they are.
+      press("Tyria");
+      press("Agenda");
+      expect(t.set.mock.calls).toEqual([["cards.open", ["agenda"]], ["cards.open", ["agenda", "clock", "tyria"]], ["cards.open", ["clock"]]]);
+      // One that is to say less can't be opened, and says why.
+      t.setCards({ deskWords: false, inboxSubjects: false, agendaTitles: false, open: ["desk", "agenda"] });
+      expect([all().filter((b) => b.disabled).map((b) => [b.textContent, b.title]), open()]).toEqual([
+        [["His desk", "It says his note only, as you chose above."], ["Inbox", "It says the count only, as you chose above."]], ["Agenda"]]);
+      t.setCards({ clock: false, weather: false, desk: false, agenda: false, inbox: false, omen: true });
+      expect(t.queryByRole("group", { name: "Cards that are open" })).toBeNull();
     });
 
     it("has their drawings, and the first places that leave room for them (plan 28, F8)", () => {
@@ -1037,8 +1046,9 @@ describe("Settings › Layout", () => {
       };
       const shut = seen();
       expect(shut[0]).toBe(false);
-      t.setCards({ tyria: true, tyriaOpen: true });
+      t.setCards({ tyria: true, open: ["tyria", "clock"] });
       expect(seen()).toEqual(shut);
+      expect(t.copy.querySelector(".layout-cards .open")).toBeNull();
     });
 
     it("moves a card with its chip, before it is saved, and puts it back with it", () => {

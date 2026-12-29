@@ -112,7 +112,7 @@ export function parseTheme(v: unknown): Theme | null {
 /** `settings.cards` (plan 28, F9): which of the study scene's cards are
  * drawn, by their widgets, and how much is said on those that hold the
  * owner's own words, or have more to say. The shell's `Cards`; the last three
- * cards (F14) are off by default and Tyria shut, and the rest is on. */
+ * cards (F14) are off by default and every one shut, and the rest is on. */
 export interface Cards {
   clock: boolean;
   weather: boolean;
@@ -130,9 +130,10 @@ export interface Cards {
   inboxSubjects: boolean;
   /** His reminders' words, not their times alone. */
   bellWords: boolean;
-  /** Tyria is open: with the day's objectives and the week's, not how many
-   * are done alone. A click on the card turns it too. */
-  tyriaOpen: boolean;
+  /** Those that are open, by their widgets, with all they have to say: over
+   * the others, the last opened last and over the rest. A click on one turns
+   * it too. */
+  open: readonly string[];
   /** Those with the room are drawn large, with their drawings; else every
    * one small. */
   drawings: boolean;
@@ -145,23 +146,30 @@ export interface Cards {
 /** What the owner has until they say otherwise. */
 export const CARDS_AT_FIRST: Readonly<Cards> = {
   clock: true, weather: true, desk: true, agenda: true, inbox: true, bells: false, omen: false, tyria: false,
-  deskWords: true, agendaTitles: true, inboxSubjects: true, bellWords: true, tyriaOpen: false, drawings: true,
+  deskWords: true, agendaTitles: true, inboxSubjects: true, bellWords: true, open: [], drawings: true,
   spread: true,
 };
-const CARD_KEYS = Object.keys(CARDS_AT_FIRST) as (keyof Cards)[];
+const CARD_KEYS = (Object.keys(CARDS_AT_FIRST) as (keyof Cards)[]).filter((k) => k !== "open");
+const isNames = (v: unknown): v is string[] => Array.isArray(v) && v.every((n) => typeof n === "string");
 
 /** `settings.cards` from the wire, or null when it isn't one. */
 export function parseCards(v: unknown): Cards | null {
   const c = obj(v);
-  if (!c || !CARD_KEYS.every((k) => typeof c[k] === "boolean")) return null;
-  return Object.fromEntries(CARD_KEYS.map((k) => [k, c[k]])) as unknown as Cards;
+  if (!c || !isNames(c.open) || !CARD_KEYS.every((k) => typeof c[k] === "boolean")) return null;
+  return { ...Object.fromEntries(CARD_KEYS.map((k) => [k, c[k]])), open: c.open } as unknown as Cards;
 }
 
 /** The cards in a settings payload: as at first, but for what it says. */
 export function cardsOf(settings: unknown): Cards {
   const c = obj(obj(settings)?.cards);
-  return Object.fromEntries(CARD_KEYS.map((k) => [k, typeof c?.[k] === "boolean" ? c[k] : CARDS_AT_FIRST[k]])) as unknown as Cards;
+  const said = CARD_KEYS.map((k) => [k, typeof c?.[k] === "boolean" ? c[k] : CARDS_AT_FIRST[k]]);
+  return { ...Object.fromEntries(said), open: isNames(c?.open) ? c.open : [] } as unknown as Cards;
 }
+
+/** The cards open once `name`'s is turned over: shut if it was open, else over
+ * the others. The shell's `Cards::turned`. */
+export const turnedCards = (open: readonly string[], name: string): string[] =>
+  open.includes(name) ? open.filter((n) => n !== name) : [...open, name];
 
 /** What is behind the icons, `settings.wallpaper.scene` (plan 28, F3): his
  * study, the circle round him on the mood's own light, or the orrery he

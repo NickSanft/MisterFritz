@@ -8,25 +8,26 @@
 //! or right press on his body) closes it; one on his menu, while it is up,
 //! leaves it to the menu's choice (tray.rs).
 //!
-//! **The card that opens.** The study scene takes no input, being under the
-//! desktop's icons, so a click on its Tyria card is seen here too: a left
-//! press on it and its release, on the bare desktop, open it, or shut it
+//! **The cards that open.** The study scene takes no input, being under the
+//! desktop's icons, so a click on one of its cards that has more to say
+//! (`study::opens`) is seen here too: a left press on it and its release, on
+//! the bare desktop, open it, or shut it
 //! (`card_clicked`). It is never swallowed: Explorer has it as ever, and one
 //! on an icon over the card is the icon's.
 //!
 //! **What it sees, and what it keeps.** Button presses and releases. Moves
 //! and the wheel are only counted, never looked at. It keeps the last left
-//! press on him (its time and point, for a double-click), and one on the
+//! press on him (its time and point, for a double-click), and one on such a
 //! card until it is let go, and counts: events, presses, presses on his
 //! shape, the slowest answer. The log names gestures, never a point.
 //!
 //! **When it is in.** Only while he can be clicked (`why_off`): the switch
 //! (Settings › Fritz › Clicks on him) on, his window open, drawn and
 //! Locked, not hidden, the display on, the session unlocked, and nothing
-//! the shell calls busy or fullscreen in front; or while the card can
-//! (`card_opens`): the same, but for what is only his, and the card on the
-//! scene with more to say. Under a fullscreen game, on the lock screen or
-//! with the display asleep there is no hook at all, nor, without that card,
+//! the shell calls busy or fullscreen in front; or while such a card can
+//! (`card_opens`): the same, but for what is only his, and one on the scene
+//! with more to say. Under a fullscreen game, on the lock screen or
+//! with the display asleep there is no hook at all, nor, without such a card,
 //! while he is hidden or arranged.
 //!
 //! **How a press becomes his** (`look`, cheapest first, any doubt and it
@@ -78,6 +79,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::overlay_windows::{self, Mirror};
+use crate::settings::WIDGETS;
 use crate::windows_ext::{self, Bounds};
 
 /// How often the owner thread looks at whether the hook should be in, when
@@ -95,7 +97,7 @@ const MOVED_PX: u32 = 8;
 const PUT_BACK_GAP: Duration = Duration::from_secs(60);
 /// How often, while it is in, the counts go to the log.
 const SUMMARY_EVERY: Duration = Duration::from_secs(600);
-/// How long after a click on the card Explorer is asked whether it was an
+/// How long after a click on a card Explorer is asked whether it was an
 /// icon's: it has had the press and the release by then.
 const ICON_WAIT: Duration = Duration::from_millis(60);
 /// How long `stop` waits for the owner thread to take the hook out.
@@ -187,9 +189,8 @@ static FLAGS: Flags = Flags::new();
 static COUNTS: Counts = Counts::new();
 /// The switch, as the owner thread last read it.
 static CLICKS_ON: AtomicBool = AtomicBool::new(false);
-/// Where the card a click opens is, as the owner thread last asked
-/// (`packed`); 0 for none.
-static CARD: AtomicU64 = AtomicU64::new(0);
+/// Where the cards a click opens are, as the owner thread last asked.
+static CARDS: Cards = Cards::none();
 /// The hook is in now.
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 /// Why it is out, as the owner thread last decided; `None` while it is in
@@ -207,9 +208,9 @@ enum Msg {
     /// the open of the prompt waiting for a click (0: none), and `pretend`
     /// marks debug builds' pretend click.
     Gesture { g: Gesture, would: bool, menu: u32, waiting: u64, pretend: bool },
-    /// A click on the card that opens, on the desktop, or on an icon there:
-    /// its press's tick.
-    Card { pressed: u32 },
+    /// A click on a card that opens, on the desktop, or on an icon there: its
+    /// press's tick, and which it is.
+    Card { pressed: u32, which: usize },
     /// Take the hook out and end; acked.
     Stop(mpsc::SyncSender<()>),
 }
@@ -285,15 +286,18 @@ pub(crate) struct Ctx {
     pub waiting: u64,
 }
 
+/// A press's tick and point.
+type Press = (u32, (i32, i32));
+
 /// The presses and releases so far: which buttons' presses were his, the
-/// last left press on him, one on the card that opens, not let go yet, and
-/// when one was last on a window over that card.
+/// last left press on him, one on a card that opens (and which), not let go
+/// yet, and when one was last on a window over such a card.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(crate) struct Tracker {
     left: Held,
     right: Held,
-    first: Option<(u32, (i32, i32))>,
-    card: Option<(u32, (i32, i32))>,
+    first: Option<Press>,
+    card: Option<(Press, usize)>,
     over: Option<u32>,
 }
 
@@ -351,8 +355,9 @@ pub(crate) trait Scene {
     fn count_into_prompt(&self);
     /// Who has the keyboard.
     fn foreground(&self) -> isize;
-    /// The point is on the card that opens.
-    fn card_holds(&self, at: (i32, i32)) -> bool;
+    /// Which card that opens the point is on: the topmost, by its place among
+    /// `WIDGETS`.
+    fn card_at(&self, at: (i32, i32)) -> Option<usize>;
     /// `card_opens`, and no other menu of Fritz's is open.
     fn card_gate(&self) -> bool;
     /// A click there goes to the desktop, with no window over it.
@@ -512,9 +517,9 @@ fn decide(
             waiting: cx.waiting,
             pretend: false,
         });
-    } else if let Some(pressed) = card {
+    } else if let Some((pressed, which)) = card {
         counts.gestures.fetch_add(1, Ordering::Relaxed);
-        send(Msg::Card { pressed });
+        send(Msg::Card { pressed, which });
     }
     a.swallow
 }
@@ -624,8 +629,9 @@ impl Tracker {
         (true, None)
     }
 
-    /// The same event, as the card that opens has it: the tick of the press
-    /// whose click there it ends. That is a left press on it (`on_card`, asked
+    /// The same event, as the cards that open have it: the tick of the press
+    /// whose click it ends on one, and which. That is a left press on it
+    /// (`on_card`, asked
     /// only for one that wasn't his, with no menu of his up and no prompt
     /// waiting, which such a press ends) let go in the time and the place a
     /// double-click's second would have (`limits`), with no other button
@@ -638,22 +644,22 @@ impl Tracker {
         his: bool,
         on_card: impl FnOnce() -> OnCard,
         limits: impl FnOnce() -> Limits,
-    ) -> Option<u32> {
+    ) -> Option<(u32, usize)> {
         let held = self.card.take();
         if his || e.injected || e.button != Button::Left {
             return None;
         }
         if e.edge == Edge::Up {
-            return held.filter(|press| within(*press, e, limits())).map(|(pressed, _)| pressed);
+            return held.filter(|(press, _)| within(*press, e, limits())).map(|((pressed, _), which)| (pressed, which));
         }
         let over = self.over.take();
         if cx.menu_up() || cx.waits() {
             return None;
         }
         match on_card() {
-            OnCard::Yes if over.is_none_or(|t| e.time.wrapping_sub(t) > limits().ms) => self.card = Some((e.time, e.at)),
+            OnCard::Yes(which) if over.is_none_or(|t| e.time.wrapping_sub(t) > limits().ms) => self.card = Some(((e.time, e.at), which)),
             OnCard::Over => self.over = Some(e.time),
-            OnCard::Yes | OnCard::No => {}
+            OnCard::Yes(_) | OnCard::No => {}
         }
         None
     }
@@ -661,7 +667,7 @@ impl Tracker {
 
 /// Whether `e` is a double-click's second press after `first`: down to down
 /// within the time (the tick wraps), and within half the rectangle each way.
-fn within(first: (u32, (i32, i32)), e: &Event, l: Limits) -> bool {
+fn within(first: Press, e: &Event, l: Limits) -> bool {
     let (t0, p0) = first;
     e.time.wrapping_sub(t0) <= l.ms
         && e.at.0.abs_diff(p0.0) <= l.half_w.unsigned_abs()
@@ -722,30 +728,37 @@ pub(crate) fn look(s: &impl Scene, at: (i32, i32)) -> Look {
     Look::Him
 }
 
-/// Whose a press where the card that opens is.
+/// Whose a press where the cards that open are is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum OnCard {
-    /// Not there, or the card may not open.
+    /// On none of them, or none may open.
     No,
     /// Another's: a window over it has it, or the app in front.
     Over,
-    Yes,
+    /// This one's.
+    Yes(usize),
 }
 
-/// Whether a press at `at` is on the card that opens, and nothing else's: in
+/// Whether a press at `at` is on a card that opens, and nothing else's: in
 /// order, as `look`'s.
 pub(crate) fn on_card(s: &impl Scene, at: (i32, i32)) -> OnCard {
-    if !s.armed() || !s.card_holds(at) || !s.card_gate() {
+    if !s.armed() {
+        return OnCard::No;
+    }
+    let Some(which) = s.card_at(at) else {
+        return OnCard::No;
+    };
+    if !s.card_gate() {
         OnCard::No
     } else if s.foreground_busy() || !s.desktop_at(at) {
         OnCard::Over
     } else {
-        OnCard::Yes
+        OnCard::Yes(which)
     }
 }
 
-/// Whether a click may open the card, once there is one: what `why_off` asks
-/// but for what is only his, as he may be hidden, arranged or away with it
+/// Whether a click may open a card, once there is one: what `why_off` asks
+/// but for what is only his, as he may be hidden, arranged or away with one
 /// there.
 pub(crate) fn card_opens(i: &Inputs) -> bool {
     i.clicks && i.display_on && i.locked != Some(true) && i.busy.is_none() && !i.fullscreen
@@ -757,6 +770,51 @@ pub(crate) fn card_opens(i: &Inputs) -> bool {
 pub(crate) fn packed(at: Option<Bounds>) -> u64 {
     let side = |v: i32| i16::try_from(v).ok().map(|v| u64::from(v.cast_unsigned()));
     at.and_then(|b| Some(side(b.left)? << 48 | side(b.top)? << 32 | side(b.right)? << 16 | side(b.bottom)?)).unwrap_or(0)
+}
+
+/// Where the cards that open are (`packed`, each at its place among `WIDGETS`),
+/// and which lie over which: a byte a card, the topmost's the lowest, each one
+/// more than its place there, and 0 after the last. The owner thread writes
+/// them one by one: a press as it does may find a card where it was.
+struct Cards {
+    at: [AtomicU64; WIDGETS.len()],
+    order: AtomicU64,
+}
+
+// A byte for each of them.
+const _: () = assert!(WIDGETS.len() <= 8);
+
+impl Cards {
+    const fn none() -> Self {
+        Self { at: [const { AtomicU64::new(0) }; WIDGETS.len()], order: AtomicU64::new(0) }
+    }
+
+    /// Keep `cards`, the topmost first.
+    fn keep(&self, cards: &[(&'static str, Bounds)]) {
+        let mut order = 0;
+        for &(name, at) in cards.iter().rev() {
+            if let Some(which) = WIDGETS.iter().position(|w| *w == name) {
+                self.at[which].store(packed(Some(at)), Ordering::SeqCst);
+                order = order << 8 | (which as u64 + 1);
+            }
+        }
+        self.order.store(order, Ordering::SeqCst);
+    }
+
+    /// The topmost at `at`.
+    fn topmost(&self, at: (i32, i32)) -> Option<usize> {
+        let mut order = self.order.load(Ordering::Relaxed);
+        while order != 0 {
+            #[allow(clippy::cast_possible_truncation)]
+            let which = (order & 0xff) as usize - 1;
+            let there = self.at.get(which).and_then(|v| unpacked(v.load(Ordering::Relaxed)));
+            if there.is_some_and(|b| crate::hit_shape::holds(b, at)) {
+                return Some(which);
+            }
+            order >>= 8;
+        }
+        None
+    }
 }
 
 /// What `packed` was given.
@@ -867,8 +925,8 @@ impl Scene for Live {
     fn foreground(&self) -> isize {
         windows_ext::foreground_window()
     }
-    fn card_holds(&self, at: (i32, i32)) -> bool {
-        unpacked(CARD.load(Ordering::Relaxed)).is_some_and(|b| crate::hit_shape::holds(b, at))
+    fn card_at(&self, at: (i32, i32)) -> Option<usize> {
+        CARDS.topmost(at)
     }
     fn card_gate(&self) -> bool {
         card_opens(&inputs_now(CLICKS_ON.load(Ordering::Relaxed), false)) && !crate::popup::other_menu_up()
@@ -1128,8 +1186,8 @@ impl Scene for OnHim {
     fn foreground(&self) -> isize {
         0
     }
-    fn card_holds(&self, _: (i32, i32)) -> bool {
-        false
+    fn card_at(&self, _: (i32, i32)) -> Option<usize> {
+        None
     }
     fn card_gate(&self) -> bool {
         false
@@ -1194,18 +1252,18 @@ fn gesture_line(g: Gesture, would: bool) -> &'static str {
     }
 }
 
-/// The hook's state as the log says it: in (for the card alone, and why he
+/// The hook's state as the log says it: in (for the cards alone, and why he
 /// can't be clicked), or out and why.
 fn state_line(is_in: bool, why: Option<&str>) -> String {
     match (is_in, why) {
         (true, None) => "the mouse hook is in".to_owned(),
-        (true, Some(w)) => format!("the mouse hook is in for the card that opens alone ({w})"),
+        (true, Some(w)) => format!("the mouse hook is in for the cards that open alone ({w})"),
         (false, w) => format!("the mouse hook is out ({})", w.unwrap_or("not wanted")),
     }
 }
 
 /// Start the owner thread, once, at setup: it puts the hook in whenever he,
-/// or the card that opens, can be clicked.
+/// or a card that opens, can be clicked.
 pub fn start(app: AppHandle, while_hidden: bool, pretend: Option<Pretend>) {
     let (tx, rx) = mpsc::channel();
     if TO_OWNER.set(tx).is_err() {
@@ -1267,25 +1325,29 @@ fn let_go_of_him(app: &AppHandle) {
     }
 }
 
-/// The card that opens was clicked, by a press at the tick `pressed`: open
-/// it, or shut it. A second click in a double-click's time is the first's
-/// (`last` is when that was pressed); and one on an icon over the card is the
+/// A card that opens, `which` of `WIDGETS`, was clicked, by a press at the tick
+/// `pressed`: open it, or shut it. A second click in a double-click's time is
+/// the first's (`last` is when that was pressed), whichever card is under it
+/// by then; and one on an icon over the card is the
 /// icon's, as is one Explorer doesn't answer for, or with Ctrl or Shift down,
 /// which may have dropped the only icon picked.
-fn card_clicked(app: &AppHandle, last: &mut Option<u32>, pressed: u32) {
+fn card_clicked(app: &AppHandle, last: &mut Option<u32>, pressed: u32, which: usize) {
     if again(last, pressed, windows_ext::double_click_limits(0).0) {
         return;
     }
     let picking = windows_ext::picking();
     thread::sleep(ICON_WAIT);
     if picking || crate::desktop_icons::picked() != Some(false) {
-        tracing::debug!("a click over the card that opens, on an icon");
+        tracing::debug!("a click over a card that opens, on an icon");
         return;
     }
-    let open = !crate::settings::peek(|s| s.cards.tyria_open);
-    tracing::info!("a click on the card that opens: it {}", if open { "opens" } else { "shuts" });
-    if let Err(e) = crate::change_setting(app, "cards.tyriaOpen", open.into()) {
-        tracing::warn!(error = %e, "couldn't open or shut the card");
+    let Some(card) = WIDGETS.get(which) else {
+        return;
+    };
+    let open = crate::settings::peek(|s| s.cards.turned(card));
+    tracing::info!(card, "a click on a card: it {}", if open.iter().any(|n| n == card) { "opens" } else { "shuts" });
+    if let Err(e) = crate::change_setting(app, "cards.open", open.into()) {
+        tracing::warn!(error = %e, card, "couldn't open or shut the card");
     }
 }
 
@@ -1338,7 +1400,7 @@ fn owner(app: &AppHandle, rx: &mpsc::Receiver<Msg>, while_hidden: bool, mut pret
                     act(app, g, would, menu, waiting, pretend);
                 }
             }
-            Ok(Msg::Card { pressed }) => card_clicked(app, &mut card_last, pressed),
+            Ok(Msg::Card { pressed, which }) => card_clicked(app, &mut card_last, pressed, which),
             Ok(Msg::Poke) | Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
@@ -1349,11 +1411,11 @@ fn owner(app: &AppHandle, rx: &mpsc::Receiver<Msg>, while_hidden: bool, mut pret
         }
         let clicks = crate::settings::peek(|s| s.avatar.clicks);
         CLICKS_ON.store(clicks, Ordering::SeqCst);
-        let card = clicks.then(crate::study::opens).flatten();
-        CARD.store(packed(card), Ordering::SeqCst);
+        let cards = clicks.then(crate::study::opens).unwrap_or_default();
+        CARDS.keep(&cards);
         let i = inputs_now(clicks, while_hidden);
         let why = why_off(&i);
-        let line = match reconcile(why.is_none() || (card.is_some() && card_opens(&i)), &mut running, &hooks) {
+        let line = match reconcile(why.is_none() || (!cards.is_empty() && card_opens(&i)), &mut running, &hooks) {
             Change::Put => {
                 FLAGS.panicked.store(false, Ordering::SeqCst);
                 FLAGS.armed.store(true, Ordering::SeqCst);
@@ -1367,7 +1429,7 @@ fn owner(app: &AppHandle, rx: &mpsc::Receiver<Msg>, while_hidden: bool, mut pret
         };
         INSTALLED.store(running.is_some(), Ordering::SeqCst);
         // Whether presses on him are his: not while the hook is out, nor
-        // while it is in for the card alone.
+        // while it is in for the cards alone.
         let his = running.is_some() && why.is_none();
         if was_his && !his {
             let_go_of_him(app);
@@ -1928,7 +1990,7 @@ mod tests {
         /// Presses counted into the waiting prompt.
         into: Cell<u32>,
         fg: isize,
-        /// The card that opens; and whether it may, with the desktop there.
+        /// A card that opens; and whether one may, with the desktop there.
         card: Option<Bounds>,
         card_gate: bool,
         desktop: bool,
@@ -2003,8 +2065,8 @@ mod tests {
         fn foreground(&self) -> isize {
             self.fg
         }
-        fn card_holds(&self, at: (i32, i32)) -> bool {
-            self.card.is_some_and(|b| crate::hit_shape::holds(b, at))
+        fn card_at(&self, at: (i32, i32)) -> Option<usize> {
+            self.card.is_some_and(|b| crate::hit_shape::holds(b, at)).then_some(WHICH)
         }
         fn card_gate(&self) -> bool {
             self.asked.borrow_mut().push("card gate");
@@ -2016,7 +2078,8 @@ mod tests {
         }
     }
 
-    /// The card that opens, beside him and partly behind him.
+    /// A card that opens, beside him and partly behind him: his desk.
+    const WHICH: usize = 2;
     const CARD_AT: Bounds = Bounds { left: 50, top: 0, right: 400, bottom: 300 };
 
     /// What each event does with the card there: whether it is swallowed, and
@@ -2028,7 +2091,7 @@ mod tests {
             .map(|&(msg, x, time, flags)| {
                 let info = MSLLHOOKSTRUCT { pt: POINT { x, y: 50 }, time, flags, ..Default::default() };
                 let clicked = Cell::new(false);
-                let swallowed = decide(s, &mut t, || cx, &Counts::new(), msg, &info, |m| clicked.set(matches!(m, Msg::Card { pressed } if time.wrapping_sub(pressed) <= L.ms)));
+                let swallowed = decide(s, &mut t, || cx, &Counts::new(), msg, &info, |m| clicked.set(matches!(m, Msg::Card { pressed, which: WHICH } if time.wrapping_sub(pressed) <= L.ms)));
                 (swallowed, clicked.get())
             })
             .collect()
@@ -2078,7 +2141,7 @@ mod tests {
                     let s = FakeScene { card: Some(CARD_AT), desktop: !over.get(), ..scene() };
                     let info = MSLLHOOKSTRUCT { pt: POINT { x: 200, y: 50 }, time, ..Default::default() };
                     let told = Cell::new(false);
-                    decide(&s, &mut t, || FREE, &Counts::new(), msg, &info, |m| told.set(matches!(m, Msg::Card { pressed } if pressed == second)));
+                    decide(&s, &mut t, || FREE, &Counts::new(), msg, &info, |m| told.set(matches!(m, Msg::Card { pressed, which: WHICH } if pressed == second)));
                     told.get()
                 })
                 .collect();
@@ -2121,7 +2184,7 @@ mod tests {
             assert_eq!(*s.asked.borrow(), all[..calls], "{name}: no later call is made");
         }
         let s = FakeScene { card: Some(CARD_AT), ..scene() };
-        assert_eq!(on_card(&s, (200, 50)), OnCard::Yes);
+        assert_eq!(on_card(&s, (200, 50)), OnCard::Yes(WHICH));
         assert_eq!(*s.asked.borrow(), all);
     }
 
@@ -2163,6 +2226,32 @@ mod tests {
         }
     }
 
+    /// Where two lie over one another, the press is the upper one's; and one
+    /// no longer told of is nowhere.
+    #[test]
+    fn a_press_is_the_topmost_cards() {
+        let cards = Cards::none();
+        assert_eq!(cards.topmost((200, 50)), None);
+        let under = Bounds { left: 150, right: 700, ..CARD_AT };
+        let which = |name: &str| WIDGETS.iter().position(|w| *w == name);
+        cards.keep(&[("tyria", CARD_AT), ("clock", under)]);
+        assert_eq!([60, 200, 500, 700].map(|x| cards.topmost((x, 50))), [which("tyria"), which("tyria"), which("clock"), None]);
+        cards.keep(&[("clock", under), ("tyria", CARD_AT)]);
+        assert_eq!([60, 200, 500, 700].map(|x| cards.topmost((x, 50))), [which("tyria"), which("clock"), which("clock"), None]);
+        // One further out than the screens is nowhere, and hides none.
+        cards.keep(&[("clock", Bounds { right: 40_000, ..under }), ("tyria", CARD_AT)]);
+        assert_eq!(cards.topmost((200, 50)), which("tyria"));
+        cards.keep(&[("clock", under)]);
+        assert_eq!([60, 200].map(|x| cards.topmost((x, 50))), [None, which("clock")]);
+        let all: Vec<(&'static str, Bounds)> = WIDGETS.iter().zip(0..).map(|(n, i)| (*n, Bounds { left: 100 * i, right: 100 * i + 100, ..CARD_AT })).collect();
+        cards.keep(&all);
+        for (i, x) in (50..).step_by(100).take(WIDGETS.len()).enumerate() {
+            assert_eq!(cards.topmost((x, 50)), Some(i));
+        }
+        cards.keep(&[]);
+        assert_eq!(cards.topmost((200, 50)), None);
+    }
+
     /// The second click of a double-click is the first's, by their presses:
     /// the card opens, and stays open. A third is a click of its own.
     #[test]
@@ -2188,25 +2277,25 @@ mod tests {
         }
     }
 
-    /// The owner thread asks where the card is at each look, has the hook in
-    /// for it alone too, and turns it over only once Explorer says no icon
+    /// The owner thread asks where the cards are at each look, has the hook in
+    /// for them alone too, and turns one over only once Explorer says no icon
     /// was clicked.
     #[test]
-    fn the_card_is_turned_over_by_the_owner_thread() {
+    fn a_card_is_turned_over_by_the_owner_thread() {
         let src = source("hook");
         let owner = body(&src, "fn owner(");
         let mut at = 0;
         for step in [
-            "Ok(Msg::Card { pressed }) => card_clicked(app, &mut card_last, pressed),",
-            "let card = clicks.then(crate::study::opens).flatten();",
-            "CARD.store(packed(card), Ordering::SeqCst);",
-            "reconcile(why.is_none() || (card.is_some() && card_opens(&i)), &mut running, &hooks)",
+            "Ok(Msg::Card { pressed, which }) => card_clicked(app, &mut card_last, pressed, which),",
+            "let cards = clicks.then(crate::study::opens).unwrap_or_default();",
+            "CARDS.keep(&cards);",
+            "reconcile(why.is_none() || (!cards.is_empty() && card_opens(&i)), &mut running, &hooks)",
         ] {
             at += owner[at..].find(step).unwrap_or_else(|| panic!("{step}"));
         }
         let clicked = body(&src, "fn card_clicked(");
         let mut at = 0;
-        for step in ["if again(", "let picking = windows_ext::picking();", "thread::sleep(ICON_WAIT);", "if picking || crate::desktop_icons::picked() != Some(false) {", "return;", "crate::change_setting(app, \"cards.tyriaOpen\", open.into())"] {
+        for step in ["if again(", "let picking = windows_ext::picking();", "thread::sleep(ICON_WAIT);", "if picking || crate::desktop_icons::picked() != Some(false) {", "return;", "s.cards.turned(card)", "crate::change_setting(app, \"cards.open\", open.into())"] {
             at += clicked[at..].find(step).unwrap_or_else(|| panic!("{step}"));
         }
         let live = body(&src, "impl Scene for Live");
@@ -2555,7 +2644,7 @@ mod tests {
         assert!(decide_.find("counts.asked.store(false, Ordering::SeqCst);").unwrap() < decide_.find("let cx = cx();").unwrap());
         assert!(owner.contains(
             "let his = running.is_some() && why.is_none();\n        if was_his && !his {\n            let_go_of_him(app);\n        }\n        was_his = his;"
-        ), "the hook out, or in for the card alone");
+        ), "the hook out, or in for the cards alone");
         let go = body(&src, "fn let_go_of_him(");
         assert!(go.contains("COUNTS.asked.store(false, Ordering::SeqCst);"));
         assert!(go.contains("if let Some(up) = end_on_out(crate::popup::his_menu()) {\n        crate::popup::end(up, crate::popup::Ended::HookOut);"));
@@ -2768,7 +2857,7 @@ mod tests {
         assert_eq!(gesture_line(Gesture::DoubleClick, false), "a double-click on him: the prompt");
         assert_eq!(gesture_line(Gesture::IntoPrompt { at: (0, 0), fg: 0 }, false), "a press into the waiting prompt");
         assert_eq!(state_line(true, None), "the mouse hook is in");
-        assert_eq!(state_line(true, Some(OFF_HIDDEN)), "the mouse hook is in for the card that opens alone (he's hidden)");
+        assert_eq!(state_line(true, Some(OFF_HIDDEN)), "the mouse hook is in for the cards that open alone (he's hidden)");
         assert_eq!(state_line(false, Some(OFF_HIDDEN)), "the mouse hook is out (he's hidden)");
     }
 
@@ -2993,7 +3082,7 @@ mod tests {
         assert_clean("the procedure's region", &code);
         assert_eq!(code.matches(".send(").count(), 1, "one send");
         for f in ["fn mouse_proc(", "fn guarded(", "fn decide(", "fn event_of(", "fn step(", "fn applied(", "fn look(", "fn why_off(", "fn inputs_now(", "impl Scene for Live", "fn within(", "fn deliver(", "fn note_slowest(", "fn ctx_now(", "fn menu_up(", "fn waits(",
-                  "fn card_click(", "fn on_card(", "fn card_opens(", "fn unpacked("] {
+                  "fn card_click(", "fn on_card(", "fn card_opens(", "fn unpacked(", "fn topmost("] {
             assert!(code.contains(f), "{f} lies between the markers");
         }
     }

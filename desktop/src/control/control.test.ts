@@ -699,12 +699,14 @@ describe("the control window's wire", () => {
       quiet: { withWindows: true },
       tour: { spoken: true, offered: false },
       widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25 } },
-      cards: { clock: true, weather: true, desk: true, agenda: true, inbox: false, bells: false, omen: false, tyria: false, deskWords: true, agendaTitles: false, inboxSubjects: true, bellWords: true, tyriaOpen: false, drawings: true, spread: true },
+      cards: { clock: true, weather: true, desk: true, agenda: true, inbox: false, bells: false, omen: false, tyria: false, deskWords: true, agendaTitles: false, inboxSubjects: true, bellWords: true, open: [], drawings: true, spread: true },
     });
     for (const name of Object.keys(fixture.cardsDefaults)) {
       for (const bad of [undefined, "yes", 1]) expect(parseSettings({ ...settings, cards: { ...fixture.cardsDefaults, [name]: bad } }), name).toBeNull();
     }
     expect(parseSettings({ ...settings, cards: undefined })).toBeNull();
+    expect(parseSettings({ ...settings, cards: { ...fixture.cardsDefaults, open: ["desk", "clock"] } })?.cards.open).toEqual(["desk", "clock"]);
+    expect(parseSettings({ ...settings, cards: { ...fixture.cardsDefaults, open: ["desk", 1] } })).toBeNull();
     expect(parseSettings({ ...settings, tour: { spoken: false, offered: true } })?.tour).toEqual({ spoken: false, offered: true });
     for (const tour of [undefined, {}, { spoken: true }, { offered: false }, { spoken: "yes", offered: false }, { spoken: true, offered: 1 }]) {
       expect(parseSettings({ ...settings, tour }), JSON.stringify(tour)).toBeNull();
@@ -1171,9 +1173,9 @@ describe("what Settings says of clicks on him", () => {
       "Out: clicks on him are off in Settings.",
     );
     expect(hookLine({ ...HOOK_OUT, why: null })).toBe("Out.");
-    expect(hookLine(HOOK_IN)).toBe("In while he or the Tyria card is there to click; the slowest answer took 0.04 ms.");
-    expect(hookLine({ ...HOOK_IN, slowestMicros: 1234 })).toBe("In while he or the Tyria card is there to click; the slowest answer took 1.23 ms.");
-    expect(hookLine({ ...HOOK_IN, events: 0, slowestMicros: 0 })).toBe("In while he or the Tyria card is there to click.");
+    expect(hookLine(HOOK_IN)).toBe("In while he or a card that opens is there to click; the slowest answer took 0.04 ms.");
+    expect(hookLine({ ...HOOK_IN, slowestMicros: 1234 })).toBe("In while he or a card that opens is there to click; the slowest answer took 1.23 ms.");
+    expect(hookLine({ ...HOOK_IN, events: 0, slowestMicros: 0 })).toBe("In while he or a card that opens is there to click.");
     // "In" only while it is in, whatever else it has heard.
     expect(hookLine({ ...HOOK_IN, installed: false, why: "he's hidden" })).toBe("Out: he's hidden.");
     expect(hookLine({ ...HOOK_IN, putBack: 1 })).toMatch(/ It went quiet once while the mouse moved, and Fritz put it back\.$/);
@@ -1183,7 +1185,7 @@ describe("what Settings says of clicks on him", () => {
     );
     // Failed while still in: what puts it in again.
     expect(hookLine({ ...HOOK_IN, panicked: true })).toBe(
-      "In while he or the Tyria card is there to click; the slowest answer took 0.04 ms. It failed, and lets every click through until it is put in again: turn Clicks on him off and on.",
+      "In while he or a card that opens is there to click; the slowest answer took 0.04 ms. It failed, and lets every click through until it is put in again: turn Clicks on him off and on.",
     );
   });
 });
