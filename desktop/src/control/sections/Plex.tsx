@@ -551,6 +551,14 @@ export function Plex(props: PlexProps): JSX.Element {
               </For>
             </Show>
           </div>
+          <h3 class="part">A film night</h3>
+          <p class="part-desc">On Discord, press Watch together beneath a film's card. For you alone there is then I'll show it: you share your screen in a voice channel, and he calls the others.</p>
+          <div class="panel">
+            <details class="fold">
+              <summary>Showing a film well</summary>
+              <For each={SHOWN_WELL}>{([title, desc]) => <Row title={title} desc={desc} />}</For>
+            </details>
+          </div>
         </Show>
       }
     >
@@ -580,6 +588,15 @@ export function Plex(props: PlexProps): JSX.Element {
     </Section>
   );
 }
+
+/** What helps when a film is shown on Discord: the matter, and what to do. */
+export const SHOWN_WELL = [
+  ["Its sound alone", "Share the player's window, and not your whole screen: only its sound goes out then, and what else you have open stays yours."],
+  ["If the picture is black", "Switch hardware acceleration the other way, in the player's settings or in Discord's."],
+  ["If the colours look washed out", "Switch HDR off in Windows for the evening. The others see it so while your own screen looks right."],
+  ["How sharp it is", "Discord sends 720p at 30 pictures a second. With Nitro, or in a server that people have boosted, you can choose more."],
+  ["Sound and subtitles", "Everybody has the ones you choose in your player."],
+] as const;
 
 /** One of his servers on Discord: who may ask him there, and those named. */
 function Place(props: {

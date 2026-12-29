@@ -9,7 +9,7 @@ import type { BrainHost, PlexAnswer, PlexOffer, PlexServer } from "../api";
 import { createFailures } from "../failures";
 import { Failing } from "../layout";
 import { fakeSetup, STATUS } from "../setupFake";
-import { AFTER, AGAIN_MS, called, comes, doingLine, HOW_NAMED, LACKING, LET_HIM_IN, libraryLine, Plex, replaces, SERVER_ACT } from "./Plex";
+import { AFTER, AGAIN_MS, called, comes, doingLine, HOW_NAMED, LACKING, LET_HIM_IN, libraryLine, Plex, replaces, SERVER_ACT, SHOWN_WELL } from "./Plex";
 
 const link = (name: "online" | "offline") => fixture.companionStatusSamples[name] as LinkStatus;
 const HIS = { ...fixture.brainHostSamples.none, available: true, hosted: true, state: "running" } as BrainHost;
@@ -598,6 +598,17 @@ describe("who may ask him", () => {
     await settle();
     expect(on.row("His servers")).toHaveTextContent("He is in none.");
   });
+});
+
+it("tells how a film is shown well, folded away, once he is let in", async () => {
+  const on = await mount();
+  const fold = on.view.getByText("Showing a film well").closest("details")!;
+  expect(fold.open).toBe(false);
+  for (const [title, desc] of SHOWN_WELL) expect(within(fold).getByText(title).closest(".row")).toHaveTextContent(desc);
+  on.at.state = { ...on.at.state, sign_in: "out" };
+  on.look();
+  await settle();
+  expect(on.view.queryByText("Showing a film well")).toBeNull();
 });
 
 it("asks one thing at a time", async () => {
