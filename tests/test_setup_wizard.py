@@ -4,8 +4,12 @@ questions it asks for what setup_steps.py answers. The steps themselves are
 tested in tests/test_setup_steps.py.
 """
 import _thread
+import contextlib
+import hashlib
 import importlib.util
 import io
+import itertools
+import json
 import os
 import tempfile
 import threading
@@ -639,6 +643,187 @@ class TestGoogleStep(unittest.TestCase):
             fritz_setup.google_setup()
         written.assert_not_called()
         read.assert_not_called()
+
+
+class TestPlexStep(unittest.TestCase):
+    """--plex: the server fetched and put in, claimed, and him let in (plan 29, C3)."""
+    LISTED = {"computer": {"Windows": {"version": "1.44.0.1-abc", "releases": [
+        {"build": "windows-x86", "url": "https://downloads.plex.tv/old.exe", "checksum": "0" * 40},
+        {"build": "windows-x86_64", "url": "https://downloads.plex.tv/new.exe", "checksum": "AB" * 20}]}}}
+
+    def setUp(self):
+        self.stands = ["away"]                   # what the server says, one after another
+        self.wrote, self.said, self.ran, self.signed_in = [], [], [], []
+        self.plex_client = MagicMock(main=lambda argv: self.signed_in.append(argv) or 0)
+        self.plex_desk = MagicMock(**{"answer.return_value": MagicMock(done=True, text="It is made.")})
+        self.keys = MagicMock(**{"load.return_value": None})
+        for patched in (
+                patch.object(fritz_setup, "plex_claimed", self.claimed), patch.object(fritz_setup, "parse_env", return_value={"ROOT_USER": "r"}),
+                patch.object(fritz_setup, "write_env", self.wrote.append), patch.object(fritz_setup, "_plex_program", return_value=None),
+                patch.object(fritz_setup, "plex_newest", return_value=("1.44.0.1", "https://downloads.plex.tv/new.exe", "ab" * 20)),
+                patch.object(fritz_setup, "_fetch_plex"), patch.object(fritz_setup, "held", self.held), patch.object(fritz_setup, "_keep_plex_in"),
+                patch.object(fritz_setup, "is_plexs", self.is_plexs),
+                patch.object(fritz_setup.time, "sleep"), patch.object(fritz_setup.time, "monotonic", itertools.count(0, 3).__next__), patch.object(fritz_setup.sys, "platform", "win32"),
+                patch.object(fritz_setup, "err", lambda text: self.said.append(text)),
+                patch.object(fritz_setup.subprocess, "run", self.run_it), patch.object(fritz_setup.subprocess, "Popen", self.ran.append),
+                patch.dict(fritz_setup.sys.modules, {"plex_client": self.plex_client, "plex_desk": self.plex_desk, "plex_keys": self.keys}),
+                patch.dict(os.environ), patch("sys.stdout", new_callable=io.StringIO)):
+            patched.start()
+            self.addCleanup(patched.stop)
+        self.ends, self.theirs, self.holds = 0, True, False
+
+    @contextlib.contextmanager
+    def held(self, _):
+        self.holds = True
+        yield
+        self.holds = False
+
+    def is_plexs(self, *_):
+        self.assertTrue(self.holds, "somebody could change it after")
+        return self.theirs
+
+    def claimed(self, url):
+        now = self.stands.pop(0) if len(self.stands) > 1 else self.stands[0]
+        return {"away": None, "nobodys": False, "theirs": True}[now]
+
+    def run_it(self, command, **_):
+        self.assertTrue(self.holds, "somebody could change it before")
+        self.ran.append(command)
+        return MagicMock(returncode=self.ends)
+
+    def answers(self, *said):
+        return patch.object(fritz_setup, "confirm", side_effect=list(said))
+
+    def test_it_runs_that_step_alone(self):
+        with patch.object(fritz_setup.sys, "argv", ["setup.py", "--plex"]), patch.object(fritz_setup, "plex_setup") as plex, \
+                patch.object(fritz_setup, "check_python") as wizard:
+            fritz_setup.main()
+        plex.assert_called_once_with()
+        wizard.assert_not_called()
+
+    def test_fetched_put_in_claimed_and_him_let_in(self):
+        self.stands = ["away", "away", "nobodys", "nobodys", "nobodys", "theirs"]
+        with self.answers(True, True, False, False), patch.object(fritz_setup, "prompt", return_value="D:\\Films"):
+            fritz_setup.plex_setup()
+        self.assertEqual([command[1:] for command in self.ran], [["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]])
+        fritz_setup._keep_plex_in.assert_called_once_with()
+        self.assertEqual(self.wrote, [{"ROOT_USER": "r", "PLEX_ENABLED": "true"}])
+        self.assertEqual((os.environ["PLEX_ENABLED"], self.signed_in, self.said), ("true", [["sign-in"]], []))
+        [asked] = [call.args[0] for call in self.plex_desk.answer.call_args_list]
+        self.assertEqual((asked.action, asked.kind, asked.folder), ("add_library", "films", "D:\\Films"))
+
+    def test_nothing_is_fetched_or_run_without_a_yes(self):
+        with self.answers(False):
+            fritz_setup.plex_setup()
+        fritz_setup._fetch_plex.assert_not_called()
+        self.assertEqual((self.ran, self.wrote), ([], []))
+
+    def test_what_isnt_plexs_isnt_run(self):
+        self.theirs = False
+        with self.answers(True):
+            fritz_setup.plex_setup()
+        self.assertEqual((self.ran, self.wrote), ([], []))
+        self.assertIn("isn't signed by Plex", self.said[0])
+        fritz_setup._keep_plex_in.assert_not_called()
+
+    def test_a_no_to_windows_and_an_installer_that_fails(self):
+        for self.ends, says in ((2, "wasn't told yes"), (5, "ended with 5"), (1, "ended with 1")):
+            self.said.clear()
+            with self.answers(True):
+                fritz_setup.plex_setup()
+            self.assertIn(says, self.said[0])
+        self.assertEqual(self.wrote, [])
+
+    def test_a_download_that_breaks_off(self):
+        fritz_setup._fetch_plex.side_effect = ConnectionResetError("gone")
+        with self.answers(True):
+            fritz_setup.plex_setup()
+        self.assertEqual((self.ran, self.wrote), ([], []))
+        self.assertIn("couldn't be fetched and run (ConnectionResetError)", self.said[0])
+
+    def test_one_that_is_there_already(self):
+        self.stands, self.keys.load.return_value = ["theirs"], "his keys"
+        with self.answers(False, False):
+            fritz_setup.plex_setup()
+        self.assertEqual((self.ran, self.signed_in, self.wrote), ([], [], [{"ROOT_USER": "r", "PLEX_ENABLED": "true"}]))
+
+    def test_one_that_isnt_running_is_started(self):
+        program = Path("C:/Plex/Plex Media Server.exe")
+        self.stands = ["away", "away", "theirs"]
+        fritz_setup._plex_program.return_value = program
+        with self.answers(False, False), patch.object(fritz_setup.subprocess, "Popen") as started:
+            fritz_setup.plex_setup()
+        self.assertEqual(started.call_args.args, ([str(program)],))
+        fritz_setup._fetch_plex.assert_not_called()
+        fritz_setup._keep_plex_in.assert_called_once_with()
+
+    def test_it_waits_only_so_long(self):
+        for stands, says in ((["away"], "hasn't answered yet"), (["nobodys"], "Nobody claimed it yet")):
+            self.stands = stands
+            with self.answers(True):
+                fritz_setup.plex_setup()
+            self.assertIn(says, self.said[-1])
+        self.assertEqual(self.wrote, [], "what isn't theirs is not switched on")
+
+    def test_a_server_somewhere_else_is_theirs_to_start(self):
+        for where, platform in (({"PLEX_URL": "http://192.0.2.7:32400/"}, "win32"), ({}, "linux")):
+            with patch.object(fritz_setup, "parse_env", return_value=where), patch.object(fritz_setup.sys, "platform", platform):
+                fritz_setup.plex_setup()
+            self.assertIn("No Plex server answers at", self.said[-1])
+        self.assertEqual(self.ran, [])
+
+
+class TestWhatPlexLists(unittest.TestCase):
+    def listed(self, said) -> tuple:
+        with patch.object(fritz_setup, "_plex_get", return_value=io.BytesIO(json.dumps(said).encode())):
+            return fritz_setup.plex_newest()
+
+    def test_the_one_for_this_pc(self):
+        self.assertEqual(self.listed(TestPlexStep.LISTED), ("1.44.0.1", "https://downloads.plex.tv/new.exe", "ab" * 20))
+
+    def test_nothing_but_plexs_own(self):
+        for odd in ({"url": "https://plex.tv.evil.test/new.exe"}, {"url": "http://downloads.plex.tv/new.exe"}, {"checksum": "ab"}):
+            said = json.loads(json.dumps(TestPlexStep.LISTED))
+            said["computer"]["Windows"]["releases"][1].update(odd)
+            with self.subTest(odd), self.assertRaises(ValueError):
+                self.listed(said)
+
+    def test_whole_and_signed_or_not_at_all(self):
+        whole = b"MZ" + bytes(3_000_000)
+        with tempfile.TemporaryDirectory() as folder, patch("sys.stdout", new_callable=io.StringIO):
+            for sha1, signed, good in ((hashlib.sha1(whole).hexdigest(), True, True), ("0" * 40, True, False), (hashlib.sha1(whole).hexdigest(), False, False)):
+                answer = MagicMock(headers={"Content-Length": "3000002"}, read=io.BytesIO(whole).read)
+                answer.__enter__.return_value = answer
+                with patch.object(fritz_setup, "_plex_get", return_value=answer), patch.object(fritz_setup, "signed_by_plex", return_value=signed):
+                    fritz_setup._fetch_plex("https://downloads.plex.tv/new.exe", Path(folder, "x.exe"))
+                    self.assertIs(fritz_setup.is_plexs(Path(folder, "x.exe"), sha1), good)
+                self.assertEqual(Path(folder, "x.exe").read_bytes(), whole)
+
+    @unittest.skipUnless(fritz_setup.sys.platform == "win32", "Windows' own")
+    def test_what_is_held_is_read_and_not_changed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder, "x.exe")
+            file.write_bytes(b"MZ")
+            with fritz_setup.held(file):
+                self.assertEqual(file.read_bytes(), b"MZ")
+                for change in (lambda: file.write_bytes(b"another"), file.unlink, lambda: file.rename(Path(folder, "y.exe"))):
+                    self.assertRaises(OSError, change)
+            file.write_bytes(b"another")
+            with self.assertRaises(OSError), fritz_setup.held(Path(folder, "none.exe")):
+                pass
+
+    def test_whose_signature_it_is(self):
+        for subject, theirs in (('CN="Plex, Inc.", O="Plex, Inc.", L=Campbell, C=US', True), ("CN=Plex, O=Plex Fans, C=US", False), ("", False)):
+            with patch.object(fritz_setup.subprocess, "run", return_value=MagicMock(stdout=subject + "\n")):
+                self.assertIs(fritz_setup.signed_by_plex(Path("x.exe")), theirs)
+
+    def test_how_a_server_answers(self):
+        for said, stands in (({"claimed": True, "machineIdentifier": "a"}, True), ({"claimed": "0", "machineIdentifier": "a"}, False),
+                             ({"machineIdentifier": "a"}, None), ({"claimed": True, "machineIdentifier": ""}, None)):
+            with patch.object(fritz_setup, "_plex_get", return_value=io.BytesIO(json.dumps({"MediaContainer": said}).encode())):
+                self.assertIs(fritz_setup.plex_claimed("http://127.0.0.1:32400"), stands)
+        with patch.object(fritz_setup, "_plex_get", side_effect=fritz_setup.urllib.error.URLError("refused")):
+            self.assertIsNone(fritz_setup.plex_claimed("http://127.0.0.1:32400"))
 
 
 if __name__ == "__main__":

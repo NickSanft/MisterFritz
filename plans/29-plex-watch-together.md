@@ -392,7 +392,7 @@ _What was settled in the building:_
 
 ### C3. Setup installs it and signs it in (L)
 
-_Rows 3 to 5 and the status row were built 28 December 2026: the brain's half in `plex_desk.py`, the page in `desktop/src/control/sections/Plex.tsx`. Rows 1 and 2, which fetch, install and claim the server, and `scripts/setup.py --plex` are still to come; until then the page has a button to Plex's own download page, and one that opens the server's page to claim it. The brain's half was tried on the server C0 left, with a library made of a trial folder and taken away again. Not tried: the page in the app itself, a sign-in approved from it, and the names asked of Discord._
+_Built 28 December 2026, in two parts. First rows 3 to 5 and the status row: the brain's half in `plex_desk.py`, the page in `desktop/src/control/sections/Plex.tsx`. It was tried on the server C0 left, with a library made of a trial folder and taken away again. Then rows 1 and 2, which are the app's own (`desktop/src-tauri/src/plex_server.rs`), and `scripts/setup.py --plex`. Of those, reading Plex's listing and checking the installer were tried on the real ones: the file C0 fetched passes, and with one byte changed it doesn't. Not tried: an install or an update begun from the app, what its installer ends with after a no to Windows, the page in the app itself, a sign-in approved from it, and the names asked of Discord._
 
 _What was settled in the building:_
 
@@ -401,6 +401,10 @@ _What was settled in the building:_
 - _**A folder that is a library already** is that library: it is switched on, and no second one is made._
 - _**What Plex couldn't match** is asked of Plex itself: *Unmatched* is one of the filters a library has, and a page of none gives the count alone. Both are in its documentation, and both answered as they should on 1.43.6._
 - _**A name is found by its beginning.** That is all Discord lets him ask without the intent to know who is in a server._
+- _**One row for the server, and what it offers follows how it stands:** *Install it…* where there is none, *Start it* where it is off, *Open the page again* until it has an owner, *Update Plex…* where Plex has a newer one. Those are there only where the desk, the brain and the server are on one PC._
+- _**Whose installer it is, is Windows' word.** Plex's listing has only a SHA-1, which is weak, so the file must also carry a good signature of *Plex, Inc.* The app and the script both hold it from the check until it has run, so that nobody can change it in between._
+- _**Remote access and the relay** are switched off only for a server that is new here. One that has had an owner, or where somebody chose, is left as it is._
+- _**A server with an owner is never restarted** but to update it. *Open the page again* restarts one only while it belongs to nobody._
 
 A section **Settings › Plex** in the desktop app, after Google, built as plan 25's was: rows that each do one thing and say what went wrong on the row.
 
@@ -425,6 +429,13 @@ A section **Settings › Plex** in the desktop app, after Google, built as plan 
 - **Updates.** Each night he asks the server whether Plex has a newer version. If so, his card on the desk says so, and *Update Plex* in Settings applies it. Never by itself: an update restarts the server, perhaps mid-film.
 - **Not there.** Server stopped, PC asleep, signed out, token taken back: `/watch` and the tool say which, in a line, and what to do.
 - **Diagnostics** gains a Plex line. Preflight says when Plex is switched on and nothing answers.
+
+_Built 28 December 2026. Not tried on a real newer version, since Plex had none that day. What was settled in the building:_
+
+- _**The update is the app's, not the server's.** The server has a call that applies one, but C0 saw it refuse without saying why. So *Update Plex…* fetches Plex's installer and runs it over the old one, the same way and with the same checks as the first time. Windows asks once. It asks Plex as you press it whether somebody is watching, and says so._
+- _**The card on the desk is his note.** He leaves it once for each version (and again after he was restarted), not over a note of his own less than a day old, and takes it off once the newer one is in._
+- _**Who is told what to do.** You hear what puts it right, and anybody else hears that it is yours to put right. A server on another PC is said to be perhaps asleep, one on this PC perhaps not running._
+- _**No line in Diagnostics:** Settings › Plex begins with one, and a second would say the same of the same question._
 
 ### C5. Film night: the event, the usher, and Plex's own (M)
 
@@ -1067,8 +1078,8 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 | C0 | Install, claim, library, links and a session tried on this PC. **Mostly done 28 December 2026**; the phones, a second account and your own films are left | S | Your say (given) |
 | C1 | The brain's client and settings. **Built 28 December 2026** | M | C0 |
 | C2 | Who may ask; `find_to_watch`; `/watch`; the card. **Built 28 December 2026** | M | C1 |
-| C3 | Settings › Plex: install, sign in, claim, library, lists. **Sign-in, library and lists built 28 December 2026** | L | C0, C1 |
-| C4 | Updates, being away, diagnostics | S | C3 |
+| C3 | Settings › Plex: install, sign in, claim, library, lists. **Built 28 December 2026** | L | C0, C1 |
+| C4 | Updates, being away, diagnostics. **Built 28 December 2026** | S | C3 |
 | C5 | Film night: the event, the usher, Plex's own; F40 under the same command | M | C2 |
 | C6 | A room at a link, tried by hand | S | Two friends and an evening |
 | C7 | A copy for the evening, from the file Plex names | L | C1; C6 choosing it; your say (a download) |

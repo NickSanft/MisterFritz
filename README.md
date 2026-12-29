@@ -1277,11 +1277,13 @@ Until you have signed in, the tools are offered on your turns but make no call, 
 
 With a Plex Media Server on this PC, Fritz finds a film there and shows people its card. It is the beginning of [plan 29](plans/29-plex-watch-together.md), which goes on to evenings together. He plays nothing himself, and lets nobody into the server.
 
-Plex is a program of its own: get it at [plex.tv](https://www.plex.tv/media-server-downloads/), and sign in on the page it opens the first time, which makes the server yours.
+Plex is a program of its own. On Windows the desktop app fetches it from Plex and installs it, in Settings › Plex, and `python scripts/setup.py --plex` does so in text. Both say first what comes with it: a start with Windows, a service that updates it, and firewall rules that let the other devices of any network you are on reach it. Both switch its remote access off, so that nobody reaches it from outside, unless you had Plex on this PC before: then that stays as you had it. Then sign in on the page Plex opens, which makes the server yours. On any other system, get it at [plex.tv](https://www.plex.tv/media-server-downloads/). Removing Fritz leaves Plex where it is.
 
-The rest is in the desktop app's Settings › Plex, for the brain it runs and for one you run yourself (whose desk has to be [linked to you](#desktop-companion)). It says how the server stands, opens Plex's page where you let Fritz in, makes a library of a folder of films or shows, and says which files Plex couldn't tell what they are. There too you choose which libraries he may show, and in which server who may ask him. With a brain of your own, put `PLEX_ENABLED=true` in its `.env` first, and start him again.
+The rest is in Settings › Plex too, for the brain it runs and for one you run yourself (whose desk has to be [linked to you](#desktop-companion)). It says how the server stands, opens Plex's page where you let Fritz in, makes a library of a folder of films or shows, and says which files Plex couldn't tell what they are. There too you choose which libraries he may show, and in which server who may ask him. With a brain of your own, put `PLEX_ENABLED=true` in its `.env` first, and start him again.
 
-Without the desktop app, let him in on this PC, from his folder and with the Python he runs with:
+Each night he asks the server whether Plex has a newer version, and leaves a note of it on your desk. He never puts one in by himself, as that restarts the server, perhaps while somebody is watching: *Update Plex…* in Settings › Plex does it when you say so.
+
+Without the desktop app, `python scripts/setup.py --plex` goes through it all. Or let him in on this PC, from his folder and with the Python he runs with:
 
 ```bash
 python plex_client.py sign-in        # opens Plex's page in your browser: allow Mister Fritz there
@@ -1300,7 +1302,7 @@ Then switch it on, with `PLEX_ENABLED=true` in `.env`, and start him again. On D
 - **Who sees a card.** Everybody in the channel it is put up in, on the list or not. *Open in Plex* opens the title for those you share the library with, in Plex itself, and for nobody else; the other link is Plex's own public page on the film.
 - **Asked in words,** he looks as well: "is Sintel there?". By title alone: what there is of a kind, or in all, he can't tell. He is given titles, years and lengths, and never what a film is about: that is somebody else's text off the internet, which goes on the card and nowhere near his model.
 - **What he keeps,** in `fritz.db` and sealed as [Guild Wars 2 keys](#guild-wars-2-accounts) are: a key of his own, which Plex knows him by; a token for plex.tv, which lasts seven days and which he renews with that key; and the server's own key. None of them is ever in `.env`, a log line or an error. Whoever could open them could do with your server what you can.
-- **What goes to plex.tv:** only what the sign-in needs, when you begin it and when the server wants a new key. What he looks for goes to the server on this PC and no further. The server is Plex's and talks to plex.tv by itself.
+- **What goes to plex.tv:** what the sign-in needs, when you begin it and when the server wants a new key. And nothing of yours when you have Fritz install or update the server: he asks which version there is, and fetches it. What he looks for goes to the server on this PC and no further. The server is Plex's and talks to plex.tv by itself.
 - **Signing out** forgets all three here. Take *Mister Fritz* off your devices at Plex as well (Settings, *Authorized Devices*).
 - `/forget all` takes whoever asks it off the lists of who may ask for films. It leaves the sign-in: that is the server's, and not what he remembers of anybody.
 

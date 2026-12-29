@@ -26,16 +26,30 @@ What it does:
 does instead the owner's Google, read-only (plan 14 PR 16): the steps in
 Google Cloud, its settings in .env, and the first sign-in (it needs the
 brain's requirements installed).
+
+    python scripts/setup.py --plex
+
+does instead your films (plan 29): Plex Media Server fetched from Plex and
+installed, if there is none, then claimed on Plex's page; him let into it;
+and a library made of your folders. It needs the brain's requirements, and
+his database, which his first start makes.
 """
 from __future__ import annotations
 
+import contextlib
+import hashlib
+import json
 import os
 import platform
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 # ── Constants ────────────────────────────────────────────────────────────────
@@ -542,6 +556,224 @@ def google_setup() -> None:
             "Run `python scripts/setup.py --google` again.")
 
 
+# ── --plex: the owner's films (plan 29, C3) ──────────────────────────────────
+
+PLEX_HERE = "http://127.0.0.1:32400"
+PLEX_LISTING = "https://plex.tv/api/downloads/5.json"
+PLEX_PAGE = "https://www.plex.tv/media-server-downloads/"
+PLEX_KEY = r"Software\Plex, Inc.\Plex Media Server"
+PLEX_COMES = (
+    "With it come a start with Windows, a service that updates it, and firewall rules that",
+    "let the other devices of any network you are on reach it. Its remote access is switched",
+    "off here, so that nobody reaches it from outside, unless you had Plex on this PC before:",
+    "then that stays as you had it. Removing Fritz leaves Plex; Windows' list of installed apps",
+    "takes it away.",
+)
+PLEX_WAIT_S = 3
+# How long it is waited for: to answer, and then for its owner on Plex's page.
+PLEX_STARTS_S, PLEX_CLAIM_S = 150, 15 * 60
+
+
+def _plex_get(url: str, timeout: float = 30):
+    return urllib.request.urlopen(urllib.request.Request(  # noqa: S310 (https, or the owner's own server)
+        url, headers={"Accept": "application/json", "User-Agent": "plex-fetch/1"}), timeout=timeout)
+
+
+def plex_claimed(url: str) -> bool | None:
+    """Whether the Plex server at `url` has an owner; None while there is no
+    answer, as while it starts."""
+    try:
+        with _plex_get(f"{url}/identity", timeout=4) as answer:
+            said = json.loads(answer.read(20_000))["MediaContainer"]
+            return said["claimed"] in (True, 1, "1") if said["machineIdentifier"] else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _plex_until(url: str, claimed: bool, most: float) -> bool:
+    """Wait until it answers, or until it has an owner."""
+    until = time.monotonic() + most
+    while time.monotonic() < until:
+        now = plex_claimed(url)
+        if now or (now is False and not claimed):
+            return True
+        time.sleep(PLEX_WAIT_S)
+    return False
+
+
+def plex_newest() -> tuple[str, str, str]:
+    """The version Plex lists for this PC, where it is, and its SHA-1."""
+    with _plex_get(PLEX_LISTING) as answer:
+        listed = json.loads(answer.read(2_000_000))["computer"]["Windows"]
+    one = next(r for r in listed["releases"] if r["build"] == "windows-x86_64")
+    if not re.match(r"https://[a-z0-9.-]+\.plex\.tv/", one["url"]) or not re.fullmatch(r"[0-9a-f]{40}", one["checksum"].lower()):
+        raise ValueError("the listing names no installer of Plex's")
+    return listed["version"].split("-")[0], one["url"], one["checksum"].lower()
+
+
+def _plex_program() -> Path | None:
+    """The server's program, if it is installed on this PC."""
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, PLEX_KEY) as key:
+            program = Path(winreg.QueryValueEx(key, "InstallFolder")[0]) / "Plex Media Server.exe"
+    except OSError:
+        return None
+    return program if program.is_file() else None
+
+
+def _keep_plex_in() -> None:
+    """Its remote access and Plex's relay off, before it first starts: unless
+    it has had an owner, or somebody chose already."""
+    import winreg
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, PLEX_KEY) as key:
+        def is_there(name: str) -> bool:
+            try:
+                winreg.QueryValueEx(key, name)
+                return True
+            except OSError:
+                return False
+        if is_there("PlexOnlineToken"):
+            return
+        for name in ("PublishServerOnPlexOnlineKey", "RelayEnabled"):
+            if not is_there(name):
+                winreg.SetValueEx(key, name, 0, winreg.REG_DWORD, 0)
+
+
+def signed_by_plex(file: Path) -> bool:
+    """Whether Windows finds `file` whole and signed by Plex. Plex lists only
+    a SHA-1 for it, which is weak."""
+    windows = Path(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+    # A newer PowerShell's modules, which this one would trip over, left out.
+    env = {name: value for name, value in os.environ.items() if name.upper() != "PSMODULEPATH"}
+    said = subprocess.run(
+        [str(windows), "-NoProfile", "-NonInteractive", "-Command",
+         "$s = Get-AuthenticodeSignature -LiteralPath $env:FRITZ_SIGNED; if ($s.Status -eq 'Valid') { $s.SignerCertificate.Subject }"],
+        env={**env, "FRITZ_SIGNED": str(file)}, capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+    return re.search(r'(^|, )O="Plex, Inc\."(,|$)', said.stdout.strip()) is not None
+
+
+@contextlib.contextmanager
+def held(file: Path):
+    """`file` as it is: until this ends nobody can write to it, or put
+    another in its place."""
+    import ctypes
+    from ctypes import wintypes
+    windows = ctypes.WinDLL("kernel32", use_last_error=True)
+    windows.CreateFileW.restype = wintypes.HANDLE
+    windows.CreateFileW.argtypes = (wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.c_void_p,
+                                    wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE)
+    windows.CloseHandle.argtypes = (wintypes.HANDLE,)
+    # GENERIC_READ, FILE_SHARE_READ alone, OPEN_EXISTING.
+    handle = windows.CreateFileW(str(file), 0x80000000, 1, None, 3, 0, None)
+    if handle == wintypes.HANDLE(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        yield
+    finally:
+        windows.CloseHandle(handle)
+
+
+def is_plexs(file: Path, sha1: str) -> bool:
+    """Whether it is what Plex lists, and signed by Plex."""
+    with file.open("rb") as whole:
+        hashed = hashlib.file_digest(whole, lambda: hashlib.sha1(usedforsecurity=False)).hexdigest()
+    return hashed == sha1 and signed_by_plex(file)
+
+
+def _fetch_plex(url: str, to: Path) -> None:
+    got = 0
+    with _plex_get(url, timeout=60) as answer, to.open("wb") as out:
+        size = int(answer.headers.get("Content-Length") or 0)
+        while piece := answer.read(1 << 20):
+            got += len(piece)
+            out.write(piece)
+            print(f"\r  {got / 1e6:.0f}{f' of {size / 1e6:.0f}' if size else ''} MB", end="", flush=True)
+    print()
+
+
+def install_plex() -> bool:
+    """Plex Media Server on this PC, started: whether it is there to wait for."""
+    if program := _plex_program():
+        info("Plex Media Server is installed, and doesn't answer: starting it.")
+        _keep_plex_in()
+        subprocess.Popen([str(program)], cwd=program.parent)
+        return True
+    try:
+        version, url, sha1 = plex_newest()
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        err(f"Plex didn't say what it has. Its page: {PLEX_PAGE}")
+        return False
+    print(f"There is no Plex Media Server here. Plex has version {version}, free, about 100 MB.")
+    for line in PLEX_COMES:
+        print(line)
+    if not confirm("Fetch it from Plex and install it?", default=True):
+        return False
+    with tempfile.TemporaryDirectory(prefix="fritz-plex-") as folder:
+        setup = Path(folder, "plex-setup.exe")
+        try:
+            _fetch_plex(url, setup)
+            with held(setup):
+                if not is_plexs(setup, sha1):
+                    err("What came isn't what Plex lists, or isn't signed by Plex, so it wasn't run.")
+                    return False
+                _keep_plex_in()
+                info("Windows asks whether it may change this PC: say yes there.")
+                ended = subprocess.run([str(setup), "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]).returncode
+        except (OSError, subprocess.TimeoutExpired) as e:
+            err(f"It couldn't be fetched and run ({type(e).__name__}). Run this again, or have it from {PLEX_PAGE}")
+            return False
+    if ended:
+        # Inno Setup's 2 is "cancelled before it began", as no to Windows is.
+        err("Windows wasn't told yes, so nothing was installed." if ended == 2 else
+            f"Its installer ended with {ended}. To run it by hand: {PLEX_PAGE}")
+        return False
+    return True
+
+
+def plex_setup() -> None:
+    """The server, claimed; the setting in .env; him let in; the libraries."""
+    section("Plex: your films and shows")
+    existing = parse_env(ENV_PATH)
+    url = value_of(existing, "PLEX_URL").rstrip("/") or PLEX_HERE
+    if plex_claimed(url) is None:
+        if url != PLEX_HERE or sys.platform != "win32":
+            err(f"No Plex server answers at {url}. Start it there, or have it from {PLEX_PAGE}, and run this again.")
+            return
+        if not install_plex():
+            return
+        info("Waiting for it to answer.")
+        if not _plex_until(url, claimed=False, most=PLEX_STARTS_S):
+            err("It is installed, but hasn't answered yet. Give it a minute, and run this again.")
+            return
+    success("Plex Media Server answers.")
+    if not plex_claimed(url):
+        info("It belongs to nobody yet. Its page has opened in your browser: sign in there, and claim it.")
+        info(f"(It opens that whenever it starts. Or open {url}/web on its own PC.) Waiting for you.")
+        if not _plex_until(url, claimed=True, most=PLEX_CLAIM_S):
+            err("Nobody claimed it yet. Run this again when you have.")
+            return
+        success("It is yours.")
+    write_env({**existing, "PLEX_ENABLED": "true"})
+    # The brain's settings are read from the environment before .env.
+    os.environ["PLEX_ENABLED"] = "true"
+    import plex_client
+    import plex_desk
+    import plex_keys
+    from companion_protocol import PlexAsk
+
+    section("Letting him in")
+    if plex_keys.load() is None and plex_client.main(["sign-in"]) != 0:
+        return
+    for kind in ("films", "shows"):
+        while confirm(f"Add a folder of {kind}?", default=False):
+            said = plex_desk.answer(PlexAsk(ask_id="setup", action="add_library", kind=kind, folder=prompt("Its whole path")))
+            (success if said.done else err)(said.text)
+    print()
+    info("Who may ask him, on Discord: /plex there, or Settings › Plex at your desk.")
+    info("Restart the brain, and ask him for a film: /watch.")
+
+
 def main() -> None:
     if not (ENV_PATH.is_absolute() and ENV_PATH.parent.is_dir()):
         err(f"FRITZ_HOME is {os.environ.get('FRITZ_HOME', '').strip()!r}: make that folder first, "
@@ -549,6 +781,9 @@ def main() -> None:
         sys.exit(1)
     if "--google" in sys.argv[1:]:
         google_setup()
+        return
+    if "--plex" in sys.argv[1:]:
+        plex_setup()
         return
     print(_c("1", "Mister Fritz — setup wizard"))
     print("Press Ctrl+C at any time to abort.")
