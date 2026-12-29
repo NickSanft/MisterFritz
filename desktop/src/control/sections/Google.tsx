@@ -11,20 +11,20 @@
  * owner runs is set up on its own computer, as the README says.
  */
 import { createEffect, createSignal, For, Match, on, Show, Switch, type JSX } from "solid-js";
-import type { GoogleAccount, GoogleClient, GooglePartsStatus } from "../api";
+import type { GoogleAccount, GoogleClient, PartsStatus } from "../api";
 import { Toggle } from "../../divora/components/Toggle";
 import { CLIENT_FILE_MOST, clientFromFile, ID_END, isAddress, isClientId, isClientSecret, NOT_A_CLIENTS_FILE } from "../google";
 import { Act, Confirm, createRefusals, Row, Section } from "../layout";
 import { Secret } from "../Secret";
 import type { Page } from "../setup";
 import { googlePartsLine } from "../view";
-import type { FetchProps } from "./Voice";
+import { Parts, type PartsProps } from "./Parts";
 
 export interface GoogleProps {
   /** The brain is the one Fritz runs, or a fetch for it is under way; null
    * until that is known. */
   hosted: boolean | null;
-  parts: FetchProps<GooglePartsStatus> & { stop(): Promise<boolean>; remove(): void };
+  parts: PartsProps<PartsStatus>;
   client: GoogleClient | null;
   /** Why the client couldn't be read. */
   clientUnread: string | null;
@@ -83,7 +83,19 @@ export function Google(props: GoogleProps): JSX.Element {
           <Opens title="Set up where his brain runs" desc={OWN_BRAIN} label="Open the README" page="googleOwnBrain" open={props.open} />
         </Match>
         <Match when={props.hosted === true}>
-          <Parts {...props.parts} />
+          <Parts
+            {...props.parts}
+            title="His Google parts"
+            desc={googlePartsLine(props.parts.status)}
+            label="Fetch them"
+            asks={{
+              title: "Remove his Google parts?",
+              desc: props.parts.status?.here
+                ? "He can't read Google without them until they are fetched again. Your client and address stay as they are."
+                : "What fetches left is deleted, and the next fetch starts from nothing. Your client and address stay as they are.",
+              keep: "Keep them",
+            }}
+          />
           <Client
             ready={props.parts.status?.here === true}
             client={props.client}
@@ -117,77 +129,6 @@ function Opens(props: { title: string; desc: string; label: string; page: Page; 
         {props.label}
       </Act>
     </Row>
-  );
-}
-
-/** His Google parts: fetched, stopped, gone on with, or removed. */
-function Parts(props: GoogleProps["parts"]): JSX.Element {
-  /** Asking whether to remove them. */
-  const [removing, setRemoving] = createSignal(false);
-  /** Stop was pressed: a stalled connection may take a minute to end. */
-  const [stopping, setStopping] = createSignal(false);
-  createEffect(on(() => props.status?.fetching == null, (ended) => ended && setStopping(false)));
-  let removeButton: HTMLButtonElement | undefined;
-  const failed = () => props.status?.failed ?? null;
-  const alert = () => props.unread ?? (failed() ? `The last fetch stopped: ${failed()}` : null);
-  return (
-    <Show
-      when={removing()}
-      fallback={
-        <Row title="His Google parts" desc={googlePartsLine(props.status)} alert={alert()} act={props.act}>
-          <Switch>
-            <Match when={props.status?.fetching}>
-              <Act
-                class="btn btn-secondary"
-                can={!stopping()}
-                onClick={() => {
-                  setStopping(true);
-                  void props.stop().then((stopped) => stopped || setStopping(false));
-                }}
-              >
-                {stopping() ? "Stopping…" : "Stop"}
-              </Act>
-            </Match>
-            <Match when={props.status}>
-              {(s) => (
-                <div class="row-line">
-                  <Show when={s().anything}>
-                    <Act ref={removeButton} class="btn btn-secondary" onClick={() => setRemoving(true)}>
-                      Remove
-                    </Act>
-                  </Show>
-                  <Show when={!s().here}>
-                    <Act class="btn btn-primary" onClick={() => props.fetch()}>
-                      {failed() ? "Fetch again" : "Fetch them"}
-                    </Act>
-                  </Show>
-                </div>
-              )}
-            </Match>
-          </Switch>
-        </Row>
-      }
-    >
-      <Confirm
-        title="Remove his Google parts?"
-        desc={
-          props.status?.here
-            ? "He can't read Google without them until they are fetched again. Your client and address stay as they are."
-            : "What fetches left is deleted, and the next fetch starts from nothing. Your client and address stay as they are."
-        }
-        keep="Keep them"
-        act="Remove"
-        danger
-        onKeep={() => {
-          setRemoving(false);
-          removeButton?.focus();
-        }}
-        onAct={() => {
-          setRemoving(false);
-          props.remove();
-        }}
-      />
-    </Show>
   );
 }
 

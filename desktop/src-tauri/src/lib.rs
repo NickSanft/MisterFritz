@@ -29,6 +29,7 @@ mod cinema_box;
 mod cinema_host;
 mod clipboard;
 mod companion;
+mod converter;
 mod cover;
 mod cursor;
 mod desktop_icons;
@@ -1110,6 +1111,47 @@ async fn stop_google_parts(webview: tauri::Webview) -> Result<google_parts::Stat
 async fn remove_google_parts(webview: tauri::Webview) -> Result<google_parts::Status, String> {
     from_the_control(webview.label())?;
     waiting(|| google_parts::remove(&brain_host::home())).await
+}
+
+/// Settings › Plex: whether the cinema has its converter, and how a fetch
+/// stands (converter.rs). Only Fritz's Settings.
+#[tauri::command]
+async fn converter_status(webview: tauri::Webview) -> Result<converter::Status, String> {
+    from_the_control(webview.label())?;
+    Ok(converter::status(&brain_host::home(), cinema_host::wanted()))
+}
+
+/// Settings › Plex's *Fetch it*, on the converter's row: ffmpeg, from its
+/// maker. The cinema looks for it each time a film is to be cut, so nothing
+/// is started again.
+#[tauri::command]
+async fn fetch_converter(app: AppHandle, webview: tauri::Webview) -> Result<converter::Status, String> {
+    from_the_control(webview.label())?;
+    if !cinema_host::wanted() {
+        return Err("it is for the cinema, and that is off".to_owned());
+    }
+    let status = converter::start(&brain_host::home(), voice_fetch::winhttp(converter::USER_AGENT), move |s| {
+        let _ = app.emit_to(CONTROL_LABEL, converter::STATUS_EVENT, s);
+        taskbar::fill(&app, taskbar::What::Converter, s.fetching.as_ref().map(voice_fetch::Progress::at));
+    })?;
+    tracing::info!("the converter: fetching");
+    Ok(status)
+}
+
+/// Settings › Plex's *Stop*: the fetch of the converter ends at its next
+/// piece, and its end is told as a fetch's is.
+#[tauri::command]
+async fn stop_converter(webview: tauri::Webview) -> Result<converter::Status, String> {
+    from_the_control(webview.label())?;
+    Ok(converter::stop(&brain_host::home(), cinema_host::wanted()))
+}
+
+/// Settings › Plex's *Remove*: the converter deleted, unless it is being
+/// fetched, or cuts a film.
+#[tauri::command]
+async fn remove_converter(webview: tauri::Webview) -> Result<converter::Status, String> {
+    from_the_control(webview.label())?;
+    waiting(|| converter::remove(&brain_host::home(), cinema_host::wanted())).await
 }
 
 /// Settings › Google: the client the owner made, and the address he reads,
@@ -3529,6 +3571,10 @@ pub fn run() {
             fetch_google_parts,
             stop_google_parts,
             remove_google_parts,
+            converter_status,
+            fetch_converter,
+            stop_converter,
+            remove_converter,
             google_client,
             set_google_client,
             google_account,
@@ -3606,6 +3652,7 @@ pub fn run() {
             let h = handle.clone();
             hearing::clear_unfinished(&brain_host::home());
             google_parts::clear_unfinished(&brain_host::home());
+            converter::clear_unfinished(&brain_host::home());
             if let Err(e) = bring::clear_unfinished(&brain_host::home()) {
                 tracing::warn!(error = %e, "what was left of bringing him over stays for now");
             }
@@ -3880,6 +3927,7 @@ mod tests {
         assert_eq!(events["voiceStatus"], crate::voice_fetch::STATUS_EVENT);
         assert_eq!(events["hearingStatus"], crate::hearing::STATUS_EVENT);
         assert_eq!(events["googleParts"], crate::google_parts::STATUS_EVENT);
+        assert_eq!(events["converter"], crate::converter::STATUS_EVENT);
         assert_eq!(events["googleSignIn"], crate::google_account::SIGN_IN_EVENT);
         assert_eq!(events["plexServer"], crate::plex_server::STATUS_EVENT);
         assert_eq!(events["brainHost"], crate::brain_host::STATUS_EVENT);
@@ -3891,7 +3939,7 @@ mod tests {
         assert_eq!(events["controlShown"], super::CONTROL_SHOWN_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 63, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 64, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -4477,6 +4525,10 @@ mod tests {
             "fetch_google_parts",
             "stop_google_parts",
             "remove_google_parts",
+            "converter_status",
+            "fetch_converter",
+            "stop_converter",
+            "remove_converter",
             "google_client",
             "set_google_client",
             "google_account",
@@ -4888,6 +4940,10 @@ mod tests {
             ("install_plex", "from_the_control"),
             ("stop_plex_install", "from_the_control"),
             ("start_plex", "from_the_control"),
+            ("converter_status", "from_the_control"),
+            ("fetch_converter", "from_the_control"),
+            ("stop_converter", "from_the_control"),
+            ("remove_converter", "from_the_control"),
             ("choose_films", "from_the_control"),
             ("brain_host_status", "from_the_control"),
             ("set_brain_hosted", "from_the_control"),

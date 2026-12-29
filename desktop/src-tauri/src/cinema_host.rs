@@ -17,12 +17,15 @@
 //!   of his only once. The desk holds them open only until the cinema says
 //!   that it does: then somebody who knocks while it is away is refused at
 //!   once, rather than kept waiting.
+//! - **ffmpeg cuts its films,** started by the cinema in the same box. It is
+//!   told where that is or would be (converter.rs), and looks each time.
 //! - **How it is started again** when it fails is the brain's own way
 //!   (`brain_host::Host`).
 //!
 //! What it prints is in `logs\cinema.log`, beside the brain's.
 
 use std::ffi::OsString;
+use std::fs;
 use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
@@ -31,12 +34,17 @@ use std::time::Duration;
 
 use crate::brain_host::{self, Answers, Host, Log, Pack, Prepare, Standing, Start, Status, Waits, LOG_CAP, WAITS};
 use crate::cinema_box::{self, Inside, Name};
+use crate::converter;
 
 const BOX: Name = Name("com.divora.fritz.cinema");
 const FOLDER: &str = "cinema";
 const PROGRAM: &str = "__main__.py";
 /// What it prints once both its doors are its own (cinema/__main__.py).
 const READY: &str = "The cinema is ready.";
+
+/// It, and an ffmpeg for each lane of each film it may have at once
+/// (cinema/films.py's MOST_FILMS, cinema/order.py's HANDLES).
+const MOST: u32 = 1 + 4 * 3;
 
 const ADDRESS: &str = "CINEMA_ADDRESS";
 const WORD: &str = "CINEMA_WORD";
@@ -46,7 +54,7 @@ const WORD: &str = "CINEMA_WORD";
 struct Parts {
     program: PathBuf,
     args: Vec<OsString>,
-    /// All it can read.
+    /// All it can read, its converter's folder besides.
     folders: Vec<PathBuf>,
     /// Where its log goes, in `logs`.
     home: PathBuf,
@@ -77,12 +85,12 @@ impl Doors {
     }
 
     /// All it is told, as one line: `cinema/__main__.py`'s `given` reads it.
-    fn line(&self, word: &str, pid: u32) -> Result<String, String> {
+    fn line(&self, word: &str, converter: &Path, pid: u32) -> Result<String, String> {
         let doors = serde_json::json!({
             "fritz": cinema_box::hand_in(&self.fritz, pid)?,
             "page": cinema_box::hand_in(&self.page, pid)?,
         });
-        Ok(format!("{}\n", serde_json::json!({ "word": word, "doors": doors })))
+        Ok(format!("{}\n", serde_json::json!({ "word": word, "doors": doors, "converter": converter })))
     }
 }
 
@@ -104,12 +112,16 @@ impl Cinema {
             let (parts, word, held) = (parts.clone(), its.clone(), held.clone());
             let log = Log::called("cinema.log", &parts.home, LOG_CAP);
             let begin = Box::new(move || {
-                let folders: Vec<&Path> = parts.folders.iter().map(PathBuf::as_path).collect();
+                let converter = converter::dir(&parts.home);
+                // There before anything is in it: what is put in a folder is
+                // open to the box as the folder is.
+                fs::create_dir_all(&converter).map_err(|e| format!("Its converter has no folder: {e}"))?;
+                let folders: Vec<&Path> = parts.folders.iter().map(PathBuf::as_path).chain([converter.as_path()]).collect();
                 let tell = |inside: &mut Inside| {
-                    let line = doors.line(&word, inside.pid)?;
+                    let line = doors.line(&word, &converter::program(&parts.home), inside.pid)?;
                     inside.input.write_all(line.as_bytes()).map_err(|e| format!("It couldn't be told its word: {e}"))
                 };
-                let begun = cinema_box::start(parts.name, &parts.program, &parts.args, &environment(), &folders, tell)?;
+                let begun = cinema_box::start(parts.name, &parts.program, &parts.args, &environment(), &folders, MOST, tell)?;
                 *lock(&held) = Some(doors);
                 Ok(begun)
             });
@@ -169,9 +181,14 @@ pub(crate) fn init(pack: &Pack, hosted: bool) {
     };
     match Cinema::new(parts, WAITS, heard) {
         Ok(cinema) => {
-            let on = crate::settings::peek(|s| s.cinema.on);
+            let on = hosted && crate::settings::peek(|s| s.cinema.on);
             CINEMA.get_or_init(|| cinema);
-            want(on && hosted);
+            want(on);
+            if !on {
+                // Its films are large, and one whose end was cut short left
+                // them: it sees to that itself as it starts, if it does.
+                std::thread::spawn(|| BOX.forget());
+            }
         }
         Err(e) => tracing::warn!("the cinema can't be run here: {e}"),
     }
@@ -181,6 +198,12 @@ pub(crate) fn init(pack: &Pack, hosted: bool) {
 /// as he isn't told again. Nothing where there is none.
 pub(crate) fn told() -> Vec<(OsString, OsString)> {
     CINEMA.get().map(Cinema::told).unwrap_or_default()
+}
+
+/// Whether there is one, and it is to run: Settings has a row for its
+/// converter then.
+pub(crate) fn wanted() -> bool {
+    CINEMA.get().is_some() && brain_host::hosting() && crate::settings::peek(|s| s.cinema.on)
 }
 
 /// Whether there is one to see out before Fritz goes.
@@ -215,10 +238,10 @@ pub(crate) fn see_out(most: Duration) {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
     use std::io::{self, BufRead, Read};
     use std::net::TcpStream;
     use std::os::windows::io::{FromRawSocket, RawSocket};
+    use std::os::windows::process::CommandExt;
     use std::process::Command;
     use std::thread;
     use std::time::Instant;
@@ -269,7 +292,11 @@ mod tests {
         let file = tries["file"].as_str().unwrap();
         println!("reads what lies beside: {}", refused(fs::read(file)));
         println!("writes in its own folder: {}", refused(fs::write(here.join("mine.txt"), "x")));
-        println!("starts a program: {}", refused(Command::new("cmd.exe").arg("/c").spawn()));
+        // It may, and that is in the box as it is.
+        let there = format!("type \"{file}\"");
+        let program = Command::new("cmd.exe").args(["/d", "/c"]).raw_arg(there).creation_flags(0x0800_0000).status();
+        println!("a program it starts reads it: {}", refused(program.and_then(|s| s.success().then_some(()).ok_or_else(|| io::Error::other("it couldn't")))));
+        println!("told of a converter: {}", Path::new(told["converter"].as_str().unwrap()).ends_with(r"converter\ffmpeg.exe"));
         let at = (Ipv4Addr::LOCALHOST, tries["port"].as_u64().unwrap() as u16);
         println!("reaches another program: {}", refused(TcpStream::connect_timeout(&at.into(), Duration::from_secs(3))));
         let names: Vec<_> = std::env::vars_os().map(|(name, _)| name.into_string().unwrap()).collect();
@@ -340,7 +367,8 @@ mod tests {
             assert_eq!(log().matches("it was let go").count(), times);
         }
         let log = log();
-        for what in ["reads what lies beside", "writes in its own folder", "starts a program", "reaches another program"] {
+        assert!(log.contains("told of a converter: true"), "{log}");
+        for what in ["reads what lies beside", "writes in its own folder", "a program it starts reads it", "reaches another program"] {
             assert!(log.contains(&format!("{what}: no (")), "{what}: {log}");
         }
         assert!(log.contains("reads what lies beside: no (PermissionDenied)"), "{log}");
@@ -399,9 +427,11 @@ mod tests {
     fn its_program_and_fritz_know_what_it_is_told() {
         let main = include_str!("../../../cinema/__main__.py");
         assert!(main.contains(&format!("READY = \"{READY}\"")), "{READY}");
-        for said in ["said[\"word\"]", "said[\"doors\"][whose]", "(\"fritz\", \"page\")", "bytes.fromhex("] {
+        for said in ["said[\"word\"]", "said[\"doors\"][whose]", "said[\"converter\"]", "(\"fritz\", \"page\")", "bytes.fromhex("] {
             assert!(main.contains(said), "{said}");
         }
+        let (films, order) = (include_str!("../../../cinema/films.py"), include_str!("../../../cinema/order.py"));
+        assert!(films.contains("MOST_FILMS = 4\n") && order.contains("HANDLES = 3 ") && MOST == 1 + 4 * 3);
         let line = include_str!("../../../cinema_line.py");
         for name in [ADDRESS, WORD] {
             assert!(line.contains(&format!("\"{name}\"")), "{name}");
@@ -417,6 +447,7 @@ mod tests {
     fn the_real_cinema() {
         let pack = Pack::find(None, true, std::env::var_os("FRITZ_BRAIN_PACK")).expect("FRITZ_BRAIN_PACK names no pack");
         let home = crate::scratch::run().join("cinema-real");
+        let _ = fs::remove_dir_all(&home);
         let parts = Parts { name: Name("com.divora.fritz.cinema.real"), ..parts(&pack, home.clone()).expect("no cinema in it") };
         let began = Instant::now();
         let c = Cinema::new(parts, WAITS, move |s| println!("{:?} {s:?}", began.elapsed())).unwrap();
@@ -424,6 +455,10 @@ mod tests {
             c.host.want(true);
             assert!(c.host.wait_until(LONG, |s| matches!(s.state, Standing::Running | Standing::Failed)));
             assert_eq!(c.host.status().state, Standing::Running);
+            // Fetched while it runs, as Settings does.
+            if let Some(ffmpeg) = std::env::var_os("FRITZ_TRY_FFMPEG") {
+                fs::copy(ffmpeg, converter::program(&home)).unwrap();
+            }
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
             let mut fritz = Command::new(pack.python());
             fritz.args(["-X", "utf8"]).arg(root.join(r"scripts\try_cinema.py")).arg(c.ports.page.to_string()).envs(c.told());

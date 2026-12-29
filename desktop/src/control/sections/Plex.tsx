@@ -25,10 +25,12 @@ import { Segmented, type SegmentedOption } from "../../divora/components/Segment
 import { Toggle } from "../../divora/components/Toggle";
 import type { LinkStatus, PlexAsked } from "../../shared/companion";
 import type { PlexAction, PlexKind, PlexLibrary, PlexPerson, PlexPlace, PlexState, PlexWho } from "../../shared/protocol";
-import type { BrainHost, PlexAnswer, PlexOffer, PlexServer } from "../api";
+import type { BrainHost, ConverterStatus, PlexAnswer, PlexOffer, PlexServer } from "../api";
 import { createChoosing } from "../choosing";
 import { Act, Confirm, createRefusals, Failing, Row, Section } from "../layout";
 import type { SetupStore } from "../setupStore";
+import { converterLine } from "../view";
+import { Parts, type PartsProps } from "./Parts";
 
 /** Plex Media Server on this PC, as the shell sees to it. */
 export interface PlexHere {
@@ -62,6 +64,8 @@ export interface PlexProps {
   /** The window came forward: a count of the times. */
   looks: number;
   pc: PlexHere;
+  /** What cuts a film for the cinema; its row is there while that is on. */
+  converter: PartsProps<ConverterStatus>;
 }
 
 /** How often it is asked while something is on its way, and how many times
@@ -516,50 +520,71 @@ export function Plex(props: PlexProps): JSX.Element {
       line="Your films and shows"
       desc="With a Plex server of yours he finds a film or a show when you ask, and puts up its card on Discord, for you and for those you name. Your files stay where they are."
       more={
-        <Show when={s()?.sign_in === "in"}>
-          <h3 class="part">Your libraries</h3>
-          <p class="part-desc">What the switch is on for, he may show to those who may ask him.</p>
-          <div class="panel">
-            <For each={s()!.libraries.map((l) => l.key)}>{library}</For>
-            <Row title="Add a folder" desc={addLine()} outcome={outcome("add")} failed={refused.said("add")}>
-              <Show when={s()!.beside && props.here}>
-                <div class="row-line">
-                  <Act class="btn btn-secondary" can={can()} aria-label="Add a folder of films" onClick={() => void add("films")}>
-                    Films…
-                  </Act>
-                  <Act class="btn btn-secondary" can={can()} aria-label="Add a folder of shows" onClick={() => void add("shows")}>
-                    Shows…
-                  </Act>
-                </div>
+        <>
+          <Show when={s()?.sign_in === "in"}>
+            <h3 class="part">Your libraries</h3>
+            <p class="part-desc">What the switch is on for, he may show to those who may ask him.</p>
+            <div class="panel">
+              <For each={s()!.libraries.map((l) => l.key)}>{library}</For>
+              <Row title="Add a folder" desc={addLine()} outcome={outcome("add")} failed={refused.said("add")}>
+                <Show when={s()!.beside && props.here}>
+                  <div class="row-line">
+                    <Act class="btn btn-secondary" can={can()} aria-label="Add a folder of films" onClick={() => void add("films")}>
+                      Films…
+                    </Act>
+                    <Act class="btn btn-secondary" can={can()} aria-label="Add a folder of shows" onClick={() => void add("shows")}>
+                      Shows…
+                    </Act>
+                  </div>
+                </Show>
+              </Row>
+            </div>
+            <h3 class="part">Who may ask him, on Discord</h3>
+            <p class="part-desc">Server by server. They see what he finds: titles, posters and what a film is about, never your files.</p>
+            <div class="panel">
+              <Show when={places()?.length} fallback={<Row title="His servers" desc={places() ? "He is in none." : noPlaces() || "Looking…"} />}>
+                <For each={places()!.map((p) => p.place)}>
+                  {(id) => (
+                    <Place
+                      place={places()!.find((p) => p.place === id)!}
+                      can={can()}
+                      failed={refused.said(`place ${id}`)}
+                      run={(asked) => run(`place ${id}`, asked)}
+                      unsaid={() => refused.say(`place ${id}`, null)}
+                    />
+                  )}
+                </For>
               </Show>
-            </Row>
-          </div>
-          <h3 class="part">Who may ask him, on Discord</h3>
-          <p class="part-desc">Server by server. They see what he finds: titles, posters and what a film is about, never your files.</p>
-          <div class="panel">
-            <Show when={places()?.length} fallback={<Row title="His servers" desc={places() ? "He is in none." : noPlaces() || "Looking…"} />}>
-              <For each={places()!.map((p) => p.place)}>
-                {(id) => (
-                  <Place
-                    place={places()!.find((p) => p.place === id)!}
-                    can={can()}
-                    failed={refused.said(`place ${id}`)}
-                    run={(asked) => run(`place ${id}`, asked)}
-                    unsaid={() => refused.say(`place ${id}`, null)}
-                  />
-                )}
-              </For>
-            </Show>
-          </div>
-          <h3 class="part">A film night</h3>
-          <p class="part-desc">On Discord, press Watch together beneath a film's card. For you alone there is then I'll show it: you share your screen in a voice channel, and he calls the others.</p>
-          <div class="panel">
-            <details class="fold">
-              <summary>Showing a film well</summary>
-              <For each={SHOWN_WELL}>{([title, desc]) => <Row title={title} desc={desc} />}</For>
-            </details>
-          </div>
-        </Show>
+            </div>
+            <h3 class="part">A film night</h3>
+            <p class="part-desc">On Discord, press Watch together beneath a film's card. For you alone there is then I'll show it: you share your screen in a voice channel, and he calls the others.</p>
+            <div class="panel">
+              <details class="fold">
+                <summary>Showing a film well</summary>
+                <For each={SHOWN_WELL}>{([title, desc]) => <Row title={title} desc={desc} />}</For>
+              </details>
+            </div>
+          </Show>
+          <Show when={props.converter.status?.wanted}>
+            <h3 class="part">The cinema</h3>
+            <p class="part-desc">It shows a film to those you name, in their own browsers.</p>
+            <div class="panel">
+              <Parts
+                {...props.converter}
+                title="What cuts a film for it"
+                desc={converterLine(props.converter.status)}
+                label="Fetch it"
+                asks={{
+                  title: "Remove what cuts a film?",
+                  desc: props.converter.status?.here
+                    ? "The cinema can cut no film until it is fetched again. Your films stay as they are."
+                    : "What fetches left is deleted, and the next fetch starts from nothing. Your films stay as they are.",
+                  keep: "Keep it",
+                }}
+              />
+            </div>
+          </Show>
+        </>
       }
     >
       <Show when={his() && props.setup.status()}>

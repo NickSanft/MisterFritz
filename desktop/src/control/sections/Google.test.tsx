@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createSignal } from "solid-js";
 import { fireEvent, render, waitFor } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
-import type { GoogleAccount, GoogleClient, GooglePartsStatus } from "../api";
+import type { GoogleAccount, GoogleClient, PartsStatus } from "../api";
 import { A_WEB_CLIENT } from "../google";
 import {
   FORGET_DESC, FORGET_EARLIER, Google, IF_GOOGLE_REFUSES, LET_HIM_READ, OWN_BRAIN, SIGN_IN_ENDED, SIGN_IN_STARTING, SIGN_IN_WAITING, WHAT_HE_READS,
@@ -10,8 +10,8 @@ import {
 } from "./Google";
 import { waits } from "../waits";
 
-const parts = (name: keyof typeof fixture.googlePartsSamples): GooglePartsStatus =>
-  fixture.googlePartsSamples[name] as GooglePartsStatus;
+const parts = (name: keyof typeof fixture.googlePartsSamples): PartsStatus =>
+  fixture.googlePartsSamples[name] as PartsStatus;
 const NO_CLIENT = fixture.googleClientSamples.none as GoogleClient;
 const KEPT = fixture.googleClientSamples.set as GoogleClient;
 const AN_ID = KEPT.id!;
@@ -38,7 +38,7 @@ const NO_ACCOUNT = {
   account: null, accountUnread: null, signIn() {}, openAgain() {}, stopSignIn() {}, setEnabled() {}, async forget() {}, restart() {},
 } satisfies Partial<GoogleProps>;
 
-function mount(more: Partial<GoogleProps> = {}, status: GooglePartsStatus | null = parts("here")) {
+function mount(more: Partial<GoogleProps> = {}, status: PartsStatus | null = parts("here")) {
   const fetch = vi.fn();
   const stop = vi.fn(async () => true);
   const remove = vi.fn();
@@ -120,7 +120,7 @@ describe("Settings › Google", () => {
   });
 
   it("says it is stopping until the fetch ends, or the stop is refused", async () => {
-    const [status, setStatus] = createSignal<GooglePartsStatus | null>(parts("fetching"));
+    const [status, setStatus] = createSignal<PartsStatus | null>(parts("fetching"));
     const stop = vi.fn(async () => true);
     stop.mockResolvedValueOnce(false);
     const view = render(() => (

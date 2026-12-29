@@ -9,7 +9,7 @@ import {
   SETTINGS_EVENT, SETTINGS_KEPT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBannerAnswer, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
   HEARD, MIC_LEVEL_EVENT, VOICES, VOICE_DEFAULT, parseMicLevel, parseMicrophones, parsePlexAnswer, parseTried,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
-  type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft, PLEX_SERVER_EVENT, parsePlexOffer, parsePlexServer,
+  type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft, PLEX_SERVER_EVENT, parsePlexOffer, parsePlexServer, CONVERTER_EVENT, parseConverterStatus,
 } from "./api";
 import {
   AUTOSTART_DOES, CLICKS_DESC, HOOK_REFUSED, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, clicksAlert, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
@@ -276,6 +276,12 @@ describe("the control window's wire", () => {
     for (const bad of [null, { ...none, stage: "asleep" }, { ...none, got: -1 }, { ...none, size: 0.5 }, { ...none, failed: 1 }, { ...none, installed: 1 }, { ...none, more: 1 }]) {
       expect(parsePlexServer(bad), JSON.stringify(bad)).toBeNull();
     }
+    for (const name of ["converterStatus", "fetchConverter", "stopConverter", "removeConverter"] as const) expect(c[name]).toEqual({ name: CMD[name], args: [] });
+    expect(CONVERTER_EVENT).toBe(fixture.events.converter);
+    for (const good of Object.values(fixture.converterSamples)) expect(parseConverterStatus(good)).toEqual(good);
+    const unmade = fixture.converterSamples.none;
+    const { wanted: _w, ...noCinema } = unmade;
+    for (const bad of [null, noCinema, { ...unmade, wanted: 1 }, { ...unmade, here: null }, { ...unmade, more: 1 }]) expect(parseConverterStatus(bad), JSON.stringify(bad)).toBeNull();
     expect(parsePlexOffer(fixture.plexOffer)).toEqual(fixture.plexOffer);
     for (const bad of [null, {}, { version: "", size: 1 }, { version: "1", size: -1 }]) expect(parsePlexOffer(bad)).toBeNull();
     const { type: _, ask_id: __, ...plex } = frames.server.valid.find((f) => f.why === "plex_said")!.frame as Record<string, unknown>;

@@ -3,9 +3,10 @@
 //!
 //! What runs in it can open the folders it is given to read, and nothing
 //! else of the owner's: not their home, not his memory, not their films. It
-//! can neither look into another program nor end one, nor start any. It has
-//! no network: no internet, nothing else at home, and no other program of
-//! this PC. C17 of the plan tried each of these.
+//! can neither look into another program nor end one. What it starts is in
+//! the box with it, and there is only so much of that at once. It has no
+//! network: no internet, nothing else at home, and no other program of this
+//! PC. C17 of the plan tried each of these.
 //!
 //! - **Its doors are handed in.** Windows also keeps this PC's own programs
 //!   from reaching what listens in such a box. A socket that listened before
@@ -26,6 +27,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, AsRawSocket, FromRawHandle, OwnedHandle};
 use std::path::Path;
 use std::sync::PoisonError;
+use std::time::Duration;
 
 use windows::core::{HSTRING, PWSTR};
 use windows::Win32::Foundation::{
@@ -69,19 +71,36 @@ impl Drop for Sid {
     }
 }
 
-/// Windows' record of a box, for as long as this is kept.
+/// Windows' record of a box, for as long as this is kept, and the folder that
+/// is the box's own.
 struct Known(Name);
+
+/// How often its folder is tried, and how long is between: what ran in it has
+/// been ended, and Windows takes a moment to let go of its files.
+const TRIES: u32 = 20;
+const BETWEEN: Duration = Duration::from_millis(100);
 
 impl Drop for Known {
     fn drop(&mut self) {
-        // SAFETY: the string outlives the call.
-        if let Err(e) = unsafe { DeleteAppContainerProfile(&HSTRING::from(self.0 .0)) } {
-            tracing::debug!(error = %e, "Windows still knows the cinema's box");
+        let name = HSTRING::from(self.0 .0);
+        for left in (0..TRIES).rev() {
+            // SAFETY: the string outlives the call.
+            match unsafe { DeleteAppContainerProfile(&name) } {
+                Ok(()) => return,
+                Err(e) if left == 0 => tracing::warn!(error = %e, "something of the cinema's box is left"),
+                Err(_) => std::thread::sleep(BETWEEN),
+            }
         }
     }
 }
 
 impl Name {
+    /// Have no such box, nor what is in it: one that never came to its own
+    /// end, as when the PC lost its power, leaves it all.
+    pub(crate) fn forget(self) {
+        drop(Known(self));
+    }
+
     /// Have Windows know the box, as it must before anything runs in it.
     fn made(self) -> windows::core::Result<(Known, Sid)> {
         let name = HSTRING::from(self.0);
@@ -246,14 +265,16 @@ pub(crate) struct Inside {
 }
 
 /// Start `program` in the box `name`, hidden, able to read `folders` and
-/// nothing else of the owner's. `tell` is given its input, to say what it is
-/// told there; the input then stays open until it is to stop.
+/// nothing else of the owner's, with no more than `most` processes at once,
+/// itself among them. `tell` is given its input, to say what it is told
+/// there; the input then stays open until it is to stop.
 pub(crate) fn start(
     name: Name,
     program: &Path,
     args: &[OsString],
     env: &[(OsString, OsString)],
     folders: &[&Path],
+    most: u32,
     tell: impl FnOnce(&mut Inside) -> Result<(), String>,
 ) -> Result<Begun, String> {
     let no_box = |e: windows::core::Error| format!("Windows gave no box for it: {e}");
@@ -262,8 +283,7 @@ pub(crate) fn start(
     for folder in folders {
         let_read(folder, &sid).map_err(|e| format!("Its box can't be let read {}: {e}", folder.display()))?;
     }
-    // One process, and none of its own.
-    let job = Job::of(Some(1)).map_err(|e| format!("Windows gave no job for it: {e}"))?;
+    let job = Job::of(Some(most)).map_err(|e| format!("Windows gave no job for it: {e}"))?;
     let (its_input, input) = io::pipe().map_err(no_pipe)?;
     let (output, its_output) = io::pipe().map_err(no_pipe)?;
     let (stdin, stdout) = (handle(&its_input), handle(&its_output));
@@ -323,10 +343,10 @@ pub(crate) fn start(
             WaitForSingleObject(handle(&process), INFINITE);
             GetExitCodeProcess(handle(&process), &mut status)
         };
-        drop(known);
         ended.ok().map(|()| status.cast_signed())
     };
-    Ok(Begun { wait: Box::new(wait), input: Some(inside.input.into()), job, output })
+    // Whatever it started goes with the job, and holds its folder until then.
+    Ok(Begun { wait: Box::new(wait), input: Some(inside.input.into()), job, output, after: Some(Box::new(known)) })
 }
 
 /// `door`, which listens already, for the process `pid` to listen at: what
@@ -385,7 +405,7 @@ mod tests {
             use std::io::Write;
             writeln!(inside.input, "{line}").map_err(|e| e.to_string())
         };
-        let mut begun = start(name, &cmd, &["/d".into(), "/q".into()], &env, folders, tell).unwrap();
+        let mut begun = start(name, &cmd, &["/d".into(), "/q".into()], &env, folders, 1, tell).unwrap();
         drop(begun.input.take());
         let mut said = Vec::new();
         begun.output.read_to_end(&mut said).unwrap();
@@ -429,6 +449,35 @@ mod tests {
         }
     }
 
+    /// Its files are let go of a moment after what held them has ended, and
+    /// one that was left whole goes as well.
+    #[test]
+    fn all_of_a_box_goes_and_one_that_is_none_is_no_matter() {
+        let name = Name("com.divora.fritz.cinema.left");
+        let its = Path::new(&std::env::var_os("LOCALAPPDATA").unwrap()).join("Packages").join(name.0);
+        let (known, _sid) = name.made().unwrap();
+        let film = its.join(r"AC\Temp\film-1");
+        fs::create_dir_all(&film).unwrap();
+        fs::write(film.join("small-1.mp4"), "x").unwrap();
+        // Not even to be deleted, as ffmpeg holds what it writes.
+        let held = std::os::windows::fs::OpenOptionsExt::share_mode(fs::OpenOptions::new().read(true), 0).open(film.join("small-1.mp4")).unwrap();
+        let later = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(500));
+            drop(held);
+        });
+        drop(known);
+        later.join().unwrap();
+        assert!(!its.exists());
+
+        std::mem::forget(name.made().unwrap().0);
+        fs::create_dir_all(&film).unwrap();
+        name.forget();
+        assert!(!its.exists());
+        let began = std::time::Instant::now();
+        name.forget();
+        assert!(began.elapsed() < BETWEEN, "there is none, and that is no reason to try again");
+    }
+
     /// The job goes as soon as nobody holds it, and all in it.
     #[test]
     fn one_that_cant_be_told_is_ended() {
@@ -439,7 +488,7 @@ mod tests {
             pid = inside.pid;
             Err("no".to_owned())
         };
-        let err = start(Name("com.divora.fritz.cinema.untold"), &cmd, &["/d".into()], &env, &[], tell).err();
+        let err = start(Name("com.divora.fritz.cinema.untold"), &cmd, &["/d".into()], &env, &[], 1, tell).err();
         assert_eq!(err.as_deref(), Some("no"));
         let list = || {
             let said = Command::new("tasklist").args(["/fi", &format!("PID eq {pid}"), "/nh"]).creation_flags(CREATE_NO_WINDOW.0).output();

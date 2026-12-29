@@ -58,6 +58,7 @@
     "googleParts": "google:parts",
     "googleSignIn": "google:sign-in",
     "plexServer": "plex:server",
+    "converter": "converter:status",
     "brainHost": "brain:host",
     "bringStatus": "bring:status",
     "setupModels": "setup:models",
@@ -95,6 +96,13 @@
     "fetching": { "here": false, "anything": true, "fetching": { "file": "workspace_mcp-2.8.0-py3-none-any.whl", "got": 44047042, "of": 44652430 }, "failed": null, "size": 605388 },
     "failed": { "here": false, "anything": true, "fetching": null, "failed": "workspace_mcp-2.8.0-py3-none-any.whl: the connection was dropped", "size": 605388 },
     "here": { "here": true, "anything": true, "fetching": null, "failed": null, "size": 0 }
+  },
+  "converterSamples": {
+    "unwanted": { "wanted": false, "here": false, "anything": false, "fetching": null, "failed": null, "size": 119467219 },
+    "none": { "wanted": true, "here": false, "anything": false, "fetching": null, "failed": null, "size": 119467219 },
+    "fetching": { "wanted": true, "here": false, "anything": true, "fetching": { "file": "ffmpeg-9.1-essentials_build.zip", "got": 34603008, "of": 119467219 }, "failed": null, "size": 119467219 },
+    "failed": { "wanted": true, "here": false, "anything": true, "fetching": null, "failed": "ffmpeg-9.1-essentials_build.zip: the connection was dropped", "size": 119467219 },
+    "here": { "wanted": true, "here": true, "anything": true, "fetching": null, "failed": null, "size": 0 }
   },
   "plexServerSamples": {
     "none": { "installed": false, "stage": "rest", "got": 0, "size": 0, "failed": null },
@@ -567,6 +575,22 @@
     },
     "removeGoogleParts": {
       "name": "remove_google_parts",
+      "args": []
+    },
+    "converterStatus": {
+      "name": "converter_status",
+      "args": []
+    },
+    "fetchConverter": {
+      "name": "fetch_converter",
+      "args": []
+    },
+    "stopConverter": {
+      "name": "stop_converter",
+      "args": []
+    },
+    "removeConverter": {
+      "name": "remove_converter",
       "args": []
     },
     "googleClient": {

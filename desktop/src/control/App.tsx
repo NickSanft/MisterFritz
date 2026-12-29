@@ -18,14 +18,15 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { STATUS_EVENT, parseStatus, type AvatarStatus } from "../avatar/status";
 import {
-  SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, PLEX_SERVER_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
+  SECTIONS, BRAIN_HOST_EVENT, COMPANION_STATUS_EVENT, CONTROL_CLOSED_EVENT, CONTROL_SECTION_EVENT, CONTROL_SHOWN_EVENT, CONVERTER_EVENT, GOOGLE_PARTS_EVENT, HEARING_STATUS_EVENT, HOOK_STATUS_EVENT, LOADED_EVENT, PLEX_SERVER_EVENT, SETTINGS_EVENT, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT,
   WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, arrange,
   askHim, autostartStatus, avatarModel, avatarStatus, bannerAsk, beginAfresh, brainHostStatus, chooseFilms, chooseModel, companionConnect, companionSay, companionStatus, controlOpening, fetchHearing, fetchVoice, firstDay, getSettings, hearingStatus, muteMicrophone, gw2Ask,
   getTokenPresent, hotkeysBound, hotkeysTyped, mouseHookStatus, settingsKept, sharingRefused, openFolder, openPlexApproval, parseBrainHost, parseCompanionStatus, parseHearingStatus, parseHookStatus, parseCardStates, parseLayoutView,
   lookForUpdate, parseSpot, parseSettings, parseUpdateStatus, parseVoiceStatus, placeWidget, plexAsk, reloadModel, restartBrain, setAutostart, setBrainHosted, setHotkey, setParked, setSetting, setToken, startTour, tourLeft, parseTourLeft, TOUR_LEFT_EVENT, unplaceWidget,
   fetchUpdate, stopUpdate, updateFritz, updateStatus, voiceStatus, widgetLayoutView, widgetStates, widgetsNow, clockFormat, peekStudy, type AutostartStatus, type BrainHost, type CardStates, type CardWords, type ControlSettings, type HookStatus, type HotkeysTyped, type HotkeyAction, type HotkeysBound, type LayoutView,
   type ModelInfo, type SettingsKept, type TourLeft, type UpdateStatus,
-  fetchGoogleParts, googleClient, googlePartsStatus, parseGooglePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
+  fetchGoogleParts, googleClient, googlePartsStatus, parsePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
+  converterStatus, fetchConverter, parseConverterStatus, removeConverter, stopConverter,
   GOOGLE_SIGN_IN_EVENT, forgetGoogle, googleAccount, openGoogleSignIn, parseGoogleAccount, setGoogleEnabled, signInToGoogle, stopGoogleSignIn,
   type GoogleAccount,
   installPlex, lookForPlex, parsePlexServer, plexServerStatus, startPlex, stopPlexInstall,
@@ -306,6 +307,8 @@ function Page(props: { failures: Failures }): JSX.Element {
   const google = follow("google.parts", "what he reads Google with", googlePartsStatus, fetchGoogleParts);
   /** Plex Media Server on this PC, for Settings › Plex. */
   const plexServer = follow(SERVER_ACT, "Plex Media Server", plexServerStatus, installPlex);
+  /** What cuts a film for the cinema, for its row there. */
+  const converter = follow("converter.fetch", "what cuts a film", converterStatus, fetchConverter);
   /** The Google client and address in its settings: read with the rest,
    * and kept to the shell's answer to a change, which a read sent before it
    * can't undo. */
@@ -547,6 +550,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     hearing.read();
     google.read();
     plexServer.read();
+    converter.read();
     readClient();
     readAccount();
     void readUpdate().catch((e) => setUpdateUnread(`Couldn't tell whether there is a newer version: ${typeof e === "string" ? e : String(e)}`));
@@ -614,8 +618,9 @@ function Page(props: { failures: Failures }): JSX.Element {
     // A fetch of his voice, or his hearing, moved on, or ended.
     unlisten.push(listen<unknown>(VOICE_STATUS_EVENT, (e) => voice.told(parseVoiceStatus(e.payload))));
     unlisten.push(listen<unknown>(HEARING_STATUS_EVENT, (e) => hearing.told(parseHearingStatus(e.payload))));
-    unlisten.push(listen<unknown>(GOOGLE_PARTS_EVENT, (e) => google.told(parseGooglePartsStatus(e.payload))));
+    unlisten.push(listen<unknown>(GOOGLE_PARTS_EVENT, (e) => google.told(parsePartsStatus(e.payload))));
     unlisten.push(listen<unknown>(PLEX_SERVER_EVENT, (e) => plexServer.told(parsePlexServer(e.payload))));
+    unlisten.push(listen<unknown>(CONVERTER_EVENT, (e) => converter.told(parseConverterStatus(e.payload))));
     unlisten.push(listen<unknown>(GOOGLE_SIGN_IN_EVENT, (e) => {
       const a = parseGoogleAccount(e.payload);
       if (!a) return;
@@ -1232,6 +1237,11 @@ function Page(props: { failures: Failures }): JSX.Element {
                 install: () => void plexServer.ask(installPlex, "install Plex"),
                 stop: () => void plexServer.ask(stopPlexInstall, "stop fetching Plex"),
                 start: () => void plexServer.ask(startPlex, "start Plex"),
+              }}
+              converter={{
+                ...converter.props(),
+                stop: () => converter.ask(stopConverter, "stop the fetch"),
+                remove: () => void converter.ask(removeConverter, "remove what cuts a film"),
               }}
             />
 

@@ -823,6 +823,8 @@ pub(crate) struct Begun {
     pub(crate) job: Job,
     /// All it prints.
     pub(crate) output: PipeReader,
+    /// What goes once nothing of it runs any longer.
+    pub(crate) after: Option<Box<dyn Send>>,
 }
 
 /// How it is known that it answers.
@@ -841,12 +843,14 @@ pub(crate) struct Start {
     pub(crate) log: Log,
 }
 
-/// A brain that was started. Dropped, its job ends whatever is left of it.
+/// A brain that was started. Dropped, its job ends whatever is left of it,
+/// and then `after` goes: in this order.
 struct Running {
     input: Option<OwnedHandle>,
     job: Job,
     /// Hears nothing, but closes once all he printed has been read.
     read: Receiver<()>,
+    after: Option<Box<dyn Send>>,
 }
 
 /// What the supervisor is told; `From` names which start it is about.
@@ -884,7 +888,7 @@ fn spawn(mut command: Command) -> Result<(Child, Job, PipeReader), String> {
 fn begin(command: Command) -> Result<Begun, String> {
     let (mut child, job, output) = spawn(command)?;
     let input = child.stdin.take().map(OwnedHandle::from);
-    Ok(Begun { wait: Box::new(move || child.wait().ok().and_then(|s| s.code())), input, job, output })
+    Ok(Begun { wait: Box::new(move || child.wait().ok().and_then(|s| s.code())), input, job, output, after: None })
 }
 
 /// Run `command` to its end, or for `most`, with `input` all it is told; its
@@ -931,7 +935,7 @@ pub(crate) fn run(
 /// when it answers and when it ends. `name` is what its threads are called by.
 fn start(name: &str, start: Start, last: Arc<Mutex<LastLines>>, run: u64, tell: &Sender<Message>) -> Result<Running, String> {
     let Start { begin, answers, mut log } = start;
-    let Begun { wait, input, job, mut output } = begin()?;
+    let Begun { wait, input, job, mut output, after } = begin()?;
     // Once he has gone his port isn't tried any more.
     let gone = Arc::new(AtomicBool::new(false));
     let (reading, read) = mpsc::channel();
@@ -980,7 +984,7 @@ fn start(name: &str, start: Start, last: Arc<Mutex<LastLines>>, run: u64, tell: 
         gone.store(true, Ordering::SeqCst);
         return Err(format!("It couldn't be watched: {e}"));
     }
-    Ok(Running { input, job, read })
+    Ok(Running { input, job, read, after })
 }
 
 // ── The supervisor ────────────────────────────────────────────────────────
@@ -1097,9 +1101,10 @@ impl Host {
                         Event::Exited(_) => {
                             // Whatever he left running goes first: all he
                             // printed is there to read only then.
-                            if let Some(Running { job, read, .. }) = running.take() {
+                            if let Some(Running { job, read, after, .. }) = running.take() {
                                 drop(job);
                                 let _ = read.recv_timeout(LAST_WORDS);
+                                drop(after);
                             }
                         }
                         _ => {}

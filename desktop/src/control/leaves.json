@@ -80,7 +80,7 @@
       "id": "downloads",
       "title": "Downloads",
       "short": "downloads",
-      "text": "What you have him fetch comes from where it is kept: his models from Ollama, his voice from GitHub, his hearing from Hugging Face, and the parts they and Google need from PyPI.",
+      "text": "What you have him fetch comes from where it is kept: his models from Ollama, his voice and what cuts a film for the cinema from GitHub, his hearing from Hugging Face, and the parts they and Google need from PyPI.",
       "tools": [],
       "hosts": ["files.pythonhosted.org", "github.com", "huggingface.co"],
       "libraries": ["ollama"]

@@ -4,7 +4,7 @@
  */
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import type { AutostartStatus, BrainHost, CutShort, GooglePartsStatus, Heard, HookStatus, HearingStatus, HotkeyAction, HotkeyTyped, LeftOff, Microphones, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
+import type { AutostartStatus, BrainHost, CutShort, PartsStatus, Heard, HookStatus, HearingStatus, HotkeyAction, HotkeyTyped, LeftOff, Microphones, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
 import { winNamed } from "../shared/keys";
 import { TOUR } from "../shared/tour";
 import { HOST_TITLES, connectionLines, type ConnectionLines } from "../shared/link";
@@ -165,7 +165,7 @@ export function hearingLine(s: HearingStatus | null): string {
 }
 
 /** Settings › Google: the same, of what his brain reads Google with. */
-export function googlePartsLine(s: GooglePartsStatus | null): string {
+export function googlePartsLine(s: PartsStatus | null): string {
   if (!s) return "Not known yet.";
   if (s.fetching) return fetchingLine(s.fetching);
   if (s.here) return "Here. He takes them up as he next starts.";
@@ -173,6 +173,17 @@ export function googlePartsLine(s: GooglePartsStatus | null): string {
     ? `Fetching them takes about ${bytesLine(s.size)} from PyPI, once, and each is checked before it is kept.`
     : "They are fetched already, and have only to be unpacked.";
   return `Not here yet. What he reads Google with isn't in his installer. ${how}`;
+}
+
+/** Settings › Plex: the same, of what cuts a film for the cinema. */
+export function converterLine(s: PartsStatus | null): string {
+  if (!s) return "Not known yet.";
+  if (s.fetching) return fetchingLine(s.fetching);
+  if (s.here) return "ffmpeg is here. It cuts a film into the pieces that are sent, on this PC, and leaves your files as they are.";
+  const how = s.size
+    ? `Fetching it takes about ${bytesLine(s.size)} from GitHub, where its Windows builds are published, once, and it is checked before it is kept.`
+    : "It is fetched already, and has only to be unpacked.";
+  return `Not here yet, so no film can be cut. It is ffmpeg, a free program of its own. ${how}`;
 }
 
 /** Settings › About › Newer versions: how it stands, in a word or two. */

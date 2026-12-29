@@ -5,7 +5,7 @@ import { fireEvent, render, within } from "@solidjs/testing-library";
 import fixture from "../../avatar/wire.fixture.json";
 import type { LinkStatus, PlexAsked } from "../../shared/companion";
 import { PLEX_ACTION_VALUES, type PlexLibrary, type PlexPlace, type PlexState } from "../../shared/protocol";
-import type { BrainHost, PlexAnswer, PlexOffer, PlexServer } from "../api";
+import type { BrainHost, ConverterStatus, PlexAnswer, PlexOffer, PlexServer } from "../api";
 import { createFailures } from "../failures";
 import { Failing } from "../layout";
 import { fakeSetup, STATUS } from "../setupFake";
@@ -34,7 +34,7 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
-async function mount(more: { state?: PlexState; places?: PlexPlace[] | null; host?: BrainHost; here?: boolean; at?: "online" | "offline"; plex?: boolean; pc?: PlexServer | null } = {}) {
+async function mount(more: { state?: PlexState; places?: PlexPlace[] | null; host?: BrainHost; here?: boolean; at?: "online" | "offline"; plex?: boolean; pc?: PlexServer | null; converter?: ConverterStatus | null } = {}) {
   const [now, setLink] = createSignal<LinkStatus | null>(link(more.at ?? "online"));
   const [looks, setLooks] = createSignal(0);
   const at = { state: more.state ?? IN, places: more.places === undefined ? [RATA, GROVE] : more.places, says: {} as Partial<Record<PlexAsked["action"], Partial<PlexAnswer> | string>> };
@@ -54,10 +54,12 @@ async function mount(more: { state?: PlexState; places?: PlexPlace[] | null; hos
   const failures = createFailures();
   const [pc, setPc] = createSignal<PlexServer | null>(more.pc === undefined ? PC.here : more.pc);
   const [unread, setUnread] = createSignal<string | null>(null);
+  const [converter, setConverter] = createSignal<ConverterStatus | null>(more.converter ?? null);
+  const cuts = { fetch: vi.fn(), stop: vi.fn(async () => true), remove: vi.fn() };
   const shell = { look: vi.fn(async (): Promise<PlexOffer> => fixture.plexOffer), install: vi.fn(), stop: vi.fn(), start: vi.fn() };
   const view = render(() => (
     <Failing.Provider value={failures}>
-      <Plex link={now()} here={more.here ?? true} setup={store} host={more.host ?? THEIRS} ask={ask} approve={approve} chooseFolder={chooseFolder} looks={looks()} pc={{ status: pc(), unread: unread(), ...shell }} />
+      <Plex link={now()} here={more.here ?? true} setup={store} host={more.host ?? THEIRS} ask={ask} approve={approve} chooseFolder={chooseFolder} looks={looks()} pc={{ status: pc(), unread: unread(), ...shell }} converter={{ status: converter(), unread: null, act: "converter.fetch", ...cuts }} />
     </Failing.Provider>
   ));
   await settle();
@@ -68,7 +70,7 @@ async function mount(more: { state?: PlexState; places?: PlexPlace[] | null; hos
   };
   const row = (title: string) => view.getAllByText(title, { selector: ".row-title" })[0].closest<HTMLElement>(".row")!;
   const rows = () => [...view.container.querySelectorAll(".row-title")].map((t) => t.textContent);
-  return { view, at, shell, setPc, setUnread, ask, asked, order, approve, chooseFolder, store, failures, setLink, look: () => setLooks((n) => n + 1), press, row, rows };
+  return { view, at, shell, setPc, setUnread, cuts, setConverter, ask, asked, order, approve, chooseFolder, store, failures, setLink, look: () => setLooks((n) => n + 1), press, row, rows };
 }
 
 describe("how it stands", () => {
@@ -609,6 +611,45 @@ it("tells how a film is shown well, folded away, once he is let in", async () =>
   on.look();
   await settle();
   expect(on.view.queryByText("Showing a film well")).toBeNull();
+});
+
+describe("what cuts a film for the cinema", () => {
+  const { unwanted, none, fetching, failed, here } = fixture.converterSamples as Record<keyof typeof fixture.converterSamples, ConverterStatus>;
+  const TITLE = "What cuts a film for it";
+
+  it("has a row only where the cinema is on, whoever he is let in by", async () => {
+    const on = await mount({ converter: unwanted, state: OUT });
+    expect(on.view.queryByText("The cinema")).toBeNull();
+    on.setConverter(none);
+    expect(on.view.getByRole("heading", { name: "The cinema" })).toBeInTheDocument();
+    expect(on.row(TITLE)).toHaveTextContent("about 119.5 MB from GitHub");
+    on.setConverter(null);
+    expect(on.view.queryByText("The cinema")).toBeNull();
+  });
+
+  it("is fetched on a click, stopped, gone on with, and removed once asked", async () => {
+    const on = await mount({ converter: none });
+    await on.press("Fetch it");
+    expect(on.cuts.fetch).toHaveBeenCalledTimes(1);
+    on.setConverter(fetching);
+    expect(on.row(TITLE)).toHaveTextContent("34.6 MB of 119.5 MB");
+    await on.press("Stop");
+    expect(on.cuts.stop).toHaveBeenCalledTimes(1);
+    expect(on.view.getByRole("button", { name: "Stopping…" })).toBeInTheDocument();
+    on.setConverter(failed);
+    expect(within(on.row(TITLE)).getByRole("alert")).toHaveTextContent("The last fetch stopped: ffmpeg-9.1-essentials_build.zip: the connection was dropped");
+    await on.press("Fetch again");
+    expect(on.cuts.fetch).toHaveBeenCalledTimes(2);
+    on.setConverter(here);
+    expect(within(on.row(TITLE)).queryByRole("button", { name: /Fetch/ })).toBeNull();
+    await on.press("Remove");
+    expect(on.view.getByText("Remove what cuts a film?")).toBeInTheDocument();
+    await on.press("Keep it");
+    expect(on.cuts.remove).not.toHaveBeenCalled();
+    await on.press("Remove");
+    await on.press("Remove");
+    expect(on.cuts.remove).toHaveBeenCalledTimes(1);
+  });
 });
 
 it("asks one thing at a time", async () => {

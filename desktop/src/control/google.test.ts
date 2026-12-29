@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import fixture from "../avatar/wire.fixture.json";
-import { CMD, GOOGLE_PARTS_EVENT, GOOGLE_SIGN_IN_EVENT, args, parseGoogleAccount, parseGoogleClient, parseGooglePartsStatus } from "./api";
+import { CMD, GOOGLE_PARTS_EVENT, GOOGLE_SIGN_IN_EVENT, args, parseGoogleAccount, parseGoogleClient, parsePartsStatus } from "./api";
 import {
   A_WEB_CLIENT, CLIENT_FILE_MOST, ID_END, NO_SECRET_IN_IT, NOT_A_CLIENTS_FILE, clientFromFile, isAddress, isClientId, isClientSecret,
 } from "./google";
@@ -35,14 +35,14 @@ describe("Settings › Google's wire", () => {
       expect(name.args).toEqual([]);
     }
     expect(GOOGLE_PARTS_EVENT).toBe(fixture.events.googleParts);
-    for (const good of Object.values(fixture.googlePartsSamples)) expect(parseGooglePartsStatus(good)).toEqual(good);
+    for (const good of Object.values(fixture.googlePartsSamples)) expect(parsePartsStatus(good)).toEqual(good);
     const none = fixture.googlePartsSamples.none;
     const { anything: _, ...noAnything } = none;
     for (const bad of [
       null, { ...none, here: 1 }, { ...none, size: 1.5 }, { ...none, extra: true }, { here: false, failed: null, size: 0 },
       noAnything, { ...none, anything: "yes" },
     ]) {
-      expect(parseGooglePartsStatus(bad), JSON.stringify(bad)).toBeNull();
+      expect(parsePartsStatus(bad), JSON.stringify(bad)).toBeNull();
     }
   });
 

@@ -698,18 +698,32 @@ keeps it waiting for five.
 | `google\` | What it reads Google with (workspace-mcp), once that has been fetched for it, about 196 MB |
 | `google-tokens\` | What Google gave it at sign-in (Settings › Google), its client's secret among it, and workspace-mcp's logs, which name your address. Keep it yours |
 | `logs\brain.log` | What it prints (*Open his log*), the part before as `.old` past 2 MiB |
+| `converter\` | ffmpeg, with which the cinema cuts a film, once you have had it fetched (Settings › Plex, while the cinema is on), about 111 MB |
 | `logs\cinema.log` | What the cinema prints, if you have it on: kept the same way |
 
-**The cinema** (plan 29, C18) is a second program beside his brain, which will
-show a film to the friends Fritz names, at a link. So far it is only its
-beginnings: it shows no film, nothing of it can be reached from outside this
-PC, Settings has no row for it, and it is off unless `cinema.on` is set in his
-settings file by hand. While it is on it is started and stopped with his
-brain ([`cinema_host.rs`](src-tauri/src/cinema_host.rs)), in a box of the kind
+**The cinema** (plan 29, C18 and C19) is a second program beside his brain,
+which will show a film to the friends Fritz names, at a link. So far it is only
+its beginnings: it can cut a film into what a browser is sent, but there is no
+page to watch it on, nothing of it can be reached from outside this PC, and it
+is off unless `cinema.on` is set in his settings file by hand. While it is on
+it is started and stopped with his brain ([`cinema_host.rs`](src-tauri/src/cinema_host.rs)), in a box of the kind
 Windows makes for Store apps ([`cinema_box.rs`](src-tauri/src/cinema_box.rs)).
-In there it can read its own folder and Python's, and nothing else of yours;
-it can start no program, and it has no network but the two doors Fritz opens
-at this PC's own address and hands in. A brain you run yourself has none.
+In there it can read its own folder, Python's and its converter's, and nothing
+else of yours; whatever it starts is in the box with it, and there is only so
+much of that at once; and it has no network but the two doors Fritz opens at
+this PC's own address and hands in. A film he opens himself, for reading, and
+hands in the same way. A brain you run yourself has none.
+
+What cuts a film is ffmpeg, a program of its own that isn't in his installer.
+While the cinema is on, Settings › Plex has a row for it
+([`converter.rs`](src-tauri/src/converter.rs)): *Fetch it* gets one version,
+about 119 MB from the page on GitHub where its Windows builds are published,
+checks it against the size and SHA-256 pinned there, and keeps `ffmpeg.exe`
+alone; *Remove* deletes it. A film that is cut lies in the box's own folder,
+and goes when its evening ends, after three days in which nobody has watched
+it, or with the cinema. What a power cut left goes at the next start. The original is sent as it is, so for as long as the
+film is there it takes its own size on the disk, and what is made of it
+besides. He begins none that would leave less than 10 GB free.
 
 The first run sets it up, and Settings has the same rows from then on (plan
 22, R29): where he runs and his models in Brain, and the rest in *About

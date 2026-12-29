@@ -109,6 +109,7 @@ beforeEach(() => {
     // Settings › Plex asks how it stands once he's online, too.
     plex_ask: () => ({ text: "", done: true, state: PLEX_OFF, places: null, people: null }),
     plex_server_status: () => fixture.plexServerSamples.none,
+    converter_status: () => fixture.converterSamples.unwanted,
     "plugin:event|listen": (a) => {
       const event = a.event as string;
       listeners.set(event, [...(listeners.get(event) ?? []), a.handler as number]);
@@ -2371,6 +2372,28 @@ describe("the first run in the control window", () => {
     emit("plex:server", fixture.plexServerSamples.here);
     fireEvent.click(await view.findByRole("button", { name: "Start it" }));
     await waitFor(() => expect(within(plex()).getByRole("alert")).toHaveTextContent("Couldn't start Plex: Plex Media Server isn't installed on this PC."));
+  });
+
+  it("the cinema's converter is fetched and removed by the shell, which says how it goes", async () => {
+    answers.converter_status = () => fixture.converterSamples.none;
+    answers.fetch_converter = () => ({ ...fixture.converterSamples.none, fetching: { file: "", got: 0, of: 0 } });
+    answers.stop_converter = () => fixture.converterSamples.fetching;
+    answers.remove_converter = () => {
+      throw "it couldn't be deleted, as a film may be being cut with it";
+    };
+    const view = render(() => <App />);
+    const plex = () => view.container.querySelector<HTMLElement>("section#plex")!;
+    fireEvent.click(await waitFor(() => within(plex()).getByRole("button", { name: "Fetch it" })));
+    await waitFor(() => expect(asked("fetch_converter").map((c) => c.args)).toEqual([{}]));
+    emit("converter:status", { wanted: true });
+    emit("converter:status", fixture.converterSamples.fetching);
+    await waitFor(() => expect(plex()).toHaveTextContent("34.6 MB of 119.5 MB"));
+    fireEvent.click(within(plex()).getByRole("button", { name: "Stop" }));
+    await waitFor(() => expect(asked("stop_converter")).toHaveLength(1));
+    emit("converter:status", fixture.converterSamples.here);
+    fireEvent.click(await within(plex()).findByRole("button", { name: "Remove" }));
+    fireEvent.click(within(plex()).getAllByRole("button", { name: "Remove" }).at(-1)!);
+    await waitFor(() => expect(within(plex()).getByRole("alert")).toHaveTextContent("Couldn't remove what cuts a film: it couldn't be deleted, as a film may be being cut with it"));
   });
 
   it("says of Plex Media Server why the shell can't tell whether it is here", async () => {

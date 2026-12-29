@@ -68,6 +68,10 @@ export const CMD = {
   fetchGoogleParts: "fetch_google_parts",
   stopGoogleParts: "stop_google_parts",
   removeGoogleParts: "remove_google_parts",
+  converterStatus: "converter_status",
+  fetchConverter: "fetch_converter",
+  stopConverter: "stop_converter",
+  removeConverter: "remove_converter",
   googleClient: "google_client",
   setGoogleClient: "set_google_client",
   googleAccount: "google_account",
@@ -150,6 +154,9 @@ export const GOOGLE_PARTS_EVENT = "google:parts";
 /** Plex Media Server is being fetched, put in or started, or that ended: its
  * status, anew. */
 export const PLEX_SERVER_EVENT = "plex:server";
+/** How the fetch of the cinema's converter goes: its payload is a
+ * ConverterStatus. */
+export const CONVERTER_EVENT = "converter:status";
 /** A sign-in to Google went on, or ended: how the account stands, anew. */
 export const GOOGLE_SIGN_IN_EVENT = "google:sign-in";
 /** The brain Fritz runs stands otherwise: its status, anew. */
@@ -412,16 +419,31 @@ export function parseHearingStatus(v: unknown): HearingStatus | null {
 /** What the brain Fritz runs reads Google with, as `google_parts_status`
  * reports it (the shell's google_parts::Status): its hearing's shape, and
  * whether anything of them is there, whole or not (what Remove takes). */
-export interface GooglePartsStatus extends HearingStatus {
+export interface PartsStatus extends HearingStatus {
   anything: boolean;
 }
 
-export function parseGooglePartsStatus(v: unknown): GooglePartsStatus | null {
+export function parsePartsStatus(v: unknown): PartsStatus | null {
   const o = obj(v);
   if (!o || typeof o.anything !== "boolean") return null;
   const { anything, ...rest } = o;
   const s = parseHearingStatus(rest);
   return s && { ...s, anything };
+}
+
+/** The cinema's converter, as `converter_status` reports it (the shell's
+ * converter::Status): the same, and whether there is a cinema for it that is
+ * on. */
+export interface ConverterStatus extends PartsStatus {
+  wanted: boolean;
+}
+
+export function parseConverterStatus(v: unknown): ConverterStatus | null {
+  const o = obj(v);
+  if (!o || typeof o.wanted !== "boolean") return null;
+  const { wanted, ...rest } = o;
+  const s = parsePartsStatus(rest);
+  return s && { ...s, wanted };
 }
 
 /** What is being done about Plex Media Server on this PC: nothing, or it is
@@ -987,26 +1009,42 @@ export async function fetchHearing(): Promise<HearingStatus | null> {
 
 /** Whether the brain Fritz runs has what it reads Google with, and any
  * fetch. */
-export async function googlePartsStatus(): Promise<GooglePartsStatus | null> {
-  return parseGooglePartsStatus(await invoke<unknown>(CMD.googlePartsStatus));
+export async function googlePartsStatus(): Promise<PartsStatus | null> {
+  return parsePartsStatus(await invoke<unknown>(CMD.googlePartsStatus));
 }
 
 /** Fetch them, as fetchHearing does his hearing (told by
  * GOOGLE_PARTS_EVENT). He takes them up as he next starts. */
-export async function fetchGoogleParts(): Promise<GooglePartsStatus | null> {
-  return parseGooglePartsStatus(await invoke<unknown>(CMD.fetchGoogleParts));
+export async function fetchGoogleParts(): Promise<PartsStatus | null> {
+  return parsePartsStatus(await invoke<unknown>(CMD.fetchGoogleParts));
 }
 
 /** Stop the fetch under way at its next piece: the status as it is asked
  * (its end is told by GOOGLE_PARTS_EVENT). */
-export async function stopGoogleParts(): Promise<GooglePartsStatus | null> {
-  return parseGooglePartsStatus(await invoke<unknown>(CMD.stopGoogleParts));
+export async function stopGoogleParts(): Promise<PartsStatus | null> {
+  return parsePartsStatus(await invoke<unknown>(CMD.stopGoogleParts));
 }
 
 /** Remove them: the status after, or the shell's refusal (they are being
  * fetched, or his brain is reading Google with them). */
-export async function removeGoogleParts(): Promise<GooglePartsStatus | null> {
-  return parseGooglePartsStatus(await invoke<unknown>(CMD.removeGoogleParts));
+export async function removeGoogleParts(): Promise<PartsStatus | null> {
+  return parsePartsStatus(await invoke<unknown>(CMD.removeGoogleParts));
+}
+
+/** Whether the cinema has its converter, and any fetch; the fetch itself
+ * (told by CONVERTER_EVENT), its stop, and the converter's removal, which is
+ * refused while it is being fetched or cuts a film. */
+export async function converterStatus(): Promise<ConverterStatus | null> {
+  return parseConverterStatus(await invoke<unknown>(CMD.converterStatus));
+}
+export async function fetchConverter(): Promise<ConverterStatus | null> {
+  return parseConverterStatus(await invoke<unknown>(CMD.fetchConverter));
+}
+export async function stopConverter(): Promise<ConverterStatus | null> {
+  return parseConverterStatus(await invoke<unknown>(CMD.stopConverter));
+}
+export async function removeConverter(): Promise<ConverterStatus | null> {
+  return parseConverterStatus(await invoke<unknown>(CMD.removeConverter));
 }
 
 /** The Google client and address the settings of the brain beside him
