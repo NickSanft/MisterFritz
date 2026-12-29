@@ -197,6 +197,15 @@ class Track:
     depth: int | None = None    # bits a colour
     channels: int | None = None
     chosen: bool = False
+    index: int | None = None    # its number in the file; None for one beside it
+    tag: str = ""               # its language as a browser has it: "en"
+    kbps: int | None = None
+    bright: str = ""            # HDR's kind: "pq" or "hlg"
+    dolby_only: bool = False    # Dolby Vision with no ordinary HDR beneath it
+    interlaced: bool = False
+    stretched: bool = False     # its points aren't square, as on a DVD
+    chroma: str = ""            # "4:2:0"
+    forced: bool = False
 
 
 @dataclass(frozen=True)
@@ -206,6 +215,8 @@ class File:
     size: int | None = None
     kbps: int | None = None
     tracks: tuple[Track, ...] = ()
+    seconds: float | None = None
+    parts: int = 1              # how many files this version of it lies in
 
 
 @dataclass(frozen=True)
@@ -582,6 +593,10 @@ def _int(said: dict, name: str) -> int | None:
     return value if abs(value) < 2 ** 63 else None
 
 
+def _yes(said: dict, name: str) -> bool:
+    return said.get(name) in (True, 1, "1")
+
+
 def _list(said: dict, name: str) -> list[dict]:
     value = said.get(name)
     return [one for one in value if isinstance(one, dict)] if isinstance(value, list) else []
@@ -600,6 +615,7 @@ _LIBRARIES = {"movie": "films", "show": "shows"}
 # titles, and what looks through its folders.
 _MAKES = {"films": (1, "tv.plex.agents.movie", "Plex Movie"), "shows": (2, "tv.plex.agents.series", "Plex TV Series")}
 _KEY = re.compile(r"[0-9]{1,18}")
+_BRIGHT = {"smpte2084": "pq", "arib-std-b67": "hlg"}
 
 
 def _key(key: str) -> str:
@@ -613,13 +629,20 @@ def _key(key: str) -> str:
 def _track(said: dict) -> Track:
     return Track(kind=_TRACKS[_int(said, "streamType")], codec=_str(said, "codec", 20), language=_str(said, "language", 40),
                  label=_str(said, "displayTitle", 80), width=_int(said, "width"), height=_int(said, "height"),
-                 depth=_int(said, "bitDepth"), channels=_int(said, "channels"), chosen=bool(said.get("selected")))
+                 depth=_int(said, "bitDepth"), channels=_int(said, "channels"), chosen=bool(said.get("selected")),
+                 index=_int(said, "index"), tag=_str(said, "languageTag", 20), kbps=_int(said, "bitrate"),
+                 bright=_BRIGHT.get(_str(said, "colorTrc", 20), ""),
+                 # What lies beneath, by Dolby's number for it: 0 is nothing.
+                 dolby_only=_yes(said, "DOVIPresent") and not _int(said, "DOVIBLCompatID"),
+                 interlaced=_str(said, "scanType", 20) == "interlaced", stretched=_yes(said, "anamorphic"),
+                 chroma=_str(said, "chromaSubsampling", 10), forced=_yes(said, "forced"))
 
 
 def _files(said: dict) -> tuple[File, ...]:
     return tuple(
         File(path=str(part.get("file") or ""), container=_str(part, "container", 20), size=_int(part, "size"),
-             kbps=_int(media, "bitrate"),
+             kbps=_int(media, "bitrate"), seconds=(_int(part, "duration") or 0) / 1000 or None,
+             parts=len(_list(media, "Part")),
              tracks=tuple(_track(one) for one in _list(part, "Stream") if _int(one, "streamType") in _TRACKS))
         for media in _list(said, "Media") for part in _list(media, "Part"))
 
@@ -646,7 +669,7 @@ def server() -> Server:
     path = "/identity"
     said = _dict(_json(_checked(_send("GET", path), path)), "MediaContainer")
     return Server(id=_str(said, "machineIdentifier", 80), version=_str(said, "version", 60),
-                  claimed=said.get("claimed") in (True, 1, "1"))
+                  claimed=_yes(said, "claimed"))
 
 
 # Why Plex has a title in what it found, where it is for its name: other

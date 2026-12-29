@@ -265,6 +265,7 @@ py-modules = [
     "document_engine",
     "file_tools",
     "film_nights",
+    "film_offer",
     "fritz_utils",
     "front_desk",
     "google_mcp",

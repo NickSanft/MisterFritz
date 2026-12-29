@@ -638,6 +638,23 @@ class TestWhatHeReads(PlexCase):
         self.assertEqual([(t.kind, t.codec, t.chosen) for t in file.tracks],
                          [("picture", "h264", False), ("sound", "ac3", True), ("subtitle", "srt", False)])
         self.assertEqual((file.tracks[0].width, file.tracks[0].height, file.tracks[0].depth, file.tracks[1].channels), (1920, 818, 8, 6))
+        self.assertEqual((file.seconds, file.parts, file.tracks[2].index), (None, 1, None))
+
+    def test_what_a_file_is_made_of(self):
+        """What the cinema has to know before it cuts one (film_offer.py)."""
+        def track(**said):
+            media = {"Part": [{"duration": 888032, "Stream": [{"streamType": 1, "codec": "hevc", **said}]}, {}]}
+            [file, _] = plex_client._files({"Media": [media]})
+            self.assertEqual((file.seconds, file.parts), (888.032, 2))
+            return file.tracks[0]
+        ordinary = track(index=0, languageTag="en", bitrate=40000, chromaSubsampling="4:2:0", colorTrc="bt709", scanType="progressive")
+        self.assertEqual((ordinary.index, ordinary.tag, ordinary.kbps, ordinary.chroma, ordinary.bright), (0, "en", 40000, "4:2:0", ""))
+        self.assertFalse(ordinary.interlaced or ordinary.stretched or ordinary.forced or ordinary.dolby_only)
+        self.assertEqual([track(colorTrc=curve).bright for curve in ("smpte2084", "arib-std-b67", None)], ["pq", "hlg", ""])
+        for yes in (True, 1, "1"):
+            disc = track(scanType="interlaced", anamorphic=yes, forced=yes)
+            self.assertTrue(disc.interlaced and disc.stretched and disc.forced)
+        self.assertEqual([track(DOVIPresent=True, **more).dolby_only for more in ({}, {"DOVIBLCompatID": 0}, {"DOVIBLCompatID": 1})], [True, True, False])
 
     def test_what_is_not_there_and_what_is_no_key(self):
         self.fails(plex_client.NotFound, plex_client.title, "99")

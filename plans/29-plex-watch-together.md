@@ -969,6 +969,24 @@ The package, its two listeners, rooms held in memory, the word shared through th
 
 ### C19. The film's rungs (L)
 
+_Built 29 December 2026: what a title is made of and what it will offer (`plex_client.py`, `film_offer.py`), the cutting (`cinema/`), and the converter's row in Settings › Plex (`converter.rs`), which is there while the cinema is on. Tried in the real box with *Sintel*, 14 minutes 48 of it: the original's first piece after a tenth of a second, all there is to choose from after 4 to 10, a jump of ten minutes in a second and a half, and the whole of it cut in 36 seconds. Tried too with four clips made to be awkward: HDR in H.265, an interlaced DVD's, a recording whose clock starts late, and AV1. Every piece began where its list says, to a third of a thousandth of a second. In Chrome and Edge the picture shown was the film's own at that moment, with the original, with the made 720p, and across a change from one to the other. What was settled in the building:_
+
+- _**The film is never named to the cinema.** Fritz looks up its file, checks that it lies in a folder of Plex's libraries, opens it for reading and hands it in open. The cinema has Plex's number for it, its size, its length and its tracks' names._
+- _**Three lanes, each with a converter of its own:** the original with the subtitles, the sound, and what is made. Each begins wherever somebody wants to watch and fills the gap after. They fit together because every time in them is the film's own, and what is made begins its pieces at the original's key pictures._
+- _**The original is always there where a browser can take it:** H.264, H.265, AV1 and VP9 as most films have them. Not interlaced, and not colours stored finer than a browser reads: for those, 1080p and 720p are made. A film in Dolby Vision alone isn't offered at all. Its colours are Dolby's own, and what ffmpeg made of them would be green and purple._
+- _**What is made:** 1080p at 8 Mbps and 720p at 3, never larger than the film, and no 1080p where the original is as good as one. The graphics card does it, and the processor where the card can't._
+- _**The sound** goes out in its five channels with the original, and in stereo with the rest. Six tracks at most. One that can't be read costs only itself._
+- _**A jump is read from a little before.** Some recordings can be begun anywhere, and be read only from their next key picture on. Begun just where it was wanted, one lost eight seconds at every jump._
+- _**A recording that drops out goes on after it.** The list joins the hole to the piece before it. C23's player has to pass over one it asks for from an older list._
+- _**Whoever waits for a part that isn't cut yet has a turn,** one after another, and each has one such part at a time. So somebody who jumps about holds the others up and can't stop them. "Each" is a line to the page so far, and a person from C20 on._
+- _**Whoever takes nothing for 30 seconds is hung up on,** and all of an evening's lines are cut as it ends. A phone that fell asleep in the middle of a piece would else have kept the whole film on the disk._
+- _**Subtitles** that are text and lie in the film. Those that are pictures, as on discs, and those in a file beside it aren't offered yet; Fritz can say so._
+- _**HDR's colours, turned down:** six ways were compared with a film whose right colours are known. The one taken keeps all up to an ordinary screen's white as it was and rolls off only what is brighter. C17's had made everything darker._
+- _**The disk:** he begins none that would leave less than 10 GB free, counting what the films under way still want. Four films at most. One goes when its last evening ends, after three days in which nobody watched it, or with the cinema. What a power cut left goes at the next start._
+- _**The converter** is ffmpeg 9.1, one file of it, from the page on GitHub where its Windows builds are published. The box may start programs now, and they are in the box with it: thirteen at most, itself among them._
+
+_Not tried: a film of the owner's own, a disc's 4K among them; whether Plex says "interlaced", "HDR" and "Dolby Vision" in the words expected, which are written from knowledge, as its own page on them couldn't be read; subtitles on time in a browser, which wants C23's player; and a PC with no graphics card of NVIDIA's beyond the tests. Nothing of Fritz's asks for a film yet: that is C24._
+
 - Reading a title's make-up from Plex and saying what it will offer: C7's first part, with its converter's row in Settings › Plex.
 - Cutting the original, the made rungs, the sound tracks and the subtitles. Playing while cutting.
 - The disk check, the folder, and the clearing up.
@@ -976,7 +994,7 @@ The package, its two listeners, rooms held in memory, the word shared through th
 
 ### C20. Who is at the door (M)
 
-Discord's sign-in, the list, the pass, and the check on every piece. Tried in tests with a forged code, a borrowed pass, a pass from another room, a link opened by somebody who isn't named, a guest taken off the list in the middle of a film, and an evening that has ended.
+Discord's sign-in, the list, the pass, and the check on every piece. How many lines one person has at once, and that each of them counts as one where a film isn't cut yet (C19). Tried in tests with a forged code, a borrowed pass, a pass from another room, a link opened by somebody who isn't named, a guest taken off the list in the middle of a film, and an evening that has ended.
 
 ### C21. The door (M, with your say: Caddy is downloaded, and a port is forwarded on your router)
 
@@ -1179,7 +1197,7 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 | C16 | Straight from Plex, through him (stage 2, in reserve) | M to L | C0's trial of it; C1; C9; a door (C8's server, or a port); your Plex Pass; your say |
 | C17 | The cinema, tried first. **Mostly done 28 December 2026, and it says yes**; the phones, the real sign-in and your own films are left | S | C0; your say (given) |
 | C18 | The cinema's program and its talk with Fritz. **Built 28 December 2026** | M | C17 saying yes |
-| C19 | The film's rungs | L | C1; C18 |
+| C19 | The film's rungs. **Built 29 December 2026** | L | C1; C18 |
 | C20 | Who is at the door | M | C2; C18; one address added to his application, by you |
 | C21 | The door: a forwarded port | M | C20; your say (Caddy is downloaded; the port is yours to forward) |
 | C22 | The clock | M | C18 |
