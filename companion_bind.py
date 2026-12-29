@@ -15,7 +15,9 @@ COMPANION_MAX_CLIENTS count and one weather.
 A Tailscale address is on this PC only while Tailscale is connected and signed
 in: it may be missing at start, and it may go and come back. supervise() binds
 it whenever it is there, tries again every RETRY_S while it isn't, and stops
-serving there when a probe finds it gone. Nothing it does can end the loop, and
+serving there when a probe finds it gone. A listener closed under the server
+while the address is here is the server's to open again, as the panel's is
+(admin_panel.Server). Nothing it does can end the loop, and
 the panel and the chat with it: it catches everything, uvicorn's SystemExit
 included.
 """
@@ -142,14 +144,15 @@ async def supervise(host: str, port: int, schedule_manager=None) -> None:
 
 
 async def _serve(sock: socket.socket, host: str, port: int, schedule_manager=None) -> None:
-    """Serve the bound socket until the address goes from this PC, or the
-    socket is closed under it. Owns `sock` from here: it is closed on the way
-    out however that is, so a later bind finds the port free."""
+    """Serve the bound socket until the address goes from this PC. Owns `sock`
+    from here: it is closed on the way out however that is, so a later bind
+    finds the port free."""
+    import admin_panel
     server: uvicorn.Server | None = None
     watch: asyncio.Future | None = None
     try:
-        server = uvicorn.Server(_config(host, port, schedule_manager))
-        watch = asyncio.ensure_future(_watch(server, sock, host))
+        server = admin_panel.Server(_config(host, port, schedule_manager))
+        watch = asyncio.ensure_future(_watch(server, host))
         logger.info("Desktop companion also at %s (COMPANION_BIND)", url(host, port))
         await server.serve(sockets=[sock])
     finally:
@@ -162,17 +165,9 @@ async def _serve(sock: socket.socket, host: str, port: int, schedule_manager=Non
         sock.close()
 
 
-async def _watch(server: uvicorn.Server, sock: socket.socket, host: str) -> None:
+async def _watch(server: uvicorn.Server, host: str) -> None:
     while True:
         await asyncio.sleep(PROBE_EVERY_S)
-        if sock.fileno() == -1:
-            # Windows' event loop closes a listening socket for good when an
-            # accept fails (a connection reset before it was taken, say), and
-            # uvicorn serves on with nothing to accept from.
-            logger.warning("companion: the listener on %s stopped accepting; listening there again",
-                           url(host, server.config.port))
-            server.should_exit = True
-            return
         if not _here(host):
             logger.warning(
                 "companion: %s has gone from this PC (Tailscale disconnected or signed "

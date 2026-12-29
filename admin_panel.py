@@ -21,6 +21,7 @@ import contextlib
 import itertools
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -1794,7 +1795,7 @@ def start_admin_panel(schedule_manager=None) -> Optional[int]:
         )
 
     app = create_app(ADMIN_PANEL_PASSWORD, schedule_manager=schedule_manager)
-    server = uvicorn.Server(server_config(app, ADMIN_PANEL_PORT))
+    server = Server(server_config(app, ADMIN_PANEL_PORT))
     import companion_bind
     remote = companion_bind.address()
 
@@ -1836,6 +1837,43 @@ async def _serve_panel(server: uvicorn.Server, remote: Optional[str], schedule_m
         await server.serve()
     finally:
         second.cancel()
+
+
+class Server(uvicorn.Server):
+    """uvicorn's, but it listens again when its listener is closed under it.
+
+    Windows' event loop closes a listening socket for good when an accept
+    fails: a few connections broken off before they were let in are enough.
+    uvicorn then serves whoever is connected, and nobody new. Any program on
+    this PC could leave the panel, the chat and the desk's line so until Fritz
+    was started again. Whoever is connected notices nothing of it here.
+    """
+
+    _said = -math.inf
+
+    async def on_tick(self, counter: int) -> bool:
+        # Ten times a second, by uvicorn's own clock.
+        for i, listener in enumerate(self.servers):
+            if any(s.fileno() == -1 for s in listener.sockets):
+                await self._listen_again(i)
+        return await super().on_tick(counter)
+
+    async def _listen_again(self, i: int) -> None:
+        config = self.config
+
+        # As uvicorn's startup() makes them.
+        def protocol() -> asyncio.Protocol:
+            return config.http_protocol_class(config=config, server_state=self.server_state, app_state=self.lifespan.state)
+
+        try:
+            self.servers[i] = await asyncio.get_running_loop().create_server(
+                protocol, host=config.host, port=config.port, backlog=config.backlog)
+            how = "listening there again"
+        except OSError as e:
+            how = f"can't listen there again just now ({e}), and trying on"
+        if time.monotonic() - self._said >= 60:
+            self._said = time.monotonic()
+            logger.warning("The listener on %s:%d was closed under the server; %s.", config.host, config.port, how)
 
 
 def server_config(app, port: int, host: str = "127.0.0.1") -> uvicorn.Config:

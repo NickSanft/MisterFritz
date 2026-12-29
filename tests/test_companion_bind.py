@@ -11,7 +11,10 @@ import asyncio
 import errno
 import json
 import logging
+import math
 import socket
+import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -38,6 +41,28 @@ def _second_address_works() -> bool:
     except OSError:
         return False
     return True
+
+
+BROKEN_OFF = '''
+import os, socket, struct, sys, time
+for _ in range(100):
+    many = []
+    for _ in range(20):
+        many.append(one := socket.socket())
+        one.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("hh" if os.name == "nt" else "ii", 1, 0))
+        one.setblocking(False)
+        one.connect_ex((sys.argv[1], int(sys.argv[2])))
+    time.sleep(0.001)
+    for one in many:
+        one.close()
+    time.sleep(0.01)
+'''
+
+
+def break_off(host: str, port: int) -> None:
+    """Calls reset by the caller, most of them before they are let in: from a
+    program of its own, as from this one they come too slowly for that."""
+    subprocess.run([sys.executable, "-I", "-c", BROKEN_OFF, host, str(port)], check=True, timeout=60)
 
 
 def _free_port() -> int:
@@ -68,7 +93,7 @@ class TestTheSecondListener(CompanionTest):
         app = self.stack.enter_context(companion_app(**knobs))
         self.port = _free_port()
         self.stack.enter_context(patch.object(admin_panel, "ADMIN_PANEL_PORT", self.port))
-        server = uvicorn.Server(admin_panel.server_config(app, self.port))
+        self.server = server = admin_panel.Server(admin_panel.server_config(app, self.port))
         self.thread = threading.Thread(
             target=lambda: asyncio.run(admin_panel._serve_panel(server, SECOND, schedule_manager)), daemon=True)
         self.thread.start()
@@ -224,6 +249,40 @@ class TestTheSecondListener(CompanionTest):
         self.assertEqual(sum("can't listen on" in line for line in logs.output), 2)
         self.desk(SECOND, "laptop-again")
 
+    def test_calls_broken_off_leave_neither_address_deaf(self):
+        """On Windows a few of these close a listener for good
+        (admin_panel.Server); elsewhere nothing comes of them."""
+        self.serve(COMPANION_MAX_CLIENTS=4)
+        self.assertTrue(wait_for(self.listening, 10))
+        desks = {host: self.desk(host, name=f"desk-{i}") for i, host in enumerate(("127.0.0.1", SECOND))}
+        for host in desks:
+            with self.subTest(host):
+                break_off(host, self.port)
+                self.assertTrue(wait_for(lambda: self.listening(host), 10))
+                self.desk(host, name="another").close()
+                # Whoever was connected still is.
+                desks[host].send(json.dumps({"type": "say", "turn_id": "t1", "text": "good evening"}))
+                while json.loads(desks[host].recv(timeout=10)).get("type") != "done":
+                    pass
+
+    def test_it_tries_on_until_it_can_listen_again_and_says_so_once(self):
+        self.serve()
+        desk = self.desk("127.0.0.1")
+        with patch.object(admin_panel.Server, "_said", -math.inf), self.assertLogs(admin_panel.logger, "WARNING") as logs:
+            # Another program has the port in the moment between.
+            with patch.object(self.server.config, "host", "192.0.2.1"):
+                for socket_ in self.server.servers[0]._sockets:
+                    socket_.close()
+                self.assertTrue(wait_for(lambda: logs.output, 10))
+                time.sleep(0.3)
+                self.assertFalse(self.listening("127.0.0.1"))
+            self.assertTrue(wait_for(lambda: self.listening("127.0.0.1"), 10))
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("trying on", logs.output[0])
+        desk.send(json.dumps({"type": "say", "turn_id": "t1", "text": "good evening"}))
+        while json.loads(desk.recv(timeout=10)).get("type") != "done":
+            pass
+
     def test_when_the_panels_loop_ends_the_address_is_let_go(self):
         """Cancelled mid-serve, uvicorn never shuts down: a panel started
         again (main_discord's on_ready) must be able to bind it."""
@@ -347,27 +406,11 @@ class TestWhereTheSecondListenerGoes(unittest.TestCase):
         self.assertEqual(config.timeout_graceful_shutdown, companion_bind.SHUTDOWN_S)
         self.assertEqual(panel.host, "127.0.0.1")
 
-    def test_a_listener_closed_under_it_is_noticed(self):
-        """Windows' event loop closes a listening socket for good when an
-        accept fails; the address is still here, so only this sees it."""
+    def test_a_listener_on_an_address_still_here_is_left_alone(self):
         async def watch():
-            closed = socket.socket()
-            closed.close()
-            server = MagicMock(should_exit=False)
-            await asyncio.wait_for(companion_bind._watch(server, closed, "127.0.0.1"), 5)
-            return server.should_exit
-
-        with patch.object(companion_bind, "PROBE_EVERY_S", 0.01), \
-                self.assertLogs(companion_bind.logger, "WARNING") as logs:
-            self.assertTrue(asyncio.run(watch()))
-        self.assertIn("stopped accepting", logs.output[0])
-
-    def test_an_open_listener_on_an_address_still_here_is_left_alone(self):
-        async def watch():
-            with socket.socket() as open_one:
-                task = asyncio.ensure_future(companion_bind._watch(MagicMock(), open_one, "127.0.0.1"))
-                await asyncio.sleep(0.1)
-                return task.done()
+            task = asyncio.ensure_future(companion_bind._watch(MagicMock(), "127.0.0.1"))
+            await asyncio.sleep(0.1)
+            return task.done()
 
         with patch.object(companion_bind, "PROBE_EVERY_S", 0.01):
             self.assertFalse(asyncio.run(watch()))
