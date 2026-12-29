@@ -555,11 +555,15 @@ class TestIdentityIsResolvedEverywhere(unittest.TestCase):
 
 class PrivacyCase(unittest.TestCase):
     """The reload-per-class pattern the rest of this file uses: privacy.py
-    reads CHAT_DB_NAME at import, and conftest sandboxes it."""
+    reads CHAT_DB_NAME at import, and conftest sandboxes it. And the one store
+    of memories there is in a process may be another test's."""
 
     def setUp(self):
         import privacy
+        import storage
         importlib.reload(privacy)
+        storage.reset_default_chroma_store_for_tests()
+        self.addCleanup(storage.reset_default_chroma_store_for_tests)
         self.privacy = privacy
 
 
