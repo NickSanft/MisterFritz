@@ -646,11 +646,9 @@ fn file_version(program: &Path) -> Option<String> {
 fn run_to_its_end(file: &Path, arguments: &str) -> Result<Option<u32>, String> {
     use windows::core::{HSTRING, PCWSTR};
     use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
-    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
+    use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
     use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
     use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
-    /// Windows' question waits for as long as it likes, and then the work.
-    const MOST_MS: u32 = 30 * 60 * 1000;
     let (file, arguments, cwd) = (HSTRING::from(file), HSTRING::from(arguments), HSTRING::from(std::env::temp_dir().as_path()));
     crate::autostart::with_com(move || {
         let mut what = SHELLEXECUTEINFOW {
@@ -675,11 +673,13 @@ fn run_to_its_end(file: &Path, arguments: &str) -> Result<Option<u32>, String> {
             if what.hProcess.is_invalid() {
                 return Err("Windows started its installer without a word of it".to_owned());
             }
-            let ended = WaitForSingleObject(what.hProcess, MOST_MS) == WAIT_OBJECT_0;
+            // For as long as it takes: on a locked PC Windows' question waits
+            // for its owner, and a yes hours later still installs it.
+            let ended = WaitForSingleObject(what.hProcess, INFINITE) == WAIT_OBJECT_0;
             let mut code = 0;
             let told = ended && GetExitCodeProcess(what.hProcess, &mut code).is_ok();
             let _ = CloseHandle(what.hProcess);
-            if told { Ok(Some(code)) } else { Err("its installer hasn't come to an end in half an hour".to_owned()) }
+            if told { Ok(Some(code)) } else { Err("Windows didn't say how its installer ended".to_owned()) }
         }
     })
 }
@@ -1296,6 +1296,75 @@ mod tests {
         fs::create_dir_all(changed.parent().unwrap()).unwrap();
         fs::write(&changed, bytes).unwrap();
         assert!(windows.signed(&changed).is_err());
+    }
+
+    /// The PC this runs on, but for its Plex being an old one.
+    struct Older(Windows);
+
+    impl Pc for Older {
+        fn installed(&self) -> Option<PathBuf> {
+            self.0.installed()
+        }
+        fn version(&self, _: &Path) -> Option<String> {
+            Some("1.0.0.1".to_owned())
+        }
+        fn free(&self, at: &Path) -> Option<u64> {
+            self.0.free(at)
+        }
+        fn signed(&self, file: &Path) -> Result<(), String> {
+            self.0.signed(file)
+        }
+        fn install(&self, file: &Path) -> Result<Option<u32>, String> {
+            let ended = self.0.install(file);
+            println!("the installer ended with {ended:?}");
+            ended
+        }
+        fn answers(&self) -> Option<Answer> {
+            self.0.answers()
+        }
+        fn running(&self, program: &Path) -> bool {
+            self.0.running(program)
+        }
+        fn start(&self, program: &Path) -> Result<(), String> {
+            println!("started here");
+            self.0.start(program)
+        }
+        fn end(&self, _: &Path) -> Result<(), String> {
+            unreachable!("one that has an owner")
+        }
+        fn keep_in(&self) -> Result<(), String> {
+            unreachable!("one that was there")
+        }
+    }
+
+    /// Plex's newest, fetched from Plex and put over the one on this PC, for
+    /// real: it stops and starts again, and Windows asks. FRITZ_PLEX_OVER=yes
+    #[test]
+    #[ignore = "installs Plex on this PC"]
+    fn plexs_newest_goes_over_the_one_on_this_pc() {
+        assert_eq!(std::env::var("FRITZ_PLEX_OVER").as_deref(), Ok("yes"));
+        let since = std::time::Instant::now();
+        let plex: &'static Plex = Box::leak(Box::new(Plex {
+            pc: Box::new(Older(Windows::new())),
+            net: Box::new(|| crate::voice_fetch::winhttp(USER_AGENT)),
+            folder: scratch("plex-over").join("plex"),
+            tell: Box::new(move |s| {
+                if s.stage != Stage::Fetching || s.got >> 20 == s.size >> 20 {
+                    println!("{:6.1} s  {:?} {} of {}, {:?}", since.elapsed().as_secs_f64(), s.stage, s.got, s.size, s.failed);
+                }
+            }),
+            wait: by_the_clock,
+            state: Mutex::default(),
+        }));
+        println!("{:?}, and it answers: {:?}", plex.look().unwrap().version, plex.pc.answers());
+        plex.install().unwrap();
+        while plex.state().stage != Stage::Rest {
+            std::thread::sleep(MOMENT);
+        }
+        let end = plex.status();
+        println!("{:6.1} s  it answers: {:?}", since.elapsed().as_secs_f64(), plex.pc.answers());
+        assert_eq!((end.failed, end.installed), (None, true));
+        assert!(!plex.folder.exists());
     }
 
     #[test]

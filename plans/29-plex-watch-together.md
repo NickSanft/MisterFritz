@@ -405,6 +405,7 @@ _What was settled in the building:_
 - _**Whose installer it is, is Windows' word.** Plex's listing has only a SHA-1, which is weak, so the file must also carry a good signature of *Plex, Inc.* The app and the script both hold it from the check until it has run, so that nobody can change it in between._
 - _**Remote access and the relay** are switched off only for a server that is new here. One that has had an owner, or where somebody chose, is left as it is._
 - _**A server with an owner is never restarted** but to update it. *Open the page again* restarts one only while it belongs to nobody._
+- _**Windows' question is waited for without end.** In the first trial of an update, on the evening of the 28th, the PC was locked: the question stayed up unanswered, and the app gave up on it after half an hour, though a yes would still have installed Plex. It now waits as the script does. That trial fetched and checked the installer in two seconds and changed nothing, so an install or update from start to end is still to be seen._
 
 A section **Settings › Plex** in the desktop app, after Google, built as plan 25's was: rows that each do one thing and say what went wrong on the row.
 
