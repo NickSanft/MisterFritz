@@ -18,8 +18,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from cinema import SPEAKS, page, rooms, talk
+import converter_standin as standin
+from cinema import SPEAKS, films, page, rooms, talk
 from cinema import __main__ as program
+from test_cinema_film import CONVERTER, asked
 
 REPO = Path(__file__).resolve().parent.parent
 WORD = "w" * 64
@@ -119,7 +121,12 @@ class _Running(unittest.IsolatedAsyncioTestCase):
         doors = [socket.create_server(("127.0.0.1", 0)) for _ in range(2)]
         self.fritz, self.page = (d.getsockname()[1] for d in doors)
         self.stop, ready = asyncio.Event(), asyncio.Event()
-        self.run_ = asyncio.create_task(program.run(WORD, *doors, self.stop, ready.set))
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        (self.folder / "cut").mkdir()
+        self.films = films.Films(self.folder / "cut", CONVERTER)
+        self.run_ = asyncio.create_task(program.run(WORD, *doors, self.films, self.stop, ready.set))
         await asyncio.wait_for(ready.wait(), 10)
         self.assertIsInstance(asyncio.get_running_loop(), program.LOOP)
 
@@ -158,10 +165,23 @@ class _Running(unittest.IsolatedAsyncioTestCase):
         writer.write(json.dumps(what).encode() + b"\n")
         return await self._hear(reader)
 
-    async def _open(self, reader, writer, seconds=60.0, title="Sintel"):
+    async def _open(self, reader, writer, seconds=60.0, title="Sintel", **more):
         said = await self._say(reader, writer, {"n": 1, "ask": "open", "title": title, "people": ["1", "2"], "hosts": ["1"],
-                                                "until": time.time() + seconds})
+                                                "until": time.time() + seconds, **more})
         return said["yes"]
+
+    async def _cut(self, reader, writer, key="1", more=None, **goes):
+        """A film of the stand-in's, on its way."""
+        path = self.folder / "film.mkv"
+        standin.film(path, **goes)
+        with patch.object(films, "SPARE", 0):
+            said = await self._say(reader, writer, {"n": 9, "ask": "cut", **asked(path, key=key, **(more or {}))})
+        return said["yes"]
+
+
+def _rooms_of(running):
+    """The rooms of the program that runs in this task."""
+    return running.get_coro().cr_frame.f_locals["rooms"]
 
 
 def _get(path, *headers, method="GET"):
@@ -248,11 +268,11 @@ class TestTheTalk(_Running):
     async def test_a_room_is_opened_looked_at_and_ended(self):
         reader, writer, welcome = await self._line()
         self.assertRegex(welcome.pop("proof"), "^[0-9a-f]{64}$")
-        self.assertEqual(welcome, {"speaks": SPEAKS, "rooms": [], "over": []})
+        self.assertEqual(welcome, {"speaks": SPEAKS, "pid": os.getpid(), "rooms": [], "films": [], "over": []})
         with self.assertLogs("cinema.talk", "INFO") as logs:
             yes = await self._open(reader, writer)
-        self.assertEqual((yes["came"], yes["served"]), (0, 0))
-        self.assertEqual(await self._say(reader, writer, {"n": 5, "ask": "how"}), {"n": 5, "yes": {"rooms": [yes]}})
+        self.assertEqual((yes["came"], yes["served"], yes["film"]), (0, 0, None))
+        self.assertEqual(await self._say(reader, writer, {"n": 5, "ask": "how"}), {"n": 5, "yes": {"rooms": [yes], "films": []}})
         said = "\n".join(logs.output)
         for private in ("Sintel", yes["path"].strip("/"), WORD):
             self.assertNotIn(private, said)
@@ -312,7 +332,159 @@ class TestTheTalk(_Running):
 
     def test_a_short_word_keeps_nobody_out(self):
         with self.assertRaises(ValueError):
-            talk.Talk("short", rooms.Rooms())
+            talk.Talk("short", rooms.Rooms(), self.films)
+
+    async def test_a_film_is_cut_shown_and_goes_with_its_last_evening(self):
+        reader, writer, _ = await self._line()
+        self.assertGreater((await self._say(reader, writer, {"n": 1, "ask": "space"}))["yes"]["bytes"], -1)
+        with self.assertLogs("cinema", "INFO") as logs:
+            film = await self._cut(reader, writer)
+        self.assertEqual((film["key"], film["broken"], set(film["done"])), ("1", [], {"original", "sound", "made"}))
+        one, two = [await self._open(reader, writer, film=film["film"]) for _ in range(2)]
+        self.assertEqual(one["film"], film["film"])
+        self.assertIn("a room shows", (await self._say(reader, writer, {"n": 2, "ask": "drop", "film": film["film"]}))["no"])
+        for private in ("English", "film.mkv", str(self.folder)):
+            self.assertNotIn(private, "\n".join(logs.output))
+        await self._say(reader, writer, {"n": 3, "ask": "end", "room": one["room"]})
+        self.assertEqual([f["film"] for f in (await self._say(reader, writer, {"n": 4, "ask": "how"}))["yes"]["films"]], [film["film"]])
+        await self._say(reader, writer, {"n": 5, "ask": "end", "room": two["room"]})
+        self.assertEqual((await self._say(reader, writer, {"n": 6, "ask": "how"}))["yes"], {"rooms": [], "films": []})
+        again = await self._cut(reader, writer)
+        self.assertNotEqual(again["film"], film["film"])
+        self.assertEqual(await self._say(reader, writer, {"n": 7, "ask": "drop", "film": again["film"]}), {"n": 7, "yes": {"film": again["film"]}})
+        for no in ({"ask": "drop", "film": again["film"]}, {"ask": "drop"}, {"ask": "cut"}, {"ask": "open", "film": "x"}):
+            self.assertEqual(list(await self._say(reader, writer, {"n": 8, **no})), ["n", "no"])
+
+    async def test_one_no_evening_shows_goes_after_its_days(self):
+        with patch.object(films, "UNUSED", 0.5):
+            reader, writer, _ = await self._line()
+            film = await self._cut(reader, writer)
+            for _ in range(200):
+                there = (await self._say(reader, writer, {"n": 4, "ask": "how"}))["yes"]["films"]
+                if not there:
+                    break
+                await asyncio.sleep(0.05)
+            self.assertEqual(there, [], film)
+
+    async def test_all_of_it_goes_with_the_cinema(self):
+        reader, writer, _ = await self._line()
+        slow = dict.fromkeys(("original", "sound", "made"), 0.2)
+        await self._cut(reader, writer, slow=slow)
+        self.stop.set()
+        await asyncio.wait_for(self.run_, 20)
+        self.assertEqual(list((self.folder / "cut").iterdir()), [])
+
+
+class TestTheFilmsPage(_Running):
+    """As a player asks for it."""
+
+    async def _get(self, path, method="GET"):
+        said = await self._raw(self.page, _get(path, "Connection: close", method=method))
+        head, _, body = (said or b"").partition(b"\r\n\r\n")
+        lines = head.decode().lower().split("\r\n")
+        return int(lines[0].split(" ")[1]), dict(line.split(": ", 1) for line in lines[1:]), body
+
+    async def _shown(self, **goes):
+        reader, writer, _ = await self._line()
+        film = await self._cut(reader, writer, **goes)
+        room = await self._open(reader, writer, film=film["film"])
+        return reader, writer, room, room["path"] + "film/", next(iter(self.films))
+
+    async def test_all_a_player_asks_for(self):
+        reader, writer, room, at, film = await self._shown()
+        status, headers, master = await self._get(at + "master.m3u8")
+        self.assertEqual((status, headers["content-type"], headers["cache-control"]), (200, "application/vnd.apple.mpegurl", "no-store"))
+        named = [line for line in master.decode().splitlines() if line and not line.startswith("#")]
+        self.assertEqual(named, ["original.m3u8", "large.m3u8", "small.m3u8"])
+        served = 0
+        for name, kind in (*((name, "video/mp4") for name in ("original", "large", "small")), ("wide-1", "audio/mp4"), ("two-2", "audio/mp4")):
+            status, _, listed = await self._get(f"{at}{name}.m3u8")
+            self.assertEqual(status, 200)
+            status, headers, head = await self._get(f"{at}{name}/head.mp4")
+            self.assertEqual((status, headers["content-type"], head[4:8]), (200, kind, b"ftyp"))
+            for k in (0, 3):
+                status, headers, piece = await self._get(f"{at}{name}/{k}.m4s")
+                self.assertEqual((status, headers["content-type"], int(headers["content-length"])), (200, kind, len(piece)))
+                self.assertIn(f"{name} from ".encode(), piece)
+                self.assertIn(f"{name}/{k}.m4s", listed.decode() if name != "original" else (await self._get(f"{at}{name}.m3u8"))[2].decode())
+                served += len(piece)
+        self.assertEqual((await self._say(reader, writer, {"n": 2, "ask": "how"}))["yes"]["rooms"][0]["served"], served)
+        self.assertEqual((await self._get(at + "words-3.m3u8"))[0], 200)
+        status, headers, words = await self._get(at + "words-3.vtt")
+        self.assertEqual((status, headers["content-type"]), (200, "text/vtt; charset=utf-8"))
+        self.assertIn(b"words of 0:3", words)
+        status, headers, nothing = await self._get(at + "small/0.m4s", "HEAD")
+        self.assertEqual((status, nothing), (200, b""))
+        self.assertGreater(int(headers["content-length"]), 0)
+        for none in ("", "x", "small", "small/", "small/head.m4s", "small/00.m4s", "small/6.m4s", "small/99999.m4s", "small/-1.m4s", "wide-2/0.m4s", "wide-2.m3u8",
+                     "words-1.vtt", "words-3.srt", "../film/small/0.m4s", "%2e%2e/x", "small-1.mp4", "small/0.m4s/", "large/0.m4s%00", "SMALL/0.m4s", "keys-0.txt"):
+            with self.subTest(none):
+                self.assertEqual((await self._get(at + none))[0], 404)
+        self.assertEqual((await self._get(at + "small/0.m4s", "POST"))[0], 404)
+
+    async def test_nobody_has_a_film_by_another_evenings_link(self):
+        reader, writer, room, at, film = await self._shown()
+        other = await self._open(reader, writer)
+        self.assertEqual((await self._get(other["path"] + "film/master.m3u8"))[0], 404)
+        self.assertIsNone(await self._raw(self.page, _get(f"/{'x' * 43}/film/master.m3u8")))
+        await self._say(reader, writer, {"n": 3, "ask": "end", "room": room["room"]})
+        self.assertIsNone(await self._raw(self.page, _get(at + "master.m3u8")))
+
+    async def test_what_isnt_cut_yet_is_made_next_and_waited_for_or_named_so(self):
+        keys = list(range(0, 300, 5))
+        reader, writer, room, at, film = await self._shown(lasts=300.0, keys=keys, slow={"made": 0.1, "sound": 0.1}, more={"lasts": 300.0})
+        self.assertEqual((await self._get(at + "master.m3u8"))[0], 200)
+        began = time.monotonic()
+        status, _, piece = await self._get(at + "large/50.m4s")
+        self.assertEqual(status, 200)
+        self.assertIn(b"large from 250.00", piece)
+        self.assertLess(time.monotonic() - began, 4, "all before it would be five seconds")
+        with patch.object(page, "YET_S", 0.05):
+            self.assertEqual((await self._get(at + "large/30.m4s"))[0], 503)
+        self.assertEqual((await self._get(at + "large/30.m4s"))[0], 200)
+
+    async def _one_who_stops(self, at, film):
+        """Somebody who has taken a little of a large piece."""
+        lane, rung = film.rung("small")
+        while not lane.finished:
+            await asyncio.sleep(0.02)
+        big = film.folder / "big"
+        big.write_bytes(b"x" * 30_000_000)
+        rung.pieces[0] = type(rung.pieces[0])(big, 0, 30_000_000)
+        answer, asks = await asyncio.open_connection("127.0.0.1", self.page)
+        asks.write(_get(at + "small/0.m4s"))
+        return answer, asks, len(await answer.read(100_000))
+
+    async def test_whoever_takes_no_more_of_a_piece_is_hung_up_on(self):
+        with patch.object(page, "STALLED_S", 0.3):
+            _, _, room, at, film = await self._shown()
+            _, asks, _ = await self._one_who_stops(at, film)
+            self.addAsyncCleanup(self._closed, asks)
+            [there] = [r for r in _rooms_of(self.run_)]
+            self.assertEqual(len(there.lines), 1)
+            for _ in range(200):
+                if not there.lines:
+                    break
+                await asyncio.sleep(0.02)
+            self.assertFalse(there.lines)
+
+    async def test_an_evening_that_ends_takes_its_film_in_the_middle_of_a_piece(self):
+        reader, writer, room, at, film = await self._shown()
+        answer, asks, got = await self._one_who_stops(at, film)
+        # And one who never reads another byte.
+        _, other, _ = await self._one_who_stops(at, film)
+        self.addAsyncCleanup(self._closed, other)
+        await self._say(reader, writer, {"n": 3, "ask": "end", "room": room["room"]})
+        with contextlib.suppress(ConnectionError):
+            while some := await asyncio.wait_for(answer.read(1_000_000), 10):
+                got += len(some)
+        asks.close()
+        self.assertLess(got, 30_000_000)
+        for _ in range(100):
+            if not film.folder.exists():
+                break
+            await asyncio.sleep(0.05)
+        self.assertFalse(film.folder.exists())
 
 
 class TestTheProgram(unittest.TestCase):
@@ -361,7 +533,7 @@ class TestTheProgram(unittest.TestCase):
         # A venv's python.exe starts another, which is the one that listens.
         its = _the_one_that_runs(p.pid)
         shared = {whose: d.share(its).hex() for whose, d in zip(("fritz", "page"), doors)}
-        p.stdin.write(json.dumps({"word": WORD, "doors": shared}).encode() + b"\n")
+        p.stdin.write(json.dumps({"word": WORD, "doors": shared, "converter": "Z:\\none.exe"}).encode() + b"\n")
         p.stdin.flush()
         said = b""
         while program.READY.encode() not in said:

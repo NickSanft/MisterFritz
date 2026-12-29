@@ -2,8 +2,8 @@
 
 The cinema (`cinema/`) is a program of its own that the desktop app runs beside
 him, in a box. It shows a film to the people he names, and he only says to it:
-open a room for this film and these people until this hour, how is it going,
-end it. `cinema/talk.py` has the words of it.
+cut this film, open a room for it and these people until this hour, how is it
+going, end it. `cinema/talk.py` has the words of it.
 
 - **He calls, and it never does.** The desktop app tells him where it is and
   the word they share, in his environment. A brain run by hand has neither, and
@@ -17,12 +17,17 @@ end it. `cinema/talk.py` has the words of it.
   internet, and he doesn't. So whatever he didn't ask, or isn't in the few
   shapes he knows, ends the line, and nothing it says is shown or handed on as
   text.
+- **The film is handed in open.** The cinema can open no file of the owner's.
+  He opens this one, for reading and nothing else, and has Windows put that
+  into the cinema's process (`_handed_in`). Which file it may be is settled by
+  `film_offer.within`.
 - **An evening's end is in the audit log:** how many came and how much was
   sent, never which film it was or who.
 - Every call blocks: from an event loop, through bot_adapters.run_blocking.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import ipaddress
@@ -34,6 +39,7 @@ import re
 import secrets
 import socket
 import threading
+import sys
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -43,7 +49,7 @@ from observability import audit_log
 
 logger = logging.getLogger(__name__)
 
-SPEAKS = 1                  # the cinema's own SPEAKS: which words these are
+SPEAKS = 2                  # the cinema's own SPEAKS: which words these are
 CONNECT_S = 3.0
 ANSWER_S = 10.0
 LINE_BYTES = 64 * 1024
@@ -58,8 +64,11 @@ _wait = time.sleep
 _ROOM = re.compile(r"[0-9a-f]{16}")
 _PATH = re.compile(r"/[A-Za-z0-9_-]{43}/")
 _PROOF = re.compile(r"[0-9a-f]{64}")
+_KEY = re.compile(r"[0-9]{1,18}")
 _MOST = 50                  # people in a room, and evenings told of at once
-_ROOMS = 4                  # rooms there are at most
+_ROOMS = 4                  # rooms there are at most, and films
+_HANDLES = 3                # to a film: one for each converter at work
+_LANES = frozenset({"original", "sound", "made"})
 _LONGEST_S = 6 * 60 * 60 + 60   # a room's hour from now, and a minute for luck
 _WHY = frozenset({"ended", "time", "stopping"})
 _LOST = "lost"              # his own: the cinema knows the room no more
@@ -82,6 +91,26 @@ class Room:
     until: float
     came: int
     served: int
+    film: str | None = None
+
+
+@dataclass(frozen=True)
+class Film:
+    """A film that is cut or being cut."""
+    id: str
+    key: str                    # Plex's number for it, as he gave it
+    size: int                   # bytes there are of it
+    # How much of the film each lane has, from 0 to 1: "original", "sound"
+    # and "made". Those that ended before the film did are broken.
+    done: dict[str, float]
+    broken: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
+class Now:
+    """What there is at the cinema."""
+    rooms: list[Room]
+    films: list[Film]
 
 
 @dataclass(frozen=True)
@@ -118,7 +147,19 @@ def _room(said: object) -> Room:
     if type(until) not in (int, float) or not 0 < until <= _now() + _LONGEST_S:
         raise _Odd("an hour")
     return Room(_match(_ROOM, said.get("room")), _match(_PATH, said.get("path")), float(until),
-                _count(said.get("came"), _MOST), _count(said.get("served"), 2**63))
+                _count(said.get("came"), _MOST), _count(said.get("served"), 2**63),
+                None if said.get("film") is None else _match(_ROOM, said["film"]))
+
+
+def _film(said: object) -> Film:
+    if not isinstance(said, dict) or not isinstance(said.get("done"), dict):
+        raise _Odd("a film")
+    done, broken = said["done"], _each(said.get("broken"), len(_LANES))
+    if not done or not _LANES >= set(done) or not all(isinstance(one, str) and one in done for one in broken) \
+            or not all(type(share) in (int, float) and 0 <= share <= 1 for share in done.values()):
+        raise _Odd("how far it is")
+    return Film(_match(_ROOM, said.get("film")), _match(_KEY, said.get("key")), _count(said.get("size"), 2**63),
+                {lane: float(share) for lane, share in done.items()}, frozenset(broken))
 
 
 def _over(said: object) -> Over:
@@ -133,14 +174,23 @@ def _each(said: object, most: int) -> list:
     return said
 
 
-def _rooms(said: object) -> list[Room]:
+def _now_there(said: object) -> Now:
     if not isinstance(said, dict):
-        raise _Odd("rooms")
-    return [_room(one) for one in _each(said.get("rooms"), _ROOMS)]
+        raise _Odd("what there is")
+    return Now([_room(one) for one in _each(said.get("rooms"), _ROOMS)], [_film(one) for one in _each(said.get("films"), _ROOMS)])
+
+
+def _space(said: object) -> int:
+    return _count(said.get("bytes") if isinstance(said, dict) else None, 2**63)
+
+
+def _dropped(said: object) -> str:
+    return _match(_ROOM, said.get("film") if isinstance(said, dict) else None)
 
 
 # What is asked, and how its answer is read.
-_READ: dict[str, Callable[[object], object]] = {"open": _room, "how": _rooms, "end": _over}
+_READ: dict[str, Callable[[object], object]] = {
+    "open": _room, "how": _now_there, "end": _over, "space": _space, "cut": _film, "drop": _dropped}
 
 
 def proof(word: str, *said: object) -> str:
@@ -148,8 +198,48 @@ def proof(word: str, *said: object) -> str:
     return hmac.new(word.encode("utf-8"), "|".join(str(one) for one in said).encode("ascii"), hashlib.sha256).hexdigest()
 
 
+def _handed_in(path: str, pid: int) -> list[int]:
+    """The film opened for reading, and handed into the process `pid`: the
+    handles by which it knows them there. Its owner can move or delete the file
+    meanwhile. OSError when it can't be opened, or there is no such process."""
+    if sys.platform != "win32":
+        raise OSError("the cinema runs on Windows")
+    import _winapi
+    read, whoever, there_already = 0x80000000, 0x1 | 0x2 | 0x4, 3
+    reads_it, waits = 0x120089, 0x40        # FILE_GENERIC_READ; PROCESS_DUP_HANDLE
+    here, theirs = _winapi.GetCurrentProcess(), _winapi.OpenProcess(waits, False, pid)
+    given: list[int] = []
+    try:
+        for _ in range(_HANDLES):
+            # Each opened anew: two of the same opening share their place in
+            # the file, and so would two converters.
+            mine = _winapi.CreateFile(path, read, whoever, 0, there_already, 0, 0)
+            try:
+                given.append(int(_winapi.DuplicateHandle(here, mine, theirs, reads_it, False, 0)))
+            finally:
+                _winapi.CloseHandle(mine)
+    except OSError:
+        _taken_back(theirs, given)
+        raise
+    finally:
+        _winapi.CloseHandle(theirs)
+    return given
+
+
+def _taken_back(theirs: int, given: list[int]) -> None:
+    import _winapi
+    close_theirs = 0x1                      # DUPLICATE_CLOSE_SOURCE
+    for one in given:
+        with contextlib.suppress(OSError):
+            _winapi.CloseHandle(_winapi.DuplicateHandle(theirs, one, _winapi.GetCurrentProcess(), 0, False, close_theirs))
+
+
 class _Line:
     """One connection."""
+
+    # The cinema's own number among Windows' processes, by its word for it.
+    # One that lied would have a film opened for another program to read.
+    pid = 0
 
     def __init__(self, address: tuple[str, int]) -> None:
         self._socket = socket.create_connection(address, CONNECT_S)
@@ -170,6 +260,7 @@ class _Line:
         welcome = self.hear() or {}
         if not hmac.compare_digest(_match(_PROOF, welcome.get("proof")), proof(word, "cinema", once)):
             raise _Odd("somebody else")
+        self.pid = _count(welcome.get("pid"), 2**32 - 1)
         # From here on it may say nothing for as long as it likes.
         self._socket.settimeout(None)
         return welcome
@@ -230,19 +321,38 @@ class Cinema:
 
     # ── What he says ───────────────────────────────────────────────────────
 
-    def open(self, title: str, people: Iterable[int | str], hosts: Iterable[int | str], until: float) -> Room:
-        return self._answered("open", title=title, people=[str(p) for p in people], hosts=[str(h) for h in hosts],
-                              until=until)
+    def space(self) -> int:
+        """Bytes there are for a film, beside those there are already."""
+        return self._answered("space")
 
-    def how(self) -> list[Room]:
+    def cut(self, key: str, path: str, what: dict) -> Film:
+        """Have the film at `path` cut: Plex's number for it, and what
+        `film_offer.Offer.asked` says. One that is there already is answered
+        as it is. `path` has been through `film_offer.within`. OSError when
+        the file can't be opened."""
+        return self._answered("cut", lambda line: {"handles": _handed_in(path, line.pid)}, key=key, **what)
+
+    def drop(self, film: str) -> str:
+        """That film isn't wanted any more. No while a room shows it: it goes
+        by itself when the evening ends."""
+        return self._answered("drop", film=film)
+
+    def open(self, title: str, people: Iterable[int | str], hosts: Iterable[int | str], until: float,
+             film: str | None = None) -> Room:
+        return self._answered("open", title=title, people=[str(p) for p in people], hosts=[str(h) for h in hosts],
+                              until=until, film=film)
+
+    def how(self) -> Now:
         return self._answered("how")
 
     def end(self, room: str) -> Over:
         return self._answered("end", room=room)
 
-    def _answered(self, ask: str, **said: object):
+    def _answered(self, ask: str, more: Callable[[_Line], dict] | None = None, **said: object):
         with self._asking:
             line = self._on_the_line()
+            if more is not None:
+                said |= more(line)
             self._n += 1
             line.asked = self._n, ask
             try:
@@ -272,7 +382,7 @@ class Cinema:
         try:
             with line.in_time():
                 welcome = line.welcomed(self._word)
-            rooms = _rooms(welcome)
+            rooms = _now_there(welcome).rooms
             ended = [_over(o) for o in _each(welcome.get("over"), _MOST)]
         except Exception as e:      # whatever it is that it said
             line.hang_up()
@@ -408,11 +518,11 @@ def cinema() -> Cinema | None:
 
 def _look(there: Cinema) -> None:
     try:
-        rooms = there.how()
+        now = there.how()
     except (Away, No):
         logger.info("The cinema is off.")
     else:
-        logger.info("The cinema is on, with %d rooms open.", len(rooms))
+        logger.info("The cinema is on, with %d rooms open and %d films cut.", len(now.rooms), len(now.films))
 
 
 def start() -> bool:

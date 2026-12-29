@@ -7,24 +7,32 @@ import json
 import os
 import queue
 import socket
+import subprocess
+import sys
+import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import cinema
 import cinema_line
-from cinema import rooms, talk
+import converter_standin as standin
+from cinema import films, order, rooms, talk
 from cinema.__main__ import LOOP, run
-from cinema_line import Away, Cinema, No, Over
+from cinema_line import SPEAKS, Away, Cinema, Film, No, Now, Over
+from test_cinema_film import CONVERTER, asked_without_a_film
 
 WORD = "w" * 64
+NOTHING = Now([], [])
 
 
 class _Beside:
     """The cinema, on a thread of this process; at the same port each time."""
 
-    def __init__(self):
+    def __init__(self, folder):
+        self.folder = Path(folder)
         with socket.create_server(("127.0.0.1", 0)) as free:
             self.port = free.getsockname()[1]
         self._thread = None
@@ -35,7 +43,7 @@ class _Beside:
         async def on():
             self._loop, self._stop = asyncio.get_running_loop(), asyncio.Event()
             doors = socket.create_server(("127.0.0.1", self.port)), socket.create_server(("127.0.0.1", 0))
-            await run(WORD, *doors, self._stop, up.set)
+            await run(WORD, *doors, films.Films(self.folder, CONVERTER), self._stop, up.set)
 
         self._thread = threading.Thread(target=lambda: asyncio.run(on(), loop_factory=LOOP), daemon=True)
         self._thread.start()
@@ -81,7 +89,10 @@ class _Case(unittest.TestCase):
 class TestWithTheCinema(_Case):
     def setUp(self):
         super().setUp()
-        self.beside = _Beside()
+        folder = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.beside = _Beside(self.folder)
         self.addCleanup(self.beside.stop)
         self.fritz = self._cinema(self.beside.port)
 
@@ -93,10 +104,10 @@ class TestWithTheCinema(_Case):
         room = self._open()
         self.assertRegex(room.path, r"^/[\w-]{43}/$")
         self.assertNotIn(room.path, repr(room))
-        self.assertEqual(self.fritz.how(), [room])
+        self.assertEqual(self.fritz.how(), Now([room], []))
         self.assertEqual(self.fritz.end(room.id), Over(room.id, "ended", 0, 0))
         self.assertEqual(self._told(), Over(room.id, "ended", 0, 0))
-        self.assertEqual(self.fritz.how(), [])
+        self.assertEqual(self.fritz.how(), NOTHING)
         with self.assertRaises(No) as no:
             self.fritz.end(room.id)
         self.assertIn("no such room", str(no.exception))
@@ -106,13 +117,13 @@ class TestWithTheCinema(_Case):
         with self.assertRaises(Away):
             self.fritz.how()
         self.beside.start()
-        self.assertEqual(self.fritz.how(), [])
+        self.assertEqual(self.fritz.how(), NOTHING)
         self.beside.stop()
         self._until(lambda: self.fritz._line is None)
         with self.assertRaises(Away):
             self.fritz.how()
         self.beside.start()
-        self.assertEqual(self.fritz.how(), [])
+        self.assertEqual(self.fritz.how(), NOTHING)
 
     def test_without_the_word_it_is_as_if_there_were_none(self):
         self.beside.start()
@@ -130,12 +141,12 @@ class TestWithTheCinema(_Case):
         broken = self.fritz._line
         broken.hang_up()
         self._until(lambda: self.fritz._line not in (None, broken))
-        self.assertEqual(self.fritz.how(), [room])
+        self.assertEqual(self.fritz.how(), Now([room], []))
         self.assertEqual(self._told(), Over(room.id, "time", 0, 0))
 
     def test_he_doesnt_call_again_when_nothing_is_open(self):
         self.beside.start()
-        self.assertEqual(self.fritz.how(), [])
+        self.assertEqual(self.fritz.how(), NOTHING)
         with patch.object(cinema_line, "_wait", side_effect=AssertionError("he waited")) as waited:
             self.fritz._line.hang_up()
             self._until(lambda: self.fritz._line is None)
@@ -155,7 +166,7 @@ class TestWithTheCinema(_Case):
             self.beside.stop()
         self.beside.start()
         self.assertEqual(self._told(), Over(lost.id, "lost"))
-        self.assertEqual(self.fritz.how(), [])
+        self.assertEqual(self.fritz.how(), NOTHING)
         self.assertTrue(self.over.empty())
 
     def test_one_that_never_comes_back_is_called_until_its_hour(self):
@@ -170,7 +181,7 @@ class TestWithTheCinema(_Case):
         room = self._open(1.0)
         self.fritz._rooms.clear()                                   # he is gone, and calls no more
         another = self._cinema(self.beside.port)
-        self.assertEqual(another.how(), [room])
+        self.assertEqual(another.how(), Now([room], []))
         self.assertEqual(self._told(), Over(room.id, "time", 0, 0))
 
     def test_many_at_once_each_have_their_own_answer(self):
@@ -179,7 +190,7 @@ class TestWithTheCinema(_Case):
         threads = [threading.Thread(target=lambda: got.append(self._open())) for _ in range(4)]
         [t.start() for t in threads]
         [t.join(10) for t in threads]
-        self.assertEqual({r.id for r in self.fritz.how()}, {r.id for r in got})
+        self.assertEqual({r.id for r in self.fritz.how().rooms}, {r.id for r in got})
         self.assertEqual(len(got), 4)
 
     def test_an_end_that_cant_be_written_down_breaks_nothing(self):
@@ -188,9 +199,70 @@ class TestWithTheCinema(_Case):
         room = self._open()
         with self.assertLogs("cinema_line", "ERROR"):
             self.fritz.end(room.id)
-        self.assertEqual(self.fritz.how(), [])
+        self.assertEqual(self.fritz.how(), NOTHING)
+
+    def _film(self, **goes):
+        path = self.folder / "film.mkv"
+        standin.film(path, **goes)
+        said = asked_without_a_film(size=path.stat().st_size)
+        del said["handles"], said["key"]
+        return str(path), said
+
+    @unittest.skipUnless(os.name == "nt", "the cinema runs on Windows")
+    def test_a_film_is_handed_in_cut_and_shown(self):
+        self.beside.start()
+        path, what = self._film()
+        with patch.object(films, "SPARE", 0):
+            self.assertGreater(self.fritz.space(), 0)
+            film = self.fritz.cut("4711", path, what)
+        self.assertEqual((film.key, set(film.done), film.broken), ("4711", {"original", "sound", "made"}, frozenset()))
+        self._until(lambda: set(self.fritz.how().films[0].done.values()) == {1.0})
+        os.rename(path, path + ".moved")                            # it is let go of
+        room = self.fritz.open("Sintel", [1], [], time.time() + 60, film.id)
+        self.assertEqual(room.film, film.id)
+        with self.assertRaises(No):
+            self.fritz.drop(film.id)
+        self.fritz.end(room.id)
+        self.assertEqual(self.fritz.how(), NOTHING)
+        with self.assertRaises(No):
+            self.fritz.drop(film.id)
+
+    @unittest.skipUnless(os.name == "nt", "the cinema runs on Windows")
+    def test_a_file_that_isnt_there_is_no_talk_at_all(self):
+        self.beside.start()
+        _, what = self._film()
+        with self.assertRaises(OSError):
+            self.fritz.cut("1", str(self.folder / "none.mkv"), what)
+        self.assertEqual(self.fritz.how(), NOTHING)
+
+    @unittest.skipUnless(os.name == "nt", "handles are Windows'")
+    def test_a_file_is_handed_in_to_be_read_and_no_more(self):
+        path, _ = self._film()
+        ask = ("import msvcrt, os, sys\n"
+               "for line in sys.stdin:\n"
+               "    print(os.getpid(), flush=True) if line == 'who\\n' else None\n"
+               "    if line != 'who\\n':\n"
+               "        for h in map(int, line.split()):\n"
+               "            fd = msvcrt.open_osfhandle(h, os.O_BINARY)\n"
+               "            try: os.write(fd, b'x'); print('written', flush=True)\n"
+               "            except OSError: print(len(os.read(fd, 10)), flush=True)\n")
+        with subprocess.Popen([sys.executable, "-I", "-c", ask], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as other:
+            other.stdin.write("who\n")
+            other.stdin.flush()
+            handles = cinema_line._handed_in(path, int(other.stdout.readline()))
+            self.assertEqual(len(set(handles)), order.HANDLES)
+            other.stdin.write(" ".join(map(str, handles)) + "\n")
+            other.stdin.flush()
+            self.assertEqual([other.stdout.readline() for _ in handles], ["10\n"] * 3, "each has a place in it of its own")
+            with self.assertRaises(OSError):
+                cinema_line._handed_in(path + ".none", other.pid)
+            other.stdin.close()
+        with self.assertRaises(OSError):
+            cinema_line._handed_in(path, 2**32 - 4)
 
     def test_they_speak_the_same_words(self):
+        self.assertEqual(cinema_line._HANDLES, order.HANDLES)
+        self.assertEqual(cinema_line._ROOMS, films.MOST_FILMS)
         self.assertEqual(cinema_line.SPEAKS, cinema.SPEAKS)
         self.assertEqual(cinema_line._ROOMS, rooms.MOST_ROOMS)
         self.assertEqual(cinema_line._MOST, rooms.MOST_PEOPLE)
@@ -217,9 +289,10 @@ class TestWithTheCinema(_Case):
 
 
 HOUR = time.time() + 3600
-ROOM = {"room": "ab" * 8, "path": "/" + "p" * 43 + "/", "until": HOUR, "came": 0, "served": 0}
+ROOM = {"room": "ab" * 8, "path": "/" + "p" * 43 + "/", "until": HOUR, "came": 0, "served": 0, "film": None}
+FILM = {"film": "cd" * 8, "key": "1", "size": 5, "done": {"original": 1.0, "made": 0.25}, "broken": ["original"]}
 OVER = {"room": "ab" * 8, "why": "time", "came": 1, "served": 2}
-WELCOME = {"speaks": 1, "rooms": [], "over": []}
+WELCOME = {"speaks": SPEAKS, "pid": 4711, "rooms": [], "films": [], "over": []}
 
 
 class TestWithOneThatIsntItself(_Case):
@@ -254,7 +327,8 @@ class TestWithOneThatIsntItself(_Case):
         for welcome in (b"rubbish\n", b"[]\n", b"[" * 60_000 + b"\n", b"x" * 70_000 + b"\n", b"\xff\n", {}, {"rooms": [], "over": None},
                         {**WELCOME, "rooms": [odd]}, {**WELCOME, "rooms": [ROOM] * 5}, {**WELCOME, "over": [OVER] * 51},
                         {**WELCOME, "over": [{**OVER, "why": "x"}]}, {**WELCOME, "over": [{**OVER, "why": []}]}, {**WELCOME, "proof": None},
-                        {**WELCOME, "proof": "é"}, {**WELCOME, "proof": "0" * 64}):
+                        {**WELCOME, "proof": "é"}, {**WELCOME, "proof": "0" * 64}, {**WELCOME, "pid": None}, {**WELCOME, "pid": -1}, {**WELCOME, "pid": 2**32},
+                        {**WELCOME, "films": None}, {**WELCOME, "films": [FILM] * 5}):
             with self.subTest(str(welcome)[:40]), self.assertRaises(Away):
                 self._says(welcome=welcome).how()
         self.assertTrue(self.over.empty())
@@ -284,21 +358,30 @@ class TestWithOneThatIsntItself(_Case):
                 self._says({"n": 1, "yes": {**ROOM, **more}}).open("Sintel", [1], [], HOUR)
         for answer in ({"n": 2, "yes": ROOM}, {"n": True, "yes": ROOM}, {"n": [], "yes": ROOM}, {}, {"told": "over"}, {"told": []},
                        *({"n": 1, "yes": yes} for yes in ({}, [], None, "x", 1))):
-            for asks in (lambda there: there.open("Sintel", [1], [], HOUR), Cinema.how, lambda there: there.end("x")):
+            for asks in (lambda there: there.open("Sintel", [1], [], HOUR), Cinema.how, lambda there: there.end("x"), Cinema.space, lambda there: there.drop("x")):
                 with self.subTest(answer), self.assertRaises(Away):
                     asks(self._says(answer))
         self.assertTrue(self.over.empty())
+
+    def test_a_film_that_is_none(self):
+        done = FILM["done"]
+        self.assertEqual(self._says({"n": 1, "yes": {"rooms": [], "films": [FILM]}}).how().films, [Film("cd" * 8, "1", 5, done, frozenset({"original"}))])
+        for more in ({"film": None}, {"film": "../x"}, {"key": 1}, {"key": "x"}, {"size": -1}, {"size": 1.5}, {"done": {}}, {"done": None}, {"done": {"x": 1.0}},
+                     {"done": {**done, "made": 1.1}}, {"done": {**done, "made": float("nan")}}, {"done": {**done, "made": True}}, {"broken": None}, {"broken": ["sound"]},
+                     {"broken": [[]]}, {"broken": ["original"] * 4}):
+            with self.subTest(more), self.assertRaises(Away):
+                self._says({"n": 1, "yes": {"rooms": [], "films": [{**FILM, **more}]}}).how()
 
     def test_what_he_didnt_ask_ends_the_line(self):
         """It can neither fill his memory nor make up evenings for his log."""
         def line(what):
             return json.dumps(what).encode() + b"\n"
 
-        answer = line({"n": 1, "yes": {"rooms": []}})
+        answer = line({"n": 1, "yes": {"rooms": [], "films": []}})
         for more in (line({"n": 2, "yes": ROOM}), line({"n": 1, "no": "x"}), line({"told": "over", **OVER}), line({"told": "more"})):
             with self.subTest(more), self.assertLogs("cinema_line", "WARNING"):
                 there = self._says(answer + more * 5000)
-                self.assertEqual(there.how(), [])
+                self.assertEqual(there.how(), NOTHING)
                 self._until(lambda: there._line is None)
             self.assertEqual(there._rooms, {})
         self.assertTrue(self.over.empty())
@@ -345,14 +428,14 @@ class TestWithOneThatIsntItself(_Case):
             self.assertEqual(str(no.exception), reads)
 
     def test_the_evenings_of_a_fritz_before_him_are_news_once(self):
-        there = self._says({"n": 1, "yes": {"rooms": []}}, welcome={**WELCOME, "over": [OVER]})
-        self.assertEqual(there.how(), [])
+        there = self._says({"n": 1, "yes": {"rooms": [], "films": []}}, welcome={**WELCOME, "over": [OVER]})
+        self.assertEqual(there.how(), NOTHING)
         self.assertEqual(self._told(), Over(OVER["room"], "time", 1, 2))
         there._line.hang_up()
         self._until(lambda: there._line is None)
-        again = self._says({"n": 2, "yes": {"rooms": []}}, welcome={**WELCOME, "over": [OVER, {**OVER, "room": "cd" * 8}]})
+        again = self._says({"n": 2, "yes": {"rooms": [], "films": []}}, welcome={**WELCOME, "over": [OVER, {**OVER, "room": "cd" * 8}]})
         there._address = again._address
-        self.assertEqual(there.how(), [])
+        self.assertEqual(there.how(), NOTHING)
         self.assertTrue(self.over.empty(), "he has known them all since")
 
     def test_one_that_keeps_breaking_off_is_called_less_and_less(self):
@@ -386,7 +469,7 @@ class TestWithOneThatIsntItself(_Case):
 
     def test_another_version_is_named(self):
         with self.assertLogs("cinema_line", "WARNING"):
-            self._says({"n": 1, "yes": {"rooms": []}}, welcome={**WELCOME, "speaks": 2}).how()
+            self._says({"n": 1, "yes": {"rooms": [], "films": []}}, welcome={**WELCOME, "speaks": SPEAKS + 1}).how()
 
 
 class TestTheOneHeWasToldOf(unittest.TestCase):
@@ -412,14 +495,14 @@ class TestTheOneHeWasToldOf(unittest.TestCase):
                 self.assertNotIn(WORD, "".join(logs.output))
 
     def test_he_looks_once_as_he_starts(self):
-        for asked, says in ((Away("x"), "The cinema is off."), (No("x"), "The cinema is off."), (None, "with 0 rooms open")):
+        for asked, says in ((Away("x"), "The cinema is off."), (No("x"), "The cinema is off."), (None, "with 0 rooms open and 0 films cut")):
             looked = threading.Event()
 
             def how(there, asked=asked):
                 looked.set()
                 if asked:
                     raise asked
-                return []
+                return NOTHING
 
             with self._told("127.0.0.1:5000"), patch.object(Cinema, "how", how), self.assertLogs("cinema_line", "INFO") as logs:
                 self.assertTrue(cinema_line.start())

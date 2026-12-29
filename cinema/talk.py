@@ -8,11 +8,17 @@ cinema is off. Nothing is said to anybody without the word: a wrong proof, none
 within `PATIENCE`, or something that isn't a line of JSON (a browser's request,
 say), and the line is hung up without an answer.
 
-    he:   {"speaks": 1, "at": 1767000000, "once": "…", "proof": "…"}
-    it:   {"speaks": 1, "proof": "…", "rooms": […], "over": […]}
-    he:   {"n": 7, "ask": "open", "title": "…", "people": ["…"], "hosts": [], "until": 1767000000}
+    he:   {"speaks": 2, "at": 1767000000, "once": "…", "proof": "…"}
+    it:   {"speaks": 2, "proof": "…", "pid": 4711, "rooms": […], "films": […], "over": […]}
+    he:   {"n": 6, "ask": "cut", "handles": [644, 648, 652], "key": "1", …}
+    it:   {"n": 6, "yes": {"film": "…", "done": {"original": 0.02, …}, …}}
+    he:   {"n": 7, "ask": "open", "film": "…", "title": "…", "people": ["…"], "hosts": [], "until": 1767000000}
     it:   {"n": 7, "yes": {"room": "…", "path": "/…/"}}      or   {"n": 7, "no": "why"}
     it:   {"told": "over", "room": "…", "why": "time", "came": 3, "served": 0}
+
+A film comes as handles of Windows' own: the box can open none of the owner's
+files, so he opens it, for reading, and hands it into this process, whose
+number the welcome says. `order.py` has the rest of what a cut is.
 
 He keeps the line open, as the cinema has no way to call him: its box lets
 nothing out. A new line with the word takes the place of the one before, which
@@ -25,13 +31,16 @@ import hashlib
 import hmac
 import json
 import logging
+import os
 import re
 import socket
 import time
 from collections import deque
 from dataclasses import asdict
+from typing import Callable
 
 from . import SPEAKS
+from .films import Films
 from .rooms import No, Over, Room, Rooms
 
 logger = logging.getLogger(__name__)
@@ -46,7 +55,8 @@ _HEX = re.compile(r"[0-9a-f]{64}")
 
 def _said(room: Room) -> dict:
     """A room as he is told of it: he knows its film and its people."""
-    return {"room": room.id, "path": room.path, "until": room.until, "came": len(room.came), "served": room.served}
+    return {"room": room.id, "path": room.path, "until": room.until, "came": len(room.came), "served": room.served,
+            "film": room.film.id if room.film else None}
 
 
 def proof(word: bytes, *said: object) -> str:
@@ -55,11 +65,11 @@ def proof(word: bytes, *said: object) -> str:
 
 
 class Talk:
-    def __init__(self, word: str, rooms: Rooms) -> None:
+    def __init__(self, word: str, rooms: Rooms, films: Films) -> None:
         if len(word) < 32:
             raise ValueError("the word is too short to keep anybody out")
         self._word = word.encode("utf-8")
-        self._rooms = rooms
+        self._rooms, self._films = rooms, films
         self._line: asyncio.StreamWriter | None = None
         self._strangers = 0
         self._used: dict[str, int] = {}             # his proofs of the last FRESH seconds
@@ -87,8 +97,8 @@ class Talk:
             before, self._line = self._line, writer
             if before is not None:
                 before.transport.abort()
-            self._say(writer, {"speaks": SPEAKS, "proof": proof(self._word, "cinema", once),
-                               "rooms": [_said(r) for r in self._rooms], "over": [asdict(o) for o in self._untold]})
+            self._say(writer, {"speaks": SPEAKS, "proof": proof(self._word, "cinema", once), "pid": os.getpid(),
+                               **self._how(), "over": [asdict(o) for o in self._untold]})
             self._untold.clear()
             logger.info("Fritz is on the line.")
             while line := await reader.readline():
@@ -138,22 +148,47 @@ class Talk:
         except No as e:
             return {"n": n, "no": str(e)}
 
+    def _how(self) -> dict:
+        return {"rooms": [_said(r) for r in self._rooms], "films": [f.said() for f in self._films]}
+
     def _do(self, said: dict) -> dict:
         match said.get("ask"):
+            case "space":
+                return {"bytes": self._films.space()}
+            case "cut":
+                film = self._films.cut(said, [room.film for room in self._rooms])
+                self._changed.set()
+                logger.info("A film is being cut: %d of its lanes.", len(film.lanes))
+                return film.said()
+            case "drop":
+                film = self._films.of(said.get("film"))
+                if any(room.film is film for room in self._rooms):
+                    raise No("a room shows that film")
+                self._films.drop(film.id)
+                return {"film": film.id}
             case "open":
-                room = self._rooms.open(said.get("title"), said.get("people"), said.get("hosts"), said.get("until"))
+                film = None if said.get("film") is None else self._films.of(said["film"])
+                room = self._rooms.open(said.get("title"), said.get("people"), said.get("hosts"), said.get("until"), film)
                 self._changed.set()
                 logger.info("A room is open: %d may come.", len(room.people))
                 return _said(room)
             case "how":
-                return {"rooms": [_said(r) for r in self._rooms]}
+                return self._how()
             case "end":
-                over = self._rooms.end(said.get("room"))
+                [over] = self._ending(lambda: [self._rooms.end(said.get("room"))])
                 self._changed.set()
                 logger.info("A room has ended (%s): %d came.", over.why, over.came)
                 return asdict(over)
             case _:
                 raise No("the cinema doesn't know that word")
+
+    def _ending(self, end: Callable[[], list[Over]]) -> list[Over]:
+        """End rooms, and with each its film, unless another shows it too."""
+        shown = {room.film for room in self._rooms}
+        over = end()
+        for film in shown - {room.film for room in self._rooms} - {None}:
+            self._films.drop(film.id)
+        return over
 
     # ── What it tells him by itself ────────────────────────────────────────
 
@@ -165,15 +200,17 @@ class Talk:
             self._untold.append(over)
 
     async def keep_time(self) -> None:
-        """End each evening at its hour. While there is no room it sleeps."""
+        """End each evening at its hour, and delete a film nobody watches.
+        While there is neither it sleeps."""
         while True:
             self._changed.clear()
-            left = self._rooms.left()
+            left = min((one for one in (self._rooms.left(), self._films.left()) if one is not None), default=None)
             try:
                 await asyncio.wait_for(self._changed.wait(), left)
             except TimeoutError:
-                for over in self._rooms.run_out():
+                for over in self._ending(self._rooms.run_out):
                     self._tell(over)
+                self._films.run_out(room.film for room in self._rooms)
 
     async def close(self) -> None:
         """The cinema stops: he is told what ends with it."""

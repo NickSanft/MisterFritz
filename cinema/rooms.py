@@ -6,7 +6,12 @@ import hmac
 import secrets
 import time
 from dataclasses import dataclass, field
-from typing import Callable
+from typing import TYPE_CHECKING, Callable
+
+if TYPE_CHECKING:
+    import asyncio
+
+    from .film import Film
 
 # An evening ends by itself after this long, whatever Fritz says.
 LONGEST = 6 * 60 * 60
@@ -29,8 +34,10 @@ class Room:
     people: frozenset[str] = field(repr=False)       # by Discord's own number
     hosts: frozenset[str] = field(repr=False)        # who holds play and pause
     until: float
+    film: Film | None = field(default=None, repr=False)     # None: it is still to come
     came: set[str] = field(default_factory=set, repr=False)
     served: int = 0                                  # bytes of its film
+    lines: set[asyncio.Transport] = field(default_factory=set, repr=False)      # over which some of it goes just now
 
     @property
     def path(self) -> str:
@@ -62,7 +69,7 @@ class Rooms:
     def __iter__(self):
         return iter(list(self._open.values()))
 
-    def open(self, title: object, people: object, hosts: object, until: object) -> Room:
+    def open(self, title: object, people: object, hosts: object, until: object, film: Film | None = None) -> Room:
         """A room for one film and the people named, until then."""
         if not isinstance(title, str) or not title.strip() or len(title) > TITLE_CHARS:
             raise No(f"the title isn't 1 to {TITLE_CHARS} characters")
@@ -77,7 +84,7 @@ class Rooms:
             raise No(f"until isn't a time in the next {LONGEST // 3600} hours")
         if len(self._open) >= MOST_ROOMS:
             raise No(f"there are {MOST_ROOMS} rooms already")
-        room = Room(secrets.token_hex(8), secrets.token_urlsafe(32), title.strip(), named, holding, float(until))
+        room = Room(secrets.token_hex(8), secrets.token_urlsafe(32), title.strip(), named, holding, float(until), film)
         self._open[room.id] = room
         return room
 
@@ -85,6 +92,8 @@ class Rooms:
         room = self._open.pop(room_id, None) if isinstance(room_id, str) else None
         if room is None:
             raise No("there is no such room")
+        for line in list(room.lines):
+            line.abort()
         return Over(room.id, why, len(room.came), room.served)
 
     def end_all(self, why: str) -> list[Over]:
