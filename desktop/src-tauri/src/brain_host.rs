@@ -671,19 +671,15 @@ struct LastLines {
 }
 
 impl LastLines {
-    /// Whether one of the lines that ended in `bytes` was `waited_for`.
-    fn take(&mut self, bytes: &[u8], waited_for: Option<&str>) -> bool {
-        let mut came = false;
+    fn take(&mut self, bytes: &[u8]) {
         for &b in bytes {
             if b == b'\n' {
                 let line = String::from_utf8_lossy(&std::mem::take(&mut self.part)).trim_end().to_owned();
-                came |= Some(line.as_str()) == waited_for;
                 self.keep(line);
             } else if self.part.len() < LINE_MAX_BYTES {
                 self.part.push(b);
             }
         }
-        came
     }
 
     fn keep(&mut self, line: String) {
@@ -699,6 +695,26 @@ impl LastLines {
     fn all(&self) -> Vec<String> {
         let part = String::from_utf8_lossy(&self.part).trim_end().to_owned();
         self.lines.iter().cloned().chain((!part.is_empty()).then_some(part)).collect()
+    }
+}
+
+/// Whole lines, out of whatever pieces they come in, with their ends.
+#[derive(Default)]
+struct Lines(Vec<u8>);
+
+impl Lines {
+    /// Past this one is taken for whole: nothing is waited for without end.
+    const MOST: usize = 64 * 1024;
+
+    fn take(&mut self, bytes: &[u8]) -> Vec<Vec<u8>> {
+        let mut whole = Vec::new();
+        for piece in bytes.split_inclusive(|b| *b == b'\n') {
+            self.0.extend_from_slice(piece);
+            if piece.ends_with(b"\n") || self.0.len() >= Self::MOST {
+                whole.push(std::mem::take(&mut self.0));
+            }
+        }
+        whole
     }
 }
 
@@ -751,15 +767,15 @@ pub(crate) struct Job(OwnedHandle);
 
 impl Job {
     fn new() -> windows::core::Result<Self> {
-        Self::of(None)
+        Self::of(None, None)
     }
 
-    /// One in which no more than `most` processes run at once, if that is
-    /// said.
-    pub(crate) fn of(most: Option<u32>) -> windows::core::Result<Self> {
+    /// One in which no more than `most` processes run at once, and all of
+    /// them have no more than `memory`, in bytes: where that is said.
+    pub(crate) fn of(most: Option<u32>, memory: Option<usize>) -> windows::core::Result<Self> {
         use windows::Win32::System::JobObjects::{
-            CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject,
-            JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+            JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
         };
         // SAFETY: an unnamed job with default security; the handle returned
         // is ours alone, and OwnedHandle closes it once.
@@ -769,6 +785,10 @@ impl Job {
         if let Some(most) = most {
             limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
             limits.BasicLimitInformation.ActiveProcessLimit = most;
+        }
+        if let Some(memory) = memory {
+            limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
+            limits.JobMemoryLimit = memory;
         }
         // SAFETY: `limits` is the structure this class is set from, live for
         // the call, and its size is the one given.
@@ -814,6 +834,14 @@ const LAST_WORDS: Duration = Duration::from_secs(2);
 /// one kept there never ends.
 pub(crate) static STARTING: Mutex<()> = Mutex::new(());
 
+/// Start `command` while nothing that is another's is open to inherit: a pipe,
+/// or the port of the cinema's door (cinema_box.rs). Whatever the desk starts
+/// is started here.
+pub(crate) fn start_program(command: &mut Command) -> io::Result<Child> {
+    let _alone = lock(&STARTING);
+    command.spawn()
+}
+
 /// What was just started, however that was done.
 pub(crate) struct Begun {
     /// Waits for it to end; its exit status.
@@ -831,9 +859,23 @@ pub(crate) struct Begun {
 pub(crate) enum Answers {
     /// Something takes a connection at this port of this PC's.
     At(u16),
-    /// It prints this line: its port may take one before it does.
-    Saying(&'static str),
+    /// It says so: its port may take one before it does. This hears every
+    /// line it prints.
+    Heard(Hears),
 }
+
+/// What a line it printed is to the desk.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Heard {
+    /// One for its log.
+    Kept,
+    /// The same, and it answers from now on.
+    Ready,
+    /// For the desk alone: no log has it.
+    Aside,
+}
+
+pub(crate) type Hears = Box<dyn FnMut(&str) -> Heard + Send>;
 
 /// One start: what begins it, how it is known to answer, and where what it
 /// prints is kept.
@@ -871,10 +913,7 @@ fn spawn(mut command: Command) -> Result<(Child, Job, PipeReader), String> {
     let (output, his) = io::pipe().map_err(no_pipe)?;
     let also_his = his.try_clone().map_err(no_pipe)?;
     command.stdin(Stdio::piped()).stdout(his).stderr(also_his).creation_flags(CREATE_NO_WINDOW);
-    let mut child = {
-        let _alone = lock(&STARTING);
-        command.spawn().map_err(|e| format!("It couldn't be started: {e}"))?
-    };
+    let mut child = start_program(&mut command).map_err(|e| format!("It couldn't be started: {e}"))?;
     // `command` holds the pipe's other end, which must close when it does:
     // it goes with this function.
     if let Err(e) = job.hold(&child) {
@@ -939,21 +978,39 @@ fn start(name: &str, start: Start, last: Arc<Mutex<LastLines>>, run: u64, tell: 
     // Once he has gone his port isn't tried any more.
     let gone = Arc::new(AtomicBool::new(false));
     let (reading, read) = mpsc::channel();
-    let (port, says) = match answers {
+    let (port, mut hears) = match answers {
         Answers::At(port) => (Some(port), None),
-        Answers::Saying(line) => (None, Some(line)),
+        Answers::Heard(hears) => (None, Some(hears)),
     };
     let threads = [
         thread::Builder::new().name(format!("{name}-log")).spawn({
             let tell = tell.clone();
             move || {
                 let _reading: Sender<()> = reading;
-                let mut block = [0u8; 8192];
+                let (mut block, mut lines) = ([0u8; 8192], Lines::default());
+                let mut keep = |bytes: &[u8]| {
+                    log.write(bytes);
+                    lock(&last).take(bytes);
+                };
                 while let Ok(n @ 1..) = output.read(&mut block) {
-                    log.write(&block[..n]);
-                    if lock(&last).take(&block[..n], says) {
-                        let _ = tell.send(Message::From(run, Event::Answered));
+                    let Some(hears) = &mut hears else {
+                        keep(&block[..n]);
+                        continue;
+                    };
+                    for line in lines.take(&block[..n]) {
+                        let heard = hears(String::from_utf8_lossy(&line).trim_end());
+                        if heard != Heard::Aside {
+                            keep(&line);
+                        }
+                        if heard == Heard::Ready {
+                            let _ = tell.send(Message::From(run, Event::Answered));
+                        }
                     }
+                }
+                // One it never ended.
+                let rest = String::from_utf8_lossy(&lines.0);
+                if !rest.is_empty() && hears.is_some_and(|mut hears| hears(rest.trim_end()) != Heard::Aside) {
+                    keep(&lines.0);
                 }
             }
         }),
@@ -1020,6 +1077,11 @@ pub struct Status {
 }
 
 impl Status {
+    /// Of one that hasn't been asked for.
+    pub(crate) fn none() -> Self {
+        Self::of(&Machine::new(WAITS), false, false, Vec::new(), None, Instant::now())
+    }
+
     fn of(machine: &Machine, available: bool, hosted: bool, lines: Vec<String>, url: Option<String>, now: Instant) -> Self {
         let (state, retry_in) = match machine.state {
             State::Off => (Standing::Off, None),
@@ -1155,6 +1217,11 @@ impl Host {
     /// Have it run, or no longer.
     pub(crate) fn want(&self, on: bool) {
         self.ask(Event::Want(on));
+    }
+
+    /// Have it started anew, as when what it was told has changed.
+    pub(crate) fn again(&self) {
+        self.ask(Event::Restart);
     }
 
     pub(crate) fn status(&self) -> Status {
@@ -1388,7 +1455,7 @@ pub fn panel() -> Option<(String, String)> {
 /// How his brain stands, for Settings › Brain.
 pub fn status() -> Status {
     DESK.get().map_or_else(
-        || Status::of(&Machine::new(WAITS), false, false, Vec::new(), None, Instant::now()),
+        Status::none,
         |d| d.host.status(),
     )
 }
@@ -1866,18 +1933,61 @@ mod tests {
     fn his_last_lines_are_put_together() {
         let mut last = LastLines::default();
         for piece in [&b"one\r\ntw"[..], b"o\r\n\r\n", "thr\u{e9}".as_bytes(), b"e"] {
-            assert!(!last.take(piece, None));
+            last.take(piece);
         }
         assert_eq!(last.all(), ["one", "two", "thr\u{e9}e"]);
-        assert!(last.take(b"\n", Some("thr\u{e9}e")), "a line is waited for as a whole");
-        assert!(!last.take(b"one more", Some("one more")) && last.take(b"\r\nand on", Some("one more")));
         last = LastLines::default();
         for n in 0..LINES_KEPT {
-            last.take(format!("{n}{}\n", "x".repeat(1000)).as_bytes(), None);
+            last.take(format!("{n}{}\n", "x".repeat(1000)).as_bytes());
         }
         let all = last.all();
         assert_eq!(all.len(), LINES_KEPT);
         assert!(all[0].starts_with("0x") && all.iter().all(|l| l.len() == LINE_MAX_BYTES));
+    }
+
+    #[test]
+    fn a_line_is_heard_whole_whatever_it_comes_in() {
+        let mut lines = Lines::default();
+        assert!(lines.take(b"one mo").is_empty());
+        assert_eq!(lines.take(b"re\r\n\nand"), [&b"one more\r\n"[..], b"\n"]);
+        // One without an end isn't kept back for good.
+        assert_eq!(lines.take(&[b'x'; Lines::MOST]).len(), 1);
+        assert_eq!(lines.take(b" on\n"), [b" on\n"]);
+    }
+
+    /// What it prints for the desk alone is in no log, nor among its last
+    /// lines, and it answers from the line that says so.
+    #[test]
+    fn a_line_for_the_desk_alone_is_kept_nowhere() {
+        let home = folder("aside");
+        let logs = home.clone();
+        let heard = Arc::<Mutex<Vec<String>>>::default();
+        let hears = heard.clone();
+        let prepare: Prepare = Box::new(move || {
+            let mut c = Command::new("cmd.exe");
+            c.args(["/d", "/c", "echo first& echo secret 1& echo up& echo secret 2& exit 3"]);
+            let hears = hears.clone();
+            let hear: Hears = Box::new(move |line| {
+                lock(&hears).push(line.to_owned());
+                match line {
+                    "up" => Heard::Ready,
+                    _ if line.starts_with("secret") => Heard::Aside,
+                    _ => Heard::Kept,
+                }
+            });
+            Ok(Start { begin: Box::new(move || begin(c)), answers: Answers::Heard(hear), log: Log::open(&logs, LOG_CAP) })
+        });
+        let stood = Arc::<Mutex<Vec<Standing>>>::default();
+        let stands = stood.clone();
+        let waits = Waits { again: [Duration::ZERO; 4], ..WAITS };
+        let host = Host::new("aside", true, waits, prepare, || None, move |s| lock(&stands).push(s.state)).unwrap();
+        host.want(true);
+        assert!(host.wait_until(Duration::from_secs(60), |s| s.state == Standing::Failed));
+        assert_eq!(lock(&heard)[..4], ["first", "secret 1", "up", "secret 2"]);
+        assert!(lock(&stood).contains(&Standing::Running));
+        assert_eq!(host.status().lines, ["first", "up"]);
+        let log = fs::read_to_string(home.join(r"logs\brain.log")).unwrap();
+        assert!(log.contains("first") && log.contains("up") && !log.contains("secret"), "{log}");
     }
 
     // ── How he is started ─────────────────────────────────────────────────
@@ -2410,6 +2520,17 @@ mod tests {
         let all = include_str!("brain_host.rs").replace("\r\n", "\n");
         let init = &all[all.find("\npub fn init(").unwrap()..];
         assert_eq!(init.lines().nth(2).unwrap().trim(), "let _looked = Opens(&LOOKED);");
+    }
+
+    /// Whatever is started elsewhere could take along what is open to inherit
+    /// just then: the end of a pipe, or the port of the cinema's door.
+    #[test]
+    fn every_program_is_started_in_one_place() {
+        for (name, src) in crate::keyboard::tests::SOURCES {
+            let src = src.replace("\r\n", "\n");
+            let its = src.split("#[cfg(test)]\nmod ").next().unwrap().split("#[cfg(test)]\npub(crate) mod ").next().unwrap();
+            assert_eq!(its.matches(".spawn()").count(), usize::from(name == "brain_host"), "{name}.rs: brain_host::start_program starts it");
+        }
     }
 
     /// A live check, by hand, with a real pack:

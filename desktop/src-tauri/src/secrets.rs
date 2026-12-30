@@ -44,7 +44,7 @@ pub fn discord(home: &Path) -> Discord {
     }
     std::fs::read(&path)
         .ok()
-        .and_then(|sealed| dpapi(&sealed, false))
+        .and_then(|sealed| dpapi(&sealed, MARK, false))
         .and_then(|plain| serde_json::from_slice::<Kept>(&plain).ok())
         .map_or(Discord::Unreadable, |kept| Discord::Token(kept.discord_token))
 }
@@ -52,7 +52,7 @@ pub fn discord(home: &Path) -> Discord {
 /// Keep `token`, in place of any kept before.
 pub fn keep_discord(home: &Path, token: &str) -> Result<(), String> {
     let plain = serde_json::to_vec(&Kept { discord_token: token.to_owned() }).map_err(|e| e.to_string())?;
-    let sealed = dpapi(&plain, true).ok_or("Windows wouldn't seal the token, so it isn't kept.")?;
+    let sealed = dpapi(&plain, MARK, true).ok_or("Windows wouldn't seal the token, so it isn't kept.")?;
     crate::settings::write_atomic(&home.join(FILE), &sealed).map_err(|e| format!("The token couldn't be kept: {e}"))
 }
 
@@ -63,16 +63,16 @@ pub fn forget_discord(home: &Path) -> Result<(), String> {
     }
 }
 
-/// `bytes` sealed for this Windows user, or unsealed, with no window of
-/// Windows' own. None when it refuses.
-fn dpapi(bytes: &[u8], seal: bool) -> Option<Vec<u8>> {
+/// `bytes` sealed for this Windows user, with `mark`, or unsealed, with no
+/// window of Windows' own. None when it refuses.
+pub(crate) fn dpapi(bytes: &[u8], mark: &[u8], seal: bool) -> Option<Vec<u8>> {
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::{LocalFree, HLOCAL};
     use windows::Win32::Security::Cryptography::{
         CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
     };
     let blob = |b: &[u8]| Some(CRYPT_INTEGER_BLOB { cbData: u32::try_from(b.len()).ok()?, pbData: b.as_ptr().cast_mut() });
-    let (given, mark) = (blob(bytes)?, blob(MARK)?);
+    let (given, mark) = (blob(bytes)?, blob(mark)?);
     let mut out = CRYPT_INTEGER_BLOB::default();
     // SAFETY: both blobs are live slices Windows only reads, and `out` is
     // filled in with memory of its own, which is ours to free.
@@ -122,7 +122,7 @@ mod tests {
             std::fs::write(&file, broken).unwrap();
             assert!(discord(&home) == Discord::Unreadable);
         }
-        std::fs::write(&file, dpapi(b"{}", true).unwrap()).unwrap();
+        std::fs::write(&file, dpapi(b"{}", MARK, true).unwrap()).unwrap();
         assert!(discord(&home) == Discord::Unreadable, "sealed, but not one");
         keep_discord(&home, TOKEN).unwrap();
         assert!(discord(&home) == Discord::Token(TOKEN.into()), "pasted again");

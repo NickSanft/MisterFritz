@@ -19,16 +19,17 @@ pub(crate) enum What {
     Google,
     Plex,
     Converter,
+    WebServer,
 }
 
 /// How far each download is, 0 to 100, and what the button was last told.
 #[derive(Debug, Default)]
 struct Fill {
-    each: [Option<u64>; 7],
+    each: [Option<u64>; 8],
     told: Option<(Option<u64>, Instant)>,
 }
 
-static FILL: Mutex<Fill> = Mutex::new(Fill { each: [None; 7], told: None });
+static FILL: Mutex<Fill> = Mutex::new(Fill { each: [None; 8], told: None });
 /// The same figure is told again after this long: Windows forgets it with
 /// the button, which is gone while Settings is closed.
 const AGAIN: Duration = Duration::from_secs(1);
@@ -109,6 +110,7 @@ mod tests {
             "hearing::STATUS_EVENT, s);\n            taskbar::fill(&app, taskbar::What::Hearing, s.fetching.as_ref().map(voice_fetch::Progress::at));",
             "google_parts::STATUS_EVENT, s);\n        taskbar::fill(&app, taskbar::What::Google, s.fetching.as_ref().map(voice_fetch::Progress::at));",
             "converter::STATUS_EVENT, s);\n        taskbar::fill(&app, taskbar::What::Converter, s.fetching.as_ref().map(voice_fetch::Progress::at));",
+            "web_server::STATUS_EVENT, s);\n        taskbar::fill(&app, taskbar::What::WebServer, s.fetching.as_ref().map(voice_fetch::Progress::at));",
         ] {
             assert!(code.contains(its), "{its}");
         }

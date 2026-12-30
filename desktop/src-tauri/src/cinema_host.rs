@@ -17,6 +17,10 @@
 //!   of his only once. The desk holds them open only until the cinema says
 //!   that it does: then somebody who knocks while it is away is refused at
 //!   once, rather than kept waiting.
+//! - **And a side door, at a file:** who comes from outside is passed on to it
+//!   by the web server at the forwarded port, in its own box (cinema_door.rs).
+//!   That port is open only while an evening is, so the cinema says the words
+//!   of those that are on, each time that changes. No log has them.
 //! - **ffmpeg cuts its films,** started by the cinema in the same box. It is
 //!   told where that is or would be (converter.rs), and looks each time.
 //! - **How it is started again** when it fails is the brain's own way
@@ -28,19 +32,24 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::net::{Ipv4Addr, TcpListener};
+use std::os::windows::io::OwnedSocket;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use crate::brain_host::{self, Answers, Host, Log, Pack, Prepare, Standing, Start, Status, Waits, LOG_CAP, WAITS};
-use crate::cinema_box::{self, Inside, Name};
-use crate::converter;
+use crate::brain_host::{self, Answers, Heard, Host, Log, Pack, Prepare, Standing, Start, Status, Waits, LOG_CAP, WAITS};
+use crate::cinema_box::{self, Boxed, Inside, Name};
+use crate::{cinema_door, converter};
 
 const BOX: Name = Name("com.divora.fritz.cinema");
 const FOLDER: &str = "cinema";
 const PROGRAM: &str = "__main__.py";
 /// What it prints once both its doors are its own (cinema/__main__.py).
 const READY: &str = "The cinema is ready.";
+/// What it prints the words of its evenings after, as a list.
+const ROOMS: &str = "rooms ";
+/// cinema/rooms.py's MOST_ROOMS.
+const MOST_ROOMS: usize = 4;
 
 /// It, and an ffmpeg for each lane of each film it may have at once
 /// (cinema/films.py's MOST_FILMS, cinema/order.py's HANDLES).
@@ -67,16 +76,26 @@ struct Ports {
     page: u16,
 }
 
-/// Two listening sockets, before they are the cinema's.
+/// Its listening sockets, before they are the cinema's.
 struct Doors {
     fritz: TcpListener,
     page: TcpListener,
+    side: Option<OwnedSocket>,
 }
 
 impl Doors {
     fn open(at: Ports) -> Result<Self, String> {
         let open = |port| TcpListener::bind((Ipv4Addr::LOCALHOST, port)).map_err(|e| format!("Windows gave no port for it: {e}"));
-        Ok(Self { fritz: open(at.fritz)?, page: open(at.page)? })
+        Ok(Self { fritz: open(at.fritz)?, page: open(at.page)?, side: None })
+    }
+
+    /// With its side door too, for a cinema in `home`. Without one it runs all
+    /// the same, for this PC alone.
+    fn and_side(mut self, home: &Path) -> Self {
+        let at = cinema_door::cinema_at(home);
+        let folder = at.parent().map_or(Ok(()), fs::create_dir_all).map_err(|e| format!("its folder couldn't be made: {e}"));
+        self.side = folder.and_then(|()| cinema_box::listen_at(&at)).inspect_err(|e| tracing::warn!("the cinema has no side door: {e}")).ok();
+        self
     }
 
     fn ports(&self) -> Result<Ports, String> {
@@ -89,10 +108,22 @@ impl Doors {
         let doors = serde_json::json!({
             "fritz": cinema_box::hand_in(&self.fritz, pid)?,
             "page": cinema_box::hand_in(&self.page, pid)?,
+            "side": self.side.as_ref().map(|side| cinema_box::hand_in(side, pid)).transpose()?,
         });
         Ok(format!("{}\n", serde_json::json!({ "word": word, "doors": doors, "converter": converter })))
     }
 }
+
+/// The words in one of its lines, if it is such a line: each as the link has
+/// it, or none of them counts.
+fn rooms(line: &str) -> Option<Vec<String>> {
+    let words: Vec<String> = serde_json::from_str(line.strip_prefix(ROOMS)?).unwrap_or_default();
+    let word = |w: &String| w.len() == 43 && w.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    Some(if words.len() <= MOST_ROOMS && words.iter().all(word) { words } else { Vec::new() })
+}
+
+/// Hears the words of the evenings that are on, whenever that changes.
+type Words = Arc<dyn Fn(Vec<String>) + Send + Sync>;
 
 struct Cinema {
     host: Host,
@@ -101,14 +132,14 @@ struct Cinema {
 }
 
 impl Cinema {
-    fn new(parts: Parts, waits: Waits, heard: impl Fn(&Status) + Send + 'static) -> Result<Self, String> {
+    fn new(parts: Parts, waits: Waits, words: Words, heard: impl Fn(&Status) + Send + 'static) -> Result<Self, String> {
         let word = brain_host::secret()?;
         // Any two that are free, and then those two each time.
         let ports = Doors::open(Ports { fritz: 0, page: 0 })?.ports()?;
         let held: Arc<Mutex<Option<Doors>>> = Arc::default();
-        let (its, holding) = (word.clone(), held.clone());
+        let (its, holding, over) = (word.clone(), held.clone(), words.clone());
         let prepare: Prepare = Box::new(move || {
-            let doors = Doors::open(ports)?;
+            let doors = Doors::open(ports)?.and_side(&parts.home);
             let (parts, word, held) = (parts.clone(), its.clone(), held.clone());
             let log = Log::called("cinema.log", &parts.home, LOG_CAP);
             let begin = Box::new(move || {
@@ -116,21 +147,35 @@ impl Cinema {
                 // There before anything is in it: what is put in a folder is
                 // open to the box as the folder is.
                 fs::create_dir_all(&converter).map_err(|e| format!("Its converter has no folder: {e}"))?;
-                let folders: Vec<&Path> = parts.folders.iter().map(PathBuf::as_path).chain([converter.as_path()]).collect();
+                let reads: Vec<&Path> = parts.folders.iter().map(PathBuf::as_path).chain([converter.as_path()]).collect();
                 let tell = |inside: &mut Inside| {
                     let line = doors.line(&word, &converter::program(&parts.home), inside.pid)?;
                     inside.input.write_all(line.as_bytes()).map_err(|e| format!("It couldn't be told its word: {e}"))
                 };
-                let begun = cinema_box::start(parts.name, &parts.program, &parts.args, &environment(), &folders, MOST, tell)?;
+                let (name, program, args, env) = (parts.name, &parts.program, &parts.args, &cinema_box::environment());
+                let begun = cinema_box::start(&Boxed { name, program, args, env, reads: &reads, most: MOST, ..Boxed::default() }, tell)?;
                 *lock(&held) = Some(doors);
                 Ok(begun)
             });
-            Ok(Start { begin, answers: Answers::Saying(READY), log })
+            let words = words.clone();
+            let hears = Box::new(move |line: &str| match rooms(line) {
+                Some(now) => {
+                    words(now);
+                    Heard::Aside
+                }
+                None if line == READY => Heard::Ready,
+                None => Heard::Kept,
+            });
+            Ok(Start { begin, answers: Answers::Heard(hears), log })
         });
         let told = move |s: &Status| {
             // Its own by now, or nobody's.
             if s.state != Standing::Starting {
                 drop(lock(&holding).take());
+            }
+            // Its evenings went with it.
+            if !matches!(s.state, Standing::Starting | Standing::Running) {
+                over(Vec::new());
             }
             heard(s);
         };
@@ -145,12 +190,6 @@ impl Cinema {
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-/// What it sees of this PC's environment: where Windows is, and what Windows
-/// itself wants to know to start anything in a box.
-fn environment() -> Vec<(OsString, OsString)> {
-    ["SYSTEMROOT", "LOCALAPPDATA"].iter().filter_map(|name| Some(((*name).into(), std::env::var_os(name)?))).collect()
 }
 
 /// The cinema in `pack`, if there is one.
@@ -179,7 +218,7 @@ pub(crate) fn init(pack: &Pack, hosted: bool) {
         Some(why) => tracing::warn!(state = ?s.state, "the cinema: {why}"),
         None => tracing::info!(state = ?s.state, "the cinema"),
     };
-    match Cinema::new(parts, WAITS, heard) {
+    match Cinema::new(parts, WAITS, Arc::new(cinema_door::words), heard) {
         Ok(cinema) => {
             let on = hosted && crate::settings::peek(|s| s.cinema.on);
             CINEMA.get_or_init(|| cinema);
@@ -215,11 +254,14 @@ pub(crate) fn is_up() -> bool {
 pub(crate) fn want(on: bool) {
     if let Some(c) = CINEMA.get() {
         c.host.want(on);
+        cinema_door::look();
     }
 }
 
-/// As Fritz quits: ask it to stop. It is waited for in [`see_out`].
+/// As Fritz quits: ask it to stop, its door first. It is waited for in
+/// [`see_out`].
 pub(crate) fn let_go() {
+    cinema_door::let_go();
     want(false);
 }
 
@@ -237,7 +279,7 @@ pub(crate) fn see_out(most: Duration) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::{self, BufRead, Read};
     use std::net::TcpStream;
     use std::os::windows::io::{FromRawSocket, RawSocket};
@@ -301,6 +343,8 @@ mod tests {
         println!("reaches another program: {}", refused(TcpStream::connect_timeout(&at.into(), Duration::from_secs(3))));
         let names: Vec<_> = std::env::vars_os().map(|(name, _)| name.into_string().unwrap()).collect();
         println!("knows of: {}", names.join(" "));
+        println!("has a side door: {}", mine("side").set_nonblocking(true).is_ok());
+        println!("{ROOMS}[\"{}\"]", "W".repeat(43));
         for whose in ["fritz", "page"] {
             let (door, word) = (mine(whose), told["word"].as_str().unwrap().to_owned());
             thread::spawn(move || {
@@ -351,7 +395,9 @@ mod tests {
             home: home.clone(),
             name: Name("com.divora.fritz.cinema.test"),
         };
-        let c = Cinema::new(parts, quick(), |_| {}).unwrap();
+        let heard = Arc::<Mutex<Vec<Vec<String>>>>::default();
+        let hears = heard.clone();
+        let c = Cinema::new(parts, quick(), Arc::new(move |w| lock(&hears).push(w)), |_| {}).unwrap();
         let (fritz, page) = (c.ports.fritz, c.ports.page);
         assert_ne!(fritz, page);
         assert!(said_at(fritz).is_err() && said_at(page).is_err(), "nobody is kept waiting while it is off");
@@ -377,6 +423,25 @@ mod tests {
         let knows = log.split("knows of: ").nth(1).unwrap().lines().next().unwrap();
         assert_eq!(knows, "SYSTEMROOT LOCALAPPDATA TEMP TMP");
         assert!(!log.contains(&c.word), "its word is in no file");
+        // Nor are those of its evenings, which the desk hears, and that they
+        // are over as it goes.
+        assert!(log.contains("has a side door: true") && !log.contains("WWW") && !log.contains(ROOMS), "{log}");
+        let heard = lock(&heard);
+        assert_eq!(heard.iter().filter(|w| **w == ["W".repeat(43)]).count(), 2, "{heard:?}");
+        assert!(heard.last().unwrap().is_empty());
+    }
+
+    #[test]
+    fn its_words_are_words_or_none() {
+        let (one, two) = ("aB3_-".repeat(9)[..43].to_owned(), "b".repeat(43));
+        let line = |words: &[&String]| format!("{ROOMS}{}", serde_json::json!(words));
+        assert_eq!(rooms(&line(&[&one, &two])), Some(vec![one.clone(), two]));
+        assert_eq!(rooms(&line(&[])), Some(vec![]));
+        // What isn't one would be read as a pattern, by Caddy.
+        for not in [line(&[&one, &"x".to_owned()]), line(&[&".".repeat(43)]), line(&[&one; 5]), format!("{ROOMS}no list")] {
+            assert_eq!(rooms(&not), Some(vec![]), "{not}");
+        }
+        assert_eq!(rooms("2026-12-29 INFO rooms []"), None);
     }
 
     /// One whose program isn't there is told as his brain's is, and holds
@@ -392,7 +457,7 @@ mod tests {
             home,
             name: Name("com.divora.fritz.cinema.none"),
         };
-        let c = Cinema::new(parts, quick(), |_| {}).unwrap();
+        let c = Cinema::new(parts, quick(), Arc::new(|_| {}), |_| {}).unwrap();
         c.host.want(true);
         comes_to(&c, Standing::Failed);
         assert!(c.host.status().why.unwrap().starts_with("It couldn't be started: "));
@@ -427,7 +492,9 @@ mod tests {
     fn its_program_and_fritz_know_what_it_is_told() {
         let main = include_str!("../../../cinema/__main__.py");
         assert!(main.contains(&format!("READY = \"{READY}\"")), "{READY}");
-        for said in ["said[\"word\"]", "said[\"doors\"][whose]", "said[\"converter\"]", "(\"fritz\", \"page\")", "bytes.fromhex("] {
+        assert!(main.contains(&format!("ROOMS = \"{ROOMS}\"")), "{ROOMS}");
+        assert!(include_str!("../../../cinema/rooms.py").lines().any(|l| l == format!("MOST_ROOMS = {MOST_ROOMS}")));
+        for said in ["said[\"word\"]", "said[\"doors\"][whose]", "said[\"converter\"]", "(\"fritz\", \"page\", \"side\")", "bytes.fromhex("] {
             assert!(main.contains(said), "{said}");
         }
         let (films, order) = (include_str!("../../../cinema/films.py"), include_str!("../../../cinema/order.py"));
@@ -450,7 +517,7 @@ mod tests {
         let _ = fs::remove_dir_all(&home);
         let parts = Parts { name: Name("com.divora.fritz.cinema.real"), ..parts(&pack, home.clone()).expect("no cinema in it") };
         let began = Instant::now();
-        let c = Cinema::new(parts, WAITS, move |s| println!("{:?} {s:?}", began.elapsed())).unwrap();
+        let c = Cinema::new(parts, WAITS, Arc::new(|_| {}), move |s| println!("{:?} {s:?}", began.elapsed())).unwrap();
         for _ in 0..2 {
             c.host.want(true);
             assert!(c.host.wait_until(LONG, |s| matches!(s.state, Standing::Running | Standing::Failed)));
@@ -469,5 +536,39 @@ mod tests {
         let log = fs::read_to_string(home.join(r"logs\cinema.log")).unwrap();
         println!("{log}");
         assert!(!log.contains(&c.word));
+    }
+
+    /// The same once, for an evening that guests come to by the door
+    /// (cinema_door.rs's own live check): `make` is given the home and what to
+    /// have the words told to, and answers its port and how it stands.
+    pub(crate) fn with_a_door(make: impl FnOnce(&Path, &dyn Fn(Words)) -> (u16, Box<dyn Fn() -> String>)) {
+        let pack = Pack::find(None, true, std::env::var_os("FRITZ_BRAIN_PACK")).expect("FRITZ_BRAIN_PACK names no pack");
+        let home = crate::scratch::run().join("cinema-door-real");
+        let _ = fs::remove_dir_all(&home);
+        let parts = Parts { name: Name("com.divora.fritz.cinema.door"), ..parts(&pack, home.clone()).expect("no cinema in it") };
+        let hears = Arc::<Mutex<Option<Words>>>::default();
+        let told = hears.clone();
+        let words = move |w: Vec<String>| {
+            if let Some(hears) = &*lock(&told) {
+                hears(w);
+            }
+        };
+        let c = Cinema::new(parts, WAITS, Arc::new(words), |_| {}).unwrap();
+        let (port, stands) = make(&home, &|words| *lock(&hears) = Some(words));
+        c.host.want(true);
+        comes_to(&c, Standing::Running);
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
+        let mut fritz = Command::new(pack.python());
+        fritz.args(["-X", "utf8"]).arg(root.join(r"scripts\try_cinema.py")).args([c.ports.page.to_string(), port.to_string()]).envs(c.told());
+        let went = fritz.status().unwrap();
+        println!("{}", stands());
+        let logs = ["cinema.log", "caddy.log"].map(|name| fs::read_to_string(home.join("logs").join(name)).unwrap());
+        println!("{}", logs.join("\n"));
+        assert!(went.success());
+        assert!(!logs.iter().any(|log| log.contains(ROOMS) || log.contains("reverse_proxy")));
+        // One that is started twice for each start would pass otherwise.
+        assert!(!logs[1].contains(r#""level":"error""#));
+        c.host.want(false);
+        comes_to(&c, Standing::Off);
     }
 }

@@ -59,7 +59,7 @@ async function mount(more: { state?: PlexState; places?: PlexPlace[] | null; hos
   const shell = { look: vi.fn(async (): Promise<PlexOffer> => fixture.plexOffer), install: vi.fn(), stop: vi.fn(), start: vi.fn() };
   const view = render(() => (
     <Failing.Provider value={failures}>
-      <Plex link={now()} here={more.here ?? true} setup={store} host={more.host ?? THEIRS} ask={ask} approve={approve} chooseFolder={chooseFolder} looks={looks()} pc={{ status: pc(), unread: unread(), ...shell }} converter={{ status: converter(), unread: null, act: "converter.fetch", ...cuts }} />
+      <Plex link={now()} here={more.here ?? true} setup={store} host={more.host ?? THEIRS} ask={ask} approve={approve} chooseFolder={chooseFolder} looks={looks()} pc={{ status: pc(), unread: unread(), ...shell }} converter={{ status: converter(), unread: null, act: "converter.fetch", ...cuts }} door={{ status: null, save: vi.fn(), rule: vi.fn(), tryIt: vi.fn(), server: { status: null, unread: null, act: "webServer.fetch", ...cuts } }} />
     </Failing.Provider>
   ));
   await settle();

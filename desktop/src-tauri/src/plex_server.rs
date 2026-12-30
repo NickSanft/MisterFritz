@@ -641,14 +641,21 @@ fn file_version(program: &Path) -> Option<String> {
     }
 }
 
-/// Run `file` with `arguments` to its end, raised if it asks for that: what
-/// it ended with, or None when the owner said no to Windows.
+/// Run its installer with `arguments` to its end: what it ended with, or
+/// None when the owner said no to Windows.
 fn run_to_its_end(file: &Path, arguments: &str) -> Result<Option<u32>, String> {
-    use windows::core::{HSTRING, PCWSTR};
+    to_its_end(file, arguments, false).map_err(|why| format!("{why}. Plex's own page has its installer, to run by hand"))
+}
+
+/// Run `file` with `arguments` to its end, raised if it asks for that or is
+/// to be (`raised`, and then it is hidden): what it ended with, or None when
+/// the owner said no to Windows.
+pub(crate) fn to_its_end(file: &Path, arguments: &str, raised: bool) -> Result<Option<u32>, String> {
+    use windows::core::{w, HSTRING, PCWSTR};
     use windows::Win32::Foundation::{CloseHandle, ERROR_CANCELLED, WAIT_OBJECT_0};
     use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject, INFINITE};
     use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW};
-    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNORMAL};
     let (file, arguments, cwd) = (HSTRING::from(file), HSTRING::from(arguments), HSTRING::from(std::env::temp_dir().as_path()));
     crate::autostart::with_com(move || {
         let mut what = SHELLEXECUTEINFOW {
@@ -657,7 +664,8 @@ fn run_to_its_end(file: &Path, arguments: &str) -> Result<Option<u32>, String> {
             lpFile: PCWSTR(file.as_ptr()),
             lpParameters: PCWSTR(arguments.as_ptr()),
             lpDirectory: PCWSTR(cwd.as_ptr()),
-            nShow: SW_SHOWNORMAL.0,
+            lpVerb: if raised { w!("runas") } else { PCWSTR::null() },
+            nShow: if raised { SW_HIDE.0 } else { SW_SHOWNORMAL.0 },
             ..Default::default()
         };
         // SAFETY: COM is started on this thread, the struct is whole, its
@@ -667,11 +675,11 @@ fn run_to_its_end(file: &Path, arguments: &str) -> Result<Option<u32>, String> {
                 return if e.code() == ERROR_CANCELLED.to_hresult() {
                     Ok(None)
                 } else {
-                    Err(format!("Windows wouldn't start its installer ({}). Plex's own page has it, to run by hand", e.message()))
+                    Err(format!("Windows wouldn't start it ({})", e.message()))
                 };
             }
             if what.hProcess.is_invalid() {
-                return Err("Windows started its installer without a word of it".to_owned());
+                return Err("Windows started it without a word of it".to_owned());
             }
             // For as long as it takes: on a locked PC Windows' question waits
             // for its owner, and a yes hours later still installs it.
@@ -679,7 +687,7 @@ fn run_to_its_end(file: &Path, arguments: &str) -> Result<Option<u32>, String> {
             let mut code = 0;
             let told = ended && GetExitCodeProcess(what.hProcess, &mut code).is_ok();
             let _ = CloseHandle(what.hProcess);
-            if told { Ok(Some(code)) } else { Err("Windows didn't say how its installer ended".to_owned()) }
+            if told { Ok(Some(code)) } else { Err("Windows didn't say how it ended".to_owned()) }
         }
     })
 }
@@ -766,7 +774,7 @@ impl Pc for Windows {
             it.current_dir(folder);
         }
         it.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
-        it.spawn().map(drop).map_err(|e| format!("Windows wouldn't start it ({e}). The Start menu has it: Plex Media Server"))
+        crate::brain_host::start_program(&mut it).map(drop).map_err(|e| format!("Windows wouldn't start it ({e}). The Start menu has it: Plex Media Server"))
     }
 
     fn end(&self, program: &Path) -> Result<(), String> {

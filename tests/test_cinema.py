@@ -560,7 +560,7 @@ class TestTheProgram(unittest.TestCase):
         self.addCleanup(p.kill)
         # A venv's python.exe starts another, which is the one that listens.
         its = _the_one_that_runs(p.pid)
-        shared = {whose: d.share(its).hex() for whose, d in zip(("fritz", "page"), doors)}
+        shared = {whose: d.share(its).hex() for whose, d in zip(("fritz", "page"), doors)} | {"side": None}
         p.stdin.write(json.dumps({"word": WORD, "doors": shared, "converter": "Z:\\none.exe"}).encode() + b"\n")
         p.stdin.flush()
         said = b""

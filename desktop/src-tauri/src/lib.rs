@@ -26,6 +26,7 @@ mod brain_host;
 mod bring;
 mod choose;
 mod cinema_box;
+mod cinema_door;
 mod cinema_host;
 mod clipboard;
 mod companion;
@@ -33,6 +34,9 @@ mod converter;
 mod cover;
 mod cursor;
 mod desktop_icons;
+mod door_certificate;
+mod door_name;
+mod door_rule;
 mod easy;
 mod env_file;
 mod foreground_log;
@@ -81,6 +85,7 @@ mod updates;
 mod visit;
 mod voice_fetch;
 mod wallpaper;
+mod web_server;
 mod widget_feed;
 mod widget_layout;
 mod windows_ext;
@@ -1152,6 +1157,105 @@ async fn stop_converter(webview: tauri::Webview) -> Result<converter::Status, St
 async fn remove_converter(webview: tauri::Webview) -> Result<converter::Status, String> {
     from_the_control(webview.label())?;
     waiting(|| converter::remove(&brain_host::home(), cinema_host::wanted())).await
+}
+
+/// Settings › Plex: whether the cinema's door has its web server, how a fetch
+/// stands, and whether a newer one is out, which is asked for about once a day
+/// (web_server.rs). Only Fritz's Settings.
+#[tauri::command]
+async fn web_server_status(app: AppHandle, webview: tauri::Webview) -> Result<web_server::Status, String> {
+    from_the_control(webview.label())?;
+    let wanted = cinema_door::wanted();
+    if wanted {
+        web_server::look(&brain_host::home(), voice_fetch::winhttp(web_server::USER_AGENT), move |s| {
+            let _ = app.emit_to(CONTROL_LABEL, web_server::STATUS_EVENT, s);
+        });
+    }
+    Ok(web_server::status(&brain_host::home(), wanted))
+}
+
+/// Settings › Plex's *Fetch it*, on the web server's row: Caddy, from its
+/// makers. A door that is open keeps the one it has until the next evening.
+#[tauri::command]
+async fn fetch_web_server(app: AppHandle, webview: tauri::Webview) -> Result<web_server::Status, String> {
+    from_the_control(webview.label())?;
+    if !cinema_door::wanted() {
+        return Err("it is for the cinema, and that is off".to_owned());
+    }
+    let status = web_server::start(&brain_host::home(), voice_fetch::winhttp(web_server::USER_AGENT), move |s| {
+        let _ = app.emit_to(CONTROL_LABEL, web_server::STATUS_EVENT, s);
+        taskbar::fill(&app, taskbar::What::WebServer, s.fetching.as_ref().map(voice_fetch::Progress::at));
+        if s.fetching.is_none() {
+            cinema_door::look();
+        }
+    })?;
+    tracing::info!("the web server: fetching");
+    Ok(status)
+}
+
+/// Settings › Plex's *Stop*: the fetch of the web server ends at its next
+/// piece, and its end is told as a fetch's is.
+#[tauri::command]
+async fn stop_web_server(webview: tauri::Webview) -> Result<web_server::Status, String> {
+    from_the_control(webview.label())?;
+    Ok(web_server::stop(&brain_host::home(), cinema_door::wanted()))
+}
+
+/// Settings › Plex's *Remove*: the web server deleted, unless it is being
+/// fetched, or runs.
+#[tauri::command]
+async fn remove_web_server(webview: tauri::Webview) -> Result<web_server::Status, String> {
+    from_the_control(webview.label())?;
+    let status = waiting(|| web_server::remove(&brain_host::home(), cinema_door::wanted())).await?;
+    cinema_door::look();
+    Ok(status)
+}
+
+/// Settings › Plex: how the cinema's door stands (cinema_door.rs). This PC's
+/// address at home is in it, for the owner to give to their router, so only
+/// Fritz's Settings has it.
+#[tauri::command]
+async fn door_status(webview: tauri::Webview) -> Result<cinema_door::Status, String> {
+    from_the_control(webview.label())?;
+    waiting(|| Ok(cinema_door::status())).await
+}
+
+/// Settings › Plex: what the cinema's links are called by, and the key that
+/// has that name led here. No key given leaves the one there is, and an empty
+/// one forgets it; none is ever answered.
+#[tauri::command]
+async fn set_door_name(webview: tauri::Webview, name: String, key: Option<String>) -> Result<cinema_door::Status, String> {
+    from_the_control(webview.label())?;
+    waiting(move || {
+        let name = door_name::read(&name)?;
+        if let Some(key) = key {
+            door_name::keep_key(&brain_host::home(), &key)?;
+        }
+        settings::update(|s| s.cinema.name = name);
+        cinema_door::named();
+        Ok(cinema_door::status())
+    })
+    .await
+}
+
+/// Settings › Plex: Windows' rule that lets callers in at the cinema's door,
+/// made or taken away. Windows asks the owner first (door_rule.rs).
+#[tauri::command]
+async fn set_door_rule(webview: tauri::Webview, there: bool) -> Result<cinema_door::Status, String> {
+    from_the_control(webview.label())?;
+    waiting(move || {
+        door_rule::ask(there)?;
+        cinema_door::look();
+        Ok(cinema_door::status())
+    })
+    .await
+}
+
+/// Settings › Plex's *Try the door*: it opens for a few minutes, or closes.
+#[tauri::command]
+async fn try_door(webview: tauri::Webview, on: bool) -> Result<(), String> {
+    from_the_control(webview.label())?;
+    waiting(move || cinema_door::try_it(on)).await
 }
 
 /// Settings › Google: the client the owner made, and the address he reads,
@@ -2499,9 +2603,7 @@ async fn set_hit_rects(
 async fn open_folder(which: String) -> Result<(), String> {
     let dir = folder(&which).ok_or_else(|| format!("there is no folder {which:?}"))?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    std::process::Command::new("explorer")
-        .arg(&dir)
-        .spawn()
+    brain_host::start_program(std::process::Command::new("explorer").arg(&dir))
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
@@ -3575,6 +3677,14 @@ pub fn run() {
             fetch_converter,
             stop_converter,
             remove_converter,
+            web_server_status,
+            fetch_web_server,
+            stop_web_server,
+            remove_web_server,
+            door_status,
+            set_door_name,
+            set_door_rule,
+            try_door,
             google_client,
             set_google_client,
             google_account,
@@ -3653,6 +3763,11 @@ pub fn run() {
             hearing::clear_unfinished(&brain_host::home());
             google_parts::clear_unfinished(&brain_host::home());
             converter::clear_unfinished(&brain_host::home());
+            web_server::clear_unfinished(&brain_host::home());
+            let settings = handle.clone();
+            cinema_door::heard_by(move || {
+                let _ = settings.emit_to(CONTROL_LABEL, cinema_door::STATUS_EVENT, cinema_door::status());
+            });
             if let Err(e) = bring::clear_unfinished(&brain_host::home()) {
                 tracing::warn!(error = %e, "what was left of bringing him over stays for now");
             }
@@ -3928,6 +4043,8 @@ mod tests {
         assert_eq!(events["hearingStatus"], crate::hearing::STATUS_EVENT);
         assert_eq!(events["googleParts"], crate::google_parts::STATUS_EVENT);
         assert_eq!(events["converter"], crate::converter::STATUS_EVENT);
+        assert_eq!(events["webServer"], crate::web_server::STATUS_EVENT);
+        assert_eq!(events["door"], crate::cinema_door::STATUS_EVENT);
         assert_eq!(events["googleSignIn"], crate::google_account::SIGN_IN_EVENT);
         assert_eq!(events["plexServer"], crate::plex_server::STATUS_EVENT);
         assert_eq!(events["brainHost"], crate::brain_host::STATUS_EVENT);
@@ -3939,7 +4056,7 @@ mod tests {
         assert_eq!(events["controlShown"], super::CONTROL_SHOWN_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 64, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 66, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -4529,6 +4646,14 @@ mod tests {
             "fetch_converter",
             "stop_converter",
             "remove_converter",
+            "web_server_status",
+            "fetch_web_server",
+            "stop_web_server",
+            "remove_web_server",
+            "door_status",
+            "set_door_name",
+            "set_door_rule",
+            "try_door",
             "google_client",
             "set_google_client",
             "google_account",
@@ -4944,6 +5069,14 @@ mod tests {
             ("fetch_converter", "from_the_control"),
             ("stop_converter", "from_the_control"),
             ("remove_converter", "from_the_control"),
+            ("web_server_status", "from_the_control"),
+            ("fetch_web_server", "from_the_control"),
+            ("stop_web_server", "from_the_control"),
+            ("remove_web_server", "from_the_control"),
+            ("door_status", "from_the_control"),
+            ("set_door_name", "from_the_control"),
+            ("set_door_rule", "from_the_control"),
+            ("try_door", "from_the_control"),
             ("choose_films", "from_the_control"),
             ("brain_host_status", "from_the_control"),
             ("set_brain_hosted", "from_the_control"),

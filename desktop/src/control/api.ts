@@ -72,6 +72,14 @@ export const CMD = {
   fetchConverter: "fetch_converter",
   stopConverter: "stop_converter",
   removeConverter: "remove_converter",
+  webServerStatus: "web_server_status",
+  fetchWebServer: "fetch_web_server",
+  stopWebServer: "stop_web_server",
+  removeWebServer: "remove_web_server",
+  doorStatus: "door_status",
+  setDoorName: "set_door_name",
+  setDoorRule: "set_door_rule",
+  tryDoor: "try_door",
   googleClient: "google_client",
   setGoogleClient: "set_google_client",
   googleAccount: "google_account",
@@ -157,6 +165,10 @@ export const PLEX_SERVER_EVENT = "plex:server";
 /** How the fetch of the cinema's converter goes: its payload is a
  * ConverterStatus. */
 export const CONVERTER_EVENT = "converter:status";
+/** The same, of the web server at the cinema's door; and the door itself
+ * stands otherwise: its status, anew. */
+export const WEB_SERVER_EVENT = "door:server";
+export const DOOR_EVENT = "door:status";
 /** A sign-in to Google went on, or ended: how the account stands, anew. */
 export const GOOGLE_SIGN_IN_EVENT = "google:sign-in";
 /** The brain Fritz runs stands otherwise: its status, anew. */
@@ -444,6 +456,73 @@ export function parseConverterStatus(v: unknown): ConverterStatus | null {
   const { wanted, ...rest } = o;
   const s = parsePartsStatus(rest);
   return s && { ...s, wanted };
+}
+
+/** The web server at the cinema's door, as `web_server_status` reports it (the
+ * shell's web_server::Status): the converter's shape, and which version is
+ * here, and which is out if that is newer. */
+export interface WebServerStatus extends ConverterStatus {
+  version: string | null;
+  newer: string | null;
+}
+
+const orNull = (v: unknown): v is string | null => v === null || typeof v === "string";
+
+export function parseWebServerStatus(v: unknown): WebServerStatus | null {
+  const o = obj(v);
+  if (!o || !orNull(o.version) || !orNull(o.newer)) return null;
+  const { version, newer, ...rest } = o;
+  const s = parseConverterStatus(rest);
+  return s && { ...s, version: version as string | null, newer: newer as string | null };
+}
+
+/** How something went that is somebody else's to do: the door's certificate,
+ * or its name's being led here. */
+export interface Went {
+  well: boolean;
+  why: string | null;
+}
+
+export const DOOR_KEYS = ["no", "kept", "unreadable"] as const;
+export const DOOR_RULES = ["there", "missing", "blocked"] as const;
+export const DOOR_OPENED = ["shut", "opening", "open", "failed"] as const;
+
+/** The cinema's door, as `door_status` reports it (the shell's
+ * cinema_door::Status): the name of its links; whether there is a key to lead
+ * that here with; whether Windows' firewall lets callers in; this PC's
+ * address at home; whether it is open, and why it isn't though it should be;
+ * an evening is on, or it is being tried, for so many seconds more; how its
+ * certificate and its name went; and how many it turned away. */
+export interface DoorStatus {
+  wanted: boolean;
+  name: string;
+  key: (typeof DOOR_KEYS)[number];
+  rule: (typeof DOOR_RULES)[number];
+  address: string | null;
+  opened: (typeof DOOR_OPENED)[number];
+  why: string | null;
+  evening: boolean;
+  trying: number | null;
+  certificate: Went | null;
+  led: Went | null;
+  turned: number | null;
+}
+
+function isWent(v: unknown): v is Went | null {
+  if (v === null) return true;
+  const o = obj(v);
+  return !!o && Object.keys(o).sort().join() === "well,why" && typeof o.well === "boolean" && orNull(o.why);
+}
+
+export function parseDoorStatus(v: unknown): DoorStatus | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== "address,certificate,evening,key,led,name,opened,rule,trying,turned,wanted,why") return null;
+  if (typeof o.wanted !== "boolean" || typeof o.evening !== "boolean" || typeof o.name !== "string") return null;
+  const one = (of: readonly string[], v: unknown) => of.includes(v as string);
+  if (!one(DOOR_KEYS, o.key) || !one(DOOR_RULES, o.rule) || !one(DOOR_OPENED, o.opened)) return null;
+  if (!orNull(o.address) || !orNull(o.why) || !isWent(o.certificate) || !isWent(o.led)) return null;
+  if ([o.trying, o.turned].some((n) => n !== null && !count(n))) return null;
+  return { ...o } as unknown as DoorStatus;
 }
 
 /** What is being done about Plex Media Server on this PC: nothing, or it is
@@ -815,6 +894,9 @@ export const args = {
   placeWidget: (name: WidgetName, p: Place) => ({ name, x: p.x, y: p.y, scale: p.scale }),
   unplaceWidget: (name: WidgetName) => ({ name }),
   setGoogleClient: (id: string, secret: string | null, address: string) => ({ id, secret, address }),
+  setDoorName: (name: string, key: string | null) => ({ name, key }),
+  setDoorRule: (there: boolean) => ({ there }),
+  tryDoor: (on: boolean) => ({ on }),
   setGoogleEnabled: (on: boolean) => ({ on }),
   forgetGoogle: (clientToo: boolean) => ({ clientToo }),
 };
@@ -1046,6 +1128,36 @@ export async function stopConverter(): Promise<ConverterStatus | null> {
 export async function removeConverter(): Promise<ConverterStatus | null> {
   return parseConverterStatus(await invoke<unknown>(CMD.removeConverter));
 }
+
+/** The web server at the cinema's door, as the converter is. */
+export async function webServerStatus(): Promise<WebServerStatus | null> {
+  return parseWebServerStatus(await invoke<unknown>(CMD.webServerStatus));
+}
+export async function fetchWebServer(): Promise<WebServerStatus | null> {
+  return parseWebServerStatus(await invoke<unknown>(CMD.fetchWebServer));
+}
+export async function stopWebServer(): Promise<WebServerStatus | null> {
+  return parseWebServerStatus(await invoke<unknown>(CMD.stopWebServer));
+}
+export async function removeWebServer(): Promise<WebServerStatus | null> {
+  return parseWebServerStatus(await invoke<unknown>(CMD.removeWebServer));
+}
+
+/** How the cinema's door stands (told by DOOR_EVENT too); its name kept, with
+ * the key that has it led here (null leaves the one there is, and an empty one
+ * forgets it); Windows' rule for it made or taken away, which Windows asks
+ * about first; and the door opened for a few minutes, or closed again. Each
+ * throws why it wasn't done. */
+export async function doorStatus(): Promise<DoorStatus | null> {
+  return parseDoorStatus(await invoke<unknown>(CMD.doorStatus));
+}
+export async function setDoorName(name: string, key: string | null): Promise<DoorStatus | null> {
+  return parseDoorStatus(await invoke<unknown>(CMD.setDoorName, args.setDoorName(name, key)));
+}
+export async function setDoorRule(there: boolean): Promise<DoorStatus | null> {
+  return parseDoorStatus(await invoke<unknown>(CMD.setDoorRule, args.setDoorRule(there)));
+}
+export const tryDoor = (on: boolean) => invoke<void>(CMD.tryDoor, args.tryDoor(on));
 
 /** The Google client and address the settings of the brain beside him
  * have. */

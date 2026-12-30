@@ -25,11 +25,12 @@ import { Segmented, type SegmentedOption } from "../../divora/components/Segment
 import { Toggle } from "../../divora/components/Toggle";
 import type { LinkStatus, PlexAsked } from "../../shared/companion";
 import type { PlexAction, PlexKind, PlexLibrary, PlexPerson, PlexPlace, PlexState, PlexWho } from "../../shared/protocol";
-import type { BrainHost, ConverterStatus, PlexAnswer, PlexOffer, PlexServer } from "../api";
+import type { BrainHost, ConverterStatus, PlexAnswer, PlexOffer, PlexServer, WebServerStatus } from "../api";
 import { createChoosing } from "../choosing";
 import { Act, Confirm, createRefusals, Failing, Row, Section } from "../layout";
 import type { SetupStore } from "../setupStore";
 import { converterLine } from "../view";
+import { Door, type DoorProps } from "./Door";
 import { Parts, type PartsProps } from "./Parts";
 
 /** Plex Media Server on this PC, as the shell sees to it. */
@@ -66,6 +67,8 @@ export interface PlexProps {
   pc: PlexHere;
   /** What cuts a film for the cinema; its row is there while that is on. */
   converter: PartsProps<ConverterStatus>;
+  /** By which friends come to it (Door.tsx), and what reads what comes. */
+  door: DoorProps & { server: PartsProps<WebServerStatus> };
 }
 
 /** How often it is asked while something is on its way, and how many times
@@ -584,6 +587,7 @@ export function Plex(props: PlexProps): JSX.Element {
               />
             </div>
           </Show>
+          <Door {...props.door} open={props.setup.open} />
         </>
       }
     >

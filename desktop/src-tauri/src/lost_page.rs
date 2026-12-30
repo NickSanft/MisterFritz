@@ -242,7 +242,7 @@ fn bring_back(app: &AppHandle, label: &str, again: bool) {
 /// Start another copy of him, which waits for this one to be gone
 /// (single.rs). The last thing he does.
 pub fn start_another() {
-    let started = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).env(AGAIN_ENV, "1").spawn());
+    let started = std::env::current_exe().and_then(|exe| crate::brain_host::start_program(std::process::Command::new(exe).env(AGAIN_ENV, "1")));
     match started {
         Ok(_) => logs::startup("started again, as his windows had nothing left to show"),
         Err(e) => logs::startup(&format!("couldn't be started again: {e}")),

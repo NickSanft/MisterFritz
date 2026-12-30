@@ -9,7 +9,7 @@ import {
   SETTINGS_EVENT, SETTINGS_KEPT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBannerAnswer, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
   HEARD, MIC_LEVEL_EVENT, VOICES, VOICE_DEFAULT, parseMicLevel, parseMicrophones, parsePlexAnswer, parseTried,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
-  type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft, PLEX_SERVER_EVENT, parsePlexOffer, parsePlexServer, CONVERTER_EVENT, parseConverterStatus,
+  type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft, PLEX_SERVER_EVENT, parsePlexOffer, parsePlexServer, CONVERTER_EVENT, parseConverterStatus, DOOR_EVENT, DOOR_KEYS, DOOR_OPENED, DOOR_RULES, parseDoorStatus, parseWebServerStatus, WEB_SERVER_EVENT,
 } from "./api";
 import {
   AUTOSTART_DOES, CLICKS_DESC, HOOK_REFUSED, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, clicksAlert, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
@@ -282,6 +282,23 @@ describe("the control window's wire", () => {
     const unmade = fixture.converterSamples.none;
     const { wanted: _w, ...noCinema } = unmade;
     for (const bad of [null, noCinema, { ...unmade, wanted: 1 }, { ...unmade, here: null }, { ...unmade, more: 1 }]) expect(parseConverterStatus(bad), JSON.stringify(bad)).toBeNull();
+    for (const name of ["webServerStatus", "fetchWebServer", "stopWebServer", "removeWebServer", "doorStatus"] as const) expect(c[name]).toEqual({ name: CMD[name], args: [] });
+    expect([WEB_SERVER_EVENT, DOOR_EVENT]).toEqual([fixture.events.webServer, fixture.events.door]);
+    for (const good of Object.values(fixture.webServerSamples)) expect(parseWebServerStatus(good)).toEqual(good);
+    const unfetched = fixture.webServerSamples.none;
+    for (const bad of [null, unmade, { ...unfetched, version: 2 }, { ...unfetched, newer: undefined }, { ...unfetched, more: 1 }]) expect(parseWebServerStatus(bad), JSON.stringify(bad)).toBeNull();
+    expect([CMD.setDoorName, CMD.setDoorRule, CMD.tryDoor]).toEqual([c.setDoorName.name, c.setDoorRule.name, c.tryDoor.name]);
+    expect([args.setDoorName("a.b", null), args.setDoorRule(true), args.tryDoor(true)].map(Object.keys)).toEqual([c.setDoorName.args, c.setDoorRule.args, c.tryDoor.args]);
+    const doors = Object.values(fixture.doorSamples);
+    for (const good of doors) expect(parseDoorStatus(good)).toEqual(good);
+    const shut = fixture.doorSamples.none;
+    for (const bad of [
+      null, { ...shut, key: "yes" }, { ...shut, rule: null }, { ...shut, opened: "ajar" }, { ...shut, name: null }, { ...shut, address: 1 }, { ...shut, trying: -1 },
+      { ...shut, turned: "1" }, { ...shut, led: {} }, { ...shut, certificate: { well: true } }, { ...shut, evening: 0 }, { ...shut, more: 1 },
+    ]) expect(parseDoorStatus(bad), JSON.stringify(bad)).toBeNull();
+    for (const [names, of] of [[DOOR_KEYS, "key"], [DOOR_RULES, "rule"], [DOOR_OPENED, "opened"]] as const) {
+      for (const d of doors) expect(names).toContain(d[of]);
+    }
     expect(parsePlexOffer(fixture.plexOffer)).toEqual(fixture.plexOffer);
     for (const bad of [null, {}, { version: "", size: 1 }, { version: "1", size: -1 }]) expect(parsePlexOffer(bad)).toBeNull();
     const { type: _, ask_id: __, ...plex } = frames.server.valid.find((f) => f.why === "plex_said")!.frame as Record<string, unknown>;

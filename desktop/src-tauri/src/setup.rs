@@ -761,7 +761,7 @@ impl Setup {
     /// Open his settings file, for the owner to change.
     pub fn open_settings_file(&self) -> Result<(), String> {
         // By name: Windows has no program for a file that is all extension.
-        let notepad = std::process::Command::new("notepad.exe").arg(self.settings_file()?).spawn();
+        let notepad = brain_host::start_program(std::process::Command::new("notepad.exe").arg(self.settings_file()?));
         notepad.map(|_| ()).map_err(|e| format!("Notepad didn't start: {e}"))
     }
 
@@ -1004,6 +1004,8 @@ fn page(which: &str, application: Option<&str>) -> Result<String, String> {
         // Settings › Plex's: Plex's own page to have the server from, should
         // it not go in by itself (plex_server.rs).
         "plexDownload" => Ok("https://www.plex.tv/media-server-downloads/".to_owned()),
+        // A free name for the cinema's door (door_name.rs).
+        "duckDns" => Ok("https://www.duckdns.org/".to_owned()),
         // To a server (0), and not to an account of somebody's (1).
         "discordInvite" => application
             .filter(|id| is_discord_id(id))

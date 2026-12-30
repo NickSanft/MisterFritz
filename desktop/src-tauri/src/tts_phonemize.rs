@@ -137,7 +137,7 @@ impl Phonemizer {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let mut child = cmd.spawn()?;
+        let mut child = crate::brain_host::start_program(&mut cmd)?;
         // All of it, then a newline, then closed, so espeak-ng sees the end
         // of its input. The newline is not optional: `--stdin` takes the
         // input's last byte for its line end and overwrites it, so without
@@ -534,9 +534,9 @@ mod tests {
         let at = |needle: &str| body.find(needle).unwrap_or_else(|| panic!("{needle}"));
         let cfg = at(concat!("#[cfg(", "windows)]"));
         let flag = at(concat!("cmd.creation_flags(", "0x0800_0000);"));
-        let spawn = at(concat!("cmd.", "spawn()"));
+        let spawn = at("start_program(&mut cmd)");
         assert!(cfg < flag && flag < spawn);
         assert_eq!(prod.matches(concat!("creation_", "flags(")).count(), 1);
-        assert_eq!(prod.matches(concat!(".spawn", "()")).count(), 1, "one child, and it is made here");
+        assert_eq!(prod.matches("start_program(").count(), 1, "one child, and it is made here");
     }
 }

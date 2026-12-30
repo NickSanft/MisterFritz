@@ -615,6 +615,9 @@ impl Default for Tour {
 pub struct Cinema {
     /// The desk runs it, while it runs his brain too. Read at start.
     pub on: bool,
+    /// What its links are called by (C21): the owner's, or empty. Set with
+    /// `set_door_name`.
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

@@ -110,6 +110,8 @@ beforeEach(() => {
     plex_ask: () => ({ text: "", done: true, state: PLEX_OFF, places: null, people: null }),
     plex_server_status: () => fixture.plexServerSamples.none,
     converter_status: () => fixture.converterSamples.unwanted,
+    web_server_status: () => fixture.webServerSamples.unwanted,
+    door_status: () => fixture.doorSamples.unwanted,
     "plugin:event|listen": (a) => {
       const event = a.event as string;
       listeners.set(event, [...(listeners.get(event) ?? []), a.handler as number]);
@@ -2394,6 +2396,47 @@ describe("the first run in the control window", () => {
     fireEvent.click(await within(plex()).findByRole("button", { name: "Remove" }));
     fireEvent.click(within(plex()).getAllByRole("button", { name: "Remove" }).at(-1)!);
     await waitFor(() => expect(within(plex()).getByRole("alert")).toHaveTextContent("Couldn't remove what cuts a film: it couldn't be deleted, as a film may be being cut with it"));
+  });
+
+  it("the cinema's door is the shell's: its web server, its name, Windows' rule and a try of it", async () => {
+    answers.web_server_status = () => fixture.webServerSamples.none;
+    answers.fetch_web_server = () => fixture.webServerSamples.fetching;
+    answers.door_status = () => fixture.doorSamples.none;
+    answers.set_door_name = () => ({ ...fixture.doorSamples.none, name: "something.duckdns.org", key: "kept" });
+    answers.set_door_rule = () => {
+      throw "Windows was told no, so nothing has changed.";
+    };
+    answers.try_door = () => null;
+    const view = render(() => <App />);
+    const plex = () => within(view.container.querySelector<HTMLElement>("section#plex")!);
+    fireEvent.click(await waitFor(() => plex().getByRole("button", { name: "Fetch it" })));
+    await waitFor(() => expect(asked("fetch_web_server").map((c) => c.args)).toEqual([{}]));
+    emit("door:server", { wanted: true });
+    emit("door:server", fixture.webServerSamples.here);
+    await waitFor(() => expect(plex().getByText(/Caddy 2\.11\.9 is here/)).toBeInTheDocument());
+    fireEvent.click(plex().getByRole("button", { name: "Give it one" }));
+    fireEvent.input(plex().getByLabelText("The name of its links"), { target: { value: "something.duckdns.org" } });
+    fireEvent.input(plex().getByLabelText("Your Duck DNS key"), { target: { value: "a-key" } });
+    fireEvent.click(plex().getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(asked("set_door_name").map((c) => c.args)).toEqual([{ name: "something.duckdns.org", key: "a-key" }]));
+    fireEvent.click(await waitFor(() => plex().getByRole("button", { name: "Let them in…" })));
+    await waitFor(() => expect(plex().getByRole("alert")).toHaveTextContent("Windows was told no, so nothing has changed."));
+    expect(asked("set_door_rule").map((c) => c.args)).toEqual([{ there: true }]);
+    emit("door:status", { wanted: true });
+    emit("door:status", fixture.doorSamples.ready);
+    fireEvent.click(await waitFor(() => {
+      const open = plex().getAllByRole("button", { name: "Open it" }).at(-1)!;
+      expect(open).not.toHaveAttribute("aria-disabled");
+      return open;
+    }));
+    await waitFor(() => expect(asked("try_door").map((c) => c.args)).toEqual([{ on: true }]));
+    emit("door:status", fixture.doorSamples.trying);
+    fireEvent.click(await waitFor(() => {
+      const close = plex().getByRole("button", { name: "Close it" });
+      expect(close).not.toHaveAttribute("aria-disabled");
+      return close;
+    }));
+    await waitFor(() => expect(asked("try_door").at(-1)!.args).toEqual({ on: false }));
   });
 
   it("says of Plex Media Server why the shell can't tell whether it is here", async () => {

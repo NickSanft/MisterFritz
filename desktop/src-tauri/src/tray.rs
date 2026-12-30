@@ -1044,9 +1044,7 @@ fn on_menu_item(app: &AppHandle, id: &str) {
         UPDATE => crate::show_control_at(app, "about-updates"),
         SETTINGS => crate::show_control(app),
         LOGS => {
-            let _ = std::process::Command::new("explorer")
-                .arg(crate::settings::app_dir())
-                .spawn();
+            let _ = crate::brain_host::start_program(std::process::Command::new("explorer").arg(crate::settings::app_dir()));
         }
         QUIT => crate::quit(app, false),
         QUIT_UPDATING => crate::quit(app, true),

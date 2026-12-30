@@ -1,30 +1,36 @@
-//! The box the cinema runs in (plan 29, C18): the kind Windows makes for
-//! Store apps, an *app container*, which needs no administrator.
+//! The box the cinema runs in (plan 29, C18), and the web server at its door
+//! (C21): the kind Windows makes for Store apps, an *app container*, which
+//! needs no administrator.
 //!
 //! What runs in it can open the folders it is given to read, and nothing
 //! else of the owner's: not their home, not his memory, not their films. It
 //! can neither look into another program nor end one. What it starts is in
 //! the box with it, and there is only so much of that at once. It has no
 //! network: no internet, nothing else at home, and no other program of this
-//! PC. C17 of the plan tried each of these.
+//! PC. C17 of the plan tried each of these. One that is let call out
+//! ([`Boxed::calls_out`]) has the internet and with it this home's network,
+//! but still no other program of this PC.
 //!
 //! - **Its doors are handed in.** Windows also keeps this PC's own programs
 //!   from reaching what listens in such a box. A socket that listened before
 //!   it was handed in is reached all the same, so the desk opens them
 //!   ([`hand_in`]).
+//! - **Two boxes meet at a file.** A socket whose address is one
+//!   ([`listen_at`]) can be called from a box that may write to that file.
 //! - **It is in its job from the first** (`PROC_THREAD_ATTRIBUTE_JOB_LIST`),
-//!   and gets two handles, its input and its output, whatever else the desk
-//!   has open.
+//!   and gets two handles, its input and its output, and the sockets it is
+//!   started with, whatever else the desk has open.
 //! - **What is left on the PC:** the folders it reads say so, by the box's
 //!   own number, for as long as they are there. Windows' record of the box
-//!   goes each time it ends, and with it the one folder it could write to,
-//!   which Windows makes it for its temporary files.
+//!   goes each time it ends, and with it the folder Windows makes it for its
+//!   temporary files, which is all it can write to but what it is given to
+//!   ([`Boxed::writes`]).
 
 use std::ffi::{c_void, OsStr, OsString};
 use std::io::{self, PipeWriter};
 use std::net::TcpListener;
 use std::os::windows::ffi::OsStrExt;
-use std::os::windows::io::{AsRawHandle, AsRawSocket, FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, AsRawSocket, FromRawHandle, FromRawSocket, OwnedHandle, OwnedSocket, RawSocket};
 use std::path::Path;
 use std::sync::PoisonError;
 use std::time::Duration;
@@ -33,7 +39,10 @@ use windows::core::{HSTRING, PWSTR};
 use windows::Win32::Foundation::{
     LocalFree, SetHandleInformation, ERROR_ALREADY_EXISTS, HANDLE, HANDLE_FLAG_INHERIT, HLOCAL, WIN32_ERROR,
 };
-use windows::Win32::Networking::WinSock::{WSADuplicateSocketW, WSAGetLastError, SOCKET, WSAPROTOCOL_INFOW};
+use windows::Win32::Networking::WinSock::{
+    bind, listen, WSADuplicateSocketW, WSAGetLastError, WSASocketW, ADDRESS_FAMILY, AF_UNIX, SOCKADDR_UN, SOCKET, SOCK_STREAM,
+    WSAPROTOCOL_INFOW, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED,
+};
 use windows::Win32::Security::Authorization::{
     GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W, GRANT_ACCESS, SE_FILE_OBJECT,
     TRUSTEE_IS_SID, TRUSTEE_W,
@@ -42,10 +51,11 @@ use windows::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows::Win32::Security::{
-    EqualSid, FreeSid, GetAce, ACCESS_ALLOWED_ACE, ACL, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE,
-    OBJECT_INHERIT_ACE, PSECURITY_DESCRIPTOR, PSID, SECURITY_CAPABILITIES,
+    CreateWellKnownSid, EqualSid, FreeSid, GetAce, WinCapabilityInternetClientSid, ACCESS_ALLOWED_ACE, ACL, CONTAINER_INHERIT_ACE,
+    DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE, OBJECT_INHERIT_ACE, PSECURITY_DESCRIPTOR, PSID, SECURITY_CAPABILITIES,
+    SECURITY_MAX_SID_SIZE, SID_AND_ATTRIBUTES,
 };
-use windows::Win32::Storage::FileSystem::{FILE_GENERIC_EXECUTE, FILE_GENERIC_READ};
+use windows::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE};
 use windows::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, InitializeProcThreadAttributeList,
     UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT,
@@ -127,13 +137,14 @@ impl Drop for Local {
 }
 
 const READS: u32 = FILE_GENERIC_READ.0 | FILE_GENERIC_EXECUTE.0;
+const WRITES: u32 = READS | FILE_GENERIC_WRITE.0 | DELETE.0;
 
-/// Whether `acl` lets `sid` read the folder it is of, and all that is made in
-/// it.
+/// Whether `acl` lets `sid` do `what` with the folder it is of, and with all
+/// that is made in it.
 ///
 /// # Safety
 /// `acl` is null or a whole access list, and `sid` a whole number.
-unsafe fn may_read(acl: *const ACL, sid: PSID) -> bool {
+unsafe fn may(acl: *const ACL, sid: PSID, what: u32) -> bool {
     // A folder with no list at all is open to everybody but a box.
     if acl.is_null() {
         return false;
@@ -149,14 +160,14 @@ unsafe fn may_read(acl: *const ACL, sid: PSID) -> bool {
         ace.Header.AceType == ALLOWED
             && ace.Header.AceFlags & to_all == to_all
             && ace.Header.AceFlags & INHERIT_ONLY_ACE.0 as u8 == 0
-            && ace.Mask & READS == READS
+            && ace.Mask & what == what
             && EqualSid(PSID(std::ptr::from_ref(&ace.SidStart).cast_mut().cast()), sid).is_ok()
     })
 }
 
-/// Let the box read `folder` and all that is in it, now and later. One that
-/// may already isn't touched: the first time goes through every file.
-fn let_read(folder: &Path, sid: &Sid) -> windows::core::Result<()> {
+/// Let the box do `what` with `folder` and all that is in it, now and later.
+/// One that may already isn't touched: the first time goes through every file.
+fn let_in(folder: &Path, sid: &Sid, what: u32) -> windows::core::Result<()> {
     let path = HSTRING::from(folder.as_os_str());
     let (mut acl, mut whole) = (std::ptr::null_mut::<ACL>(), PSECURITY_DESCRIPTOR::default());
     // SAFETY: both are filled in by the call; `acl` points into `whole`,
@@ -167,11 +178,11 @@ fn let_read(folder: &Path, sid: &Sid) -> windows::core::Result<()> {
     read.ok()?;
     let _whole = Local(whole.0);
     // SAFETY: Windows filled the list in just now, and `sid` is live.
-    if unsafe { may_read(acl, sid.0) } {
+    if unsafe { may(acl, sid.0, what) } {
         return Ok(());
     }
     let entry = EXPLICIT_ACCESS_W {
-        grfAccessPermissions: READS,
+        grfAccessPermissions: what,
         grfAccessMode: GRANT_ACCESS,
         grfInheritance: OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE,
         // By its number: the pointer is read as one, not as a name.
@@ -264,34 +275,84 @@ pub(crate) struct Inside {
     pub(crate) input: PipeWriter,
 }
 
-/// Start `program` in the box `name`, hidden, able to read `folders` and
-/// nothing else of the owner's, with no more than `most` processes at once,
-/// itself among them. `tell` is given its input, to say what it is told
-/// there; the input then stays open until it is to stop.
-pub(crate) fn start(
-    name: Name,
-    program: &Path,
-    args: &[OsString],
-    env: &[(OsString, OsString)],
-    folders: &[&Path],
-    most: u32,
-    tell: impl FnOnce(&mut Inside) -> Result<(), String>,
-) -> Result<Begun, String> {
+/// What one sees of this PC's environment: where Windows is, and what Windows
+/// itself wants to know to start anything in a box.
+pub(crate) fn environment() -> Vec<(OsString, OsString)> {
+    ["SYSTEMROOT", "LOCALAPPDATA"].iter().filter_map(|name| Some(((*name).into(), std::env::var_os(name)?))).collect()
+}
+
+/// A program in its box, and what it is let have there.
+pub(crate) struct Boxed<'a> {
+    pub(crate) name: Name,
+    pub(crate) program: &'a Path,
+    pub(crate) args: &'a [OsString],
+    pub(crate) env: &'a [(OsString, OsString)],
+    /// All of the owner's it can read.
+    pub(crate) reads: &'a [&'a Path],
+    /// And what it can write to, besides.
+    pub(crate) writes: &'a [&'a Path],
+    /// No more processes than this at once, itself among them.
+    pub(crate) most: u32,
+    /// No more memory than this, in bytes, for them all.
+    pub(crate) memory: Option<usize>,
+    pub(crate) calls_out: bool,
+    /// Sockets it has from the first, by the numbers they have here.
+    pub(crate) sockets: &'a [&'a TcpListener],
+}
+
+impl Default for Boxed<'_> {
+    fn default() -> Self {
+        Self {
+            name: Name(""),
+            program: Path::new(""),
+            args: &[],
+            env: &[],
+            reads: &[],
+            writes: &[],
+            most: 1,
+            memory: None,
+            calls_out: false,
+            sockets: &[],
+        }
+    }
+}
+
+/// The number Windows has for a box that is let call out.
+fn way_out() -> windows::core::Result<[u8; SECURITY_MAX_SID_SIZE as usize]> {
+    let (mut sid, mut size) = ([0u8; SECURITY_MAX_SID_SIZE as usize], SECURITY_MAX_SID_SIZE);
+    // SAFETY: it is as large as any of them is, and says so.
+    unsafe { CreateWellKnownSid(WinCapabilityInternetClientSid, None, Some(PSID(sid.as_mut_ptr().cast())), &mut size)? };
+    Ok(sid)
+}
+
+/// Start `of` in its box, hidden. `tell` is given its input, to say what it is
+/// told there; the input then stays open until it is to stop.
+pub(crate) fn start(of: &Boxed<'_>, tell: impl FnOnce(&mut Inside) -> Result<(), String>) -> Result<Begun, String> {
     let no_box = |e: windows::core::Error| format!("Windows gave no box for it: {e}");
     let no_pipe = |e: io::Error| format!("Windows gave no pipe for it: {e}");
-    let (known, sid) = name.made().map_err(no_box)?;
-    for folder in folders {
-        let_read(folder, &sid).map_err(|e| format!("Its box can't be let read {}: {e}", folder.display()))?;
+    let (known, sid) = of.name.made().map_err(no_box)?;
+    for (folders, what, called) in [(of.reads, READS, "read"), (of.writes, WRITES, "write to")] {
+        for folder in folders {
+            let_in(folder, &sid, what).map_err(|e| format!("Its box can't be let {called} {}: {e}", folder.display()))?;
+        }
     }
-    let job = Job::of(Some(most)).map_err(|e| format!("Windows gave no job for it: {e}"))?;
+    let job = Job::of(Some(of.most), of.memory).map_err(|e| format!("Windows gave no job for it: {e}"))?;
     let (its_input, input) = io::pipe().map_err(no_pipe)?;
     let (output, its_output) = io::pipe().map_err(no_pipe)?;
     let (stdin, stdout) = (handle(&its_input), handle(&its_output));
-    let (handles, jobs) = ([stdin, stdout], [job.handle()]);
-    let inside = [SECURITY_CAPABILITIES { AppContainerSid: sid.0, ..Default::default() }];
+    let sockets = of.sockets.iter().map(|s| HANDLE(std::ptr::without_provenance_mut(s.as_raw_socket() as usize)));
+    let handles: Vec<HANDLE> = [stdin, stdout].into_iter().chain(sockets).collect();
+    let jobs = [job.handle()];
+    const ENABLED: u32 = 4; // SE_GROUP_ENABLED
+    let mut out = way_out().map_err(no_box)?;
+    let mut may = [SID_AND_ATTRIBUTES { Sid: PSID(out.as_mut_ptr().cast()), Attributes: ENABLED }];
+    let mut inside = [SECURITY_CAPABILITIES { AppContainerSid: sid.0, ..Default::default() }];
+    if of.calls_out {
+        (inside[0].Capabilities, inside[0].CapabilityCount) = (may.as_mut_ptr(), 1);
+    }
     let mut attributes = Attributes::new(3).map_err(no_box)?;
-    // SAFETY: the three outlive `attributes`, which is made after them, and
-    // nothing changes them.
+    // SAFETY: the three, and what the last points to, outlive `attributes`,
+    // which is made after them, and nothing changes them.
     unsafe {
         attributes.set(PROC_THREAD_ATTRIBUTE_HANDLE_LIST, &handles).map_err(no_box)?;
         attributes.set(PROC_THREAD_ATTRIBUTE_JOB_LIST, &jobs).map_err(no_box)?;
@@ -301,15 +362,16 @@ pub(crate) fn start(
     how.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
     how.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
     (how.StartupInfo.hStdInput, how.StartupInfo.hStdOutput, how.StartupInfo.hStdError) = (stdin, stdout, stdout);
-    let (exe, mut line, env) = (HSTRING::from(program.as_os_str()), command_line(program, args), block(env));
+    let (exe, mut line, env) = (HSTRING::from(of.program.as_os_str()), command_line(of.program, of.args), block(of.env));
     // A folder it can hold open with nobody minding: his own would be in the
     // way of an update.
     let folder = HSTRING::from(std::env::var_os("SYSTEMROOT").unwrap_or_else(|| OsStr::new(r"C:\Windows").to_owned()));
     let mut made = PROCESS_INFORMATION::default();
     let alone = STARTING.lock().unwrap_or_else(PoisonError::into_inner);
-    for its in [stdin, stdout] {
-        // SAFETY: both are open until they are dropped below.
-        unsafe { SetHandleInformation(its, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT) }.map_err(no_box)?;
+    for its in &handles {
+        // SAFETY: each is open: two until they are dropped below, and the
+        // sockets are the caller's.
+        unsafe { SetHandleInformation(*its, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT) }.map_err(no_box)?;
     }
     // SAFETY: every pointer is to something live for the call, the command
     // line is ours to write to, and `how` says by its size and its flag that
@@ -329,6 +391,10 @@ pub(crate) fn start(
         )
     };
     drop((its_input, its_output));
+    for its in &handles[2..] {
+        // SAFETY: as above. Nothing else that is started gets them.
+        let _ = unsafe { SetHandleInformation(*its, HANDLE_FLAG_INHERIT.0, Default::default()) };
+    }
     drop(alone);
     started.map_err(|e| format!("It couldn't be started: {e}"))?;
     // SAFETY: both are ours alone, and closed once.
@@ -349,18 +415,53 @@ pub(crate) fn start(
     Ok(Begun { wait: Box::new(wait), input: Some(inside.input.into()), job, output, after: Some(Box::new(known)) })
 }
 
+/// Why this thread's last call to Winsock failed.
+fn last_words() -> String {
+    // SAFETY: it reads this thread's last error.
+    WIN32_ERROR(unsafe { WSAGetLastError() }.0 as u32).to_hresult().message()
+}
+
+/// A socket that listens at the file `at`, which is made anew. Whoever may
+/// write to that file may call it, from a box too, and nobody else can.
+pub(crate) fn listen_at(at: &Path) -> Result<OwnedSocket, String> {
+    let no = |why: String| format!("The way to it couldn't be opened: {why}");
+    let path = at.to_str().ok_or_else(|| no("its folder has a name Windows' sockets can't read".into()))?;
+    let mut there = SOCKADDR_UN { sun_family: ADDRESS_FAMILY(AF_UNIX), ..Default::default() };
+    // It ends with a nought.
+    if path.len() >= there.sun_path.len() {
+        return Err(no(format!("{path} is longer than the {} bytes it may be", there.sun_path.len() - 1)));
+    }
+    for (into, byte) in there.sun_path.iter_mut().zip(path.bytes()) {
+        *into = byte.cast_signed();
+    }
+    // One is left by whoever listened last.
+    let _ = std::fs::remove_file(at);
+    // Winsock is awake once the standard library has asked something of it.
+    let _ = TcpListener::bind(("127.0.0.1", 0));
+    // SAFETY: the address is whole and as long as is said, and the socket is
+    // ours alone from the first, closed once.
+    unsafe {
+        let socket = WSASocketW(i32::from(AF_UNIX), SOCK_STREAM.0, 0, None, 0, WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT)
+            .map_err(|e| no(e.message()))?;
+        let kept = OwnedSocket::from_raw_socket(socket.0 as RawSocket);
+        const WAITING: i32 = 200;
+        if bind(socket, std::ptr::from_ref(&there).cast(), size_of_val(&there) as i32) != 0 || listen(socket, WAITING) != 0 {
+            return Err(no(last_words()));
+        }
+        Ok(kept)
+    }
+}
+
 /// `door`, which listens already, for the process `pid` to listen at: what
 /// Python's `socket.fromshare` makes a socket of, in hex. It is that
 /// process's only once it has done so, and `door` has to stay open until
 /// then.
-pub(crate) fn hand_in(door: &TcpListener, pid: u32) -> Result<String, String> {
+pub(crate) fn hand_in(door: &impl AsRawSocket, pid: u32) -> Result<String, String> {
     let mut shared = WSAPROTOCOL_INFOW::default();
     // SAFETY: the socket is open, and `shared` is filled in by the call.
     let status = unsafe { WSADuplicateSocketW(SOCKET(door.as_raw_socket() as usize), pid, &mut shared) };
     if status != 0 {
-        // SAFETY: it reads this thread's last error.
-        let why = WIN32_ERROR(unsafe { WSAGetLastError() }.0 as u32).to_hresult().message();
-        return Err(format!("Its door couldn't be handed in: {why}"));
+        return Err(format!("Its door couldn't be handed in: {}", last_words()));
     }
     // SAFETY: a plain structure of whole numbers with no gap in it, all of
     // it filled in.
@@ -369,7 +470,7 @@ pub(crate) fn hand_in(door: &TcpListener, pid: u32) -> Result<String, String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::fs;
     use std::io::Read;
     use std::os::windows::process::CommandExt;
@@ -397,6 +498,10 @@ mod tests {
 
     /// `cmd.exe` in the box, as what Windows itself lets one run.
     fn run(name: Name, folders: &[&Path], line: &str) -> (Option<i32>, String) {
+        run_with(&Boxed { name, reads: folders, ..Default::default() }, line)
+    }
+
+    fn run_with(of: &Boxed<'_>, line: &str) -> (Option<i32>, String) {
         let cmd = Path::new(&std::env::var_os("SYSTEMROOT").unwrap()).join(r"System32\cmd.exe");
         let env: Vec<(OsString, OsString)> =
             ["SYSTEMROOT", "LOCALAPPDATA"].iter().map(|n| ((*n).into(), std::env::var_os(n).unwrap())).collect();
@@ -405,7 +510,8 @@ mod tests {
             use std::io::Write;
             writeln!(inside.input, "{line}").map_err(|e| e.to_string())
         };
-        let mut begun = start(name, &cmd, &["/d".into(), "/q".into()], &env, folders, 1, tell).unwrap();
+        let of = Boxed { program: &cmd, args: &["/d".into(), "/q".into()], env: &env, ..*of };
+        let mut begun = start(&of, tell).unwrap();
         drop(begun.input.take());
         let mut said = Vec::new();
         begun.output.read_to_end(&mut said).unwrap();
@@ -413,7 +519,7 @@ mod tests {
     }
 
     /// How many are let into `folder`, as icacls shows them.
-    fn let_in(folder: &Path) -> usize {
+    fn who_may(folder: &Path) -> usize {
         let said = Command::new("icacls").arg(folder).creation_flags(CREATE_NO_WINDOW.0).output().unwrap().stdout;
         String::from_utf8_lossy(&said).lines().filter(|l| l.contains(":(")).count()
     }
@@ -429,15 +535,15 @@ mod tests {
         }
         let name = Name("com.divora.fritz.cinema.box-test");
         let read = |folder: &Path| run(name, &[&its], &format!("type \"{}\"", folder.join(r"deep\said.txt").display())).1;
-        let before = let_in(&its);
+        let before = who_may(&its);
         assert!(read(&its).contains("it is read"));
-        let after = let_in(&its);
+        let after = who_may(&its);
         assert!(after > before, "let in by its own number");
         assert!(!read(&not).contains("it is read"));
         // What comes later is open to it too, and it isn't let in twice.
         fs::write(its.join("later.txt"), "and this").unwrap();
         assert!(run(name, &[&its], &format!("type \"{}\"", its.join("later.txt").display())).1.contains("and this"));
-        assert_eq!(let_in(&its), after);
+        assert_eq!(who_may(&its), after);
         // Its own way out is heard, and Windows knows no such box after it.
         assert_eq!(run(name, &[], "exit 7").0, Some(7));
         let shown = HSTRING::from("a test");
@@ -447,6 +553,65 @@ mod tests {
             drop(Sid(sid));
             DeleteAppContainerProfile(&HSTRING::from(name.0)).unwrap();
         }
+    }
+
+    #[test]
+    fn it_writes_where_it_is_let_and_nowhere_else() {
+        let home = crate::scratch::run().join("cinema-box-writes");
+        let _ = fs::remove_dir_all(&home);
+        let (its, not) = (home.join("its"), home.join("not"));
+        for folder in [&its, &not] {
+            fs::create_dir_all(folder).unwrap();
+            fs::write(folder.join("old.txt"), "old").unwrap();
+        }
+        let of = Boxed { name: Name("com.divora.fritz.cinema.box-writes"), reads: &[&not], writes: &[&its], ..Default::default() };
+        for (folder, may) in [(&its, true), (&not, false)] {
+            let (old, new) = (folder.join("old.txt"), folder.join("new.txt"));
+            let said = run_with(&of, &format!("echo x> \"{}\"\r\necho x>> \"{}\"", new.display(), old.display()));
+            let written = fs::read_to_string(&old).unwrap() != "old";
+            assert_eq!((new.exists(), written), (may, may), "{}: {said:?}", folder.display());
+        }
+    }
+
+    /// Call who listens at the file `at`.
+    pub(crate) fn call(at: &Path) -> io::Result<std::net::TcpStream> {
+        use windows::Win32::Networking::WinSock::connect;
+        let mut there = SOCKADDR_UN { sun_family: ADDRESS_FAMILY(AF_UNIX), ..Default::default() };
+        there.sun_path.iter_mut().zip(at.to_str().unwrap().bytes()).for_each(|(into, byte)| *into = byte.cast_signed());
+        // SAFETY: as in `listen_at`.
+        unsafe {
+            let socket = WSASocketW(i32::from(AF_UNIX), SOCK_STREAM.0, 0, None, 0, WSA_FLAG_OVERLAPPED)?;
+            let line = OwnedSocket::from_raw_socket(socket.0 as RawSocket);
+            if connect(socket, std::ptr::from_ref(&there).cast(), size_of_val(&there) as i32) != 0 {
+                return Err(io::Error::other(last_words()));
+            }
+            Ok(line.into())
+        }
+    }
+
+    /// Whoever calls next at `door`, one of [`listen_at`]'s.
+    pub(crate) fn take_in(door: &OwnedSocket) -> windows::core::Result<std::net::TcpStream> {
+        use windows::Win32::Networking::WinSock::accept;
+        // SAFETY: it is open, and what comes of it is ours alone.
+        unsafe { accept(SOCKET(door.as_raw_socket() as usize), None, None).map(|line| std::net::TcpStream::from_raw_socket(line.0 as RawSocket)) }
+    }
+
+    /// A socket at a file, called as a program outside calls one.
+    #[test]
+    fn what_listens_at_a_file_is_called_there_and_made_anew() {
+        let home = crate::scratch::run().join("cinema-way");
+        fs::create_dir_all(&home).unwrap();
+        let at = home.join("in.sock");
+        for _ in 0..2 {
+            let door = listen_at(&at).unwrap();
+            let caller = call(&at).unwrap();
+            drop(take_in(&door).unwrap());
+            assert_eq!((&caller).read(&mut [0]).unwrap(), 0);
+            drop(door);
+            assert!(call(&at).is_err(), "nobody listens there any longer");
+        }
+        let far = listen_at(&home.join("x".repeat(120))).unwrap_err();
+        assert!(far.contains("longer than the 107 bytes"), "{far}");
     }
 
     /// Its files are let go of a moment after what held them has ended, and
@@ -488,7 +653,8 @@ mod tests {
             pid = inside.pid;
             Err("no".to_owned())
         };
-        let err = start(Name("com.divora.fritz.cinema.untold"), &cmd, &["/d".into()], &env, &[], 1, tell).err();
+        let of = Boxed { name: Name("com.divora.fritz.cinema.untold"), program: &cmd, args: &["/d".into()], env: &env, ..Default::default() };
+        let err = start(&of, tell).err();
         assert_eq!(err.as_deref(), Some("no"));
         let list = || {
             let said = Command::new("tasklist").args(["/fi", &format!("PID eq {pid}"), "/nh"]).creation_flags(CREATE_NO_WINDOW.0).output();

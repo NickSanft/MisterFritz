@@ -7,7 +7,7 @@ import re
 import secrets
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Callable, Collection
 
 from .clock import Clock
 from .guests import Guests
@@ -77,9 +77,15 @@ def _list(people: object, hosts: object) -> tuple[frozenset[str], frozenset[str]
 
 
 class Rooms:
-    def __init__(self, clock: Callable[[], float] = time.time) -> None:
-        self._clock = clock
+    """`words` hears the words that open one whenever that changes: what
+    stands at the forwarded port lets nobody in without (C21)."""
+
+    def __init__(self, clock: Callable[[], float] = time.time, words: Callable[[Collection[str]], None] = lambda words: None) -> None:
+        self._clock, self._words = clock, words
         self._open: dict[str, Room] = {}
+
+    def _changed(self) -> None:
+        self._words([room.word for room in self])
 
     def __iter__(self):
         return iter(list(self._open.values()))
@@ -103,6 +109,7 @@ class Rooms:
         room = Room(secrets.token_hex(8), secrets.token_urlsafe(32), title.strip(), guests, app, address, float(until),
                     Clock(film.order.lasts if film else 0.0), film)
         self._open[room.id] = room
+        self._changed()
         return room
 
     def of(self, room_id: object) -> Room:
@@ -121,6 +128,7 @@ class Rooms:
     def end(self, room_id: object, why: str = "ended") -> Over:
         room = self.of(room_id)
         del self._open[room.id]
+        self._changed()
         room.guests.send_home()
         room.clock.wake()
         return Over(room.id, why, len(room.guests.came), room.served)

@@ -263,7 +263,7 @@ pub(crate) mod tests {
 
     /// Every module of the shell, by name, with its source (the mouse
     /// hook's scans read it too).
-    pub(crate) const SOURCES: [(&str, &str); 70] = [
+    pub(crate) const SOURCES: [(&str, &str); 75] = [
         ("altgr", include_str!("altgr.rs")),
         ("announce", include_str!("announce.rs")),
         ("audio_in", include_str!("audio_in.rs")),
@@ -273,6 +273,7 @@ pub(crate) mod tests {
         ("bring", include_str!("bring.rs")),
         ("choose", include_str!("choose.rs")),
         ("cinema_box", include_str!("cinema_box.rs")),
+        ("cinema_door", include_str!("cinema_door.rs")),
         ("cinema_host", include_str!("cinema_host.rs")),
         ("clipboard", include_str!("clipboard.rs")),
         ("companion", include_str!("companion.rs")),
@@ -280,6 +281,9 @@ pub(crate) mod tests {
         ("cover", include_str!("cover.rs")),
         ("cursor", include_str!("cursor.rs")),
         ("desktop_icons", include_str!("desktop_icons.rs")),
+        ("door_certificate", include_str!("door_certificate.rs")),
+        ("door_name", include_str!("door_name.rs")),
+        ("door_rule", include_str!("door_rule.rs")),
         ("easy", include_str!("easy.rs")),
         ("env_file", include_str!("env_file.rs")),
         ("foreground_log", include_str!("foreground_log.rs")),
@@ -330,6 +334,7 @@ pub(crate) mod tests {
         ("visit", include_str!("visit.rs")),
         ("voice_fetch", include_str!("voice_fetch.rs")),
         ("wallpaper", include_str!("wallpaper.rs")),
+        ("web_server", include_str!("web_server.rs")),
         ("widget_feed", include_str!("widget_feed.rs")),
         ("widget_layout", include_str!("widget_layout.rs")),
         ("windows_ext", include_str!("windows_ext.rs")),

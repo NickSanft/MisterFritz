@@ -4,7 +4,7 @@
  */
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
-import type { AutostartStatus, BrainHost, CutShort, PartsStatus, Heard, HookStatus, HearingStatus, HotkeyAction, HotkeyTyped, LeftOff, Microphones, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus } from "./api";
+import type { AutostartStatus, BrainHost, CutShort, DoorStatus, PartsStatus, Heard, HookStatus, HearingStatus, HotkeyAction, HotkeyTyped, LeftOff, Microphones, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus, WebServerStatus } from "./api";
 import { winNamed } from "../shared/keys";
 import { TOUR } from "../shared/tour";
 import { HOST_TITLES, connectionLines, type ConnectionLines } from "../shared/link";
@@ -184,6 +184,38 @@ export function converterLine(s: PartsStatus | null): string {
     ? `Fetching it takes about ${bytesLine(s.size)} from GitHub, where its Windows builds are published, once, and it is checked before it is kept.`
     : "It is fetched already, and has only to be unpacked.";
   return `Not here yet, so no film can be cut. It is ffmpeg, a free program of its own. ${how}`;
+}
+
+/** Settings › Plex: the same, of the web server at the cinema's door. */
+export function webServerLine(s: WebServerStatus | null): string {
+  if (!s) return "Not known yet.";
+  if (s.fetching) return fetchingLine(s.fetching);
+  const from = `about ${bytesLine(s.size)} from GitHub, where its makers publish it`;
+  if (s.newer) return `Caddy ${s.version} is here, and ${s.newer} is out. It reads whatever strangers send, so take the newer one: ${from}.`;
+  if (s.here) return `Caddy ${s.version} is here. It reads what comes to the port, boxed in, and lets nothing past without an evening's link.`;
+  return `Not here yet. It is Caddy, a free web server. Fetching it takes ${from}, once, and it is checked before it is kept.`;
+}
+
+/** The same place: whether its door is open, and what came to it. One that
+ * failed to open says why in this one's place. */
+export function doorLine(s: DoorStatus): string {
+  const n = s.turned ?? 0;
+  const turned = `${n === 1 ? "one caller without a link was" : `${n} callers without a link were`} turned away.`;
+  switch (s.opened) {
+    case "opening":
+      // He serves nobody without one.
+      if (!s.certificate) return "Its certificate is fetched first, which can take a minute.";
+      return s.certificate.well ? "One moment…" : "Nobody comes in before it has a certificate. It is asked for again by itself.";
+    case "open": {
+      const how = s.evening ? "For as long as the evening lasts." : "For five minutes at most.";
+      const came = n > 0 ? ` So far ${turned}` : "";
+      return how + came;
+    }
+    case "failed":
+      return "";
+    default:
+      return n > 0 ? `Nothing listens there. The last time it was open, ${turned}` : "Nothing listens there but while an evening is on.";
+  }
 }
 
 /** Settings › About › Newer versions: how it stands, in a word or two. */

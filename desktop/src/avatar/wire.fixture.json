@@ -59,6 +59,8 @@
     "googleSignIn": "google:sign-in",
     "plexServer": "plex:server",
     "converter": "converter:status",
+    "webServer": "door:server",
+    "door": "door:status",
     "brainHost": "brain:host",
     "bringStatus": "bring:status",
     "setupModels": "setup:models",
@@ -103,6 +105,23 @@
     "fetching": { "wanted": true, "here": false, "anything": true, "fetching": { "file": "ffmpeg-9.1-essentials_build.zip", "got": 34603008, "of": 119467219 }, "failed": null, "size": 119467219 },
     "failed": { "wanted": true, "here": false, "anything": true, "fetching": null, "failed": "ffmpeg-9.1-essentials_build.zip: the connection was dropped", "size": 119467219 },
     "here": { "wanted": true, "here": true, "anything": true, "fetching": null, "failed": null, "size": 0 }
+  },
+  "webServerSamples": {
+    "unwanted": { "wanted": false, "here": false, "version": null, "newer": null, "anything": false, "fetching": null, "failed": null, "size": 18384117 },
+    "none": { "wanted": true, "here": false, "version": null, "newer": null, "anything": false, "fetching": null, "failed": null, "size": 18384117 },
+    "fetching": { "wanted": true, "here": false, "version": null, "newer": null, "anything": true, "fetching": { "file": "caddy_2.11.9_windows_amd64.zip", "got": 5242880, "of": 18384117 }, "failed": null, "size": 18384117 },
+    "failed": { "wanted": true, "here": false, "version": null, "newer": null, "anything": true, "fetching": null, "failed": "caddy_2.11.9_windows_amd64.zip: the connection was dropped", "size": 18384117 },
+    "here": { "wanted": true, "here": true, "version": "2.11.9", "newer": null, "anything": true, "fetching": null, "failed": null, "size": 0 },
+    "newer": { "wanted": true, "here": true, "version": "2.11.9", "newer": "2.12.0", "anything": true, "fetching": null, "failed": null, "size": 18500000 }
+  },
+  "doorSamples": {
+    "unwanted": { "wanted": false, "name": "", "key": "no", "rule": "missing", "address": null, "opened": "shut", "why": null, "evening": false, "trying": null, "certificate": null, "led": null, "turned": null },
+    "none": { "wanted": true, "name": "", "key": "no", "rule": "missing", "address": "192.0.2.7", "opened": "shut", "why": null, "evening": false, "trying": null, "certificate": null, "led": null, "turned": null },
+    "ready": { "wanted": true, "name": "something.duckdns.org", "key": "kept", "rule": "there", "address": "192.0.2.7", "opened": "shut", "why": null, "evening": false, "trying": null, "certificate": null, "led": null, "turned": null },
+    "trying": { "wanted": true, "name": "something.duckdns.org", "key": "kept", "rule": "there", "address": "192.0.2.7", "opened": "open", "why": null, "evening": false, "trying": 240, "certificate": { "well": true, "why": null }, "led": { "well": true, "why": null }, "turned": 0 },
+    "evening": { "wanted": true, "name": "something.duckdns.org", "key": "kept", "rule": "there", "address": "192.0.2.7", "opened": "open", "why": null, "evening": true, "trying": null, "certificate": { "well": true, "why": null }, "led": { "well": true, "why": null }, "turned": 38 },
+    "refused": { "wanted": true, "name": "something.duckdns.org", "key": "kept", "rule": "there", "address": "192.0.2.7", "opened": "opening", "why": null, "evening": false, "trying": 240, "certificate": { "well": false, "why": "Let's Encrypt came to the name and didn't meet him there. Either the port isn't forwarded to this PC, or the name leads elsewhere." }, "led": { "well": true, "why": null }, "turned": 0 },
+    "failed": { "wanted": true, "name": "something.duckdns.org", "key": "kept", "rule": "blocked", "address": "192.0.2.7", "opened": "failed", "why": "Windows has a rule that keeps everybody out.", "evening": true, "trying": null, "certificate": null, "led": null, "turned": null }
   },
   "plexServerSamples": {
     "none": { "installed": false, "stage": "rest", "got": 0, "size": 0, "failed": null },
@@ -592,6 +611,38 @@
     "removeConverter": {
       "name": "remove_converter",
       "args": []
+    },
+    "webServerStatus": {
+      "name": "web_server_status",
+      "args": []
+    },
+    "fetchWebServer": {
+      "name": "fetch_web_server",
+      "args": []
+    },
+    "stopWebServer": {
+      "name": "stop_web_server",
+      "args": []
+    },
+    "removeWebServer": {
+      "name": "remove_web_server",
+      "args": []
+    },
+    "doorStatus": {
+      "name": "door_status",
+      "args": []
+    },
+    "setDoorName": {
+      "name": "set_door_name",
+      "args": ["name", "key"]
+    },
+    "setDoorRule": {
+      "name": "set_door_rule",
+      "args": ["there"]
+    },
+    "tryDoor": {
+      "name": "try_door",
+      "args": ["on"]
     },
     "googleClient": {
       "name": "google_client",
@@ -1349,7 +1400,8 @@
   "setupPages": [
     "ollama", "discordApplications", "discordInvite", "gw2Keys", "releases",
     "googleGuards", "googleOwnBrain", "googlePersonal", "googleStart", "googleAudience", "googleClients", "gmailApi", "calendarApi", "driveApi",
-    "plexDownload"
+    "plexDownload",
+    "duckDns"
   ],
   "ollamaMemorySamples": [
     { "on": false, "his": false, "theirs": [] },

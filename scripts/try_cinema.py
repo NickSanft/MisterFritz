@@ -11,6 +11,10 @@ without the evening's link, signs somebody in who is named and somebody who
 isn't (this is Discord, too), opens the clock's socket and fetches the page to
 watch on as each of them, and lets it end by its hour.
 
+`the_real_door` in its place, with FRITZ_TRY_CADDY at a caddy.exe besides, has
+the guests come in by the cinema's door (C21), whose port is then the second on
+the command line: over TLS, with a certificate Caddy made for itself.
+
 With FRITZ_TRY_FILM at a film (its picture H.264, its first track, and its
 sound the second), FRITZ_TRY_LASTS (its seconds) and FRITZ_TRY_FFMPEG at an
 ffmpeg.exe, it has that cut as well, and fetches some of every rung as a player
@@ -31,6 +35,7 @@ import http.client
 import os
 import secrets
 import socket
+import ssl
 import sys
 import tempfile
 import threading
@@ -43,30 +48,42 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cinema_line  # noqa: E402
 
 PORT = 8377
-HERE = cinema_line.Door("4711", "https://cinema.example")
+NAME = "door.example.test"
+HERE = cinema_line.Door("4711", f"https://{NAME}")
 
 
 class Browser:
-    """One that keeps its cookies."""
+    """One that keeps its cookies; `door` where it comes in by that."""
 
-    def __init__(self, port: int) -> None:
-        self._port, self._kept = port, {}
+    def __init__(self, port: int, door: bool = False) -> None:
+        self._port, self._door, self._kept = port, door, {}
+
+    def _line(self) -> http.client.HTTPConnection:
+        there = http.client.HTTPConnection("127.0.0.1", self._port, timeout=30)
+        if self._door:
+            # Nobody vouches for the certificate of a trial.
+            tls = ssl.create_default_context()
+            tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE
+            there.sock = tls.wrap_socket(socket.create_connection(("127.0.0.1", self._port), 30), server_hostname=NAME)
+        return there
 
     def fetched(self, path: str, **headers: str) -> tuple[int, bytes]:
         """0 where it is hung up on."""
-        there = http.client.HTTPConnection("127.0.0.1", self._port, timeout=30)
+        there = None
         try:
-            there.request("GET", path, headers={"Cookie": "; ".join(f"{name}={value}" for name, value in self._kept.items()), **headers})
+            there = self._line()
+            there.request("GET", path, headers={"Host": NAME, "Cookie": "; ".join(f"{name}={value}" for name, value in self._kept.items()), **headers})
             answer = there.getresponse()
             for cookie in answer.headers.get_all("set-cookie", []):
                 name, _, value = cookie.partition(";")[0].partition("=")
                 self._kept[name] = value
             self.sent_to = answer.headers.get("location", "")
             return answer.status, answer.read()
-        except (http.client.RemoteDisconnected, ConnectionError):
+        except (http.client.RemoteDisconnected, ConnectionError, ssl.SSLError):
             return 0, b""
         finally:
-            there.close()
+            if there:
+                there.close()
 
     def asked(self, path: str) -> str:
         status, body = self.fetched(path)
@@ -86,12 +103,15 @@ class Browser:
         return status if self.sent_to == room.path else self.fetched(self.sent_to)[0]
 
 
-def an_evening(there: cinema_line.Cinema, port: int, ended: threading.Event) -> bool:
+def an_evening(there: cinema_line.Cinema, port: int, ended: threading.Event, door: bool) -> bool:
     began = time.monotonic()
     print("there already:", there.how())
-    room = there.open("A film", [1, 2], [1], time.time() + 3)
+    room = there.open("A film", [1, 2], [1], time.time() + (15 if door else 3))
     print(f"opened after {time.monotonic() - began:.2f} s:", room)
-    guest, stranger = Browser(port), Browser(port)
+    guest, stranger = Browser(port, door), Browser(port, door)
+    while door and not guest.fetched(room.path)[0] and time.monotonic() - began < 10:
+        time.sleep(0.05)
+    print(f"its link answers after {time.monotonic() - began:.2f} s")
     came = {"with its link": guest.asked(room.path), "without": guest.asked("/"), "with another's": guest.asked(f"/{'x' * 43}/")}
     signed_in = guest.signed_in(room, "2"), stranger.signed_in(room, "3"), stranger.signed_in(room, "nobody")
     print("signed in, somebody named, somebody else, and with a code that is nobody's:", signed_in)
@@ -100,14 +120,16 @@ def an_evening(there: cinema_line.Cinema, port: int, ended: threading.Event) -> 
     pages = ["watch.js" in browser.fetched(room.path)[1].decode() for browser in (guest, stranger)]
     pages += [browser.fetched(room.path + "site/watch.js")[0] for browser in (guest, stranger)]
     print("the page to watch on, and what runs in it:", pages)
-    ended.wait(10)
+    ended.wait(20)
+    if door:
+        time.sleep(1)       # the desk closes the port once it has heard
     came["after its hour"] = guest.asked(room.path)
     print(came)
     return came.pop("with its link").startswith("200") and set(came.values()) == {"hung up"} and signed_in == (303, 403, 403) and clock == (101, 403) \
         and pages == [True, False, 200, 403] and ended.is_set()
 
 
-def a_film(there: cinema_line.Cinema, port: int, path: str, lasts: float) -> bool:
+def a_film(there: cinema_line.Cinema, port: int, path: str, lasts: float, door: bool) -> bool:
     began = time.monotonic()
 
     def said(*what: object) -> None:
@@ -121,7 +143,9 @@ def a_film(there: cinema_line.Cinema, port: int, path: str, lasts: float) -> boo
     film = there.cut("1", path, what)
     said(film)
     room = there.open("A film", [1], [1], time.time() + 600, film.id)
-    at, guest = room.path + "film/", Browser(port)
+    at, guest = room.path + "film/", Browser(port, door)
+    while door and not guest.fetched(room.path)[0] and time.monotonic() - began < 60:
+        time.sleep(0.05)
     said("without a pass:", guest.fetched(at + "master.m3u8")[0], "and signed in:", guest.signed_in(room, "1"))
     # The first pictures may take longer than it lets anybody wait.
     while (answer := guest.fetched(at + "master.m3u8"))[0] == 503 and time.monotonic() - began < 60:
@@ -171,7 +195,7 @@ def the_door(app: str, person: str | None) -> int:
     return 0
 
 
-def main(port: int) -> int:
+def main(port: int, door: bool = False) -> int:
     ended = threading.Event()
     there = cinema_line.cinema()
     if there is None:
@@ -180,9 +204,9 @@ def main(port: int) -> int:
     there._tell = lambda over: (print("he is told:", over), ended.set())
     there._who = lambda door, code, secret: code if code.isdigit() else None
     there.door = HERE
-    good = an_evening(there, port, ended)
+    good = an_evening(there, port, ended, door)
     if path := os.environ.get("FRITZ_TRY_FILM"):
-        good = a_film(there, port, path, float(os.environ["FRITZ_TRY_LASTS"])) and good
+        good = a_film(there, port, path, float(os.environ["FRITZ_TRY_LASTS"]), door) and good
     print("as it should be" if good else "NOT as it should be")
     return 0 if good else 1
 
@@ -190,4 +214,5 @@ def main(port: int) -> int:
 if __name__ == "__main__":
     if sys.argv[1:2] == ["sign-in"]:
         sys.exit(the_door(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else None))
-    sys.exit(main(int(sys.argv[1])))
+    # The page's own door, or the one people come by.
+    sys.exit(main(int(sys.argv[-1]), len(sys.argv) > 2))

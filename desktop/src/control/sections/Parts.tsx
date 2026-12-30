@@ -2,7 +2,7 @@
  * Something the shell fetches for him on a click, on a row of its own: what
  * it is and whether it is here, and a button to fetch it, stop that, or
  * remove it, which is asked about first. For what he reads Google with, and
- * for the cinema's converter.
+ * for the cinema's converter and the web server at its door.
  */
 import { createEffect, createSignal, Match, on, Show, Switch, type JSX } from "solid-js";
 import type { PartsStatus } from "../api";
@@ -21,6 +21,8 @@ export function Parts(
     desc: string;
     /** The fetch's button: "Fetch them". */
     label: string;
+    /** A newer one there is, though one is here: "2.12.0". */
+    newer?: string | null;
     /** What is asked before they are removed, and the button that doesn't. */
     asks: { title: string; desc: string; keep: string };
   },
@@ -59,9 +61,9 @@ export function Parts(
                       Remove
                     </Act>
                   </Show>
-                  <Show when={!s().here}>
+                  <Show when={!s().here || props.newer}>
                     <Act class="btn btn-primary" onClick={() => props.fetch()}>
-                      {failed() ? "Fetch again" : props.label}
+                      {failed() ? "Fetch again" : props.newer ? `Fetch ${props.newer}` : props.label}
                     </Act>
                   </Show>
                 </div>

@@ -68,6 +68,15 @@
       "libraries": []
     },
     {
+      "id": "door",
+      "title": "The cinema's door",
+      "short": "the cinema's door",
+      "text": "Only once you have switched the cinema on and given its door a name. While that is open, the film goes from this PC to the friends who have come to it. Duck DNS is told your home's internet address, for the name to lead there, and Let's Encrypt gives the name its certificate, and publishes that there is one. With the web server for it here, he asks GitHub for its newest version when you open his settings.",
+      "tools": [],
+      "hosts": ["acme-v02.api.letsencrypt.org", "api.github.com", "www.duckdns.org"],
+      "libraries": []
+    },
+    {
       "id": "updates",
       "title": "New versions of him",
       "short": "new versions of him",
@@ -80,7 +89,7 @@
       "id": "downloads",
       "title": "Downloads",
       "short": "downloads",
-      "text": "What you have him fetch comes from where it is kept: his models from Ollama, his voice and what cuts a film for the cinema from GitHub, his hearing from Hugging Face, and the parts they and Google need from PyPI.",
+      "text": "What you have him fetch comes from where it is kept: his models from Ollama, his voice, what cuts a film for the cinema and the web server at its door from GitHub, his hearing from Hugging Face, and the parts they and Google need from PyPI.",
       "tools": [],
       "hosts": ["files.pythonhosted.org", "github.com", "huggingface.co"],
       "libraries": ["ollama"]
@@ -118,7 +127,7 @@
       "short": "pages you open in your browser",
       "text": "A button that opens a page has your browser open it. Your browser, Ollama and Windows are programs of their own, and what they send by themselves is not in his hands.",
       "tools": [],
-      "hosts": ["account.arena.net", "console.cloud.google.com", "coqui.ai", "discord.com", "github.com", "ollama.com", "www.plex.tv"],
+      "hosts": ["account.arena.net", "console.cloud.google.com", "coqui.ai", "discord.com", "github.com", "ollama.com", "www.duckdns.org", "www.plex.tv"],
       "libraries": []
     }
   ],

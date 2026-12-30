@@ -699,23 +699,26 @@ keeps it waiting for five.
 | `google-tokens\` | What Google gave it at sign-in (Settings › Google), its client's secret among it, and workspace-mcp's logs, which name your address. Keep it yours |
 | `logs\brain.log` | What it prints (*Open his log*), the part before as `.old` past 2 MiB |
 | `converter\` | ffmpeg, with which the cinema cuts a film, once you have had it fetched (Settings › Plex, while the cinema is on), about 111 MB |
-| `logs\cinema.log` | What the cinema prints, if you have it on: kept the same way |
+| `door\` | What the cinema's door needs (Settings › Plex): the web server, once you have had it fetched, about 52 MB, and in `kept\` its certificate and the key to that |
+| `door-key.bin` | The key to the door's name at Duck DNS, if it has one from there, sealed as his bot's token is |
+| `logs\cinema.log`, `logs\caddy.log` | What the cinema prints, if you have it on, and what the web server at its door does: kept the same way |
 
-**The cinema** (plan 29, C18 to C20, C22 and C23) is a second program beside his brain,
+**The cinema** (plan 29, C18 to C23) is a second program beside his brain,
 which will show a film to the friends Fritz names, at a link. So far it is only
 its beginnings: it can cut a film into what a browser is sent, lets in only
 whom Discord says to be somebody on the evening's list, and has the page to
 watch it on ([`src/cinema`](src/cinema)), which keeps them all at the same
-moment of the film. But Fritz can't open an evening yet, nothing of it can be
-reached from outside this PC, and it is off unless `cinema.on` is set in his
-settings file by hand. While it is on it is started and stopped with his brain
+moment of the film. But Fritz can't open an evening yet, and it is off unless
+`cinema.on` is set in his settings file by hand. While it is on it is started
+and stopped with his brain
 ([`cinema_host.rs`](src-tauri/src/cinema_host.rs)), in a box of the kind
 Windows makes for Store apps ([`cinema_box.rs`](src-tauri/src/cinema_box.rs)).
 In there it can read its own folder, Python's and its converter's, and nothing
 else of yours; whatever it starts is in the box with it, and there is only so
-much of that at once; and it has no network but the two doors Fritz opens at
-this PC's own address and hands in. A film he opens himself, for reading, and
-hands in the same way. A brain you run yourself has none.
+much of that at once; and it has no network but the doors Fritz opens and hands
+in: two at this PC's own address, and one that its web server alone can come
+to. A film he opens himself, for reading, and hands in the same way. A brain you
+run yourself has no cinema.
 
 What cuts a film is ffmpeg, a program of its own that isn't in his installer.
 While the cinema is on, Settings › Plex has a row for it
@@ -727,6 +730,47 @@ and goes when its evening ends, after three days in which nobody has watched
 it, or with the cinema. What a power cut left goes at the next start. The original is sent as it is, so for as long as the
 film is there it takes its own size on the disk, and what is made of it
 besides. He begins none that would leave less than 10 GB free.
+
+**The cinema's door** ([`cinema_door.rs`](src-tauri/src/cinema_door.rs)) is
+what friends come in by: port 443 of your home, which your router forwards to
+this PC. It is there only while an evening is on, or for the five minutes you
+try it for. Four things are yours to do first, each a row in Settings › Plex
+while `cinema.on` is set, beside a brain you run yourself too, and he does none
+of them by himself:
+
+1. *Fetch it*: Caddy, a web server of other people's making, about 18 MB from
+   the page on GitHub where its makers publish it
+   ([`web_server.rs`](src-tauri/src/web_server.rs)). It is checked against the
+   size and SHA-256 they give, and never older than the version he was built
+   with. When they have a newer one, the row says so.
+2. A name for its links ([`door_name.rs`](src-tauri/src/door_name.rs)). One from
+   [Duck DNS](https://www.duckdns.org) is free: with its key he has the name
+   lead to your home whenever the door is open. One of your own you have lead
+   here yourself.
+3. Windows' firewall ([`door_rule.rs`](src-tauri/src/door_rule.rs)): one rule,
+   for his desktop app and TCP port 443. Windows asks you, and *Keep them out*
+   takes it away.
+4. Your router: forward port 443, TCP, to this PC. The row has the address.
+
+Then *Try it from outside* opens the door for five minutes. On a phone with its
+Wi-Fi off, `https://<the name>/hello` says that it is open, and the name alone
+gives nothing. The first time, Caddy asks Let's Encrypt for a certificate, by
+that office's own terms, and the name is public from then on: certificates are
+published. Neither the key nor the word of an evening is in any log, and of
+those turned away he keeps only how many.
+
+Whatever comes reaches Caddy, which reads it in a box of its own, with no network
+but the callers it was handed: it reaches nothing of yours, nor any program or
+device in your home, nor the internet. The certificate it only reads. That is
+fetched before
+([`door_certificate.rs`](src-tauri/src/door_certificate.rs)), by a Caddy in
+another box, which can call out, and has no way to the cinema and answers
+nobody: for some seconds before the first evening, and again about every other
+month. Only a request that carries the long random word in an evening's
+link is passed on to the cinema, which then asks Discord who it is. On anything
+else the line is closed, unanswered. Two things Caddy can't be kept from saying
+to a stranger: that the port speaks HTTPS, to whoever tries it without, and that
+a request was no request, to whoever knows the name.
 
 The first run sets it up, and Settings has the same rows from then on (plan
 22, R29): where he runs and his models in Brain, and the rest in *About
