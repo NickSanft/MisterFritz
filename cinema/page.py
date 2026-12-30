@@ -8,8 +8,9 @@ the same before it, and this doesn't trust it to.
 
 Behind the word is the door (`guests.py`): somebody without a pass is sent to
 Discord to say who they are, and is told nothing of the evening. The film is
-behind the pass, for a player to fetch piece by piece (`lists.py`). The page
-that plays it is C23's.
+behind the pass, for a player to fetch piece by piece (`lists.py`), and so is
+the socket that keeps the pages in step (`in_step.py`). The page that plays it
+is C23's.
 """
 from __future__ import annotations
 
@@ -24,13 +25,19 @@ from urllib.parse import parse_qsl
 
 import uvicorn
 from uvicorn.protocols.http.h11_impl import H11Protocol
+from uvicorn.protocols.websockets.websockets_sansio_impl import WebSocketsSansIOProtocol
 
-from . import guests, lists
+from . import guests, in_step, lists
 from .film import Film, Piece
 from .rooms import Room, Rooms
 from .talk import Later
 
 logger = logging.getLogger(__name__)
+# uvicorn's word of a socket has the evening's link in it, unless it is of a
+# fault; and websockets', a fault for whatever a stranger sends.
+_FAULTS, _NOTHING = logging.getLogger("uvicorn.error.socket"), logging.getLogger("uvicorn.error.handshake")
+_FAULTS.setLevel(logging.ERROR)
+_NOTHING.setLevel(logging.CRITICAL + 1)
 
 T = TypeVar("T")
 # Who came back with that code, and what proves the sign-in to be ours.
@@ -76,7 +83,9 @@ MOST_LINES = 200        # at once, everybody's together
 PATIENCE = 10.0         # for a whole request, or for the next
 YET_S = 8.0             # a piece that isn't cut yet is waited for so long
 STALLED_S = 30.0        # for the next of a piece to be taken: a phone may sleep
+SAID_BYTES = 1024       # by a page that keeps in step, at once
 _LOOK_S = 0.05
+_SAYS, _HANGS_UP = 1, 8     # what a frame of a socket's is, by RFC 6455
 _AT_ONCE = 256 * 1024   # of a piece, read and sent
 _TEXT, _HTML = b"text/plain; charset=utf-8", b"text/html; charset=utf-8"
 _LIST, _VTT = b"application/vnd.apple.mpegurl", b"text/vtt; charset=utf-8"
@@ -137,6 +146,86 @@ def _query(scope) -> dict[str, str]:
     return there if len(there) == len(pairs) else {}
 
 
+def _is_text(said: bytes) -> bool:
+    try:
+        said.decode()
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+class _Socket(WebSocketsSansIOProtocol):
+    """uvicorn's own as well. But it says nothing by itself to whoever comes
+    with something else than a browser's handshake, or sends what no browser
+    does; it waits for those who don't take what they are sent; and nothing of
+    all that is logged, nor the evening's link."""
+
+    def __init__(self, *its, **more) -> None:
+        super().__init__(*its, **more)
+        self.logger, self.conn.logger = _FAULTS, _NOTHING
+
+    def connection_made(self, transport: asyncio.Transport) -> None:  # type: ignore[override]
+        super().connection_made(transport)
+        transport.set_write_buffer_limits(high=16 * 1024)
+        self._looking = self.loop.call_later(PATIENCE, self._look)
+
+    def _look(self) -> None:
+        """No handshake by now, or its refusal isn't taken."""
+        if not self.handshake_complete or self.transport.is_closing():
+            self.transport.abort()
+
+    def connection_lost(self, exc: Exception | None) -> None:
+        self._looking.cancel()
+        super().connection_lost(exc)
+
+    def data_received(self, data: bytes) -> None:
+        try:
+            super().data_received(data)
+        except Exception:
+            # There are bytes websockets stumbles over. Let out of here, that
+            # would have uvicorn count this line for ever.
+            logger.debug("A socket's line said what can't be read.", exc_info=True)
+            self.transport.abort()
+
+    def handle_events(self) -> None:
+        for event in self.conn.events_received():
+            if (kind := getattr(event, "opcode", None)) is None:
+                self.handle_connect(event)
+            elif kind == _HANGS_UP:
+                self.handle_close(event)
+            elif kind == _SAYS and _is_text(event.data):
+                self.handle_text(event)
+            else:
+                # Pings, pongs, bytes, pieces: no page can send one, or has
+                # to, and they would get past what limits a page.
+                self.transport.abort()
+                return
+
+    def pause_writing(self) -> None:
+        self.writable.clear()
+
+    def resume_writing(self) -> None:
+        self.writable.set()
+
+    def handle_connect(self, event) -> None:
+        # A browser has taken the answer before, if there was one.
+        if self.transport.get_write_buffer_size() or self.conn.accept(event).status_code != 101:
+            self.transport.abort()
+        else:
+            super().handle_connect(event)
+
+    def handle_parser_exception(self) -> None:
+        self.transport.abort()
+
+    def shutdown(self) -> None:
+        """The cinema closes. A page has been told so by then, but that may
+        still be on its way."""
+        if self.handshake_complete and not self.transport.get_write_buffer_size():
+            self.loop.call_later(in_step.BYE_S, self.transport.abort)
+        else:
+            self.transport.abort()
+
+
 class _Quiet(H11Protocol):
     """uvicorn's own, but the app can hang up without an answer, and so does
     it itself: on what isn't HTTP, on whoever asks for nothing, and on one
@@ -158,6 +247,10 @@ class _Quiet(H11Protocol):
             return
         self._looking.cancel()
         super().connection_lost(exc)
+
+    def handle_websocket_upgrade(self, event) -> None:
+        self._looking.cancel()                  # the line is `_Socket`'s from now on
+        super().handle_websocket_upgrade(event)
 
     def _look(self) -> None:
         """uvicorn waits for ever for a request's end. Here the line goes when
@@ -183,6 +276,9 @@ class Page:
         # As a browser asks: anything but a path from the root has no word.
         root, _, asked = scope["path"].partition("/")
         word, _, what = asked.partition("/")
+        if scope["type"] == "websocket":
+            await self._in_step(None if root else self._rooms.behind(word), what, scope, receive, send)
+            return
         query = _query(scope)
         if back := scope["path"] == guests.BACK:
             word, _, _ = query.get("state", "").partition(".")
@@ -219,7 +315,7 @@ class Page:
     async def _hang_up(scope, receive) -> None:
         scope["state"]["line"].abort()
         # To return at once would have uvicorn say something for us.
-        while (await receive())["type"] != "http.disconnect":
+        while not (await receive())["type"].endswith(".disconnect"):
             pass
 
     @staticmethod
@@ -265,8 +361,27 @@ class Page:
         if (token := room.guests.let_in(person)) is None:
             logger.info("Somebody who isn't named was turned away.")
             return no("not-named", used)
+        room.clock.wake()           # it may have taken the place of another of theirs
         logger.info("Somebody came in: %d have.", len(room.guests.came))
         return _on_to(room.path, used, _keeps(_pass(room), token, self._rooms.lasts(room)))
+
+    # ── The clock ──────────────────────────────────────────────────────────
+
+    async def _in_step(self, room: Room | None, what: str, scope, receive, send) -> None:
+        """A page's socket: it hears where the film is, and says how it gets
+        on (`in_step.py`). For somebody with a pass, and only from our own page:
+        another site's could open one from their browser."""
+        if room is None:
+            await self._hang_up(scope, receive)
+            return
+        await receive()
+        there = room.guests.shown(_cookie(scope, _pass(room)))
+        theirs = [value for header, value in scope["headers"] if header == b"origin"]
+        if what != "clock" or there is None or theirs != [room.address.encode("ascii")]:
+            await send({"type": "websocket.close"})     # a 403, as it wasn't taken up
+            return
+        await send({"type": "websocket.accept"})
+        await in_step.follow(self._rooms, room, *there, scope["state"]["line"], receive, send)
 
     # ── The film ───────────────────────────────────────────────────────────
 
@@ -391,7 +506,8 @@ def _sign_in(room: Room) -> str:
 def server(rooms: Rooms, who: Who) -> uvicorn.Server:
     """To be given its door: `await server(…).serve(sockets=[door])`."""
     return uvicorn.Server(uvicorn.Config(
-        Page(rooms, who), http=_Quiet, ws="none", lifespan="off", log_config=None, access_log=False,
+        Page(rooms, who), http=_Quiet, ws=_Socket, ws_max_size=SAID_BYTES, ws_per_message_deflate=False,
+        lifespan="off", log_config=None, access_log=False,
         server_header=False, date_header=False, proxy_headers=False, timeout_graceful_shutdown=2))
 
 

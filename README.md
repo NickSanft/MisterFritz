@@ -518,7 +518,7 @@ Fritz can be let into the Plex server on this PC, and finds films there ([Plex](
 |---|---|---|
 | `PLEX_ENABLED` | `false` | Fritz looks at the server as he starts and says in his log how it stands, and finds films there for you and those you name. While it is off he asks nothing of it. For the brain the desktop app runs, Settings › Plex has the switch. |
 | `PLEX_URL` | `http://127.0.0.1:32400` | Where the server answers. The key to it goes there with every call, so Fritz warns at startup if it is on another PC over plain `http`. For one there, use the `https` address Plex gives it, which ends in `plex.direct`: its certificate is for that name alone. In a container, the PC's own server is `http://host.docker.internal:32400`. |
-| `CINEMA_ADDRESS` | — | Set by the desktop app for the brain it runs: where the cinema answers him, at this PC's own address. The cinema will show a film to friends at a link (plan 29); it can cut one so far and ask who is at its door, and has no page to watch it on. Leave it alone elsewhere. |
+| `CINEMA_ADDRESS` | — | Set by the desktop app for the brain it runs: where the cinema answers him, at this PC's own address. The cinema will show a film to friends at a link (plan 29); it can cut one so far, ask who is at its door and keep its guests at the same moment of the film, and has no page to watch it on. Leave it alone elsewhere. |
 | `CINEMA_WORD` | — | Set by the desktop app as well, anew at every start: the word Fritz and the cinema know each other by. Leave it alone elsewhere. |
 
 ### The desk's widgets, and the time

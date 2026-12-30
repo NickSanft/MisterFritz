@@ -9,6 +9,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Callable
 
+from .clock import Clock
 from .guests import Guests
 
 if TYPE_CHECKING:
@@ -40,6 +41,7 @@ class Room:
     app: str                                         # Discord's number for the application that asks who they are
     address: str = field(repr=False)                 # what the door is reached by, up to the first /
     until: float
+    clock: Clock = field(repr=False)                 # where its film is
     film: Film | None = field(default=None, repr=False)     # None: it is still to come
     served: int = 0                                  # bytes of its film
 
@@ -98,7 +100,8 @@ class Rooms:
             raise No(f"until isn't a time in the next {LONGEST // 3600} hours")
         if len(self._open) >= MOST_ROOMS:
             raise No(f"there are {MOST_ROOMS} rooms already")
-        room = Room(secrets.token_hex(8), secrets.token_urlsafe(32), title.strip(), guests, app, address, float(until), film)
+        room = Room(secrets.token_hex(8), secrets.token_urlsafe(32), title.strip(), guests, app, address, float(until),
+                    Clock(film.order.lasts if film else 0.0), film)
         self._open[room.id] = room
         return room
 
@@ -112,12 +115,14 @@ class Rooms:
         """Another list for a room there is."""
         room = self.of(room_id)
         room.guests.name(*_list(people, hosts))
+        room.clock.wake()           # who may hold it, and who is out
         return room
 
     def end(self, room_id: object, why: str = "ended") -> Over:
         room = self.of(room_id)
         del self._open[room.id]
         room.guests.send_home()
+        room.clock.wake()
         return Over(room.id, why, len(room.guests.came), room.served)
 
     def end_all(self, why: str) -> list[Over]:

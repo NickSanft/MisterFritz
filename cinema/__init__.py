@@ -12,6 +12,8 @@ Its only ways in are two listening sockets the desk app opens and hands to it:
 
 What there is to know of an evening is in rooms.py, and of its guests in
 guests.py: in memory and nowhere else.
+Where its film is, for everybody at once, is in clock.py, and in_step.py
+carries it to their pages.
 The film is cut by ffmpeg, in the same box: Fritz opens the file and hands it
 in (order.py, films.py), each of its lanes is a run of ffmpeg's or several
 (cuts.py, film.py, boxes.py), and what a player asks for is in lists.py.

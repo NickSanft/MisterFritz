@@ -6,6 +6,7 @@ import asyncio
 import base64
 import functools
 import hashlib
+import json
 import socket
 import time
 import unittest
@@ -15,9 +16,10 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 
 import discord_sign_in
 import httpx
-from cinema import guests, page, rooms, talk
+from cinema import guests, in_step, page, rooms, talk
 from discord_sign_in import Door, Later
 from test_cinema import DOOR, _get, _rooms_of, _Running, pass_for
+from websockets.asyncio.client import connect
 
 
 class _Browser:
@@ -112,6 +114,20 @@ class TestTheDoor(_Running):
         said = "\n".join(logs.output)
         for private in ("a-code", told["secret"], question["state"], next(iter(browser.kept.values())), "Sintel"):
             self.assertNotIn(private, said)
+
+    async def test_a_fifth_browser_of_theirs_has_the_first_one_go_at_once(self):
+        browsers = [_Browser(self) for _ in range(guests.MOST_DEVICES + 1)]
+        await self._comes_in(browsers[0], "2")
+        with patch.object(in_step, "BEAT_S", 1000.0):
+            kept = "; ".join(f"{name}={value}" for name, value in browsers[0].kept.items())
+            first = await connect(f"ws://127.0.0.1:{self.page}{self.link}clock", origin=self.there.address, additional_headers={"Cookie": kept})
+            self.addCleanup(first.transport.abort)
+            for one in browsers[1:]:
+                await self._comes_in(one, "2")
+            async with asyncio.timeout(5):
+                while "bye" not in (said := json.loads(await first.recv())):
+                    pass
+        self.assertEqual(said, {"bye": "out"})
 
     async def test_somebody_who_isnt_named_doesnt_whoever_gave_them_the_link(self):
         browser = _Browser(self)

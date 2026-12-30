@@ -1024,6 +1024,21 @@ Discord's sign-in, the list, the pass, and the check on every piece. How many li
 
 ### C22. The clock (M)
 
+_Built 29 December 2026, before C21, which wants your say: the clock (`cinema/clock.py`), the socket that carries it (`cinema/in_step.py`), and the page's half (`desktop/src/cinema/inStep.ts`), which C23's page will use as it is. What was settled in the building:_
+
+- _**A start is one moment for everybody,** three tenths of a second ahead, so that word of it is with them by then. It waits for whoever could play before and can't yet from the new place, for five seconds at the most, and for the same person only once._
+- _**A guest who stalls stops nobody.** They catch up by themselves: up to a second behind by playing up to 5% faster, further out by a jump to where the film will be once their player is ready. The page learns how long a start and a jump take on that device, and after two jumps that came to nothing it shows what it has before it tries another: on lines that barely carry the film it had a picture for 96 to 109 of the first 120 seconds. With *wait for everyone* on, the film stands for them, for 30 seconds at the most. A gap of under half a second, or a jump to catch up, stops nobody even then._
+- _**Where the film stands, everybody has the same picture before them.**_
+- _**Hosts hold the film.** The guests may, too, once a host lets them. The two switches stay the hosts'._
+- _**The film stops by itself where nobody has been there for a minute,** at the place they left. The same goes for this PC falling asleep._
+- _**The clocks needn't agree.** A page asks what time it is here, every ten seconds, and takes the quickest answers for the truth. One that comes three seconds late does no harm._
+- _**A lost line is opened again,** and the film runs on meanwhile. Whoever has stopped it for themselves, or whose phone has for a call, is left alone until they come back. Where the line can't be opened again and again, the page hears of it: C23's then looks whether there still is an evening._
+- _**The socket is behind the pass, and only our own page may open it:** another site's could otherwise do so from a guest's browser. Without the evening's word it is hung up on like anything else, a broken handshake too. One page may say so much in a second and no more, in whole messages alone, and one that takes nothing it is sent holds up nobody. Whoever is taken off the list has no hold on the film from that moment. The review found that a stranger could have shut the door for everybody with two hundred broken handshakes; each is now forgotten at once, and none of them writes to the log._
+
+_Tried in three ways. By itself, with pretend players: twelve guests for half an hour, on slow and uneven lines, with one or another running dry all the time: whoever had no trouble of their own was within about a twentieth of a second of the others, start to end. Over real sockets, for a minute: fifty at once, three whose lines broke again and again, and one who never took a thing (`python scripts/try_cinema_clock.py`). A few seconds after a start or a jump, nine in ten were within seven hundredths of a second of the middle; a guest who hears late that the film runs may be off by more for some seconds. And in the browser of the desk's own kind, four players of *Sintel* side by side, one on a slow line and one who came late: within 41 thousandths of a second of each other after a start, a jump and a stop. Where the film was held back from one of them for five seconds, the other three stayed within 5 thousandths, and it was with them again after nine seconds, by itself; with *wait for everyone* on, they all stood at the same picture until it came. In its box the socket opens for a guest, and not for a stranger._
+
+_Not tried: Safari, an iPhone or an Android phone, and lines over the internet. C23 has them, with its page._
+
 The clock and the socket that carries it. Tried with many pretend guests on slow and uneven lines: how far apart they drift, and that a stalled guest stops nobody.
 
 ### C23. The cinema's page (L)
@@ -1217,7 +1232,7 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 | C19 | The film's rungs. **Built 29 December 2026** | L | C1; C18 |
 | C20 | Who is at the door. **Built 29 December 2026**; Discord's real sign-in is left to try, with you | M | C2; C18; one address added to his application, by you |
 | C21 | The door: a forwarded port | M | C20; your say (Caddy is downloaded; the port is yours to forward) |
-| C22 | The clock | M | C18 |
+| C22 | The clock. **Built 29 December 2026** | M | C18 |
 | C23 | The cinema's page | L | C19, C20, C22 |
 | C24 | Fritz's side of the cinema, and Settings | M | C2; C21; C23 |
 | C25 | The cinema made safe, and one real evening | M | C24 |

@@ -1,4 +1,5 @@
-"""Try the cinema the desktop app runs, from Fritz's side (plan 29, C18 to C20).
+"""Try the cinema the desktop app runs, from Fritz's side (plan 29, C18 to C20, and C22; for the
+clock with many guests there is try_cinema_clock.py).
 
     cargo test --features custom-protocol --lib -- --ignored --nocapture the_real_cinema
 
@@ -7,7 +8,8 @@ runs it in its box and this beside it, as the desktop app runs Fritz: with
 CINEMA_ADDRESS and CINEMA_WORD in its environment, and the port of the page's
 door on the command line. It opens an evening, asks for its page with and
 without the evening's link, signs somebody in who is named and somebody who
-isn't (this is Discord, too), and lets it end by its hour.
+isn't (this is Discord, too), opens the clock's socket as each of them, and
+lets it end by its hour.
 
 With FRITZ_TRY_FILM at a film (its picture H.264, its first track, and its
 sound the second), FRITZ_TRY_LASTS (its seconds) and FRITZ_TRY_FFMPEG at an
@@ -41,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import cinema_line  # noqa: E402
 
 PORT = 8377
+HERE = cinema_line.Door("4711", "https://cinema.example")
 
 
 class Browser:
@@ -49,11 +52,11 @@ class Browser:
     def __init__(self, port: int) -> None:
         self._port, self._kept = port, {}
 
-    def fetched(self, path: str) -> tuple[int, bytes]:
+    def fetched(self, path: str, **headers: str) -> tuple[int, bytes]:
         """0 where it is hung up on."""
         there = http.client.HTTPConnection("127.0.0.1", self._port, timeout=30)
         try:
-            there.request("GET", path, headers={"Cookie": "; ".join(f"{name}={value}" for name, value in self._kept.items())})
+            there.request("GET", path, headers={"Cookie": "; ".join(f"{name}={value}" for name, value in self._kept.items()), **headers})
             answer = there.getresponse()
             for cookie in answer.headers.get_all("set-cookie", []):
                 name, _, value = cookie.partition(";")[0].partition("=")
@@ -68,6 +71,12 @@ class Browser:
     def asked(self, path: str) -> str:
         status, body = self.fetched(path)
         return f"{status}, {len(body)} bytes" if status else "hung up"
+
+    def in_step(self, room: cinema_line.Room) -> int:
+        """Whether its socket would be opened, which is a 101."""
+        return self.fetched(room.path + "clock", **{
+            "Connection": "Upgrade", "Upgrade": "websocket", "Origin": HERE.address, "Sec-WebSocket-Version": "13",
+            "Sec-WebSocket-Key": "AAAAAAAAAAAAAAAAAAAAAA=="})[0]
 
     def signed_in(self, room: cinema_line.Room, who: str) -> int:
         """Discord's question answered as `who`, whose number is the code."""
@@ -86,10 +95,12 @@ def an_evening(there: cinema_line.Cinema, port: int, ended: threading.Event) -> 
     came = {"with its link": guest.asked(room.path), "without": guest.asked("/"), "with another's": guest.asked(f"/{'x' * 43}/")}
     signed_in = guest.signed_in(room, "2"), stranger.signed_in(room, "3"), stranger.signed_in(room, "nobody")
     print("signed in, somebody named, somebody else, and with a code that is nobody's:", signed_in)
+    clock = guest.in_step(room), stranger.in_step(room)
+    print("the clock's socket, for one and for the other:", clock)
     ended.wait(10)
     came["after its hour"] = guest.asked(room.path)
     print(came)
-    return came.pop("with its link").startswith("200") and set(came.values()) == {"hung up"} and signed_in == (303, 403, 403) and ended.is_set()
+    return came.pop("with its link").startswith("200") and set(came.values()) == {"hung up"} and signed_in == (303, 403, 403) and clock == (101, 403) and ended.is_set()
 
 
 def a_film(there: cinema_line.Cinema, port: int, path: str, lasts: float) -> bool:
@@ -164,7 +175,7 @@ def main(port: int) -> int:
         return 2
     there._tell = lambda over: (print("he is told:", over), ended.set())
     there._who = lambda door, code, secret: code if code.isdigit() else None
-    there.door = cinema_line.Door("4711", "https://cinema.example")
+    there.door = HERE
     good = an_evening(there, port, ended)
     if path := os.environ.get("FRITZ_TRY_FILM"):
         good = a_film(there, port, path, float(os.environ["FRITZ_TRY_LASTS"])) and good
