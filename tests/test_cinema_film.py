@@ -25,7 +25,9 @@ from cinema import film as filming
 from cinema.order import order
 from cinema.rooms import No
 
-CONVERTER = (sys.executable, "-I", "-S", standin.__file__)
+# Python itself: in a virtual environment python.exe only starts the real one,
+# and as ffmpeg is given no console, Windows would open a window for that one.
+CONVERTER = (getattr(sys, "_base_executable", None) or sys.executable, "-I", "-S", standin.__file__)
 KEYS = (0, 2, 4.5, 9, 13, 14, 20, 26)
 STARTS = [0, 4.5, 9, 13, 20, 26]                                # pieces are of four seconds at least
 
