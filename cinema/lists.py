@@ -74,24 +74,18 @@ def pieces(film: Film, name: str) -> str | None:
     is no such rung."""
     lane, rung = film.rung(name)
     with film.lock:
-        count, whole = lane.count(), lane.places.whole
-        lasts: dict[int, float] = {}
-        before = 0.0
-        for k in range(count):
-            seconds = lane.places.lasts(k)
-            if k not in lane.gaps:
-                lasts[k], before = before + seconds, 0.0
-            elif lasts:                             # the one before lasts until something comes again
-                lasts[max(lasts)] += seconds
-            else:
-                before += seconds
-    if not lasts or rung.head is None:
+        whole = lane.places.whole
+        lasts = [lane.places.lasts(k) for k in range(lane.count())]
+        gaps = set(lane.gaps)
+    if gaps.issuperset(range(len(lasts))) or rung.head is None:
         return None
-    longest = max([*lasts.values(), 0 if film.clocked or lane.lane == "sound" else _LONGEST])
+    longest = max([*lasts, 0 if film.clocked or lane.lane == "sound" else _LONGEST])
     lines = [*_START, f"#EXT-X-TARGETDURATION:{math.ceil(longest)}", "#EXT-X-MEDIA-SEQUENCE:0", "#EXT-X-PLAYLIST-TYPE:EVENT",
              _FROM_THE_BEGINNING, f'#EXT-X-MAP:URI="{name}/head.mp4"']
-    for k, seconds in lasts.items():
-        lines += [f"#EXTINF:{seconds:.6f},", f"{name}/{k}.m4s"]
+    for k, seconds in enumerate(lasts):
+        # A place where the film is broken is said to be one. A player moves all
+        # that follows a piece that lasts longer than there is of it.
+        lines += [f"#EXTINF:{seconds:.6f},", *(["#EXT-X-GAP"] if k in gaps else []), f"{name}/{k}.m4s"]
     return "\n".join([*lines, *(["#EXT-X-ENDLIST"] if whole else [])]) + "\n"
 
 

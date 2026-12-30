@@ -378,6 +378,66 @@ describe("a player in step", () => {
     expect(Math.abs(one.off())).toBeLessThan(0.06);
   });
 
+  it("waits after a place where the film is broken for the others to come by", async () => {
+    const [one, other] = [guest({ hole: [20, 24] }), guest()];
+    await pass(2);
+    cinema.play();
+    await pass(22);
+    expect(one.player.jumped).toEqual([24.1]);
+    expect([one.player.paused, one.step.out, one.player.currentTime]).toEqual([true, false, 24.1]);
+    await pass(4);
+    expect(one.player.jumped).toEqual([24.1]);
+    expect(one.player.paused).toBe(false);
+    for (const each of [one, other]) expect(Math.abs(each.off())).toBeLessThan(0.05);
+  });
+
+  it("goes on behind it where it is sent into it", async () => {
+    const one = guest({ hole: [20, 24] });
+    await pass(2);
+    cinema.play();
+    await pass(2);
+    cinema.jump(21);
+    await pass(8);
+    expect(one.player.paused).toBe(false);
+    expect(Math.abs(one.off())).toBeLessThan(0.05);
+    cinema.jump(10);
+    await pass(2);
+    cinema.jump(20.5);
+    await pass(3.6);
+    expect(one.player.currentTime).toBeGreaterThan(24);
+    expect(one.byes).toEqual([]);
+  });
+
+  it("doesn't take a slow line for such a place, with what comes later here already", async () => {
+    // hls.js keeps what lies ahead when it is sent back.
+    let slow = 0.15;
+    const one = guest({ jumps: () => slow });
+    let has = [[90, 130]];
+    Object.defineProperty(one.player, "buffered", { get: () => ({ length: has.length, start: (n: number) => has[n][0], end: (n: number) => has[n][1] }) });
+    await pass(2);
+    cinema.play(94);
+    await pass(9);
+    slow = 9;
+    one.player.jumped = [];
+    cinema.jump(70);
+    await pass(8.8);
+    expect(one.player.jumped).toHaveLength(1);
+    [has, slow] = [[[70, 130]], 0.15];
+    await pass(20);
+    expect(Math.abs(one.off())).toBeLessThan(0.05);
+    expect(one.player.paused).toBe(false);
+  });
+
+  it("goes back to the others where it is ahead for no such reason", async () => {
+    const one = guest();
+    await pass(2);
+    cinema.play();
+    await pass(5);
+    one.player.currentTime += 15;                               // the buttons of a phone's own player
+    await pass(2);
+    expect(Math.abs(one.off())).toBeLessThan(0.05);
+  });
+
   it("leaves alone whom their phone or they themselves have stopped, until they come back", async () => {
     const one = guest();
     await pass(2);

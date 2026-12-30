@@ -42,7 +42,7 @@ export type Said =
 
 export type Player = Pick<
   HTMLMediaElement,
-  | "currentTime" | "playbackRate" | "paused" | "ended" | "seeking" | "readyState"
+  | "currentTime" | "playbackRate" | "paused" | "ended" | "seeking" | "readyState" | "buffered"
   | "play" | "pause" | "addEventListener" | "removeEventListener"
 >;
 
@@ -286,6 +286,8 @@ export class InStep {
   #patience = STUCK;
   #stuck: number | null = null;
   #stood: number | null = null;
+  /** Where something of the film was here already, further on than where it was sent. */
+  #before = Infinity;
   #timer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(player: Player, clock: RoomClock, say: (what: Said) => void) {
@@ -376,13 +378,16 @@ export class InStep {
     if (!this.#can()) {
       this.#stuck ??= now;
       this.#starting = null;
-      const dry = now - this.#stuck;
+      const [dry, next] = [now - this.#stuck, this.#next()];
       if (dry > this.#patience) {
         // Once, it may be a request that got lost. Twice, it is a slow line.
         if (this.#patience > STUCK) this.#took = [MOST_COST, MOST_COST];
         this.#patience = Math.min(LONGEST, 2 * this.#patience);
         this.#jump(film, where, now);
       }
+      // Nothing comes here, and further on something has: the film is broken.
+      // Where that was there before, it is only a slow line, at first.
+      else if (dry > GOING && next < player.currentTime + LONGEST && (next !== this.#before || this.#patience > STUCK)) this.#goTo(next + 0.1, now);
       // One that was sent somewhere is on its way, and at its very end a player
       // has nothing more to come.
       else if (dry > (this.#going ? GOING : GAP) && film.lasts - player.currentTime > GAP) this.#tell("stalled");
@@ -392,7 +397,11 @@ export class InStep {
     this.#patience = STUCK;
     this.#tell("ready");
     this.#started(now);
-    const far = this.off < -FAR || (this.off > FAR && (!this.#held || this.off > 2 * MOST_COST));
+    // hls.js passes over such a place by itself. The film has yet to come to
+    // where it goes on, and there is nothing to go back to.
+    const back = this.#has(where);
+    if (this.off > FAR && this.off < LONGEST && !back) this.#hold();
+    const far = this.off < -FAR || (this.off > FAR && (!this.#held || this.off > (back ? 2 * MOST_COST : LONGEST)));
     if (far && now >= this.#notBefore) {
       this.#jump(film, where, now);
     } else if (!this.#held) {
@@ -409,6 +418,24 @@ export class InStep {
   /** It could play on from here. */
   #can(): boolean {
     return !this.#player.seeking && this.#player.readyState >= 3;
+  }
+
+  /** The film is here from there on. */
+  #has(at: number): boolean {
+    const { buffered } = this.#player;
+    for (let n = 0; n < buffered.length; n++) {
+      if (buffered.start(n) <= at && at < buffered.end(n)) return true;
+    }
+    return false;
+  }
+
+  /** Where the next of what is here begins. */
+  #next(at = this.#player.currentTime): number {
+    const { buffered } = this.#player;
+    for (let n = 0; n < buffered.length; n++) {
+      if (buffered.start(n) > at) return buffered.start(n);
+    }
+    return Infinity;
   }
 
   /** It may jump at once. */
@@ -480,6 +507,7 @@ export class InStep {
     const by = Math.abs(this.#player.currentTime - at);
     if (by < 0.001) return;
     this.#going = { since: now, far: by > FAR };
+    this.#before = this.#next(at);
     this.#player.currentTime = at;
   }
 }

@@ -11,6 +11,10 @@ export interface Ways {
   /** Its seconds are longer or shorter by so much of one. */
   drift?: number;
   lasts?: number;
+  /** From there to there the film is broken. It plays up to it and is then put
+   * after it, as hls.js does; it can be sent into it, and nothing comes but
+   * what is behind it. */
+  hole?: [number, number];
 }
 
 export class TestPlayer extends EventTarget implements Player {
@@ -23,13 +27,20 @@ export class TestPlayer extends EventTarget implements Player {
   #at = 0;
   #since: number | null = null;
   #rate = 1;
+  #behind = false;      // what comes after the hole is here
   #dry = 0;             // nothing comes until then, wherever it is sent
   #stopped = () => {};  // that it was, to whoever had it play
   #timers: Record<string, ReturnType<typeof setTimeout> | undefined> = {};
 
   constructor(ways: Ways = {}) {
     super();
-    this.#ways = { starts: 0.05, jumps: () => 0.15, drift: 0, lasts: 7200, ...ways };
+    this.#ways = { starts: 0.05, jumps: () => 0.15, drift: 0, lasts: 7200, hole: [Infinity, Infinity], ...ways };
+  }
+
+  get buffered(): TimeRanges {
+    const { hole: [from, to], lasts } = this.#ways;
+    const has = [[0, Math.min(from, lasts)], [to, lasts]].filter(([a, b], n) => a < b && ((n && this.#behind) || (this.#at >= a && this.#at < b)));
+    return { length: has.length, start: (n) => has[n][0], end: (n) => has[n][1] };
   }
 
   get ended(): boolean {
@@ -49,6 +60,12 @@ export class TestPlayer extends EventTarget implements Player {
     this.seeking = true;
     this.readyState = 1;
     this.#stand();
+    clearTimeout(this.#timers.jump);
+    this.#behind = false;
+    if (at >= this.#ways.hole[0] && at < this.#ways.hole[1]) {
+      this.#later("jump", this.#ways.jumps(at), () => (this.#behind = true));
+      return;
+    }
     this.#later("jump", Math.max(this.#ways.jumps(at), this.#dry - performance.now() / 1000), () => {
       this.seeking = false;
       this.#has("seeked");
@@ -115,6 +132,15 @@ export class TestPlayer extends EventTarget implements Player {
 
   /** At its end a browser's stops by itself, and says so as if it had been stopped. */
   #ends(): void {
+    const [from, to] = this.#ways.hole;
+    if (this.currentTime < from && from < this.#ways.lasts) {
+      this.#later("hole", (from - this.currentTime) / this.#rate + 0.01, () => {
+        if (this.#since === null) return;
+        if (this.currentTime < from) return this.#ends();
+        this.hang();
+        this.currentTime = to + 0.1;
+      });
+    }
     this.#later("end", (this.#ways.lasts - this.currentTime) / this.#rate + 0.01, () => {
       if (this.#since === null) return;
       if (!this.ended) return this.#ends();
@@ -127,6 +153,7 @@ export class TestPlayer extends EventTarget implements Player {
     this.#settle();
     this.#since = null;
     clearTimeout(this.#timers.end);
+    clearTimeout(this.#timers.hole);
   }
 
   #settle(): void {

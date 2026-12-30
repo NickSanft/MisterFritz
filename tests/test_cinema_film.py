@@ -419,11 +419,13 @@ class TestAFilm(Cutting):
         self.done(film)
         self.assertEqual((sorted(film.rung("large")[1].pieces), made.gaps, made.count(), film.said()["broken"]), ([0, 1, 2, 3, 7, 8, 9], {4, 5, 6}, 10, []))
         said = lists.pieces(film, "large")
-        self.assertIn("#EXTINF:24.000000,\nlarge/3.m4s\n#EXTINF:6.000000,\nlarge/7.m4s\n", said)
-        self.assertIn("TARGETDURATION:24\n", said)
+        gap = "#EXTINF:6.000000,\n#EXT-X-GAP\n"
+        self.assertIn(f"#EXTINF:6.000000,\nlarge/3.m4s\n{gap}large/4.m4s\n{gap}large/5.m4s\n{gap}large/6.m4s\n#EXTINF:6.000000,\nlarge/7.m4s\n", said)
+        self.assertEqual((said.count("#EXT-X-GAP"), "TARGETDURATION:6\n" in said), (3, True))
         self.assertTrue(made.never(5))
         late = self.done(self.cut({**no_original, "key": "2"}, gap=[0, 11]))
-        self.assertTrue(lists.pieces(late, "small").partition("#EXTINF:")[2].startswith("18.000000,\nsmall/2.m4s\n"))
+        self.assertTrue(lists.pieces(late, "small").partition("#EXTINF:")[2].startswith(
+            "6.000000,\n#EXT-X-GAP\nsmall/0.m4s\n#EXTINF:6.000000,\n#EXT-X-GAP\nsmall/1.m4s\n#EXTINF:6.000000,\nsmall/2.m4s\n"))
         self.assertIsNotNone(lists.master(late))
 
     def test_a_film_shorter_than_plex_says_has_an_end_all_the_same(self):

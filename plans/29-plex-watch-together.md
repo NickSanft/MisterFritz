@@ -977,7 +977,7 @@ _Built 29 December 2026: what a title is made of and what it will offer (`plex_c
 - _**What is made:** 1080p at 8 Mbps and 720p at 3, never larger than the film, and no 1080p where the original is as good as one. The graphics card does it, and the processor where the card can't._
 - _**The sound** goes out in its five channels with the original, and in stereo with the rest. Six tracks at most. One that can't be read costs only itself._
 - _**A jump is read from a little before.** Some recordings can be begun anywhere, and be read only from their next key picture on. Begun just where it was wanted, one lost eight seconds at every jump._
-- _**A recording that drops out goes on after it.** The list joins the hole to the piece before it. C23's player has to pass over one it asks for from an older list._
+- _**A recording that drops out goes on after it.** The list says where the hole is, for the player to pass over. (At first it joined the hole to the piece before it, until C23 showed that a player then puts all that follows four seconds out.)_
 - _**Whoever waits for a part that isn't cut yet has a turn,** one after another, and each has one such part at a time. So somebody who jumps about holds the others up and can't stop them._
 - _**Whoever takes nothing for 30 seconds is hung up on,** and all of an evening's lines are cut as it ends. A phone that fell asleep in the middle of a piece would else have kept the whole film on the disk._
 - _**Subtitles** that are text and lie in the film. Those that are pictures, as on discs, and those in a file beside it aren't offered yet; Fritz can say so._
