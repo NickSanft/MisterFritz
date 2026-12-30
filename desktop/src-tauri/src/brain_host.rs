@@ -1965,7 +1965,7 @@ mod tests {
         let hears = heard.clone();
         let prepare: Prepare = Box::new(move || {
             let mut c = Command::new("cmd.exe");
-            c.args(["/d", "/c", "echo first& echo secret 1& echo up& echo secret 2& exit 3"]);
+            c.args(["/d", "/c", "echo first& echo secret 1& echo up& echo secret 2& ping -n 3 127.0.0.1 >nul& exit 3"]);
             let hears = hears.clone();
             let hear: Hears = Box::new(move |line| {
                 lock(&hears).push(line.to_owned());
@@ -1982,6 +1982,7 @@ mod tests {
         let waits = Waits { again: [Duration::ZERO; 4], ..WAITS };
         let host = Host::new("aside", true, waits, prepare, || None, move |s| lock(&stands).push(s.state)).unwrap();
         host.want(true);
+        // It stays a while: a busy PC may see nothing of one that is up and gone.
         assert!(host.wait_until(Duration::from_secs(60), |s| s.state == Standing::Failed));
         assert_eq!(lock(&heard)[..4], ["first", "secret 1", "up", "secret 2"]);
         assert!(lock(&stood).contains(&Standing::Running));
