@@ -238,6 +238,7 @@ py-modules = [
     "discord_almanac",
     "discord_banner",
     "discord_cards",
+    "discord_cinema",
     "discord_colours",
     "discord_events",
     "discord_film_night",

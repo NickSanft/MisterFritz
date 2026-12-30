@@ -1087,6 +1087,27 @@ The page as described, built ahead of time into files the cinema serves. Tried i
 
 ### C24. Fritz's side of the cinema, and Settings (M)
 
+_Built 30 December 2026: an evening opened from a film's card (`discord_cinema.py`, over `cinema_films.py`), and *The cinema* in Settings (`Cinema.tsx`). What was settled in the building:_
+
+- _**The cinema is beside *I'll show it*,** in a message of its own under **Watch together**, for you alone. It says what the film goes out as, how much of the disk it takes, and to how many at once your line carries the picture as it is._
+- _**Open the cinema** has the door opened first, and only then makes the thread and calls anybody. If the door doesn't open, nobody has heard of it, and he tells you why in a line. The thread is private, and only he can add somebody. The card says that it is on, by invitation, and never the link._
+- _**Whom he calls,** he calls once. Somebody you add later is called then, and somebody you take off the list loses the film at once, not only the thread._
+- _**He looks whether Discord knows the door** before he opens it. If the address for its sign-in isn't on his application's page yet, he gives it to you to add there. The door's rows in Settings have it, too._
+- _**After a restart the cinema is believed, not he.** An evening it no longer has is over on the card, and one that he doesn't know is ended. He compares the two at each new line to it, so an evening opened or ended while the line broke is put right as well._
+- _**One evening at a time in a server,** and none while another is being opened, whichever old message of his is pressed._
+- _**The disk you give it** counts a film that is still being cut by what it will take, not by what it takes now._
+- _**/forget reaches an evening that is on.** Whoever has themselves forgotten may come no more, and one that they opened is over._
+- _**The name of its links stays** while an evening is on: whoever has the link would find nobody._
+- _**The desk app runs the cinema it carries, whoever runs the brain** (question 19). It tells the brain where, and by which word, over the line the two have already: only a brain on this PC, and only from your own desk. The default said that the desk app would find the cinema in his folder. It doesn't: a brain could then name it a program to run, and Windows' box would have to be let into the Python you use yourself. So a copy built without a brain is given a small pack of the cinema's own, 47 MB, by `build_brain_pack.py --cinema`._
+- _**Your line's speed is what you say it is.** This plan said "as measured", but measuring it takes a service outside, and he asks none by himself. The same row holds how much of the disk the films may take._
+- _**The film's poster** is on the page before the film begins, for those who have been let in._
+
+_Tried on this PC with the real cinema in its box, from that small pack, and the real Caddy: *Watch together*, *Make it ready*, *Open the cinema* and *End the evening* were pressed on a pretend Discord, with a pretend Plex and a test film of 70 seconds. The film was cut in about ten seconds, somebody named came in by the link from the thread and was sent it, somebody else was turned away, and afterwards the link was dead and nothing was left on the disk._
+
+_Read once by a reviewer, who found no way in for somebody who isn't named. A second evening opened from an old message lost the first, which stayed open: that and thirteen smaller things are mended, each with a test._
+
+_Not tried: the real Discord, neither the thread nor the sign-in, and everything C21 left to you._
+
 - **Open the cinema** and **Make it ready** on the card, for you alone. The private thread, the button, and **End the evening.**
 - Settings › Plex gains *The cinema*: its switch, the door's state, your line as measured, the disk it may use, and how many came last time.
 - When the cinema isn't running or the door is shut, he says so in a line and offers the shared screen.
@@ -1352,7 +1373,7 @@ C1 and C2 can be tried by hand against the server C0 leaves, before C3's pages e
 16. **Who holds play and pause at the cinema.** Default: you, and whoever you name host for the evening.
 17. **C21 fetches Caddy,** and has you forward port 443 on your router. Answered: yes to Caddy on 29 December 2026, for the trial. The port is yours to forward, once you want to try the door.
 18. **How a named person gets through the door.** Default: Discord's sign-in on the cinema's page, which a link passed on can't get around. A link made for one person, from a button of his, only if C17 shows the sign-in failing on phones.
-19. **Your own Fritz and the cinema (C24).** You run him by hand, beside a desk app built without a brain, and the cinema is run only beside a brain the desk app runs. Default: the desk app hands him the word over the line they have already, and finds the cinema in his folder.
+19. **Your own Fritz and the cinema (C24).** You run him by hand, beside a desk app built without a brain, and the cinema is run only beside a brain the desk app runs. Default: the desk app hands him the word over the line they have already, and finds the cinema in his folder. Settled in the building on 30 December 2026: the word goes over that line, and the desk app runs a cinema of its own, for the reasons given at C24.
 
 ## Decisions to record (proposed for `DECISIONS.md`, after plan 28's 79 to 86)
 

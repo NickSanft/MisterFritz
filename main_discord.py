@@ -31,6 +31,7 @@ import discord_almanac
 import discord_answers
 import discord_banner
 import discord_events
+import discord_cinema
 import discord_film_night
 import discord_parlour
 import discord_plex
@@ -520,6 +521,7 @@ discord_turns.install(client)
 discord_events.install(client)
 discord_plex.install(client)
 discord_film_night.install(client)
+discord_cinema.install(client)
 # Those at a table: his games, and the post he keeps in a server.
 discord_table.install(client, discord_parlour.WHO, discord_parlour.WHERE, discord_parlour.TURNS, discord_almanac.ALMANAC)
 # And those beneath a reminder.
@@ -617,6 +619,7 @@ async def on_ready():
     discord_banner.keep(client)
     discord_plex.keep(client)
     discord_film_night.EVENINGS.keep(client)
+    discord_cinema.EVENINGS.keep(client)
     discord_table.CLOCK.keep(client)
     if client.get_cog("FritzCommands") is None:
         await client.add_cog(FritzCommands(client, schedule_manager, _answer_command))

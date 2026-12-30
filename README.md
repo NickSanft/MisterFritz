@@ -908,7 +908,7 @@ Which file does what:
 | His voice and ears | `speech.py`, which voice speaks on Discord; `kokoro_voice.py` and `tts.py`, the two there are; `voice_message.py`; `stt.py`, what he hears; `quiet_spell.py`, which lets go of either after ten quiet minutes |
 | What he keeps | `storage.py`, memories; `document_engine.py`, documents; `scheduler.py`, schedules and reminders; `relay_*.py`, the relay; `gw2_store.py` and `secret_box.py`, Guild Wars 2 keys; `plex_keys.py`, his sign-in to Plex, `plex_guests.py`, who may ask him for a film, and `film_nights.py`, the film nights to come and what is being shown; `identity_store.py`, names; `workspace_store.py`; `uploads.py`, the web chat's pictures. `privacy.py` forgets and exports all of it, and `traces.py` clears what a deleted row leaves in a file |
 | Running him | `fritz_utils.py`, every setting; `observability.py`, metrics, logs and the audit log; `brain_lock.py`, one brain to a memory store; `lifeline.py`, stopping with the desktop app; `preflight.py`; `setup_steps.py` and `bring_over.py`, setting him up, which the desktop app runs too |
-| The cinema | `cinema/`, a program of its own that has nothing of his in it, run by the desktop app in a box; `cinema_line.py`, his side of the talk with it; `discord_sign_in.py`, which has Discord say who came to its door; `film_offer.py`, what of a title it can show |
+| The cinema | `cinema/`, a program of its own that has nothing of his in it, run by the desktop app in a box; `cinema_line.py`, his side of the talk with it; `cinema_films.py`, a film made ready and shown there; `discord_cinema.py`, an evening opened and ended from Discord; `discord_sign_in.py`, which has Discord say who came to its door; `film_offer.py`, what of a title it can show |
 
 ---
 
@@ -1323,6 +1323,21 @@ He joins no channel for it, and the film goes from your screen through Discord. 
 **Or call people to Plex's own Watch Together,** if they have Plex and you share the library with them. Begin it in Plex and ask them there, then press **Call them to Plex**: he calls those you chose, once, with a link for a phone and one for a computer.
 
 His role needs *View Channel*, *Send Messages* and *Attach Files* where the card is, and *View Channel* on the voice channel.
+
+### The cinema
+
+With the cinema your friends watch in their own browsers, on a computer or a phone: the picture and the sound as they are in the Plex file wherever their device can play them, and a smaller picture made of it where it can't, everybody at the same moment of the film. They need nothing but Discord. It is a program of its own that the desktop app runs beside him on your PC, and friends come to it by one port of your home, which is open only while an evening is on. Set it up in the desktop app, under Settings › Plex: its switch, what cuts a film, the name of its links, Windows' firewall, and what your line sends. Two things are yours to do elsewhere: forward port 443 on your router, and give Discord the address the row *Discord's sign-in* shows. [The desktop app's own page](desktop/README.md) says what each is for.
+
+Then, on Discord, put up the film's card with `/watch` in an ordinary text channel, and press **Watch together** beneath it. For you alone there is a second message, on the cinema:
+
+1. Choose whom to ask. Those you named for the server are chosen already.
+2. **Make it ready**, if you have the time: the film is cut beforehand, and stays until it was shown, for three days at most and only while the desktop app runs. You needn't: it can be cut while it is shown.
+3. **Open the cinema.** He has the door opened, makes a private thread for those you chose, calls them there once, and puts the way in. The card says that it is on, by invitation.
+4. While it is on, the same place on the card has who is asked, whether they may pause the film as well, and **End the evening**. It ends by itself after six hours.
+
+The link alone lets nobody in. Discord says who somebody is, and only those you chose get past. When something is missing (the cinema is off, the door can't be opened, there isn't room on the disk), he says so in a line, and **I'll show it** goes without it. In the desktop app Settings › Plex shows the evening that is on, the films that are cut and how many came the last time, and can end the one and delete the others.
+
+It wants the desktop app and his brain on the same PC, with Windows; a brain you run yourself will do, once this desk is linked to you ([`ROOT_USER`](#desktop-companion)). For its thread his role needs *Create Private Threads* and *Send Messages in Threads* besides.
 
 ## Local DevOps Simulation
 

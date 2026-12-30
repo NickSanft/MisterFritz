@@ -146,7 +146,7 @@ class TableCase(unittest.IsolatedAsyncioTestCase):
         number = next(self.numbers)
         if press["waits"] or not sent.get("flags", 0) & ALONE:
             return self._keep(number, sent, files)
-        self._tell(press, sent)
+        self._tell({**press, "on": number}, sent)       # a message of its own
         return self._message(number)
 
     def _tell(self, press, sent) -> None:
