@@ -48,10 +48,13 @@ class _Beside:
             self._loop, self._stop = asyncio.get_running_loop(), asyncio.Event()
             doors = socket.create_server(("127.0.0.1", self.port)), socket.create_server(("127.0.0.1", 0))
             self.page = doors[1].getsockname()[1]
-            running = asyncio.ensure_future(run(WORD, *doors, films.Films(self.folder, CONVERTER), self._stop, up.set))
-            while not up.is_set() and not running.done():
+            listens = asyncio.Event()
+            running = asyncio.ensure_future(run(WORD, *doors, films.Films(self.folder, CONVERTER), self._stop, listens.set))
+            while not listens.is_set() and not running.done():
                 await asyncio.sleep(0.01)
-            self.rooms = running.get_coro().cr_frame.f_locals["rooms"]
+            if not running.done():
+                self.rooms = running.get_coro().cr_frame.f_locals["rooms"]
+                up.set()                    # and not before: a test may ask for the rooms at once
             await running
 
         self._thread = threading.Thread(target=lambda: asyncio.run(on(), loop_factory=LOOP), daemon=True)
