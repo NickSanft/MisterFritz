@@ -51,6 +51,10 @@ export type Player = Pick<
 /** Two clocks grow apart by so much of the time that goes by, at the most. */
 const DRIFT = 100e-6;
 const KEPT = 40;
+/** A browser tells the time to a millisecond or so, up or down, so that nobody
+ * can measure too finely with it: on a short line that is more than a round
+ * takes, and its bounds then cross by as much. */
+const COARSE = 0.004;
 
 /** The cinema's clock, by what it answered. A question arrives no earlier than
  * it was asked, and an answer no earlier than it was given: so each round sets
@@ -72,7 +76,7 @@ export class RoomClock {
     const round = { when, least: answered - when, most: came - asked };
     this.#rounds = [...this.#rounds.slice(1 - KEPT), round];
     const [least, most] = this.#bounds(when);
-    if (least <= most) return true;
+    if (least <= most + COARSE) return true;
     this.#rounds = [round];
     return false;
   }
@@ -126,6 +130,8 @@ export class Line {
   #socket: WebSocket | null = null;
   #film: Film | null = null;
   #tries = 0;
+  #asked = 0;
+  #closed = false;
   #next: ReturnType<typeof setTimeout> | undefined;
   #dead: ReturnType<typeof setTimeout> | undefined;
 
@@ -141,17 +147,22 @@ export class Line {
     if (this.#socket?.readyState === 1) this.#socket.send(JSON.stringify(what));
   }
 
-  /** Ask for the time as if anew: this device may have slept. */
+  /** This device may have slept, or be online again: ask for the time as if
+   * anew, and wait no longer where the line is to be opened again. */
   look(): void {
+    if (this.#closed) return;
     if (this.#socket?.readyState === 1) this.#ask(0);
+    else if (!this.#socket) this.#open();
   }
 
   close(): void {
+    this.#closed = true;
     this.#drop();
     this.#hears = { film() {}, open() {}, lost() {}, bye() {} };
   }
 
   #open(): void {
+    clearTimeout(this.#next);
     const socket = (this.#socket = this.#make(this.#url));
     this.#dead = setTimeout(() => this.#lost(), DEAD_MS);
     socket.onopen = () => {
@@ -164,7 +175,9 @@ export class Line {
       this.#tries = 0;
       if ("t" in said) {
         this.#answered();
-        if (!this.#clock.heard(said.t, said.came, said.now)) this.#ask(0);
+        // Anew, but for a clock so coarse that no two answers agree: it would
+        // ask without end. Where it is asked often as it is, that will do.
+        if (!this.#clock.heard(said.t, said.came, said.now) && this.#asked >= ASKS_MS.length) this.#ask(0);
         if (this.#film) this.#hears.film(this.#film);
       } else if ("bye" in said) {
         const hears = this.#hears;
@@ -180,6 +193,7 @@ export class Line {
 
   #ask(n: number): void {
     clearTimeout(this.#next);
+    this.#asked = n;
     this.#dead ??= setTimeout(() => this.#lost(), DEAD_MS);
     this.say({ t: this.#clock.mine() });
     this.#next = setTimeout(() => this.#ask(n + 1), ASKS_MS[n] ?? ASK_MS);

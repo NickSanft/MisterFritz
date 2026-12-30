@@ -488,6 +488,25 @@ describe("the line", () => {
     expect(one.clock.now()).toBeCloseTo(cinema.now(), 1);
   });
 
+  // Firefox tells a page the time to a millisecond or two, and to 17 or 100 in
+  // its strict ways; on a line within a house a round takes less than one.
+  it.each([1, 2, 17, 100])("isn't asked without end by a clock that tells %i ms at the finest", async (coarse) => {
+    const random = chance(coarse);
+    const one = guest({ up: () => 0, down: () => 0 });
+    Object.assign(one.clock, { mine: () => (coarse * Math.floor(performance.now() / coarse + random())) / 1000 });
+    let most = 0;
+    for (let second = 0; second < 120; second++) {
+      const before = cinema.asked;
+      await pass(1);
+      most = Math.max(most, cinema.asked - before);
+    }
+    expect(most).toBeLessThan(10);
+    expect(cinema.asked).toBeLessThan(80);
+    expect(one.byes).toEqual([]);
+    expect(Math.abs((one.clock.now() ?? 9) - cinema.now())).toBeLessThan(Math.max(4, 2 * coarse) / 1000);
+    one.line.close();
+  });
+
   it("is given up where no answer comes, though nobody said it was broken", async () => {
     const one = guest();
     await pass(30);
@@ -507,11 +526,31 @@ describe("the line", () => {
     expect(often).toBeLessThan(35);
     expect(one.lost.slice(0, 5)).toEqual([0, 1, 2, 3, 4]);    // for its page to ask whether there still is an evening
     cinema.deaf = false;
-    await pass(20);
+    await pass(25);                                           // ten until it gives one up, and twelve to the next
     one.sockets.at(-1)!.breaks();                             // and it is there again soon
     expect(one.lost.at(-1)).toBe(0);
     await pass(1);
     expect(cinema.sockets.size).toBe(1);
+  });
+
+  it("is opened at once where this device is online again", async () => {
+    const one = guest();
+    await pass(2);
+    cinema.deaf = true;
+    one.sockets[0].breaks();
+    await pass(300);
+    while (one.sockets.at(-1)!.readyState !== 3) await pass(0.1);   // it waits long until its next try
+    cinema.deaf = false;
+    const before = one.sockets.length;
+    one.line.look();
+    one.line.look();
+    await pass(0.2);
+    expect(cinema.sockets.size).toBe(1);
+    const often = one.sockets.length;
+    expect(often - before, "one line, however often it is asked").toBe(1);
+    one.line.look();                                          // and is left alone where it is open
+    await pass(60);
+    expect(one.sockets.length).toBe(often);
   });
 
   it("stays shut after a goodbye", async () => {
