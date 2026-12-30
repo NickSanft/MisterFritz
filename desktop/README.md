@@ -701,15 +701,15 @@ keeps it waiting for five.
 | `converter\` | ffmpeg, with which the cinema cuts a film, once you have had it fetched (Settings › Plex, while the cinema is on), about 111 MB |
 | `logs\cinema.log` | What the cinema prints, if you have it on: kept the same way |
 
-**The cinema** (plan 29, C18 to C20 and C22) is a second program beside his brain,
+**The cinema** (plan 29, C18 to C20, C22 and C23) is a second program beside his brain,
 which will show a film to the friends Fritz names, at a link. So far it is only
 its beginnings: it can cut a film into what a browser is sent, lets in only
-whom Discord says to be somebody on the evening's list, and has a clock that
-keeps them all at the same moment of the film
-([`inStep.ts`](src/cinema/inStep.ts) is the page's half of it), but there is no
-page to watch it on, nothing of it can be reached from outside this PC, and it
-is off unless `cinema.on` is set in his settings file by hand. While it is on
-it is started and stopped with his brain ([`cinema_host.rs`](src-tauri/src/cinema_host.rs)), in a box of the kind
+whom Discord says to be somebody on the evening's list, and has the page to
+watch it on ([`src/cinema`](src/cinema)), which keeps them all at the same
+moment of the film. But Fritz can't open an evening yet, nothing of it can be
+reached from outside this PC, and it is off unless `cinema.on` is set in his
+settings file by hand. While it is on it is started and stopped with his brain
+([`cinema_host.rs`](src-tauri/src/cinema_host.rs)), in a box of the kind
 Windows makes for Store apps ([`cinema_box.rs`](src-tauri/src/cinema_box.rs)).
 In there it can read its own folder, Python's and its converter's, and nothing
 else of yours; whatever it starts is in the box with it, and there is only so
@@ -1812,6 +1812,7 @@ The app is `src-tauri/target/release/mister-fritz-desktop.exe`. For the
 installer (*Installing*, above), one command does both and bundles it:
 
 ```powershell
+pnpm build:cinema                              # the page a film is watched on, which his brain carries
 $env:FRITZ_BRAIN_PACK = "C:\fritz-brain"
 python ..\scripts\build_brain_pack.py $env:FRITZ_BRAIN_PACK   # his brain, for the installer to carry
 pnpm tauri build                               # the same build, then the installer
@@ -1943,9 +1944,10 @@ his ears (a release build reads none of them).
 
 A debug build has no brain beside it: `FRITZ_BRAIN_PACK` names one to run, a
 folder made by `python scripts/build_brain_pack.py OUT` at the repository's
-root (a release build never reads it). It uses the same data folder as an
-installed Fritz, so quit that one first: started beside it, the build only
-opens the other's Settings. `the_real_brain` starts and stops such a pack
+root (a release build never reads it). The pack carries the cinema's page,
+which `pnpm build` or `pnpm build:cinema` has to have built. It uses the same
+data folder as an installed Fritz, so quit that one first: started beside it,
+the build only opens the other's Settings. `the_real_brain` starts and stops such a pack
 with a folder of its own: `-- --ignored --nocapture the_real_brain`.
 
 His voice's real tests (espeak-ng's and Kokoro's) need the fetched files, so

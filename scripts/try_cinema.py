@@ -1,4 +1,4 @@
-"""Try the cinema the desktop app runs, from Fritz's side (plan 29, C18 to C20, and C22; for the
+"""Try the cinema the desktop app runs, from Fritz's side (plan 29, C18 to C20, C22 and C23; for the
 clock with many guests there is try_cinema_clock.py).
 
     cargo test --features custom-protocol --lib -- --ignored --nocapture the_real_cinema
@@ -8,8 +8,8 @@ runs it in its box and this beside it, as the desktop app runs Fritz: with
 CINEMA_ADDRESS and CINEMA_WORD in its environment, and the port of the page's
 door on the command line. It opens an evening, asks for its page with and
 without the evening's link, signs somebody in who is named and somebody who
-isn't (this is Discord, too), opens the clock's socket as each of them, and
-lets it end by its hour.
+isn't (this is Discord, too), opens the clock's socket and fetches the page to
+watch on as each of them, and lets it end by its hour.
 
 With FRITZ_TRY_FILM at a film (its picture H.264, its first track, and its
 sound the second), FRITZ_TRY_LASTS (its seconds) and FRITZ_TRY_FFMPEG at an
@@ -97,10 +97,14 @@ def an_evening(there: cinema_line.Cinema, port: int, ended: threading.Event) -> 
     print("signed in, somebody named, somebody else, and with a code that is nobody's:", signed_in)
     clock = guest.in_step(room), stranger.in_step(room)
     print("the clock's socket, for one and for the other:", clock)
+    pages = ["watch.js" in browser.fetched(room.path)[1].decode() for browser in (guest, stranger)]
+    pages += [browser.fetched(room.path + "site/watch.js")[0] for browser in (guest, stranger)]
+    print("the page to watch on, and what runs in it:", pages)
     ended.wait(10)
     came["after its hour"] = guest.asked(room.path)
     print(came)
-    return came.pop("with its link").startswith("200") and set(came.values()) == {"hung up"} and signed_in == (303, 403, 403) and clock == (101, 403) and ended.is_set()
+    return came.pop("with its link").startswith("200") and set(came.values()) == {"hung up"} and signed_in == (303, 403, 403) and clock == (101, 403) \
+        and pages == [True, False, 200, 403] and ended.is_set()
 
 
 def a_film(there: cinema_line.Cinema, port: int, path: str, lasts: float) -> bool:

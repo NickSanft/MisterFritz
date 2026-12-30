@@ -23,8 +23,12 @@ export interface Film {
   lasts: number;
   /** How many a start waits for. */
   for: number;
-  /** You may play, pause and jump. */
+  /** So many of those who are on the list have a page open. */
+  here: number;
+  named: number;
+  /** You may play, pause and jump: as a host, or as they let anyone. */
   holds: boolean;
+  host: boolean;
   anyone: boolean;
   wait: boolean;
 }
@@ -143,8 +147,11 @@ export class Line {
     this.#open();
   }
 
-  say(what: Said): void {
-    if (this.#socket?.readyState === 1) this.#socket.send(JSON.stringify(what));
+  /** Whether it went off. */
+  say(what: Said): boolean {
+    if (this.#socket?.readyState !== 1) return false;
+    this.#socket.send(JSON.stringify(what));
+    return true;
   }
 
   /** This device may have slept, or be online again: ask for the time as if
@@ -263,6 +270,8 @@ export class InStep {
   out = false;
   /** Seconds ahead of the film, or behind it where negative. */
   off = 0;
+  /** It stands where the film goes on behind a hole, until it is there. */
+  early = false;
 
   #player: Player;
   #clock: RoomClock;
@@ -310,6 +319,13 @@ export class InStep {
     this.look();
   }
 
+  /** Its person stops it for themselves, whether it moves just now or not. */
+  stop(): void {
+    this.#hold();
+    this.#leave();
+    this.look();
+  }
+
   /** From a click, so that the browser lets it. */
   back(): void {
     this.out = false;
@@ -349,6 +365,7 @@ export class InStep {
     const player = this.#player;
     const where = film.since === null ? film.at : film.at + now - film.since;
     this.off = player.currentTime - where;
+    this.early = false;
     if (film.place !== this.#place) {
       this.#place = film.place;
       this.#told = "";
@@ -400,7 +417,8 @@ export class InStep {
     // hls.js passes over such a place by itself. The film has yet to come to
     // where it goes on, and there is nothing to go back to.
     const back = this.#has(where);
-    if (this.off > FAR && this.off < LONGEST && !back) this.#hold();
+    this.early = this.off > FAR && this.off < LONGEST && !back;
+    if (this.early) this.#hold();
     const far = this.off < -FAR || (this.off > FAR && (!this.#held || this.off > (back ? 2 * MOST_COST : LONGEST)));
     if (far && now >= this.#notBefore) {
       this.#jump(film, where, now);

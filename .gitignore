@@ -22,6 +22,9 @@ tests/*.db
 tests/chroma_store/
 tests/*.png
 
+# The page a film is watched on, as `pnpm build` in desktop/ makes it.
+/cinema/site/
+
 # Graph diagrams, rewritten on every import (see CONTRIBUTING).
 *_diagram.mmd
 

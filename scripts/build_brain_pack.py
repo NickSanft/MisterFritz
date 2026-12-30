@@ -12,11 +12,13 @@ A pack runs on a Windows PC with no Python of its own:
     OUT/LICENSES.txt   the licence of everything above that isn't his
 
 What is his comes from the last commit: an edit that isn't committed isn't in
-the pack. Everything fetched is checked against a SHA-256 before it is used,
-the packages against the lock and the rest against the pins below. About
-150 MB is fetched the first time; --parts says where it is kept for the next.
-Then the pack's own Python runs his --preflight, with nothing of this PC in
-its environment. A pack that fails anywhere is taken away again.
+the pack. The page a film is watched on is the one thing that is built for it
+first (`pnpm build:cinema`, in desktop/). Everything fetched is checked
+against a SHA-256 before it is used, the packages against the lock and the
+rest against the pins below. About 150 MB is fetched the first time; --parts
+says where it is kept for the next. Then the pack's own Python runs his
+--preflight, with nothing of this PC in its environment. A pack that fails
+anywhere is taken away again.
 
 Run --lock after a change to pyproject.toml's dependencies or to
 requirements.txt, whose versions it keeps to, and read what it changed.
@@ -103,6 +105,13 @@ SETUPTOOLS = ("setuptools==80.9.0 "
 # What he reads beside his code, and the cinema, which the desktop app runs
 # beside him.
 FOLDERS = ("admin_static", "admin_templates", "cinema", "discord_art", "gw2_data", "skills")
+
+# The page friends watch a film on, which is built (`pnpm build:cinema` in
+# desktop/) and not committed. The cinema serves these kinds of file and no
+# other, and these are the ones it can't do without.
+PAGE = Path("cinema", "site")
+PAGE_KINDS = (".js", ".css", ".woff2", ".svg", ".txt")
+PAGE_NEEDS = ("watch.js", "look.css", "licences.txt")
 
 # What is no use to him: what builds and installs packages, the programs pip
 # writes (they name the folder they were built in), windows drawn with Tk,
@@ -364,6 +373,20 @@ def copy_app(repo: Path, app: Path) -> None:
         tar.extractall(app, filter="data")
 
 
+def copy_page(repo: Path, app: Path) -> None:
+    """The one thing of his that isn't as the last commit has it, but as it
+    was built from the tree."""
+    if wanting := [name for name in PAGE_NEEDS if not (repo / PAGE / name).is_file()]:
+        raise PackError(f"The cinema's page isn't built ({', '.join(wanting)}). In desktop/: pnpm build:cinema")
+    built = (repo / PAGE / PAGE_NEEDS[0]).stat().st_mtime
+    if newer := [file.name for file in (repo / "desktop/src/cinema").rglob("*") if file.stat().st_mtime > built]:
+        raise PackError(f"The cinema's page is older than what it is built from ({', '.join(newer)}). In desktop/: pnpm build:cinema")
+    (app / PAGE).mkdir()
+    for file in (repo / PAGE).iterdir():
+        if file.suffix in PAGE_KINDS:
+            shutil.copyfile(file, app / PAGE / file.name)
+
+
 def add_corpora(parts: Path, nltk_data: Path) -> None:
     with zipfile.ZipFile(fetch(TAGGER, parts)) as z:
         z.extractall(nltk_data / "taggers")
@@ -466,14 +489,16 @@ def build(out: Path, parts: Path) -> None:
 def _build(out: Path, parts: Path) -> None:
     with tempfile.TemporaryDirectory() as t:
         tmp = Path(t)
+        # First, as a page that isn't built is found out at once.
+        print("His own files")
+        copy_app(REPO, out / "app")
+        copy_page(REPO, out / "app")
         print("Python and the packages")
         python = unpack_python(parts, out)
         install(python, tmp, parts)
         trim(python)
         (python.parent / "python312._pth").write_text(PTH, encoding="utf-8")
         complete(python)
-        print("His own files")
-        copy_app(REPO, out / "app")
         compile_code(out, tmp, python.parent / "Lib", out / "app")
         add_corpora(parts, out / "nltk_data")
         print("Licences")

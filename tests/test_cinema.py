@@ -127,6 +127,9 @@ class _Running(unittest.IsolatedAsyncioTestCase):
         self.folder = Path(folder.name)
         (self.folder / "cut").mkdir()
         self.films = films.Films(self.folder / "cut", CONVERTER)
+        built = patch.object(page, "SITE", self._site())
+        built.start()
+        self.addCleanup(built.stop)
         self.run_ = asyncio.create_task(program.run(WORD, *doors, self.films, self.stop, ready.set))
         await asyncio.wait_for(ready.wait(), 10)
         self.assertIsInstance(asyncio.get_running_loop(), program.LOOP)
@@ -134,6 +137,14 @@ class _Running(unittest.IsolatedAsyncioTestCase):
     async def asyncTearDown(self):
         self.stop.set()
         await asyncio.wait_for(self.run_, 10)
+
+    def _site(self):
+        """A page as `pnpm build:cinema` leaves one, which nothing here waits for."""
+        site = self.folder / "site"
+        site.mkdir()
+        for name in ("watch.js", "look.css", "mark.svg", "space-mono.woff2", "licences.txt", "watch.js.map"):
+            (site / name).write_bytes(f"/* {name} */".encode())
+        return site
 
     async def _raw(self, port, said, more=b""):
         """Everything it answers to `said`, until it hangs up; None if it does

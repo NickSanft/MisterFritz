@@ -84,13 +84,18 @@ jobs:
       - name: Install the Rust toolchain
         run: rustup toolchain install "$env:RUSTUP_TOOLCHAIN" --profile minimal --no-self-update
 
-      # Ends by running his --preflight in the pack it made.
-      - name: Build his brain
-        run: python scripts/build_brain_pack.py "$env:RUNNER_TEMP\brain"
-
       - name: Install the pages' dependencies, exactly as locked
         working-directory: desktop
         run: pnpm install --frozen-lockfile
+
+      # His brain carries it, and the cinema serves it to those who watch.
+      - name: Build the page a film is watched on
+        working-directory: desktop
+        run: pnpm build:cinema
+
+      # Ends by running his --preflight in the pack it made.
+      - name: Build his brain
+        run: python scripts/build_brain_pack.py "$env:RUNNER_TEMP\brain"
 
       # Tauri's CLI fetches NSIS, and checks it against the hash it has for it.
       - name: Build the installer

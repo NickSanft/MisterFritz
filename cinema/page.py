@@ -10,7 +10,8 @@ Behind the word is the door (`guests.py`): somebody without a pass is sent to
 Discord to say who they are, and is told nothing of the evening. The film is
 behind the pass, for a player to fetch piece by piece (`lists.py`), and so is
 the socket that keeps the pages in step (`in_step.py`). The page that plays it
-is C23's.
+is TypeScript, built ahead of time into `site/` (desktop/src/cinema,
+desktop/vite.cinema.config.ts); the HTML around it is here, and the door's.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import logging
 import re
 import socket
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Awaitable, Callable, Hashable, TypeVar
 from urllib.parse import parse_qsl
 
@@ -43,14 +45,33 @@ T = TypeVar("T")
 # Who came back with that code, and what proves the sign-in to be ours.
 Who = Callable[[Room, str, str], Awaitable[str | None]]
 
+SITE = Path(__file__).resolve().parent / "site"
+_THE_PAGE = "watch.js"
+_KINDS = {".css": b"text/css; charset=utf-8", ".js": b"text/javascript; charset=utf-8", ".svg": b"image/svg+xml",
+          ".txt": b"text/plain; charset=utf-8", ".woff2": b"font/woff2"}
 _PAGE = """<!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width">
-<title>The cinema</title>
-<p>%s
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>{title}</title>
+<link rel="icon" href="{path}site/mark.svg">
+<link rel="stylesheet" href="{path}site/look.css">
+{body}
 """
-_LINK = '<p><a href="%s">%s</a>\n'
+_FILM = """<body>
+<div id="root" data-title="{title}"></div>
+<noscript>This page plays the film with JavaScript, which is switched off in this browser.</noscript>
+<script type="module" src="{path}site/watch.js"></script>"""
+# With the marks in its corners as desktop/src/shared/Plate.tsx draws them.
+_DOOR = """<body class="door">
+<main class="card plate">
+<svg class="plate-marks" aria-hidden="true">{marks}</svg>
+<img class="mark" src="{path}site/mark.svg" alt="">
+<p>{text}</p>
+{link}</main>"""
+_MARKS = "".join(f'<svg x="{x}" y="{y}" overflow="visible"><path d="M0 -3 L3 0 L0 3 L-3 0 Z"/></svg>'
+                 for x in ("0", "100%") for y in ("0", "100%"))
+_LINK = '<a class="join" href="{}">{}</a>\n'
 _WHO_ARE_YOU = ("This is a private film evening. Discord says who you are, and the evening's list whether you may come in. "
                 "No e-mail address is asked for, and nothing of yours is kept once the evening is over.")
 _ELSEWHERE = "This sign-in was begun in another browser, or too long ago. It has to begin and end in the same one."
@@ -70,14 +91,18 @@ _NO = {
 # where somebody came from: the word is in the address.
 _HEADERS = [
     (b"cache-control", b"no-store"),
-    (b"content-security-policy", b"default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"),
     (b"cross-origin-opener-policy", b"same-origin"),
     (b"cross-origin-resource-policy", b"same-origin"),
     (b"referrer-policy", b"no-referrer"),
     (b"x-content-type-options", b"nosniff"),
     (b"x-robots-tag", b"noindex, nofollow"),
 ]
-
+# What a page may do: nothing, or have its look from here, or be the film's:
+# that runs what we wrote, and fetches from this address and no other. Its
+# player makes the film's address up (blob:) and an empty one for subtitles.
+_NOTHING_AT_ALL = "default-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+_ITS_LOOK = f"{_NOTHING_AT_ALL}; style-src 'self'; font-src 'self'; img-src 'self'"
+_THE_FILM = f"{_ITS_LOOK}; script-src 'self'; media-src 'self' blob: data:; connect-src 'self' "
 
 MOST_LINES = 200        # at once, everybody's together
 PATIENCE = 10.0         # for a whole request, or for the next
@@ -102,15 +127,39 @@ class _Answer:
     kind: bytes
     body: bytes | Piece
     more: list[tuple[bytes, bytes]] = field(default_factory=list)
+    may: str = _NOTHING_AT_ALL
 
 
 def _said(status: int, text: str) -> _Answer:
     return _Answer(status, _TEXT, text.encode("utf-8"))
 
 
-def _page(status: int, text: str, link: str = "", name: str = "") -> _Answer:
-    body = _PAGE % html.escape(text) + (_LINK % (html.escape(link), html.escape(name)) if link else "")
-    return _Answer(status, _HTML, body.encode("utf-8"))
+def _door(room: Room, status: int, text: str, link: str = "", name: str = "") -> _Answer:
+    """One thing said, and where to go from there. Nothing of the evening is
+    in it: whoever has the link sees it."""
+    there = _LINK.format(html.escape(room.path + link), html.escape(name)) if name else ""
+    body = _DOOR.format(path=room.path, marks=_MARKS, text=html.escape(text), link=there)
+    return _Answer(status, _HTML, _PAGE.format(path=room.path, title="The cinema", body=body).encode("utf-8"), may=_ITS_LOOK)
+
+
+def _film(room: Room) -> _Answer:
+    """The page to watch it on."""
+    title = html.escape(room.title)
+    page = _PAGE.format(path=room.path, title=title, body=_FILM.format(path=room.path, title=title))
+    # A socket is of another kind of address, and to some browsers another.
+    return _Answer(200, _HTML, page.encode("utf-8"), may=_THE_FILM + re.sub("^http", "ws", room.address))
+
+
+def site() -> dict[str, _Answer]:
+    """What `pnpm build` made of the page, by the names it is asked for. Read
+    once, as nothing changes it while the cinema runs."""
+    try:
+        found = {file.name: _Answer(200, _KINDS[file.suffix], file.read_bytes()) for file in SITE.iterdir() if file.suffix in _KINDS}
+    except OSError:
+        found = {}
+    if _THE_PAGE not in found:
+        logger.warning("The page to watch a film on isn't built. In desktop/: pnpm build:cinema")
+    return found
 
 
 def _on_to(address: str, *cookies: bytes) -> _Answer:
@@ -269,8 +318,8 @@ class _Quiet(H11Protocol):
 class Page:
     """The ASGI app."""
 
-    def __init__(self, rooms: Rooms, who: Who) -> None:
-        self._rooms, self._who = rooms, who
+    def __init__(self, rooms: Rooms, who: Who, site: dict[str, _Answer]) -> None:
+        self._rooms, self._who, self._site = rooms, who, site
 
     async def __call__(self, scope, receive, send) -> None:
         # As a browser asks: anything but a path from the root has no word.
@@ -295,14 +344,22 @@ class Page:
         elif scope["method"] not in ("GET", "HEAD") or back:
             pass
         elif not what and asked.endswith("/"):
-            answer = _page(200, f"You are in: {room.title}. There is no page to watch it on yet.") if there \
-                else _page(200, _WHO_ARE_YOU, "in", "On to Discord")
+            if there is None:
+                answer = _door(room, 200, _WHO_ARE_YOU, "in", "On to Discord")
+            elif _THE_PAGE in self._site:
+                answer = _film(room)
+            else:
+                answer = _door(room, 503, "You are in, but this cinema was put together without the page a film is watched on.")
         elif what == "in":
             seed, address = room.guests.begin(room.app, room.address, room.word, "again" in query)
             answer = _on_to(address, _keeps(_sign_in(room), seed, guests.SIGN_IN_S))
         elif what.startswith("no/") and (why := _NO.get(what[3:])):
             status, text, link, name = why
-            answer = _page(status, text, room.path + link, name)
+            answer = _door(room, status, text, link, name)
+        elif what.startswith("site/") and (file := self._site.get(what[5:])):
+            # Its look is the door's, too. The page itself asks for this again
+            # to learn whether its person is still let in.
+            answer = file if there or what[5:] != _THE_PAGE else _said(403, "Nobody without a pass has the page.")
         elif what.startswith("film/"):
             if there is None:
                 answer = _said(403, "Nobody without a pass has any of the film.")
@@ -324,7 +381,8 @@ class Page:
         Whether they took it; else they are hung up on."""
         body = answer.body
         size = body.size if isinstance(body, Piece) else len(body)
-        headers = [*_HEADERS, (b"content-type", answer.kind), (b"content-length", str(size).encode("ascii")), *answer.more]
+        headers = [*_HEADERS, (b"content-security-policy", answer.may.encode("ascii")), (b"content-type", answer.kind),
+                   (b"content-length", str(size).encode("ascii")), *answer.more]
         try:
             async with asyncio.timeout(STALLED_S):
                 await send({"type": "http.response.start", "status": answer.status, "headers": headers})
@@ -506,7 +564,7 @@ def _sign_in(room: Room) -> str:
 def server(rooms: Rooms, who: Who) -> uvicorn.Server:
     """To be given its door: `await server(…).serve(sockets=[door])`."""
     return uvicorn.Server(uvicorn.Config(
-        Page(rooms, who), http=_Quiet, ws=_Socket, ws_max_size=SAID_BYTES, ws_per_message_deflate=False,
+        Page(rooms, who, site()), http=_Quiet, ws=_Socket, ws_max_size=SAID_BYTES, ws_per_message_deflate=False,
         lifespan="off", log_config=None, access_log=False,
         server_header=False, date_header=False, proxy_headers=False, timeout_graceful_shutdown=2))
 

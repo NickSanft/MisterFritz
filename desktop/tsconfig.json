@@ -25,6 +25,7 @@
   "include": [
     "src",
     "vite.config.ts",
+    "vite.cinema.config.ts",
     "vitest.config.ts"
   ]
 }

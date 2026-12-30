@@ -127,11 +127,13 @@ class Clock:
             one.woken.set()
         new = Follower(person, heard=self.now())
         self.followers.append(new)
+        self.wake()
         return new
 
     def leave(self, one: Follower) -> None:
         self.followers.remove(one)
         self._waited_for()
+        self.wake()
 
     def ready(self, one: Follower, place: int) -> None:
         """It can play on from there."""
@@ -159,11 +161,13 @@ class Clock:
             return []
         return [one for one in self.followers if one.counts and one.ready != self.place]
 
-    def said(self, holds: bool) -> dict:
-        """As a page is told of it, where its person may hold it or not."""
+    def said(self, host: bool, named: int) -> dict:
+        """As a page is told of it, whose person is a host or isn't, on an
+        evening for so many."""
         return {"at": round(self.at, 4), "since": None if self.since is None else round(self.since, 4), "plays": self.plays,
-                "place": self.place, "lasts": self.lasts, "for": len(self.missing()), "holds": holds or self.anyone,
-                "anyone": self.anyone, "wait": self.wait}
+                "place": self.place, "lasts": self.lasts, "for": len(self.missing()),
+                "here": len({one.person for one in self.followers if not one.bye}), "named": named,
+                "holds": host or self.anyone, "host": host, "anyone": self.anyone, "wait": self.wait}
 
     def wake(self) -> None:
         """There may be word for them all."""

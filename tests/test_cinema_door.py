@@ -6,7 +6,9 @@ import asyncio
 import base64
 import functools
 import hashlib
+import html
 import json
+import re
 import socket
 import time
 import unittest
@@ -91,7 +93,7 @@ class TestTheDoor(_Running):
         browser = _Browser(self)
         status, headers, door = await browser.get(self.link)
         self.assertEqual((status, browser.kept), (200, {}))
-        self.assertIn('href="in"', door)
+        self.assertIn(f'href="{self.link}in"', door)
         self.assertNotIn("Sintel", door)
         with self.assertLogs("cinema", "INFO") as logs:
             (status, headers, _), question, told = await self._comes_in(browser, "2")
@@ -288,6 +290,81 @@ class TestTheDoor(_Running):
                 rooms.Rooms().open("Sintel", ["1"], [], time.time() + 60, app, address or DOOR["address"] if app != "4711" else address)
         for address in ("https://cinema.test", "https://a-b.c.example.org:8443", "http://127.0.0.1:8377"):
             self.assertEqual(rooms.Rooms().open("Sintel", ["1"], [], time.time() + 60, "4711", address).address, address)
+
+
+class TestThePage(_Running):
+    """What a browser gets of the page a film is watched on: the HTML around
+    it, and the files that were built."""
+    async def _browsers(self, title="Sintel"):
+        """One of somebody who is in, and a stranger's who has the link."""
+        reader, writer, _ = await self._line()
+        room = _rooms_of(self.run_).of((await self._open(reader, writer, title=title))["room"])
+        there, stranger = _Browser(self), _Browser(self)
+        name, _, value = pass_for(room).removeprefix("Cookie: ").partition("=")
+        there.kept[name] = value
+        return room, there, stranger
+
+    async def test_a_stranger_has_its_look_and_nothing_that_runs(self):
+        room, there, stranger = await self._browsers()
+        for name, kind in (("look.css", "text/css; charset=utf-8"), ("mark.svg", "image/svg+xml"), ("space-mono.woff2", "font/woff2"),
+                           ("licences.txt", "text/plain; charset=utf-8")):
+            status, headers, body = await stranger.get(f"{room.path}site/{name}")
+            self.assertEqual((status, headers["content-type"], body), (200, kind, f"/* {name} */"))
+        self.assertEqual((await stranger.get(room.path + "site/watch.js"))[0], 403)
+        self.assertEqual((await there.get(room.path + "site/watch.js"))[::2], (200, "/* watch.js */"))
+        room.guests.send_home()
+        self.assertEqual((await there.get(room.path + "site/watch.js"))[0], 403)
+
+    async def test_it_has_what_was_built_and_no_other_file(self):
+        room, there, _ = await self._browsers()
+        (self.folder / "secret.txt").write_text("not for them")
+        (self.folder / "site/late.js").write_text("nor this, as it runs already")
+        for name in ("", "watch.js.map", "late.js", "nothing.js", "../secret.txt", "%2e%2e/secret.txt", "..%2fsecret.txt", "..\\secret.txt", "./watch.js",
+                     "/watch.js", "WATCH.JS", "watch.js/", "watch.js%00"):
+            with self.subTest(name):
+                self.assertEqual((await there.get(f"{room.path}site/{name}"))[0], 404)
+
+    async def test_what_a_page_may_do(self):
+        """The door runs nothing. The film's page runs what is from here, and
+        talks to nobody else."""
+        room, there, stranger = await self._browsers()
+        may = {}
+        for browser in (there, stranger):
+            _, headers, body = await browser.get(room.path)
+            may[browser] = dict(one.partition(" ")[::2] for one in headers["content-security-policy"].split("; "))
+            self.assertEqual("<script" in body, browser is there)
+            self.assertNotRegex(body, r"<style|style=|\son\w+=|https?://")
+            for address in re.findall(r'(?:src|href)="([^"]*)"', body):
+                self.assertTrue(address.startswith(room.path), address)
+        look = {"default-src": "'none'", "base-uri": "'none'", "form-action": "'none'", "frame-ancestors": "'none'",
+                "style-src": "'self'", "font-src": "'self'", "img-src": "'self'"}
+        self.assertEqual(may[stranger], look)
+        self.assertEqual(may[there], {**look, "script-src": "'self'", "media-src": "'self' blob: data:", "connect-src": "'self' wss://cinema.test"})
+        _, headers, _ = await there.get(room.path + "site/watch.js")
+        self.assertEqual(headers["content-security-policy"], page._NOTHING_AT_ALL)
+
+    async def test_a_films_name_is_words_to_it(self):
+        title = """<script>"it's" & {that}</script>"""
+        room, there, stranger = await self._browsers(title)
+        _, _, body = await there.get(room.path)
+        self.assertEqual((body.count("<script"), body.count(html.escape(title))), (1, 2))
+        self.assertNotIn("script>&quot;", (await stranger.get(room.path))[2])
+
+
+class TestAPageThatIsntBuilt(_Running):
+    def _site(self):
+        return self.folder / "nowhere"
+
+    async def test_they_are_told_and_still_come_in(self):
+        reader, writer, _ = await self._line()
+        room = _rooms_of(self.run_).of((await self._open(reader, writer))["room"])
+        browser = _Browser(self)
+        self.assertEqual((await browser.get(room.path))[0], 200)
+        name, _, value = pass_for(room).removeprefix("Cookie: ").partition("=")
+        browser.kept[name] = value
+        status, _, body = await browser.get(room.path)
+        self.assertEqual(status, 503)
+        self.assertIn("without the page", body)
 
 
 class TestWhatOnePersonHas(_Running):

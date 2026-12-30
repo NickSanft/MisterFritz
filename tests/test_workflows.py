@@ -895,6 +895,11 @@ class TestTheInstallerIsBuiltTriedAndOnlyThenDrafted(unittest.TestCase):
         hooks = (self.DESKTOP / "src-tauri/windows/hooks.nsh").read_text(encoding="ascii")
         self.assertIn(r'File /r "$%FRITZ_BRAIN_PACK%\*.*"', hooks)
 
+    def test_the_films_page_is_built_before_the_brain_that_carries_it(self):
+        there = [self._index(self.build, what) for what in ("pnpm install --frozen-lockfile", "pnpm build:cinema", "build_brain_pack.py")]
+        self.assertEqual(there, sorted(there))
+        self.assertIn("build:cinema", json.loads((self.DESKTOP / "package.json").read_text(encoding="utf-8"))["scripts"])
+
     def test_googles_parts_are_tried_in_the_brain_it_carries(self):
         """Plan 25, W5: wherever the installer is tried, and once it has
         been, as running Python in the pack may write its caches there."""

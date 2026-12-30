@@ -7,7 +7,7 @@ desktop/src/cinema/inStep.ts.
     page:    {"t": 12.5}                                what time is it? By its own clock it is 12.5
     cinema:  {"t": 12.5, "came": 731.02, "now": 731.03}
     cinema:  {"at": 63.2, "since": 730.4, "plays": true, "place": 3, "lasts": 888.03, "for": 0,
-              "holds": false, "anyone": false, "wait": false}
+              "here": 3, "named": 5, "holds": false, "host": false, "anyone": false, "wait": false}
     page:    {"is": "ready", "place": 3}                it can play on from there
     page:    {"is": "stalled"}      {"is": "out"}       its line is slow; its person has stopped it
     page:    {"do": "play"}         {"do": "pause"}     {"do": "seek", "at": 120.5}
@@ -15,7 +15,8 @@ desktop/src/cinema/inStep.ts.
     cinema:  {"bye": "over"}                            and the page hangs up
 
 The film is `now - since` past `at` where it runs, and at `at` where `since` is
-null; `plays` with no `since` is a start that waits, `for` so many. It is
+null; `plays` with no `since` is a start that waits, `for` so many. `here` are
+so many of the `named`: nobody here knows their names (`guests.py`). It is
 goodbye when the evening is "over", their pass is none any more ("out"), they
 have too many pages open ("elsewhere") or this one makes no sense ("odd").
 
@@ -40,7 +41,8 @@ SAYS_A_SECOND, SAYS_AT_ONCE = 20, 60
 QUIET_S = 150.0         # one that says nothing for so long is gone: it asks for the time far oftener
 TAKES_S = 30.0          # and so is one that takes nothing
 BEAT_S = 10.0           # the clock is looked at, whatever happens
-COUNT_S = 1.0           # how many it waits for is said no oftener, where nothing else is new
+COUNT_S = 1.0           # how many are here or waited for is said no oftener, where nothing else is new
+_COUNTS = {"for": 0, "here": 0}
 BYE_S = 1.5             # for a page to hang up by itself: whoever does it first may lose what is on its way.
                         # Less than the cinema has to close in (`page.server`)
 
@@ -148,11 +150,11 @@ async def _tells(rooms: Rooms, room: Room, there: bytes, one: Follower, send: Se
                 while one.asked:
                     t, came = one.asked.popleft()
                     await _say(send, {"t": t, "came": round(came, 5), "now": round(clock.now(), 5)})
-                says = clock.said(one.person in room.guests.hosts)
+                says = clock.said(one.person in room.guests.hosts, len(room.guests.people))
                 # As a start gathers, that count changes with each of them. What
                 # is on a poor line is in the way of the word that matters.
                 early = when + COUNT_S - clock.now()
-                if says != told and {**says, "for": 0} == {**told, "for": 0} and early > 0:
+                if says != told and {**says, **_COUNTS} == {**told, **_COUNTS} and early > 0:
                     left = min(left, early)
                 elif says != told:
                     told, when = says, clock.now()

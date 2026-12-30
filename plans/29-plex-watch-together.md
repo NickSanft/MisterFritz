@@ -847,7 +847,7 @@ The talk stays in Discord's voice channel, and the film's sound comes from the t
 **The page.**
 
 - One small page in his look: the film, who is here, the rung, sound track, subtitles and volume.
-- It carries its player, hls.js under the Apache licence, built in ahead of time. It fetches nothing from anybody else's site while it plays. An iPhone plays films in pieces by itself.
+- It carries its player, hls.js under the Apache licence, built in ahead of time. It fetches nothing from anybody else's site while it plays. An iPhone needs iOS 17.1 for it.
 - Every refusal in plain words: not on the list, no film on tonight, the evening is over.
 
 **What is kept.**
@@ -1043,6 +1043,26 @@ The clock and the socket that carries it. Tried with many pretend guests on slow
 
 ### C23. The cinema's page (L)
 
+_Built 29 December 2026: the page (`desktop/src/cinema/`: `Page.tsx`, its player in `projector.ts`, which picture to fetch in `rungs.ts`), built with the desk app's pages into `cinema/site/`, which the installer carries and the cinema serves (`cinema/page.py`). It uses one new package, hls.js, with your say. What was settled in the building:_
+
+- _**Everything it needs comes from the cinema:** seven files, about three quarters of a megabyte, letters and licences among them. The page's own rules forbid it to fetch from any other address. Somebody who only has the link gets the door's look and none of the program._
+- _**The best picture that goes, by itself.** The page asks the browser what it plays, measures the line by its own arrival and then by every piece, and changes over without a gap: down before the film runs dry, up again once enough of it is here. One that failed is left alone for half a minute, then longer. Whoever picks a picture by hand keeps it. hls.js has a choice of its own, which never goes from one kind of picture to another, and that is just what the original and the made ones are to each other._
+- _**Why somebody hasn't the original is said beside the choice.** Edge plays H.265, which is what 4K films come in, only with an extension of Microsoft's, and the page says so._
+- _**A host's button is everybody's, and a guest's their own.** A guest who stops the film for themselves is told where the others are, and has one button to be there again. The page's state is one line in plain words: whom a start waits for, that the film is being fetched, that the cinema doesn't answer, that the evening is over._
+- _**How many are here, and not who.** The cinema is told no names, only numbers. The poster is left to C24, as Fritz has to hand it in._
+- _**Where a film is broken** the page goes on behind the hole and waits there for the others._
+- _**Sound tracks and subtitles keep their choice** from one picture to the next, and the loudness is kept for the next evening._
+
+_Tried in Chrome, Edge and Firefox on this PC, all three in one evening, with clips made for it: a clock in the picture, a tone that says the second, and 4K in HDR. They were within some 40 thousandths of a second of each other and never stopped for want of film. The sound was in its place to about 40 thousandths, too, and the subtitles in their second, before and after jumps and changes of picture. 4K in HDR played as it is in the file in Chrome, without a dropped picture. On a line throttled below what the original takes, all three went down and came up again without a stop. With the line gone for 40 seconds, the film ran on from what was here and was in step again about twelve seconds after it came back. Whoever joined a second after the cutting had begun, and jumped to where nothing was cut yet, waited about a second. In its real box the cinema serves the page to whom it has let in and to nobody else._
+
+_The trial found five faults, each mended with a test. The page's clock asked for the time without end in a browser that tells it only to the millisecond, so that Firefox was sent away: that was C22's. A change to a smaller picture threw away all the sound that was here. A hole put the sound four seconds out. A piece that was gone was asked for again without a pause. And Firefox was offered a 4K picture it can't play._
+
+_A review of it found thirteen more, all mended, most of them where a line or a device is weak. A device that dropped pictures of the original was sent down twice and then back to it for good. A picture that broke the player before it was ever shown was asked for again and again. An arrow key that was held down sent everybody jumping thirty times a second, until the cinema put its host out; now the first jump is said at once and the last once the key is let go. A jump that was lost with the line would have taken everybody backwards at the next. And whoever stood behind a hole wasn't told why, and couldn't stop it for themselves. One of the clock's own tests failed by chance, once in eighty runs, and doesn't any more._
+
+_**An iPhone needs iOS 17.1**, of October 2023, and the page says so to an older one. What such a one plays by itself has no choice of sound or subtitles, and no word of what went wrong._
+
+_Not tried: Safari, an iPhone, an Android phone and the real Discord sign-in, which all need you; lines over the internet; Firefox where Windows can play H.265; and full screen, which the browsers I tried refuse to any page while nobody sits at them._
+
 The page as described, built ahead of time into files the cinema serves. Tried in the three browsers and on two phones, with a film of each kind.
 
 ### C24. Fritz's side of the cinema, and Settings (M)
@@ -1233,7 +1253,7 @@ On top of the cinema: Discord's side, the signature, the page in Discord's kit a
 | C20 | Who is at the door. **Built 29 December 2026**; Discord's real sign-in is left to try, with you | M | C2; C18; one address added to his application, by you |
 | C21 | The door: a forwarded port | M | C20; your say (Caddy is downloaded; the port is yours to forward) |
 | C22 | The clock. **Built 29 December 2026** | M | C18 |
-| C23 | The cinema's page | L | C19, C20, C22 |
+| C23 | The cinema's page. **Built 29 December 2026**; the phones and Safari are left to try, with you | L | C19, C20, C22 |
 | C24 | Fritz's side of the cinema, and Settings | M | C2; C21; C23 |
 | C25 | The cinema made safe, and one real evening | M | C24 |
 

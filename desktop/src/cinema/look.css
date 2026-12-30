@@ -1,0 +1,394 @@
+/* The cinema's pages (plan 29, C23): the film's own, and the door's, whose
+   HTML is cinema/page.py's. In his look, and always dark: it is a cinema. */
+@import "../divora/tokens.css";
+@import "../shared/inks.css";
+@import "../divora/fonts.css";
+@import "../shared/plate.css";
+
+:root {
+  color-scheme: dark;
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  color: var(--text-hi);
+  font: 16px/1.5 var(--font-ui);
+  -webkit-text-size-adjust: 100%;
+}
+
+.house {
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background: #000;
+}
+
+.house video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.house video::cue {
+  background: rgba(0, 0, 0, 0.6);
+  font-family: var(--font-ui);
+}
+
+/* ── The invitation: before the film, after it, and at the door ───────────── */
+
+.house:has(> .card),
+.door {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: var(--s5);
+  /* The projector's light, from above. */
+  background: radial-gradient(ellipse 70% 60% at 50% -12%, rgba(217, 180, 106, 0.2), transparent 70%), var(--bg);
+}
+
+.house:has(> .card) video {
+  visibility: hidden;
+}
+
+.card {
+  position: relative;
+  width: min(100%, 30rem);
+  padding: var(--s8) var(--s7) var(--s7);
+  border: 1px solid var(--gold-line);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-3);
+  text-align: center;
+}
+
+.card h1 {
+  margin: 0 0 var(--s3);
+  color: var(--gold);
+  font: 600 clamp(1.9rem, 7vw, 3rem) / 1.08 var(--font-display);
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.card p {
+  margin: 0 0 var(--s2);
+  color: var(--text-mid);
+  text-wrap: pretty;
+}
+
+.card .mark {
+  display: block;
+  width: 44px;
+  margin: 0 auto var(--s4);
+}
+
+.card .over {
+  color: var(--text-hi);
+  font-size: 1.15rem;
+}
+
+.join {
+  display: inline-block;
+  margin-top: var(--s5);
+  padding: 0.75rem 1.7rem;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--gold);
+  color: #17110a;
+  font: 600 1.05rem/1.2 var(--font-ui);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.join:hover {
+  background: #e6c684;
+}
+
+.join:disabled {
+  background: var(--surface-4);
+  color: var(--text-mid);
+  cursor: default;
+}
+
+:is(button, a, select, input):focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 3px;
+}
+
+/* ── While the film is on ─────────────────────────────────────────────────── */
+
+.house > header,
+.house > footer {
+  position: absolute;
+  right: 0;
+  left: 0;
+  transition: opacity 200ms;
+}
+
+.house > header {
+  top: 0;
+  display: flex;
+  gap: var(--s4);
+  align-items: baseline;
+  padding: calc(var(--s4) + env(safe-area-inset-top)) var(--s5) var(--s8);
+  background: linear-gradient(rgba(0, 0, 0, 0.7), transparent);
+  pointer-events: none;
+}
+
+.house > header h1 {
+  margin: 0;
+  overflow: hidden;
+  font: 600 1.15rem/1.3 var(--font-display);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.who {
+  color: var(--text-mid);
+  font-size: 0.9rem;
+  white-space: nowrap;
+}
+
+.house > header .who {
+  margin: 0;
+}
+
+.house > footer {
+  bottom: 0;
+  padding: var(--s8) var(--s5) calc(var(--s3) + env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.8));
+}
+
+.house.still {
+  cursor: none;
+}
+
+.house.still > :is(header, footer) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.state {
+  position: absolute;
+  top: 50%;
+  right: var(--s5);
+  left: var(--s5);
+  margin: 0;
+  font-size: 1.1rem;
+  line-height: 2.1;
+  text-align: center;
+  text-wrap: balance;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+/* Not over a picture that runs. */
+.state.aside {
+  top: 5.5rem;
+}
+
+.state span {
+  padding: var(--s2) var(--s4);
+  border-radius: var(--r-pill);
+  background: rgba(0, 0, 0, 0.6);
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.join.back {
+  position: absolute;
+  top: calc(50% + 1.5rem);
+  left: 50%;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.row {
+  display: flex;
+  gap: var(--s1);
+  align-items: center;
+}
+
+.row button {
+  display: grid;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  color: var(--text-hi);
+  cursor: pointer;
+  place-items: center;
+}
+
+.row button:hover {
+  background: rgba(236, 231, 248, 0.14);
+}
+
+.row button:disabled {
+  background: none;
+  opacity: 0.35;
+  cursor: default;
+}
+
+.row svg {
+  width: 26px;
+  height: 26px;
+}
+
+.gap {
+  flex: 1;
+}
+
+.time {
+  margin-left: var(--s2);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.time i {
+  color: var(--text-mid);
+  font-style: normal;
+}
+
+input[type="range"] {
+  --thumb: 14px;
+  height: 24px;
+  margin: 0;
+  appearance: none;
+  background: none;
+  cursor: pointer;
+}
+
+input[type="range"]:disabled {
+  --thumb: 0px;
+  cursor: default;
+}
+
+.line {
+  display: block;
+  width: 100%;
+}
+
+.loud {
+  width: 84px;
+}
+
+/* Two rules each, as a browser drops one with a name in it that it has not
+   heard of. */
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--gold) var(--seen, 0%), rgba(236, 231, 248, 0.3) 0);
+}
+
+input[type="range"]::-moz-range-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--gold) var(--seen, 0%), rgba(236, 231, 248, 0.3) 0);
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  margin-top: -5px;
+  appearance: none;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: var(--thumb);
+  height: var(--thumb);
+  border: 0;
+  border-radius: 50%;
+  background: var(--gold);
+}
+
+.choices {
+  position: absolute;
+  right: var(--s5);
+  bottom: calc(6.5rem + env(safe-area-inset-bottom));
+  z-index: 1;
+  display: grid;
+  gap: var(--s3);
+  width: min(20rem, calc(100% - 2 * var(--s5)));
+  max-height: calc(100% - 9rem);
+  padding: var(--s4) var(--s5);
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-3);
+}
+
+.choices label {
+  display: grid;
+  gap: var(--s1);
+  color: var(--text-mid);
+  font-size: 0.9rem;
+}
+
+.choices .now {
+  margin: calc(-1 * var(--s2)) 0 0;
+  color: var(--text-mid);
+  font-size: 0.85rem;
+}
+
+.choices select {
+  width: 100%;
+  min-height: 40px;
+  padding: 0 var(--s2);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: var(--surface-3);
+  color: var(--text-hi);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.choices .tick {
+  grid-template-columns: auto 1fr;
+  gap: var(--s2);
+  align-items: start;
+  color: var(--text-hi);
+}
+
+.tick input {
+  width: 18px;
+  height: 18px;
+  margin: 2px 0 0;
+  accent-color: var(--gold);
+}
+
+@media (max-width: 520px) {
+  .loud {
+    display: none;
+  }
+
+  .house > :is(header, footer) {
+    padding-right: var(--s3);
+    padding-left: var(--s3);
+  }
+
+  .choices {
+    right: var(--s3);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .house > :is(header, footer) {
+    transition: none;
+  }
+}

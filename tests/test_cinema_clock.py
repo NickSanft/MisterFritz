@@ -47,7 +47,7 @@ class TestTheClock(unittest.TestCase):
     def test_it_runs_from_a_moment_that_is_still_to_come(self):
         self._guests(3)
         self.clock.play()
-        self.assertEqual(self.clock.said(False)["since"], round(self.clock.now() + LEAD_S, 4))
+        self.assertEqual(self.clock.said(False, 3)["since"], round(self.clock.now() + LEAD_S, 4))
         self._is(0.0)
         self._on(LEAD_S)
         self._is(0.0)
@@ -68,7 +68,7 @@ class TestTheClock(unittest.TestCase):
         self.clock.play()
         self._on(20)
         self.clock.seek(300)
-        self.assertEqual((self.clock.place, self.clock.said(False)["for"]), (2, 2))
+        self.assertEqual((self.clock.place, self.clock.said(False, 2)["for"]), (2, 2))
         self._is(300, runs=False, plays=True)
         self.clock.ready(those[0], 1)                       # it hasn't heard of the jump yet
         self.clock.ready(those[1], 2)
@@ -191,7 +191,7 @@ class TestThePagesHalf(unittest.TestCase):
         """The page's is TypeScript, and nothing else holds them together."""
         page_side = (REPO / "desktop/src/cinema/inStep.ts").read_text(encoding="utf-8")
         film = re.search(r"export interface Film \{\n(.*?)\n\}", page_side, re.S)[1]
-        self.assertEqual(set(re.findall(r"^  (\w+):", film, re.M)), set(Clock(1.0).said(False)))
+        self.assertEqual(set(re.findall(r"^  (\w+):", film, re.M)), set(Clock(1.0).said(False, 1)))
         byes = re.search(r"export type Bye = (.*?);", page_side)[1]
         self.assertEqual(set(re.findall(r'"(\w+)"', byes)), {"over", "out", "elsewhere", "odd"})
         says = re.search(r"export type Said =(.*?);\n\n", page_side, re.S)[1]
@@ -264,12 +264,13 @@ class TestInStep(_Running):
     async def test_two_pages_hear_the_same(self):
         one, first = await self._page("1")
         two, other = await self._page("2")
-        self.assertEqual(first, {"at": 0.0, "since": None, "plays": False, "place": 1, "lasts": LASTS, "for": 0, "holds": True,
-                                 "anyone": False, "wait": False})
-        self.assertEqual(other, {**first, "holds": False})
+        self.assertEqual(first, {"at": 0.0, "since": None, "plays": False, "place": 1, "lasts": LASTS, "for": 0, "here": 1, "named": 2,
+                                 "holds": True, "host": True, "anyone": False, "wait": False})
+        guest = {"holds": False, "host": False}
+        self.assertEqual({**other, "for": 0}, {**first, "here": 2, **guest})
         await self._says(one, {"do": "play"})
         both = [await self._told(it, lambda said: said["since"]) for it in (one, two)]
-        self.assertEqual(both[1], {**both[0], "holds": False})
+        self.assertEqual(both[1], {**both[0], **guest})
         self.assertTrue(both[0]["plays"])
         await self._says(one, {"do": "seek", "at": 120.5})
         for it in (one, two):
@@ -281,6 +282,27 @@ class TestInStep(_Running):
         await self._says(one, {"do": "pause"})
         both = [await self._told(it, lambda said: not said["plays"]) for it in (one, two)]
         self.assertEqual(both[0]["at"], both[1]["at"])
+
+    async def test_how_many_are_here_is_people_and_not_pages(self):
+        with patch.object(in_step, "COUNT_S", 0.0):
+            host, _ = await self._page("1")
+            again, first = await self._page("1")
+            self.assertEqual((first["here"], first["named"]), (1, 2))
+            guest, other = await self._page("2")
+            self.assertEqual(other["here"], 2)
+            await self._told(host, lambda said: said["here"] == 2)
+            guest.transport.abort()
+            await self._told(host, lambda said: said["here"] == 1)
+            again.transport.abort()                         # they still have the other
+            await self._until(lambda: len(self.room.clock.followers) == 1)
+            self.assertEqual(self.room.clock.said(True, 2)["here"], 1)
+
+    async def test_a_host_stays_one_where_everybody_may_hold_it(self):
+        host, _ = await self._page("1")
+        guest, _ = await self._page("2")
+        await self._says(host, {"do": "anyone", "on": True})
+        said = [await self._told(it, lambda said: said["anyone"]) for it in (host, guest)]
+        self.assertEqual([(one["holds"], one["host"]) for one in said], [(True, True), (True, False)])
 
     async def test_a_page_learns_what_time_it_is_here(self):
         it, _ = await self._page()

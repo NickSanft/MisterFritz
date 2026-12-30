@@ -16,7 +16,7 @@ function chance(seed: number): () => number {
 
 /** As much of the cinema as a page sees: cinema/clock.py without its waiting. */
 class Cinema {
-  film: Film = { at: 0, since: null, plays: false, place: 1, lasts: LASTS, for: 0, holds: true, anyone: false, wait: false };
+  film: Film = { at: 0, since: null, plays: false, place: 1, lasts: LASTS, for: 0, here: 1, named: 1, holds: true, host: true, anyone: false, wait: false };
   sockets = new Set<Socket>();
   heard: Said[] = [];
   asked = 0;
@@ -426,6 +426,20 @@ describe("a player in step", () => {
     await pass(20);
     expect(Math.abs(one.off())).toBeLessThan(0.05);
     expect(one.player.paused).toBe(false);
+  });
+
+  it("is stopped by its person where it stands and waits, too", async () => {
+    const one = guest({ hole: [20, 40] });
+    await pass(2);
+    cinema.play();
+    await pass(25);
+    expect([one.step.early, one.player.paused, one.step.out]).toEqual([true, true, false]);
+    one.step.stop();
+    await pass(20);
+    expect([one.step.early, one.player.paused, one.step.out, cinema.heard.at(-1)]).toEqual([false, true, true, { is: "out" }]);
+    one.step.back();
+    await pass(8);
+    expect(Math.abs(one.off())).toBeLessThan(0.05);
   });
 
   it("goes back to the others where it is ahead for no such reason", async () => {

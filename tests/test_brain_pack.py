@@ -16,10 +16,11 @@ import re
 import struct
 import subprocess
 import tempfile
+import time
 import tomllib
 import unittest
 import zipfile
-from unittest.mock import patch
+from unittest.mock import DEFAULT, patch
 
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
@@ -179,6 +180,28 @@ class TestWhatIsInIt(InAFolder):
                           *(f"{folder}/kept.txt" for folder in pack.FOLDERS)})
         self.assertEqual((app / "cards.py").read_text(), "cards")
 
+    def test_the_films_page_is_as_it_was_built(self):
+        app = self.repo() / "out"
+        pack.copy_app(self.tmp, app)
+        for name in ("watch.js", "look.css"):
+            self.write(f"cinema/site/{name}", name)
+        with self.assertRaisesRegex(pack.PackError, r"licences\.txt.*pnpm build:cinema"):
+            pack.copy_page(self.tmp, app)
+        for name in ("licences.txt", "letters.woff2", "mark.svg", "watch.js.map", ".env"):
+            self.write(f"cinema/site/{name}", name)
+        pack.copy_page(self.tmp, app)
+        self.assertEqual({p.name for p in (app / "cinema/site").iterdir()}, {"watch.js", "look.css", "licences.txt", "letters.woff2", "mark.svg"})
+        self.write("desktop/src/cinema/Page.tsx", "built from")
+        os.utime(self.tmp / "desktop/src/cinema/Page.tsx", (time.time() + 60,) * 2)
+        with self.assertRaisesRegex(pack.PackError, r"older.*Page\.tsx.*pnpm build:cinema"):
+            pack.copy_page(self.tmp, self.tmp / "other")
+
+    def test_it_carries_what_the_cinema_serves(self):
+        from cinema import page
+        self.assertEqual(set(pack.PAGE_KINDS), set(page._KINDS))
+        self.assertEqual(REPO / pack.PAGE, page.SITE)
+        self.assertIn(page._THE_PAGE, pack.PAGE_NEEDS)
+
     def test_a_module_that_isnt_committed_stops_it(self):
         self.repo()
         self.write("pyproject.toml", '[tool.setuptools]\npy-modules = ["cards", "conftest", "newer"]\n')
@@ -253,7 +276,7 @@ class TestWhatIsInIt(InAFolder):
             def python(parts, out, stop=stop):
                 (out / "python").mkdir()
                 raise stop
-            with self.subTest(stop), patch.object(pack, "unpack_python", python), \
+            with self.subTest(stop), patch.multiple(pack, unpack_python=python, copy_app=DEFAULT, copy_page=DEFAULT), \
                  contextlib.redirect_stdout(io.StringIO()), self.assertRaises(type(stop)):
                 pack.build(self.tmp / "out", self.tmp / "parts")
             self.assertFalse((self.tmp / "out").exists())
@@ -266,7 +289,7 @@ class TestWhatIsInIt(InAFolder):
             r'RMDir /r "${AT}\python"', r'RMDir /r "${AT}\app"', r'RMDir /r "${AT}\nltk_data"',
             r'Delete "${AT}\LICENSES.txt"', 'RMDir "${AT}"'])
         made = re.findall(r'\bout / "([^"]+)"', inspect.getsource(pack._build))
-        self.assertEqual(made, ["app", "app", "nltk_data", "LICENSES.txt"], "and python, which unpack_python makes")
+        self.assertEqual(made, ["app", "app", "app", "nltk_data", "LICENSES.txt"], "and python, which unpack_python makes")
 
     def test_the_installer_deletes_none_of_an_old_one_before_it_can_have_all(self):
         """Half a brain starts nothing, and the installer says that nothing
