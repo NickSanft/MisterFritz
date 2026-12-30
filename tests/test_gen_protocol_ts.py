@@ -127,7 +127,8 @@ class TestWhatIsGenerated(unittest.TestCase):
                                      ("AgendaPayload", "coming"), ("AgendaPayload", "coming_more"), ("InboxPayload", "mail"),
                                      ("AgendaPayload", "read_at"), ("InboxPayload", "read_at"), ("TyriaPayload", "gold"),
                                      ("TyriaPayload", "daily"), ("TyriaPayload", "week"),
-                                     ("Reminder", "once"), ("Error", "silent"), ("Done", "by_then")},
+                                     ("Reminder", "once"), ("Error", "silent"), ("Done", "by_then"),
+                                     ("Welcome", "takes_cinema"), ("PlexSaid", "cinema")},
                          "only these: each weakens the desk's check of its frame or payload")
         self.assertIn("  act?: string | null;", self.ts)
         self.assertIn("  card?: string | null;", self.ts)

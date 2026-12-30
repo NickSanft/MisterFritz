@@ -152,6 +152,7 @@ import {
   type Clip,
 } from "./companionLink";
 import { AFRESH_EVENT, BANNER_EVENT, GW2_EVENT, linkGw2, PLEX_EVENT } from "./gw2Link";
+import { CINEMA_HERE_EVENT, linkCinema } from "./cinemaLink";
 import { REFUSED_EVENT, refusalWords } from "./refused";
 import { TIP_EVENT, mayTip, parseTip, sendTipped, tipWords } from "./tips";
 import { linkWidgets } from "./widgetLink";
@@ -1115,6 +1116,9 @@ async function main(): Promise<void> {
   await listen<unknown>(BANNER_EVENT, (e) => gw2.banner(e.payload));
   // And the owner's films (plan 29).
   await listen<unknown>(PLEX_EVENT, (e) => gw2.plex(e.payload));
+  // And the cinema on this PC, for a brain that is on it too.
+  const cinema = linkCinema(companion);
+  await listen(CINEMA_HERE_EVENT, () => void cinema.told());
   // The tour, as the shell carries it out.
   await listen<unknown>(TOUR_STEP_EVENT, (e) => perform(e.payload));
   await listen(TOUR_PAUSE_EVENT, () => tour.pause());

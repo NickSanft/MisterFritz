@@ -6,20 +6,24 @@ import os
 import sqlite3
 import threading
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import discord
 
+import cinema_line
 import discord_plex
+import film_nights
 import fritz_utils
 import plex_client
 import plex_desk
 import plex_guests
 import plex_keys
 import widgets
-from companion_protocol import PlexAsk, PlexPerson, PlexPlace, PlexSaid
+from companion_protocol import CinemaEvening, CinemaLast, PlexAsk, PlexCinema, PlexPerson, PlexPlace, PlexSaid
+from test_cinema_films import FILM, ROOM, CinemaCase, here
 from test_plex_client import SERVER_ID, PlexCase, _film
 
 HERE, THERE = 1088, 999
@@ -435,6 +439,94 @@ class TestWhoMayAskFromTheDesk(DeskCase):
             for action, more in (("places", {}), ("place", {"place": "1088", "who": "named"}), ("find", {"place": "1088", "words": "zo"})):
                 said = self.ask(action, **more)
                 self.assertEqual((said.done, said.text, said.places), (False, plex_desk.NOT_ON_DISCORD, None), action)
+
+
+class TestTheCinema(CinemaCase):
+    """Settings › Plex › The cinema (C24)."""
+
+    def setUp(self):
+        super().setUp()
+        self.ready()
+        self.servers = SimpleNamespace(knows=MagicMock(return_value=True))
+        patched = patch.multiple(plex_desk, servers=self.servers, _told=("", None, 0.0))
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def ask(self, action, **more):
+        return plex_desk.answer(PlexAsk(ask_id="plex-1", action=action, **more))
+
+    def an_evening(self):
+        self.cinema.cut("1", "x", {})
+        self.cinema.films["2"] = replace(self.cinema.films["1"], id="ef" * 8, key="2", broken=frozenset({"made"}))
+        self.cinema.open("Sintel", [1], [1], 9_000.5, FILM)
+        film_nights.on(film_nights.Evening(9, 8, 7, False, "1", "Sintel (2010)", ROOM, 9000, 1, ()))
+
+    def test_what_there_is(self):
+        said = self.ask("cinema")
+        self.assertEqual((said.done, said.state, said.places), (True, None, None))
+        self.assertEqual(said.cinema, PlexCinema(there=True, evenings=[], films=[], last=None, back="https://cinema.test/back", known=True))
+        self.servers.knows.assert_called_with("https://cinema.test")
+        self.an_evening()
+        film_nights.off("ff" * 8, film_nights.Last(5, 1, 1))
+        said = self.ask("cinema").cinema
+        self.assertEqual(said.evenings, [CinemaEvening(evening=ROOM, name="Sintel (2010)", until=9000, came=0, served=0)])
+        self.assertEqual([(one.evening, one.name, one.done, one.broken, one.shown) for one in said.films],
+                         [(FILM, "Sintel (2010)", 0.1, False, True), ("ef" * 8, "Sin City (2005)", 0.1, True, False)])
+        self.assertIsNone(said.last, "that was none of his")
+
+    def test_an_evening_is_ended(self):
+        self.an_evening()
+        said = self.ask("end_evening", evening=ROOM)
+        self.assertEqual((said.done, said.text, said.cinema.evenings), (True, plex_desk.ENDED, []))
+        said = self.ask("end_evening", evening=ROOM)
+        self.assertEqual((said.done, said.text), (False, plex_desk.NOT_ON))
+        film_nights.off(ROOM, film_nights.Last(5, 7, None))
+        self.assertEqual(self.ask("cinema").cinema.last, CinemaLast(at=5, came=7, served=None))
+
+    def test_a_film_is_deleted(self):
+        self.an_evening()
+        said = self.ask("drop_film", evening="ef" * 8)
+        self.assertEqual((said.done, said.text, len(said.cinema.films)), (True, plex_desk.DELETED, 1))
+        self.cinema.fails["drop"] = cinema_line.No("it is shown")
+        said = self.ask("drop_film", evening=FILM)
+        self.assertEqual((said.done, said.text), (False, plex_desk.SHOWS_IT))
+
+    def test_while_there_is_none(self):
+        for fails, said in (({"how": cinema_line.Away("x"), "end": cinema_line.Away("x"), "drop": cinema_line.Away("x")}, here()), ({}, None)):
+            self.beside(said)
+            if self.cinema:
+                self.cinema.fails = fails
+            self.assertEqual(self.ask("cinema").cinema.there, False)
+            for action in ("end_evening", "drop_film"):
+                got = self.ask(action, evening=ROOM)
+                self.assertEqual((got.done, got.text), (False, plex_desk.NO_CINEMA))
+        self.assertEqual((self.ask("cinema").cinema.back, self.ask("cinema").cinema.known), ("", None))
+
+    def test_whether_discord_knows_its_door(self):
+        self.servers.knows.side_effect = TimeoutError()
+        self.assertIsNone(self.ask("cinema").cinema.known)
+        with patch.object(plex_desk, "servers", None):
+            self.assertIsNone(self.ask("cinema").cinema.known)
+
+    def test_discord_isnt_asked_as_often_as_he_is(self):
+        now = [100.0]
+        self.servers.knows.return_value = False
+        with patch.object(plex_desk.time, "monotonic", lambda: now[0]):
+            for _ in range(3):
+                self.assertIs(self.ask("cinema").cinema.known, False)
+            self.assertEqual(self.servers.knows.call_count, 1)
+            now[0] += plex_desk.TOLD_S
+            self.servers.knows.return_value = True
+            self.assertIs(self.ask("cinema").cinema.known, True)
+            self.beside(here(address="https://other.test"))
+            self.ask("cinema")
+        self.servers.knows.assert_called_with("https://other.test")
+        self.assertEqual(self.servers.knows.call_count, 3)
+
+    def test_switched_off(self):
+        with patch.object(fritz_utils, "PLEX_ENABLED", False):
+            said = self.ask("cinema")
+        self.assertEqual((said.done, said.text, said.cinema, self.cinema.asked), (False, plex_desk.OFF, None, []))
 
 
 class TestWhatDiscordIsAsked(unittest.IsolatedAsyncioTestCase):

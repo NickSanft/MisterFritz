@@ -13,6 +13,7 @@ render(
   () => (
     <Page
       title={root.dataset.title ?? ""}
+      poster={root.dataset.poster}
       kit={{
         line: (clock, hears) => new Line(`${evening.replace(/^http/, "ws")}clock`, clock, hears),
         film: (video, where, hears) => new Projector(video, `${evening}film/master.m3u8`, where, hears),

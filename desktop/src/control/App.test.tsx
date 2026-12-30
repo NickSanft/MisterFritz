@@ -37,6 +37,7 @@ const SETTINGS = {
   wallpaper: { on: true, scene: "study", offer: false, moments: "all", visitor: true },
   quiet: { asked: false, until: null, withWindows: true },
   tour: { spoken: true, offered: false },
+  cinema: { on: false, name: "", line: null, disk: null },
   widgetLayout: {},
   cards: fixture.cardsDefaults,
   theme: fixture.themeDefaults,
@@ -107,11 +108,12 @@ beforeEach(() => {
     begin_afresh: () => "A new conversation, then.",
     banner_ask: () => ({ text: "Tonight it would show the full moon.", up: false, picture: "iVBORw0KGgo=" }),
     // Settings › Plex asks how it stands once he's online, too.
-    plex_ask: () => ({ text: "", done: true, state: PLEX_OFF, places: null, people: null }),
+    plex_ask: () => ({ text: "", done: true, state: PLEX_OFF, places: null, people: null, cinema: null }),
     plex_server_status: () => fixture.plexServerSamples.none,
     converter_status: () => fixture.converterSamples.unwanted,
     web_server_status: () => fixture.webServerSamples.unwanted,
     door_status: () => fixture.doorSamples.unwanted,
+    cinema_status: () => fixture.cinemaSamples.off,
     "plugin:event|listen": (a) => {
       const event = a.event as string;
       listeners.set(event, [...(listeners.get(event) ?? []), a.handler as number]);
@@ -2376,7 +2378,35 @@ describe("the first run in the control window", () => {
     await waitFor(() => expect(within(plex()).getByRole("alert")).toHaveTextContent("Couldn't start Plex: Plex Media Server isn't installed on this PC."));
   });
 
+  it("the cinema is the shell's to switch, and what the owner says of it is his settings'", async () => {
+    const { off, on } = fixture.cinemaSamples;
+    answers.plex_ask = () => ({ text: "", done: true, state: { ...PLEX_OFF, enabled: true }, places: null, people: null, cinema: null });
+    answers.set_cinema_on = () => ({ ...on, state: "starting" });
+    answers.set_setting = () => {
+      throw "the disk is full";
+    };
+    const view = render(() => <App />);
+    const plex = () => within(view.container.querySelector<HTMLElement>("section#plex")!);
+    fireEvent.click(await waitFor(() => plex().getByRole("switch", { name: "The cinema" })));
+    await waitFor(() => expect(asked("set_cinema_on").map((c) => c.args)).toEqual([{ on: true }]));
+    await waitFor(() => expect(plex().getByText("It is starting.")).toBeInTheDocument());
+    expect(asked("door_status").length, "its parts are asked for again").toBeGreaterThan(1);
+    emit("cinema:status", { there: true });
+    emit("cinema:status", on);
+    await waitFor(() => expect(plex().getByText(/^It runs on this PC/)).toBeInTheDocument());
+    for (const [title, path, unit] of [["What your line sends", "cinema.line", "Mbps"], ["What it may take of the disk", "cinema.disk", "GB"]]) {
+      fireEvent.input(plex().getByRole("textbox", { name: `${title}, in ${unit}` }), { target: { value: "460" } });
+      fireEvent.click(plex().getByRole("button", { name: "Save" }));
+      await waitFor(() => expect(asked("set_setting").at(-1)?.args).toEqual({ path, value: 460 }));
+      await waitFor(() => expect(saidOn(view, title)).toBe(`Couldn't change ${CHANGES[path as Change]}: the disk is full`));
+      fireEvent.input(plex().getByRole("textbox", { name: `${title}, in ${unit}` }), { target: { value: "" } });
+    }
+    emit("cinema:status", off);
+    await waitFor(() => expect(plex().getByText("It is off, and nothing of it runs.")).toBeInTheDocument());
+  });
+
   it("the cinema's converter is fetched and removed by the shell, which says how it goes", async () => {
+    answers.cinema_status = () => fixture.cinemaSamples.on;
     answers.converter_status = () => fixture.converterSamples.none;
     answers.fetch_converter = () => ({ ...fixture.converterSamples.none, fetching: { file: "", got: 0, of: 0 } });
     answers.stop_converter = () => fixture.converterSamples.fetching;
@@ -2399,6 +2429,8 @@ describe("the first run in the control window", () => {
   });
 
   it("the cinema's door is the shell's: its web server, its name, Windows' rule and a try of it", async () => {
+    answers.cinema_status = () => fixture.cinemaSamples.on;
+    answers.converter_status = () => fixture.converterSamples.here;
     answers.web_server_status = () => fixture.webServerSamples.none;
     answers.fetch_web_server = () => fixture.webServerSamples.fetching;
     answers.door_status = () => fixture.doorSamples.none;
@@ -2788,7 +2820,7 @@ describe("the first run in the control window", () => {
       answers.update_status = () => fixture.updateSamples.newest;
       answers.voice_status = () => VOICE_THERE;
       answers.get_settings = () => ({ ...SETTINGS, cards: { ...SETTINGS.cards, bells: true, tyria: true } });
-      const rows: Record<Exclude<Change, "tour.spoken" | "brain.url">, [title: string, choice?: string]> = {
+      const rows: Record<Exclude<Change, "tour.spoken" | "brain.url" | "cinema.line" | "cinema.disk">, [title: string, choice?: string]> = {
         "audio.inputDevice": ["Your microphone", "Microphone (USB)"],
         "audio.readTyped": ["Read typed answers aloud"],
         "audio.ttsVoice": ["How he sounds", "af_heart"],

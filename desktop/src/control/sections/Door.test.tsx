@@ -27,7 +27,7 @@ function mount(first: DoorStatus | null, caddy: WebServerStatus | null = CADDY.h
   const fetches = { fetch: vi.fn(), stop: vi.fn(async () => true), remove: vi.fn() };
   const view = render(() => (
     <Failing.Provider value={createFailures()}>
-      <Door status={status()} {...shell} server={{ status: server(), unread: null, act: "webServer.fetch", ...fetches }} />
+      <Door status={status()} back={null} {...shell} server={{ status: server(), unread: null, act: "webServer.fetch", ...fetches }} />
     </Failing.Provider>
   ));
   const row = (title: string) => view.getByText(title, { selector: ".row-title" }).closest<HTMLElement>(".row")!;

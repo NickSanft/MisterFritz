@@ -1,6 +1,7 @@
 """The rooms there are: one for each evening, in memory and nowhere else."""
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import re
@@ -20,6 +21,7 @@ LONGEST = 6 * 60 * 60
 MOST_ROOMS = 4
 MOST_PEOPLE = 50
 TITLE_CHARS = 200
+POSTER_BYTES = 150_000
 _NUMBER = re.compile(r"[0-9]{1,20}")
 # What stands before the evening's link. Without a certificate only where
 # nothing leaves this PC, to try it.
@@ -43,6 +45,7 @@ class Room:
     until: float
     clock: Clock = field(repr=False)                 # where its film is
     film: Film | None = field(default=None, repr=False)     # None: it is still to come
+    poster: bytes = field(default=b"", repr=False)          # a JPEG, for those who are let in
     served: int = 0                                  # bytes of its film
 
     @property
@@ -65,6 +68,19 @@ def _names(said: object, what: str) -> frozenset[str]:
     if not all(isinstance(one, str) and _NUMBER.fullmatch(one) for one in said):
         raise No(f"{what} has somebody who isn't one of Discord's numbers")
     return frozenset(said)
+
+
+def _picture(said: object) -> bytes:
+    """The film's poster: a JPEG, or none."""
+    if said is None:
+        return b""
+    try:
+        picture = base64.b64decode(said, validate=True) if isinstance(said, str) else b""
+    except ValueError:
+        picture = b""
+    if not picture.startswith(b"\xff\xd8\xff") or len(picture) > POSTER_BYTES:
+        raise No(f"the poster isn't a JPEG of {POSTER_BYTES} bytes at most")
+    return picture
 
 
 def _list(people: object, hosts: object) -> tuple[frozenset[str], frozenset[str]]:
@@ -91,7 +107,7 @@ class Rooms:
         return iter(list(self._open.values()))
 
     def open(self, title: object, people: object, hosts: object, until: object, app: object, address: object,
-             film: Film | None = None) -> Room:
+             film: Film | None = None, poster: object = None) -> Room:
         """A room for one film and the people named, until then."""
         if not isinstance(title, str) or not title.strip() or len(title) > TITLE_CHARS:
             raise No(f"the title isn't 1 to {TITLE_CHARS} characters")
@@ -100,14 +116,14 @@ class Rooms:
             raise No("app isn't one of Discord's numbers")
         if not isinstance(address, str) or not _ADDRESS.fullmatch(address):
             raise No("the address isn't one that a door can have")
-        now = self._clock()
+        now, picture = self._clock(), _picture(poster)
         # A bool is an int, and NaN is under no limit and over none.
         if isinstance(until, bool) or not isinstance(until, (int, float)) or not now < until <= now + LONGEST:
             raise No(f"until isn't a time in the next {LONGEST // 3600} hours")
         if len(self._open) >= MOST_ROOMS:
             raise No(f"there are {MOST_ROOMS} rooms already")
         room = Room(secrets.token_hex(8), secrets.token_urlsafe(32), title.strip(), guests, app, address, float(until),
-                    Clock(film.order.lasts if film else 0.0), film)
+                    Clock(film.order.lasts if film else 0.0), film, picture)
         self._open[room.id] = room
         self._changed()
         return room

@@ -781,6 +781,19 @@ pub(crate) fn try_it(on: bool) -> Result<(), String> {
     Ok(())
 }
 
+/// Whether its links may have that name from now on. Not in an evening: those
+/// who have its link would find nobody.
+pub(crate) fn may_be_called(name: &str) -> Result<(), String> {
+    another_name(&status(), name)
+}
+
+fn another_name(now: &Status, name: &str) -> Result<(), String> {
+    if now.evening && now.name != name {
+        return Err("An evening is on, and its link has the name there is. Change it once that is over.".to_owned());
+    }
+    Ok(())
+}
+
 /// Its name or that name's key is another now.
 pub(crate) fn named() {
     if let Some(door) = door() {
@@ -795,10 +808,12 @@ pub(crate) fn look() {
     }
 }
 
-/// Whether it is the owner's to set up: wherever the cinema is switched on, on
-/// a desk that has none too (one whose brain is run by hand). It can be tried
-/// from there all the same: whether the port can be reached is of the home and
-/// its line.
+/// What has to be seen to before an evening can be opened, for its owner.
+pub(crate) fn wants() -> Option<String> {
+    door()?.ways.ready().err()
+}
+
+/// Whether it is the owner's to set up: wherever the cinema is switched on.
 pub(crate) fn wanted() -> bool {
     crate::settings::peek(|s| s.cinema.on)
 }
@@ -900,7 +915,7 @@ pub fn status() -> Status {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::{self, Read};
     use std::net::{Shutdown, TcpStream};
     use std::os::windows::io::{FromRawSocket, OwnedSocket};
@@ -1452,6 +1467,21 @@ mod tests {
         door.say(Message::Try(true));
         until("it opens", || stands(&door).opened == Opened::Open);
         assert!(stands(&door).certificate.unwrap().why.unwrap().ends_with("A new one didn't come in time."));
+    }
+
+    /// Whoever has the link of an evening that is on finds it by the name.
+    #[test]
+    fn it_has_no_other_name_in_an_evening() {
+        let now = Status { name: "one.duckdns.org".into(), ..nothing() };
+        assert_eq!(another_name(&now, "two.duckdns.org"), Ok(()));
+        let now = Status { evening: true, ..now };
+        assert!(another_name(&now, "two.duckdns.org").unwrap_err().starts_with("An evening is on"));
+        assert_eq!(another_name(&now, "one.duckdns.org"), Ok(()), "with another key, say");
+    }
+
+    /// Of one that was never asked for.
+    pub(crate) fn nothing() -> Status {
+        status_of(None, true, String::new(), &crate::scratch::run().join("door-nothing"), Rule::There, None)
     }
 
     #[test]

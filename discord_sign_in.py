@@ -68,6 +68,29 @@ def _one_more() -> None:
         _asked.append(now)
 
 
+_back: set[str] = set()     # the addresses Discord was found to know
+
+
+async def knows(client, address: str) -> bool | None:
+    """Whether Discord would send anybody back to that door: it does to an
+    address that is on his application's page alone. None where it doesn't
+    say."""
+    if address in _back:
+        return True
+    try:
+        # As it is said: discord.py has none and not told for the same.
+        there = (await client.http.application_info()).get("redirect_uris")
+    except Exception as e:
+        logger.info("Discord doesn't say where it sends people back to: %s", type(e).__name__)
+        return None
+    if not isinstance(there, list):
+        return None
+    if address + BACK in there:
+        _back.add(address)
+        return True
+    return False
+
+
 def _json(answer: httpx.Response) -> dict:
     try:
         said = answer.json()

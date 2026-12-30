@@ -31,8 +31,16 @@ export const DUCK = ".duckdns.org";
 const free = (name: string): boolean => name.trim().toLowerCase().replace(/[/.]+$/, "").endsWith(DUCK);
 const said = (e: unknown): string => (typeof e === "string" ? e : String(e));
 
-export function Door(props: DoorProps & { server: PartsProps<WebServerStatus>; open(page: "duckDns"): Promise<string | null> }): JSX.Element {
-  const refused = createRefusals<"name" | "page" | "rule" | "try">();
+export function Door(
+  props: DoorProps & {
+    server: PartsProps<WebServerStatus>;
+    /** Where Discord is to send people back to, and whether it knows that, as
+     * his brain has it; null while it hasn't said, or the links have no name. */
+    back: { address: string; known: boolean | null } | null;
+    open(page: "duckDns" | "discordApplications"): Promise<string | null>;
+  },
+): JSX.Element {
+  const refused = createRefusals<"name" | "page" | "rule" | "try" | "portal">();
   const [naming, setNaming] = createSignal(false);
   /** What is being asked of the shell: Windows may wait long for its answer. */
   const [asking, setAsking] = createSignal<readonly ("rule" | "try")[]>([]);
@@ -132,6 +140,26 @@ export function Door(props: DoorProps & { server: PartsProps<WebServerStatus>; o
           }
         >
           <Naming status={s()} save={props.save} done={done} refused={refused} open={props.open} />
+        </Show>
+        <Show when={props.back}>
+          {(back) => (
+            <Row
+              title="Discord's sign-in"
+              desc={
+                back().known
+                  ? "Discord says who somebody is, and sends them back to this address, which it knows. Public Client has to be on there as well, under OAuth2: whether it is, Discord doesn't say."
+                  : `Discord says who somebody is, and sends them back only to an address it was given. On his page in its Developer Portal, under OAuth2, switch Public Client on and add this one to the Redirects.${back().known === null ? " Whether it is there already, Discord didn't say." : ""}`
+              }
+              failed={refused.said("portal")}
+            >
+              <div class="row-line under">
+                <input type="text" class="field mono" aria-label="The address for Discord" readonly value={back().address} onFocus={(e) => e.currentTarget.select()} />
+                <Act class="btn btn-secondary" onClick={() => void props.open("discordApplications").then((why) => refused.say("portal", why))}>
+                  Open the portal
+                </Act>
+              </div>
+            </Row>
+          )}
         </Show>
         <Row title="Windows' firewall" desc={RULE[s().rule]} failed={refused.said("rule")}>
           <Show when={s().rule !== "blocked"}>

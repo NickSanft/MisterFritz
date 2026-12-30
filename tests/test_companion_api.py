@@ -357,7 +357,7 @@ class TestHandshake(CompanionTest):
         self.assertEqual(welcome, {
             "type": "welcome", "protocol": 1, "identity": "desktop-nick-pc",
             "display_name": "Nick's PC", "server_caps": ["text", "audio-in", "speak-local", "widgets"],
-            "thread_id": "desktop-nick-pc#desktop",
+            "thread_id": "desktop-nick-pc#desktop", "takes_cinema": False,
         })
         self.audit.assert_any_call("companion_connect", result="ok", user_id="desktop-nick-pc",
                                    client="desktop-nick-pc", peer=ANY)
@@ -2571,7 +2571,7 @@ class TestTheFilms(CompanionTest):
 
     def said(self, text="", done=True, places=(), ask_id="plex-1"):
         return {"type": "plex_said", "ask_id": ask_id, "text": text, "done": done, "state": None,
-                "places": None if places is None else list(places), "people": None}
+                "places": None if places is None else list(places), "people": None, "cinema": None}
 
     def test_the_owner_asks_and_is_answered(self):
         ws, _ = self.desk()
@@ -2585,7 +2585,7 @@ class TestTheFilms(CompanionTest):
     def test_to_look_is_no_matter_for_the_audit(self):
         ws, _ = self.desk()
         self.audit.reset_mock()
-        for more in ({"action": "status"}, {"action": "places"}, {"action": "find", "place": "1088", "words": "zo"}):
+        for more in ({"action": "status"}, {"action": "places"},  {"action": "find", "place": "1088", "words": "zo"}, {"action": "cinema"}):
             ws.send_json({"type": "plex", "ask_id": "plex-1", **more})
             self.assertEqual(receive(ws), self.said())
         self.audit.assert_not_called()
@@ -2640,6 +2640,54 @@ class TestTheFilms(CompanionTest):
                 refused = receive(ws)
                 self.assertEqual((refused["type"], refused["code"], refused["turn_id"]), ("error", "bad_frame", "plex-1"))
         self.answer.assert_not_called()
+
+
+class TestTheCinema(CompanionTest):
+    """The one the owner's desk runs, on this PC (plan 29, C24)."""
+
+    HERE = {"type": "cinema", "port": 5000, "word": "0f" * 32, "address": "https://cinema.test", "door": "open", "wants": "", "why": "",
+            "line": 460, "disk": None}
+
+    def setUp(self):
+        super().setUp()
+        self.told = MagicMock()
+        for owner, name, value in ((companion_api.cinema_line, "told", self.told), (companion_api.cinema_line, "POSSIBLE", True),
+                                   (companion_api, "_near", lambda ws: True), (fritz_utils, "PLEX_ENABLED", True),
+                                   (fritz_utils, "ROOT_USER", "desktop-nick-pc")):
+            self.stack.enter_context(patch.object(owner, name, value))
+
+    def says(self, **more) -> bool:
+        """The desk says how it stands. Whether it was asked to."""
+        ws, welcome = self.desk()
+        ws.send_json({**self.HERE, **more})
+        ws.send_json({"type": "ping", "t": 5})
+        self.assertEqual(receive(ws), {"type": "pong", "t": 5}, "it is answered by nothing")
+        ws.close()
+        return welcome["takes_cinema"]
+
+    def test_the_owners_on_this_pc_is_taken(self):
+        self.assertTrue(self.says())
+        self.told.assert_called_once_with(companion_api.cinema_line.Here(
+            port=5000, word="0f" * 32, address="https://cinema.test", door="open", wants="", why="", line=460, disk=None))
+
+    def test_nobody_elses_is(self):
+        for owner, name, value in ((fritz_utils, "ROOT_USER", "discord-1"), (fritz_utils, "ROOT_USER", None), (fritz_utils, "PLEX_ENABLED", False),
+                                   (companion_api, "_near", lambda ws: False), (companion_api.cinema_line, "POSSIBLE", False)):
+            with self.subTest(name, value=str(value)), patch.object(owner, name, value), self.assertLogs("companion_api", "WARNING") as logs:
+                self.assertFalse(self.says())
+            self.assertNotIn("0f0f", str(logs.output))
+        self.told.assert_not_called()
+
+    def test_their_word_goes_nowhere_but_to_this_pc(self):
+        """The frame has a port and no address: that is always this PC's."""
+        ws, _ = self.desk()
+        for more in ({"port": 70_000}, {"word": "short"}, {"address": "http://cinema.test"}, {"address": "https://a.test/x"}, {"door": "ajar"},
+                     {"line": 0}):
+            with self.subTest(more):
+                ws.send_json({**self.HERE, **more})
+                refused = receive(ws)
+                self.assertEqual((refused["type"], refused["code"]), ("error", "bad_frame"))
+        self.told.assert_not_called()
 
 
 class TestAPrivateLink(unittest.TestCase):

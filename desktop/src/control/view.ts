@@ -4,6 +4,7 @@
  */
 import type { AvatarStatus } from "../avatar/status";
 import type { LinkStatus } from "../shared/companion";
+import type { CinemaEvening, CinemaFilm, CinemaLast } from "../shared/protocol";
 import type { AutostartStatus, BrainHost, CutShort, DoorStatus, PartsStatus, Heard, HookStatus, HearingStatus, HotkeyAction, HotkeyTyped, LeftOff, Microphones, ModelInfo, UpdateStatus, VoiceProgress, VoiceStatus, WebServerStatus } from "./api";
 import { winNamed } from "../shared/keys";
 import { TOUR } from "../shared/tour";
@@ -186,6 +187,31 @@ export function converterLine(s: PartsStatus | null): string {
   return `Not here yet, so no film can be cut. It is ffmpeg, a free program of its own. ${how}`;
 }
 
+/** What the cinema sends and keeps, as its films' cards on Discord have it. */
+const gb = (bytes: number): string => (bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`);
+const cameLine = (came: number, served: number): string =>
+  came === 0 ? "Nobody came." : `${came === 1 ? "1 person" : `${came} people`} came, and ${gb(served)} went out.`;
+
+/** Settings › Plex › The cinema: an evening that is on. */
+export function eveningLine(one: CinemaEvening): string {
+  const until = new Date(one.until * 1000).toLocaleTimeString([], { timeStyle: "short" });
+  const came = one.came === 0 ? "Nobody has come yet." : one.came === 1 ? `1 person has come, and ${gb(one.served)} went out.` : `${one.came} people have come, and ${gb(one.served)} went out.`;
+  return `An evening is on, until ${until} at the latest. ${came}`;
+}
+
+/** And a film that is made ready for one. */
+export function filmLine(one: CinemaFilm): string {
+  if (one.broken) return `Some of it couldn't be cut, so it would stop there. It takes ${gb(one.size)} of the disk.`;
+  if (one.done < 1) return `It is being made ready: ${Math.floor(one.done * 100)}% so far.`;
+  return `It is ready to be shown, and takes ${gb(one.size)} of the disk.`;
+}
+
+/** And how the last evening went. */
+export function lastEveningLine(last: CinemaLast): string {
+  const when = new Date(last.at * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  return `It ended on ${when}. ${last.came === null || last.served === null ? "How many came isn't known: the cinema stopped before he could ask it." : cameLine(last.came, last.served)}`;
+}
+
 /** Settings › Plex: the same, of the web server at the cinema's door. */
 export function webServerLine(s: WebServerStatus | null): string {
   if (!s) return "Not known yet.";
@@ -323,6 +349,8 @@ export const CHANGES = {
   "avatar.hiddenFromCapture": "whether screen shares show him",
   "avatar.lookatCursor": "whether his eyes follow the cursor",
   "brain.url": "his brain's address",
+  "cinema.disk": "what the cinema may take of the disk",
+  "cinema.line": "what your line sends",
   "cards.agenda": "whether your agenda shows",
   "cards.agendaTitles": "how much your agenda says",
   "cards.bells": "whether his bells show",

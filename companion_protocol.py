@@ -69,7 +69,13 @@ Where this differs from the plan's sketch, and why:
   same way too: how the Plex server by the brain stands, his sign-in to it,
   the owner's libraries, and who may ask him for a film in which server. What
   each action takes is PLEX_NEEDS, and nothing more may come with it. An
-  answer says how things stand after it, in the half it is about.
+  answer says how things stand after it, in the part it is about: the server,
+  Discord, or the cinema.
+- cinema (plan 29, C24) is the desk's word to the brain, answered by nothing:
+  the cinema it runs on this PC, where that answers, the word they know each
+  other by, and how its door stands; sent again as that changes. It goes only
+  to a brain whose welcome says takes_cinema, a field an older desk lets be:
+  the owner's own brain, on the same PC.
 
 Most models are declared ahead of the server code that sends or reads them,
 so the generated types are whole from the start. Which frames the server
@@ -113,12 +119,15 @@ WIDGETS_MAX = 8
 Gw2Action = Literal["register", "status", "forget"]
 # What is done with his banner on Discord (plan 28).
 BannerAction = Literal["status", "put_up", "take_down"]
-# What Settings › Plex asks (plan 29): the first nine are about the server and
-# answered with a PlexState, the rest about his servers on Discord and answered
-# with PlexPlaces.
+# What Settings › Plex asks (plan 29): the first eight are about the server and
+# answered with a PlexState, the next about his servers on Discord and answered
+# with PlexPlaces, and the last three about the cinema and answered with a
+# PlexCinema.
 PlexAction = Literal["status", "sign_in", "stop_sign_in", "sign_out", "add_library", "scan", "show", "hide",
-                     "places", "place", "find", "allow", "remove"]
+                     "places", "place", "find", "allow", "remove", "cinema", "end_evening", "drop_film"]
 PlexKind = Literal["films", "shows"]
+# Whether the cinema's door is open.
+CinemaDoor = Literal["shut", "opening", "open", "failed"]
 # Who may ask in a server: nobody, those named, or everybody.
 PlexWho = Literal["off", "named", "everyone"]
 # A GW2 key is 72 characters; a paste may bring white space with it (as
@@ -213,15 +222,17 @@ class BannerAsk(BaseModel):
 # What each action comes with, and has to.
 PLEX_NEEDS: dict[str, tuple[str, ...]] = {
     "add_library": ("kind", "folder"), "scan": ("library",), "show": ("library",), "hide": ("library",),
-    "place": ("place", "who"), "find": ("place", "words"), "allow": ("place", "person"), "remove": ("place", "person")}
+    "place": ("place", "who"), "find": ("place", "words"), "allow": ("place", "person"), "remove": ("place", "person"),
+    "end_evening": ("evening",), "drop_film": ("evening",)}
 
 
 class PlexAsk(BaseModel):
     """Settings › Plex (plan 29): how it stands, or something done about it,
     with what PLEX_NEEDS says. `folder` is one on the brain's own PC,
     `library` Plex's number for one, `place` a Discord server's, `person` an
-    account there, and `words` the beginning of somebody's name. Answered by a
-    plex_said with the same ask_id."""
+    account there, `words` the beginning of somebody's name, and `evening` the
+    cinema's own name for an evening or a film. Answered by a plex_said with
+    the same ask_id."""
     type: Literal["plex"] = "plex"
     ask_id: TurnId
     action: PlexAction
@@ -232,6 +243,7 @@ class PlexAsk(BaseModel):
     who: PlexWho | None = None
     words: str | None = Field(default=None, min_length=1, max_length=100)
     person: str | None = Field(default=None, pattern=r"^discord-[0-9]{1,20}$")
+    evening: str | None = Field(default=None, pattern=r"^[0-9a-f]{16}$")
 
     @model_validator(mode="after")
     def _with_what_it_needs(self) -> "PlexAsk":
@@ -239,6 +251,26 @@ class PlexAsk(BaseModel):
         if given != set(PLEX_NEEDS.get(self.action, ())):
             raise ValueError("an action comes with what it needs, and nothing else")
         return self
+
+
+class CinemaHere(BaseModel):
+    """The cinema this desk runs, as it stands (plan 29, C24). It answers
+    him at `port` of this PC's own address, and they know each other by
+    `word`: 0 and "" while there is none. `address` is what its links begin
+    with, "" while it has no name. `wants` is what has to be seen to before an
+    evening can be opened, and `why` what keeps the door shut though one is on:
+    each in words for the owner, "" for nothing. `line` is what the owner's
+    line sends, in Mbps, and `disk` the most its films may take, in GB, where
+    the owner has said so."""
+    type: Literal["cinema"] = "cinema"
+    port: int = Field(ge=0, le=65535)
+    word: str = Field(pattern=r"^([0-9a-f]{64})?$", repr=False)
+    address: str = Field(pattern=r"^(https://[a-z0-9.-]{1,253})?$")
+    door: CinemaDoor
+    wants: str = Field(max_length=300)
+    why: str = Field(max_length=300)
+    line: int | None = Field(default=None, ge=1, le=100_000)
+    disk: int | None = Field(default=None, ge=1, le=100_000)
 
 
 class Ping(BaseModel):
@@ -261,6 +293,7 @@ class Welcome(BaseModel):
     display_name: str
     server_caps: list[Cap]
     thread_id: str
+    takes_cinema: bool = False            # it wants to hear of the cinema this desk runs
 
 
 class State(BaseModel):
@@ -470,11 +503,54 @@ class PlexPlace(BaseModel):
     people: list[PlexPerson]
 
 
+class CinemaEvening(BaseModel):
+    """An evening that is on: what is shown, until when (in seconds since
+    1970), how many have come in and how much was sent."""
+    evening: str
+    name: str
+    until: int
+    came: int
+    served: int
+
+
+class CinemaFilm(BaseModel):
+    """A film that is cut, or being cut: how much of the disk it takes in
+    bytes, how far it is from 0 to 1, and whether an evening shows it.
+    `broken`: some of it couldn't be cut."""
+    evening: str
+    name: str
+    size: int
+    done: float
+    broken: bool
+    shown: bool
+
+
+class CinemaLast(BaseModel):
+    """The last evening there was: when it ended, how many came and how much
+    was sent, null where the cinema was gone before it could say."""
+    at: int
+    came: int | None
+    served: int | None
+
+
+class PlexCinema(BaseModel):
+    """The cinema as the brain finds it. `there`: it answers him. `back` is
+    the address Discord sends people back to after its sign-in, "" while the
+    links have no name, and `known` whether his application there has it: null
+    where he couldn't tell."""
+    there: bool
+    evenings: list[CinemaEvening]
+    films: list[CinemaFilm]
+    last: CinemaLast | None
+    back: str
+    known: bool | None
+
+
 class PlexSaid(BaseModel):
     """The brain's answer to a plex: his words on what was asked, "" for none,
-    and whether it was done; then how things stand after it: `state`, or
-    `places` (null for the other half, and where he couldn't tell); and to a
-    find, the `people` it found."""
+    and whether it was done; then how things stand after it: `state`, `places`
+    or `cinema` (null for the other parts, and where he couldn't tell); and to
+    a find, the `people` it found."""
     type: Literal["plex_said"] = "plex_said"
     ask_id: str
     text: str
@@ -482,6 +558,7 @@ class PlexSaid(BaseModel):
     state: PlexState | None
     places: list[PlexPlace] | None
     people: list[PlexPerson] | None
+    cinema: PlexCinema | None = None
 
 
 # ── widget payloads (PR 14) ──────────────────────────────────────────────────
@@ -735,7 +812,7 @@ class Reminder(BaseModel):
     once: bool = False
 
 
-ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Shown, Gw2, Afresh, BannerAsk, PlexAsk, Ping, Pong],
+ClientFrame = Annotated[Union[Hello, Say, AudioEnd, Cancel, Subscribe, Shown, Gw2, Afresh, BannerAsk, PlexAsk, CinemaHere, Ping, Pong],
                         Field(discriminator="type")]
 ServerFrame = Annotated[Union[Welcome, State, Stt, Token, Mood, Progress, Speech, Speak, Done,
                               Error, Widget, Fed, Reminder, Gw2Said, AfreshSaid, BannerSaid, PlexSaid, Ping, Pong],
@@ -760,7 +837,7 @@ class BadFrame(ValueError):
 
 
 def parse_client_frame(
-        raw: str | bytes) -> Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | BannerAsk | PlexAsk | Ping | Pong:
+        raw: str | bytes) -> Hello | Say | AudioEnd | Cancel | Subscribe | Shown | Gw2 | Afresh | BannerAsk | PlexAsk | CinemaHere | Ping | Pong:
     """One client frame from its JSON, or BadFrame."""
     try:
         return _CLIENT_FRAME.validate_json(raw)

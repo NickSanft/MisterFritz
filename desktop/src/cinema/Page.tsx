@@ -49,7 +49,8 @@ function kept(): number {
   }
 }
 
-export function Page(props: { title: string; kit: Kit }): JSX.Element {
+export function Page(props: { title: string; poster?: string; kit: Kit }): JSX.Element {
+  const [pictured, setPictured] = createSignal(true);
   const [film, setFilm] = createSignal<Film | null>(null);
   const [bye, setBye] = createSignal<Bye | null>(null);
   const [lost, setLost] = createSignal(0);
@@ -338,6 +339,9 @@ export function Page(props: { title: string; kit: Kit }): JSX.Element {
       <Show when={!joined() && !bye()}>
         <main class="card plate">
           <PlateMarks />
+          <Show when={pictured() && props.poster}>
+            <img class="poster" src={props.poster} alt="" onError={() => setPictured(false)} />
+          </Show>
           <h1>{props.title}</h1>
           <p role="status">{lost() >= 3 ? says() : lobby(film(), now().where)}</p>
           <Show when={film()}>{(is) => <p class="who">{who(is())}</p>}</Show>

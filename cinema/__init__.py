@@ -24,4 +24,4 @@ from __future__ import annotations
 
 # What Fritz and the cinema say to each other, by number: they come in the
 # same pack, but he outlives an update of it until he is started again.
-SPEAKS = 3
+SPEAKS = 4

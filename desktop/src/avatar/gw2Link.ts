@@ -73,7 +73,7 @@ export function parseGw2Ask(v: unknown): Gw2Ask | null {
 }
 
 /** What a plex may come with, each a string: the brain checks what each is. */
-const PLEX_FIELDS = ["kind", "folder", "library", "place", "who", "words", "person"] as const;
+const PLEX_FIELDS = ["kind", "folder", "library", "place", "who", "words", "person", "evening"] as const;
 
 /** What a `companion:plex` asks, or null when it asks nothing. */
 export function parsePlexAsked(v: unknown): PlexAsked | null {
@@ -152,7 +152,7 @@ export function linkGw2(
     client.on("gw2_said", (f) => settle(f.ask_id, { text: f.text, enabled: f.enabled, held: f.held })),
     client.on("afresh_said", (f) => settle(f.ask_id, { text: f.text, done: f.done })),
     client.on("banner_said", (f) => settle(f.ask_id, { text: f.text, up: f.up, picture: f.picture })),
-    client.on("plex_said", (f) => settle(f.ask_id, { text: f.text, done: f.done, state: f.state, places: f.places, people: f.people })),
+    client.on("plex_said", (f) => settle(f.ask_id, { text: f.text, done: f.done, state: f.state, places: f.places, people: f.people, cinema: f.cinema ?? null })),
     client.on("error", (f) => {
       if (f.code !== "bad_frame") return;
       if (f.turn_id !== null) return settle(f.turn_id, { refused: "bad_frame" });

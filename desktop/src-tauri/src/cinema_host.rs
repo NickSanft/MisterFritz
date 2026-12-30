@@ -2,19 +2,18 @@
 //! the brain, that will hand a film to the people Fritz names. The desk
 //! starts it in a box ([`cinema_box`]), keeps it up, and ends it as it goes.
 //!
-//! - **Only where the brain is the desk's own** (`brain_host::pack`): the
-//!   cinema is in the same pack and runs on the same Python. A brain the
-//!   owner runs by hand has none.
-//!   So it goes as he does when the desk is to run him no longer.
-//! - **Only while it is switched on** (`cinema.on`). Until Settings has a
-//!   row for it (C24) that is written into the settings by hand, and read
-//!   at start.
+//! - **It is the desk's own, whoever runs the brain** (C24): the one in the
+//!   brain's pack, on the same Python, or in a small pack with nothing else in
+//!   it, for a copy that has no brain. The desk runs no other program that
+//!   somebody names, a brain that is run by hand among them.
+//! - **Only while it is switched on** (`cinema.on`), in Settings › Plex.
 //! - **One word is known to both**, made here at each start of Fritz. The
-//!   brain is given it in his environment ([`told`]), and the cinema over its
-//!   input, with its doors. It is in no file, no log and no command line.
+//!   cinema is given it over its input, with its doors, and the brain over the
+//!   line his page has to him, with how its door stands ([`here`]): only a
+//!   brain on this PC is told, and only its owner's desk is believed. It is in
+//!   no file, no log and no command line.
 //! - **Two doors, at this PC's own address**: one for Fritz, one for the page.
-//!   Their numbers stay the same for as long as the desk runs, as he is told
-//!   of his only once. The desk holds them open only until the cinema says
+//!   Their numbers stay the same for as long as the desk runs. The desk holds them open only until the cinema says
 //!   that it does: then somebody who knocks while it is away is refused at
 //!   once, rather than kept waiting.
 //! - **And a side door, at a file:** who comes from outside is passed on to it
@@ -37,6 +36,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
+use serde::Serialize;
+
 use crate::brain_host::{self, Answers, Heard, Host, Log, Pack, Prepare, Standing, Start, Status, Waits, LOG_CAP, WAITS};
 use crate::cinema_box::{self, Boxed, Inside, Name};
 use crate::{cinema_door, converter};
@@ -55,8 +56,18 @@ const MOST_ROOMS: usize = 4;
 /// (cinema/films.py's MOST_FILMS, cinema/order.py's HANDLES).
 const MOST: u32 = 1 + 4 * 3;
 
-const ADDRESS: &str = "CINEMA_ADDRESS";
-const WORD: &str = "CINEMA_WORD";
+/// What Settings › Plex hears as it starts, stops or fails: [`Stands`], to the
+/// control window alone.
+pub const STATUS_EVENT: &str = "cinema:status";
+/// That there is something new to tell the brain. His page asks for it
+/// ([`here`]): an event may be heard by any window, and there is a word in it.
+pub const HERE_EVENT: &str = "cinema:here";
+
+/// A copy without one.
+const NONE: &str = "This copy of the desktop app has no cinema in it.";
+const OFF: &str = "It is switched off: its switch is in the desktop app, under Settings › Plex.";
+/// After what it still wants.
+const SEEN_TO: &str = "The desktop app has the rest, under Settings › Plex.";
 
 /// What it is started from.
 #[derive(Debug, Clone)]
@@ -182,10 +193,6 @@ impl Cinema {
         let host = Host::new("cinema", true, waits, prepare, || None, told).map_err(|e| e.to_string())?;
         Ok(Self { host, word, ports })
     }
-
-    fn told(&self) -> Vec<(OsString, OsString)> {
-        vec![(ADDRESS.into(), format!("127.0.0.1:{}", self.ports.fritz).into()), (WORD.into(), self.word.clone().into())]
-    }
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -206,43 +213,154 @@ fn parts(pack: &Pack, home: PathBuf) -> Option<Parts> {
 }
 
 static CINEMA: OnceLock<Cinema> = OnceLock::new();
+static TELLS: OnceLock<Box<dyn Fn() + Send + Sync>> = OnceLock::new();
 
-/// At start, before the brain is: find the cinema beside him, and run it if
-/// it is switched on and the desk is to run him (`hosted`).
-pub(crate) fn init(pack: &Pack, hosted: bool) {
-    let Some(parts) = parts(pack, brain_host::home()) else {
-        tracing::info!("the cinema: none beside him to run");
+/// The pack it is in: the brain's, or its own, `cinema` beside `exe`.
+fn pack(brain: Option<&Pack>, exe: Option<&Path>) -> Option<Pack> {
+    let program = format!("{FOLDER}\\{PROGRAM}");
+    let brains = brain.filter(|pack| pack.app(&program).is_file()).cloned();
+    brains.or_else(|| Pack::with(exe?.parent()?.join(FOLDER), &program))
+}
+
+/// At start: find the cinema, and run it if it is switched on. `heard` hears,
+/// on a thread of its own, whenever there is something new to say of it
+/// ([`status`], [`here`]).
+pub(crate) fn init(heard: impl Fn() + Send + Sync + 'static) {
+    let _ = TELLS.set(Box::new(heard));
+    let found = pack(brain_host::pack(), std::env::current_exe().ok().as_deref());
+    let Some(parts) = found.and_then(|pack| parts(&pack, brain_host::home())) else {
+        tracing::info!("the cinema: none beside the desk to run");
         return;
     };
-    let heard = |s: &Status| match &s.why {
-        Some(why) => tracing::warn!(state = ?s.state, "the cinema: {why}"),
-        None => tracing::info!(state = ?s.state, "the cinema"),
+    let heard = |s: &Status| {
+        match &s.why {
+            Some(why) => tracing::warn!(state = ?s.state, "the cinema: {why}"),
+            None => tracing::info!(state = ?s.state, "the cinema"),
+        }
+        changed();
     };
     match Cinema::new(parts, WAITS, Arc::new(cinema_door::words), heard) {
         Ok(cinema) => {
-            let on = hosted && crate::settings::peek(|s| s.cinema.on);
-            CINEMA.get_or_init(|| cinema);
-            want(on);
+            let on = crate::settings::peek(|s| s.cinema.on);
+            CINEMA.get_or_init(|| cinema).host.want(on);
             if !on {
                 // Its films are large, and one whose end was cut short left
                 // them: it sees to that itself as it starts, if it does.
                 std::thread::spawn(|| BOX.forget());
             }
+            // Settings may have asked before there was one.
+            changed();
         }
         Err(e) => tracing::warn!("the cinema can't be run here: {e}"),
     }
 }
 
-/// What the brain is told of it, in his environment: whether it runs or not,
-/// as he isn't told again. Nothing where there is none.
-pub(crate) fn told() -> Vec<(OsString, OsString)> {
-    CINEMA.get().map(Cinema::told).unwrap_or_default()
+/// Something of it, of its door or of what the owner says of it is new.
+pub(crate) fn changed() {
+    if let Some(tell) = TELLS.get() {
+        tell();
+    }
+}
+
+/// How the cinema stands, for Settings › Plex.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Stands {
+    /// This copy of the desk has one.
+    pub there: bool,
+    pub on: bool,
+    pub state: Standing,
+    pub why: Option<String>,
+}
+
+#[must_use]
+pub fn status() -> Stands {
+    let on = crate::settings::peek(|s| s.cinema.on);
+    match CINEMA.get().map(|c| c.host.status()) {
+        Some(s) => Stands { there: true, on, state: s.state, why: s.why },
+        None => Stands { there: false, on, state: Standing::Off, why: None },
+    }
+}
+
+/// What the brain is told of it: `companion_protocol.py`'s `CinemaHere`, but
+/// for its `type`. No `Debug`: the word is in it.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct Here {
+    /// 0 while there is none.
+    port: u16,
+    word: String,
+    address: String,
+    door: cinema_door::Opened,
+    wants: String,
+    why: String,
+    line: Option<u32>,
+    disk: Option<u32>,
+}
+
+/// The most either may be, as the protocol has it.
+const MOST_SAID: u32 = 100_000;
+
+fn here_of(cinema: Option<(&str, u16, &Status)>, said: &crate::settings::Cinema, converter: bool, door: &cinema_door::Status, wants: Option<String>) -> Here {
+    let number = |n: Option<u32>| n.filter(|n| (1..=MOST_SAID).contains(n));
+    let none = Here {
+        port: 0,
+        word: String::new(),
+        address: String::new(),
+        door: cinema_door::Opened::Shut,
+        wants: String::new(),
+        why: String::new(),
+        line: number(said.line),
+        disk: number(said.disk),
+    };
+    let Some((word, port, stands)) = cinema else { return Here { wants: NONE.to_owned(), ..none } };
+    if !said.on {
+        return Here { wants: OFF.to_owned(), ..none };
+    }
+    let wants = match (&stands.why, wants) {
+        (Some(why), _) if stands.state == Standing::Failed => Some(format!("It doesn't run. {why}")),
+        _ if !converter => Some("Its converter isn't here yet.".to_owned()),
+        (_, wants) => wants,
+    };
+    Here {
+        port,
+        word: word.to_owned(),
+        address: if said.name.is_empty() { String::new() } else { format!("https://{}", said.name) },
+        // One that is only being tried leads nobody to an evening.
+        door: if door.evening { door.opened } else { cinema_door::Opened::Shut },
+        wants: wants.map(|w| format!("{w} {SEEN_TO}").chars().take(300).collect()).unwrap_or_default(),
+        why: door.why.iter().flat_map(|why| why.chars()).take(300).collect(),
+        ..none
+    }
+}
+
+/// How it stands, for a brain on this PC: his page asks, and tells him. It
+/// waits for Windows, which is asked for its rule.
+#[must_use]
+pub fn here() -> Here {
+    let said = crate::settings::peek(|s| s.cinema.clone());
+    let wants = if said.on && CINEMA.get().is_some() { cinema_door::wants() } else { None };
+    let stands = CINEMA.get().map(|c| (c, c.host.status()));
+    let cinema = stands.as_ref().map(|(c, stands)| (c.word.as_str(), c.ports.fritz, stands));
+    here_of(cinema, &said, converter::program(&brain_host::home()).is_file(), &cinema_door::status(), wants)
 }
 
 /// Whether there is one, and it is to run: Settings has a row for its
 /// converter then.
 pub(crate) fn wanted() -> bool {
-    CINEMA.get().is_some() && brain_host::hosting() && crate::settings::peek(|s| s.cinema.on)
+    CINEMA.get().is_some() && crate::settings::peek(|s| s.cinema.on)
+}
+
+/// Settings › Plex's switch. What comes of it is heard as `init` was told.
+pub(crate) fn set_on(on: bool) -> Result<(), String> {
+    let c = CINEMA.get().ok_or(NONE)?;
+    // Asked while the settings are held, so what it is asked last is what is
+    // saved last.
+    crate::settings::update(|s| {
+        s.cinema.on = on;
+        c.host.want(on);
+    });
+    cinema_door::look();
+    changed();
+    Ok(())
 }
 
 /// Whether there is one to see out before Fritz goes.
@@ -250,19 +368,13 @@ pub(crate) fn is_up() -> bool {
     CINEMA.get().is_some_and(|c| c.host.status().state != Standing::Off)
 }
 
-/// Have it run, or no longer.
-pub(crate) fn want(on: bool) {
-    if let Some(c) = CINEMA.get() {
-        c.host.want(on);
-        cinema_door::look();
-    }
-}
-
 /// As Fritz quits: ask it to stop, its door first. It is waited for in
 /// [`see_out`].
 pub(crate) fn let_go() {
     cinema_door::let_go();
-    want(false);
+    if let Some(c) = CINEMA.get() {
+        c.host.want(false);
+    }
 }
 
 /// How long it is waited for once the brain has gone. Its job ends it after
@@ -499,10 +611,103 @@ pub(crate) mod tests {
         }
         let (films, order) = (include_str!("../../../cinema/films.py"), include_str!("../../../cinema/order.py"));
         assert!(films.contains("MOST_FILMS = 4\n") && order.contains("HANDLES = 3 ") && MOST == 1 + 4 * 3);
-        let line = include_str!("../../../cinema_line.py");
-        for name in [ADDRESS, WORD] {
-            assert!(line.contains(&format!("\"{name}\"")), "{name}");
+    }
+
+    /// The same without a brain in it, and which of the two it is.
+    #[test]
+    fn it_may_have_a_pack_of_its_own() {
+        let there = crate::scratch::run().join("cinema-alone");
+        let exe = there.join("fritz.exe");
+        let put = |file: &str| {
+            let at = there.join(file);
+            fs::create_dir_all(at.parent().unwrap()).unwrap();
+            fs::write(at, "").unwrap();
+        };
+        assert!(pack(None, Some(&exe)).is_none() && pack(None, None).is_none());
+        put(r"cinema\python\python.exe");
+        assert!(pack(None, Some(&exe)).is_none(), "a Python alone");
+        put(r"cinema\app\cinema\__main__.py");
+        let its = pack(None, Some(&exe)).unwrap();
+        assert_eq!(parts(&its, there.clone()).unwrap().program, there.join(r"cinema\python\python.exe"));
+        // The brain's has it as well, and is what the installer brings.
+        for file in [r"brain\python\python.exe", r"brain\app\main_local.py", r"brain\app\main_discord.py"] {
+            put(file);
         }
+        let brain = Pack::find(Some(&exe), false, None).unwrap();
+        assert!(pack(Some(&brain), Some(&exe)).unwrap().python().starts_with(there.join("cinema")), "one from before it");
+        put(r"brain\app\cinema\__main__.py");
+        assert!(pack(Some(&brain), Some(&exe)).unwrap().python().starts_with(there.join("brain")));
+    }
+
+    #[test]
+    fn the_status_is_the_wire_contract() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!("../../src/avatar/wire.fixture.json")).unwrap();
+        let stands = |there, on, state, why: Option<&str>| Stands { there, on, state, why: why.map(str::to_owned) };
+        for (name, status) in [
+            ("none", stands(false, false, Standing::Off, None)),
+            ("off", stands(true, false, Standing::Off, None)),
+            ("on", stands(true, true, Standing::Running, None)),
+            ("failed", stands(true, true, Standing::Failed, Some("It broke off."))),
+        ] {
+            assert_eq!(serde_json::to_value(status).unwrap(), fixture["cinemaSamples"][name], "{name}");
+        }
+    }
+
+    /// companion_protocol.py's CinemaHere, field by field, and what it says
+    /// before an evening can be opened.
+    #[test]
+    fn the_brain_is_told_how_it_stands() {
+        use crate::cinema_door::Opened;
+        use crate::settings::Cinema as Said;
+        let on = Said { on: true, name: "cinema.test".into(), line: Some(460), disk: None };
+        let stands = |state, why: Option<&str>| Status { state, why: why.map(str::to_owned), ..Status::none() };
+        let up = stands(Standing::Running, None);
+        let door = cinema_door::Status { opened: Opened::Open, evening: true, ..cinema_door::tests::nothing() };
+        let told = |up: &Status, said: &Said, converter, door: &cinema_door::Status, wants: Option<&str>| {
+            serde_json::to_value(here_of(Some(("w", 5000, up)), said, converter, door, wants.map(str::to_owned))).unwrap()
+        };
+        assert_eq!(
+            told(&up, &on, true, &door, None),
+            serde_json::json!({ "port": 5000, "word": "w", "address": "https://cinema.test", "door": "open", "wants": "", "why": "",
+                                "line": 460, "disk": null })
+        );
+        let protocol = include_str!("../../../companion_protocol.py").replace("\r\n", "\n");
+        let its = &protocol[protocol.find("class CinemaHere(").unwrap()..];
+        for field in ["port: int", "word: str", "address: str", "door: CinemaDoor", "wants: str", "why: str", "line: int | None", "disk: int | None"] {
+            assert!(its[..its.find("\n\n\n").unwrap()].contains(&format!("\n    {field}")), "{field}");
+        }
+        assert!(protocol.contains(r#"CinemaDoor = Literal["shut", "opening", "open", "failed"]"#));
+
+        // Tried, with no evening on, it leads to none.
+        let tried = cinema_door::Status { evening: false, ..door.clone() };
+        assert_eq!(told(&up, &on, true, &tried, None)["door"], "shut");
+        let shut = cinema_door::Status { opened: Opened::Failed, why: Some("The port is taken.".into()), ..door.clone() };
+        assert_eq!((&told(&up, &on, true, &shut, None)["door"], &told(&up, &on, true, &shut, None)["why"]), (&"failed".into(), &"The port is taken.".into()));
+
+        let wants = |told: serde_json::Value| told["wants"].as_str().unwrap().replace(SEEN_TO, "").trim().to_owned();
+        assert_eq!(wants(told(&up, &on, false, &door, Some("It has no name yet."))), "Its converter isn't here yet.");
+        assert_eq!(wants(told(&up, &on, true, &door, Some("It has no name yet."))), "It has no name yet.");
+        let failed = stands(Standing::Failed, Some("It broke off."));
+        assert_eq!(wants(told(&failed, &on, true, &door, None)), "It doesn't run. It broke off.");
+        // It is started again by itself, and he finds it at the same port.
+        let waiting = told(&stands(Standing::Waiting, Some("It broke off.")), &on, true, &door, None);
+        assert_eq!((&waiting["port"], &waiting["wants"]), (&5000.into(), &"".into()));
+
+        let off = told(&up, &Said { on: false, line: Some(0), ..on.clone() }, true, &door, None);
+        assert_eq!((&off["port"], &off["word"], &off["wants"], &off["line"]), (&0.into(), &"".into(), &OFF.into(), &serde_json::Value::Null));
+        let none = serde_json::to_value(here_of(None, &on, true, &door, None)).unwrap();
+        assert_eq!((&none["port"], &none["wants"]), (&0.into(), &NONE.into()));
+    }
+
+    /// A brain's pack, or one with the cinema alone.
+    fn tried_pack() -> Pack {
+        let named = std::env::var_os("FRITZ_BRAIN_PACK").map(PathBuf::from);
+        named.and_then(|at| Pack::with(at, &format!("{FOLDER}\\{PROGRAM}"))).expect("FRITZ_BRAIN_PACK names no pack")
+    }
+
+    /// What scripts/try_cinema.py is told, in Fritz's place.
+    fn tried(c: &Cinema) -> [(&str, String); 2] {
+        [("FRITZ_TRY_CINEMA", c.ports.fritz.to_string()), ("FRITZ_TRY_WORD", c.word.clone())]
     }
 
     /// A live check, by hand, with a real pack:
@@ -512,7 +717,7 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "needs a brain pack, named by FRITZ_BRAIN_PACK"]
     fn the_real_cinema() {
-        let pack = Pack::find(None, true, std::env::var_os("FRITZ_BRAIN_PACK")).expect("FRITZ_BRAIN_PACK names no pack");
+        let pack = tried_pack();
         let home = crate::scratch::run().join("cinema-real");
         let _ = fs::remove_dir_all(&home);
         let parts = Parts { name: Name("com.divora.fritz.cinema.real"), ..parts(&pack, home.clone()).expect("no cinema in it") };
@@ -527,8 +732,8 @@ pub(crate) mod tests {
                 fs::copy(ffmpeg, converter::program(&home)).unwrap();
             }
             let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
-            let mut fritz = Command::new(pack.python());
-            fritz.args(["-X", "utf8"]).arg(root.join(r"scripts\try_cinema.py")).arg(c.ports.page.to_string()).envs(c.told());
+            let mut fritz = Command::new(std::env::var_os("FRITZ_TRY_PYTHON").map_or_else(|| pack.python(), PathBuf::from));
+            fritz.args(["-X", "utf8"]).arg(root.join(r"scripts\try_cinema.py")).arg(c.ports.page.to_string()).envs(tried(&c));
             assert!(fritz.status().unwrap().success());
             c.host.want(false);
             comes_to(&c, Standing::Off);
@@ -542,7 +747,7 @@ pub(crate) mod tests {
     /// (cinema_door.rs's own live check): `make` is given the home and what to
     /// have the words told to, and answers its port and how it stands.
     pub(crate) fn with_a_door(make: impl FnOnce(&Path, &dyn Fn(Words)) -> (u16, Box<dyn Fn() -> String>)) {
-        let pack = Pack::find(None, true, std::env::var_os("FRITZ_BRAIN_PACK")).expect("FRITZ_BRAIN_PACK names no pack");
+        let pack = tried_pack();
         let home = crate::scratch::run().join("cinema-door-real");
         let _ = fs::remove_dir_all(&home);
         let parts = Parts { name: Name("com.divora.fritz.cinema.door"), ..parts(&pack, home.clone()).expect("no cinema in it") };
@@ -558,8 +763,8 @@ pub(crate) mod tests {
         c.host.want(true);
         comes_to(&c, Standing::Running);
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).unwrap();
-        let mut fritz = Command::new(pack.python());
-        fritz.args(["-X", "utf8"]).arg(root.join(r"scripts\try_cinema.py")).args([c.ports.page.to_string(), port.to_string()]).envs(c.told());
+        let mut fritz = Command::new(std::env::var_os("FRITZ_TRY_PYTHON").map_or_else(|| pack.python(), PathBuf::from));
+        fritz.args(["-X", "utf8"]).arg(root.join(r"scripts\try_cinema.py")).args([c.ports.page.to_string(), port.to_string()]).envs(tried(&c));
         let went = fritz.status().unwrap();
         println!("{}", stands());
         let logs = ["cinema.log", "caddy.log"].map(|name| fs::read_to_string(home.join("logs").join(name)).unwrap());

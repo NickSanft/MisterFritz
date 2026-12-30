@@ -9,7 +9,7 @@ import {
   SETTINGS_EVENT, SETTINGS_KEPT, UPDATE_STAGES, UPDATE_STATUS_EVENT, VOICE_STATUS_EVENT, WIDGET_SIZES_EVENT, WIDGET_STATES_EVENT, WIZARD, args, parseAutostart, parseBannerAnswer, parseBrainHost, parseCardStates, parseCardWords, parseCompanionStatus, parseGw2Answer, parseHookStatus, parseHotkeysBound, parseHotkeysTyped,
   HEARD, MIC_LEVEL_EVENT, VOICES, VOICE_DEFAULT, parseMicLevel, parseMicrophones, parsePlexAnswer, parseTried,
   parseLayoutView, parseHearingStatus, parseModelInfo, parseOpening, parseSpot, ANCHORS, parseSettings, parseUpdateStatus, parseVoiceStatus, type HookStatus, type ModelInfo,
-  type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft, PLEX_SERVER_EVENT, parsePlexOffer, parsePlexServer, CONVERTER_EVENT, parseConverterStatus, DOOR_EVENT, DOOR_KEYS, DOOR_OPENED, DOOR_RULES, parseDoorStatus, parseWebServerStatus, WEB_SERVER_EVENT,
+  type VoiceStatus, TOUR_LEFT_EVENT, parseTourLeft, PLEX_SERVER_EVENT, parsePlexOffer, parsePlexServer, CONVERTER_EVENT, parseConverterStatus, CINEMA_EVENT, parseCinemaStatus, DOOR_EVENT, DOOR_KEYS, DOOR_OPENED, DOOR_RULES, parseDoorStatus, parseWebServerStatus, WEB_SERVER_EVENT,
 } from "./api";
 import {
   AUTOSTART_DOES, CLICKS_DESC, HOOK_REFUSED, HOTKEY_DOES, PTT_MUTED_LINE, autostartLine, bytesLine, clicksAlert, connectionLines, hookLine, hostLines, hotkeyLine, identityLine, megabytes,
@@ -289,6 +289,14 @@ describe("the control window's wire", () => {
     for (const bad of [null, unmade, { ...unfetched, version: 2 }, { ...unfetched, newer: undefined }, { ...unfetched, more: 1 }]) expect(parseWebServerStatus(bad), JSON.stringify(bad)).toBeNull();
     expect([CMD.setDoorName, CMD.setDoorRule, CMD.tryDoor]).toEqual([c.setDoorName.name, c.setDoorRule.name, c.tryDoor.name]);
     expect([args.setDoorName("a.b", null), args.setDoorRule(true), args.tryDoor(true)].map(Object.keys)).toEqual([c.setDoorName.args, c.setDoorRule.args, c.tryDoor.args]);
+    expect(c.cinemaStatus).toEqual({ name: CMD.cinemaStatus, args: [] });
+    expect([CMD.setCinemaOn, Object.keys(args.setCinemaOn(true))]).toEqual([c.setCinemaOn.name, c.setCinemaOn.args]);
+    expect(CINEMA_EVENT).toBe(fixture.events.cinema);
+    for (const good of Object.values(fixture.cinemaSamples)) expect(parseCinemaStatus(good)).toEqual(good);
+    const off = fixture.cinemaSamples.off;
+    for (const bad of [null, {}, { ...off, on: 1 }, { ...off, state: "asleep" }, { ...off, why: 1 }, { ...off, more: 1 }]) expect(parseCinemaStatus(bad), JSON.stringify(bad)).toBeNull();
+    // The word he and the cinema know each other by is the avatar page's alone.
+    expect(Object.values(CMD)).not.toContain(c.cinemaHere.name);
     const doors = Object.values(fixture.doorSamples);
     for (const good of doors) expect(parseDoorStatus(good)).toEqual(good);
     const shut = fixture.doorSamples.none;
@@ -703,6 +711,7 @@ describe("the control window's wire", () => {
     wallpaper: { on: true, scene: "study", offer: false, moments: "all", visitor: true },
     quiet: { asked: true, until: 1_700_000_000_000, withWindows: true },
     tour: { spoken: true, offered: false },
+    cinema: { on: true, name: "something.duckdns.org", line: 460, disk: null },
     widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25, vertical: false } },
     cards: { ...fixture.cardsDefaults, inbox: false, agendaTitles: false },
     theme: { theme: "dark", mood: "ink", accent: "brand", motion: 0.6, grain: true, motionUser: false, wordsStay: "briefly", textSize: "100" },
@@ -721,6 +730,7 @@ describe("the control window's wire", () => {
       wallpaper: { on: true, scene: "study", offer: false, moments: "all", visitor: true },
       quiet: { withWindows: true },
       tour: { spoken: true, offered: false },
+      cinema: { line: 460, disk: null },
       widgetLayout: { desk: { x: 40, y: 12.5, scale: 1.25 } },
       cards: { clock: true, weather: true, desk: true, agenda: true, inbox: false, bells: false, omen: false, tyria: false, deskWords: true, agendaTitles: false, inboxSubjects: true, bellWords: true, open: [], drawings: true, spread: true },
     });
@@ -734,6 +744,7 @@ describe("the control window's wire", () => {
     for (const tour of [undefined, {}, { spoken: true }, { offered: false }, { spoken: "yes", offered: false }, { spoken: true, offered: 1 }]) {
       expect(parseSettings({ ...settings, tour }), JSON.stringify(tour)).toBeNull();
     }
+    for (const cinema of [undefined, {}, { line: 1 }, { line: "1", disk: null }, { line: null, disk: -1 }]) expect(parseSettings({ ...settings, cinema }), JSON.stringify(cinema)).toBeNull();
     expect(parseSettings({ ...settings, firstRun: { at: null, later: false } })?.firstRun).toEqual({ at: null, later: false });
     for (const firstRun of [undefined, {}, { at: 3, later: false }, { at: null }, { at: null, later: "no" }]) expect(parseSettings({ ...settings, firstRun })).toBeNull();
     const { prompt: _p, ...noPrompt } = settings.hotkeys;

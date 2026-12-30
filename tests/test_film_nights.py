@@ -57,6 +57,7 @@ class NightCase(FilmCase):
         self.evenings = discord_film_night.Evenings()
         for target, name, value in (
                 (discord_film_night, "EVENINGS", self.evenings), (discord_film_night, "PAUSE_S", 0.02), (discord_plex, "for_his_owner", None),
+                (discord_plex, "at_the_cinema", None),
                 (discord_events, "films", None), (discord.Guild, "query_members", AsyncMock(side_effect=self._members)),
                 (fritz_utils, "SCHEDULE_TIMEZONE", "America/Chicago")):
             patched = patch.object(target, name, value)

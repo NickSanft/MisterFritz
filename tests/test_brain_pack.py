@@ -4,8 +4,10 @@ Building a pack for real fetches about 150 MB and runs only on Windows, so it
 isn't done here: the script ends every build by running the pack it made. What
 is here is what a build can't notice, or would notice too late.
 """
+import ast
 import contextlib
 import hashlib
+import importlib.metadata
 import importlib.util
 import inspect
 import io
@@ -15,6 +17,7 @@ import pathlib
 import re
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 import tomllib
@@ -201,6 +204,34 @@ class TestWhatIsInIt(InAFolder):
         self.assertEqual(set(pack.PAGE_KINDS), set(page._KINDS))
         self.assertEqual(REPO / pack.PAGE, page.SITE)
         self.assertIn(page._THE_PAGE, pack.PAGE_NEEDS)
+
+    def test_the_cinema_alone_is_as_committed_too(self):
+        app = self.repo() / "out"
+        self.write("cinema/kept.txt", "changed since")
+        self.write("cinema/mine.py", "mine")
+        pack.copy_cinema(self.tmp, app)
+        self.assertEqual({p.relative_to(app).as_posix(): p.read_text() for p in app.rglob("*") if p.is_file()}, {"cinema/kept.txt": "cinema"})
+
+    def test_the_cinema_has_of_the_lock_what_its_web_server_asks_for(self):
+        only = pack.locked(LOCK, pack.CINEMA_PACKAGES)
+        self.assertEqual(re.findall(r"^([a-z0-9-]+)==", only, re.M), list(pack.CINEMA_PACKAGES))
+        self.assertEqual((only.count("--hash=sha256:"), only.count("\n")), (5, 10))
+        with self.assertRaisesRegex(pack.PackError, "no nonesuch"):
+            pack.locked(LOCK, ("h11", "nonesuch"))
+        asked = [Requirement(one) for one in importlib.metadata.requires("uvicorn")]
+        here = {"platform_system": "Windows", "python_version": "3.12", "extra": ""}
+        self.assertLessEqual({canonicalize_name(one.name) for one in asked if not one.marker or one.marker.evaluate(here)}, set(pack.CINEMA_PACKAGES))
+        # And nothing beyond them and Python's own is asked for by its code.
+        asks = set()
+        for file in (REPO / "cinema").glob("*.py"):
+            for line in ast.walk(ast.parse(file.read_text(encoding="utf-8"))):
+                if isinstance(line, ast.Import):
+                    asks |= {one.name.split(".")[0] for one in line.names}
+                elif isinstance(line, ast.ImportFrom) and not line.level:
+                    asks.add(line.module.split(".")[0])
+        asks -= set(sys.stdlib_module_names)
+        self.assertIn("uvicorn", asks)
+        self.assertLessEqual(asks, set(pack.CINEMA_PACKAGES))
 
     def test_a_module_that_isnt_committed_stops_it(self):
         self.repo()

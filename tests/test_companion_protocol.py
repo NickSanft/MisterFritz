@@ -179,7 +179,8 @@ class TestTheGw2Frames(unittest.TestCase):
 class TestThePlexFrames(unittest.TestCase):
     """Settings › Plex (plan 29, C3): each action with what it needs."""
 
-    VALUES = {"kind": "shows", "folder": "D:\\Shows", "library": "2", "place": "1088", "who": "everyone", "words": "zo", "person": "discord-20"}
+    VALUES = {"kind": "shows", "folder": "D:\\Shows", "library": "2", "place": "1088", "who": "everyone", "words": "zo", "person": "discord-20",
+              "evening": "00112233aabbccdd"}
 
     def plex(self, action, **fields) -> str:
         return json.dumps({"type": "plex", "ask_id": "plex-1", "action": action, **fields})
@@ -327,7 +328,7 @@ class TestTheUnions(unittest.TestCase):
     def test_every_frame_model_is_in_a_union(self):
         listed = union_members(cp.ClientFrame) | union_members(cp.ServerFrame)
         self.assertEqual(sorted(m.__name__ for m in self.FRAMES - listed), [])
-        self.assertEqual(len(self.FRAMES), 29)
+        self.assertEqual(len(self.FRAMES), 30)
 
     def test_ping_and_pong_go_both_ways(self):
         """The server pings and the client mirrors it (§ 2.2)."""

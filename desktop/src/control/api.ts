@@ -76,6 +76,8 @@ export const CMD = {
   fetchWebServer: "fetch_web_server",
   stopWebServer: "stop_web_server",
   removeWebServer: "remove_web_server",
+  cinemaStatus: "cinema_status",
+  setCinemaOn: "set_cinema_on",
   doorStatus: "door_status",
   setDoorName: "set_door_name",
   setDoorRule: "set_door_rule",
@@ -169,6 +171,7 @@ export const CONVERTER_EVENT = "converter:status";
  * stands otherwise: its status, anew. */
 export const WEB_SERVER_EVENT = "door:server";
 export const DOOR_EVENT = "door:status";
+export const CINEMA_EVENT = "cinema:status";
 /** A sign-in to Google went on, or ended: how the account stands, anew. */
 export const GOOGLE_SIGN_IN_EVENT = "google:sign-in";
 /** The brain Fritz runs stands otherwise: its status, anew. */
@@ -235,6 +238,9 @@ export interface ControlSettings {
   /** The tour (plan 20): he says its lines, and the first run has offered
    * it. */
   tour: { spoken: boolean; offered: boolean };
+  /** What the owner's line sends, in Mbps, and the most the cinema's films may
+   * take of the disk, in GB: null where they haven't said (plan 29, C24). */
+  cinema: { line: number | null; disk: number | null };
   /** Where Settings › Layout has put the scene's widgets: a widget it
    * hasn't (or a place the scene can't read) isn't here. */
   widgetLayout: Partial<Record<WidgetName, Place>>;
@@ -274,11 +280,12 @@ export function parseSettings(v: unknown): ControlSettings | null {
   const quiet = obj(o?.quiet);
   const updates = obj(o?.updates);
   const tour = obj(o?.tour);
+  const cinema = obj(o?.cinema);
   const layout = obj(o?.widgetLayout);
   const cards = parseCards(o?.cards);
   const theme = parseTheme(o?.theme);
   const brain = parseBrain(o?.brain);
-  if (!brain || !avatar || !hotkeys || !audio || !firstRun || !diagnostics || !updates || !wallpaper || !quiet || !tour || !layout || !cards || !theme) return null;
+  if (!brain || !avatar || !hotkeys || !audio || !firstRun || !diagnostics || !updates || !wallpaper || !quiet || !tour || !cinema || !layout || !cards || !theme) return null;
   if (typeof avatar.lookatCursor !== "boolean" || typeof avatar.clicks !== "boolean") return null;
   if (typeof avatar.hiddenFromCapture !== "boolean") return null;
   if (avatar.vrmPath !== null && typeof avatar.vrmPath !== "string") return null;
@@ -294,6 +301,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
   if (!MOMENTS.includes(wallpaper.moments as Moments) || typeof wallpaper.visitor !== "boolean") return null;
   if (typeof quiet.withWindows !== "boolean") return null;
   if (typeof tour.spoken !== "boolean" || typeof tour.offered !== "boolean") return null;
+  if (![cinema.line, cinema.disk].every((n) => n === null || count(n))) return null;
   return {
     brain,
     avatar: {
@@ -314,6 +322,7 @@ export function parseSettings(v: unknown): ControlSettings | null {
     },
     quiet: { withWindows: quiet.withWindows },
     tour: { spoken: tour.spoken, offered: tour.offered },
+    cinema: { line: cinema.line as number | null, disk: cinema.disk as number | null },
     widgetLayout: savedLayout(o),
     cards,
   };
@@ -481,6 +490,25 @@ export function parseWebServerStatus(v: unknown): WebServerStatus | null {
 export interface Went {
   well: boolean;
   why: string | null;
+}
+
+export const CINEMA_STATES = ["off", "starting", "running", "stopping", "waiting", "failed"] as const;
+
+/** The cinema, as `cinema_status` reports it (the shell's cinema_host::Stands):
+ * whether this copy of the desk has one, whether it is switched on, and how it
+ * runs, with why where it doesn't. */
+export interface CinemaStatus {
+  there: boolean;
+  on: boolean;
+  state: (typeof CINEMA_STATES)[number];
+  why: string | null;
+}
+
+export function parseCinemaStatus(v: unknown): CinemaStatus | null {
+  const o = obj(v);
+  if (!o || Object.keys(o).sort().join() !== "on,state,there,why") return null;
+  if (typeof o.there !== "boolean" || typeof o.on !== "boolean" || !orNull(o.why)) return null;
+  return (CINEMA_STATES as readonly unknown[]).includes(o.state) ? ({ ...o } as unknown as CinemaStatus) : null;
 }
 
 export const DOOR_KEYS = ["no", "kept", "unreadable"] as const;
@@ -894,6 +922,7 @@ export const args = {
   placeWidget: (name: WidgetName, p: Place) => ({ name, x: p.x, y: p.y, scale: p.scale }),
   unplaceWidget: (name: WidgetName) => ({ name }),
   setGoogleClient: (id: string, secret: string | null, address: string) => ({ id, secret, address }),
+  setCinemaOn: (on: boolean) => ({ on }),
   setDoorName: (name: string, key: string | null) => ({ name, key }),
   setDoorRule: (there: boolean) => ({ there }),
   tryDoor: (on: boolean) => ({ on }),
@@ -1148,6 +1177,16 @@ export async function removeWebServer(): Promise<WebServerStatus | null> {
  * forgets it); Windows' rule for it made or taken away, which Windows asks
  * about first; and the door opened for a few minutes, or closed again. Each
  * throws why it wasn't done. */
+/** Whether there is a cinema here, and how it runs (told by CINEMA_EVENT). */
+export async function cinemaStatus(): Promise<CinemaStatus | null> {
+  return parseCinemaStatus(await invoke<unknown>(CMD.cinemaStatus));
+}
+
+/** Switch it on or off. The shell's refusal says why it wasn't. */
+export async function setCinemaOn(on: boolean): Promise<CinemaStatus | null> {
+  return parseCinemaStatus(await invoke<unknown>(CMD.setCinemaOn, args.setCinemaOn(on)));
+}
+
 export async function doorStatus(): Promise<DoorStatus | null> {
   return parseDoorStatus(await invoke<unknown>(CMD.doorStatus));
 }
@@ -1418,8 +1457,8 @@ export type PlexAnswer = Omit<PlexSaid, "type" | "ask_id">;
 export function parsePlexAnswer(v: unknown): PlexAnswer | null {
   const said = { ...obj(v), type: "plex_said", ask_id: "" };
   if (!isServerFrame(said) || said.type !== "plex_said") return null;
-  const { text, done, state, places, people } = said;
-  return { text, done, state, places, people };
+  const { text, done, state, places, people, cinema } = said;
+  return { text, done, state, places, people, cinema: cinema ?? null };
 }
 
 /** Ask the brain about the owner's Plex server, or have it do something about

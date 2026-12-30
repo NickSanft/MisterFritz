@@ -227,6 +227,7 @@ py-modules = [
     "cards",
     "chat_auth",
     "chroma_file",
+    "cinema_films",
     "cinema_line",
     "companion_api",
     "companion_bind",

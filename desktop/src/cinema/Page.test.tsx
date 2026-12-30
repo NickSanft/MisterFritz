@@ -36,9 +36,9 @@ function lend(it: TestPlayer): void {
 }
 
 /** The page, and its clock by which the cinema's says the same. */
-function open(is: Partial<Film> | null = {}): void {
+function open(is: Partial<Film> | null = {}, poster?: string): void {
   away = render(() => (
-    <Page title="Sintel" kit={{
+    <Page title="Sintel" poster={poster} kit={{
       line(clock: RoomClock, hears) {
         told = hears;
         clock.heard(clock.mine() - 0.01, clock.mine(), clock.mine());
@@ -108,6 +108,18 @@ describe("before they join", () => {
     says({ at: 754 });
     expect([text("[role=status]"), text(".who"), button("Join the film").disabled]).toEqual(["It stands at 12:34 of 1:30:00.", "2 of 5 are here", false]);
     expect(fetched).not.toHaveBeenCalled();
+  });
+
+  it("shows the film's own picture, where there is one and it comes", () => {
+    open({});
+    expect(at.querySelector("img")).toBeNull();
+    away!();
+    open({}, "/word/poster.jpg");
+    const poster = at.querySelector<HTMLImageElement>(".card .poster")!;
+    expect([poster.getAttribute("src"), poster.alt]).toEqual(["/word/poster.jpg", ""]);
+    poster.dispatchEvent(new Event("error"));
+    expect(at.querySelector("img")).toBeNull();
+    expect(text("h1")).toBe("Sintel");
   });
 
   it("fetches it from where it is once they press Join", () => {

@@ -20,6 +20,7 @@ import {
   onThisPc,
   privateUrl,
   sayable,
+  type CinemaSaid,
   type CompanionConfig,
   type LinkStatus,
   type SocketLike,
@@ -703,6 +704,39 @@ describe("Settings › Plex", () => {
     expect(h.client.plex("plex-1", { action: "find", place: "1088", words: "zo" })).toBe("sent");
     expect(h.last().sent.filter((f) => f.type === "plex")).toEqual([{ type: "plex", ask_id: "plex-1", action: "find", place: "1088", words: "zo" }]);
     expect(h.client.plex("not an id!", { action: "status" })).toBe("bad");
+  });
+});
+
+describe("the cinema on this PC", () => {
+  const { type: _, ...HERE } = fixtures.client.valid.cinema as unknown as CinemaSaid & { type: string };
+  const at = (url: string, takes: unknown) => {
+    const h = harness();
+    h.client.configure({ ...CONFIG, url });
+    h.last().open();
+    h.last().frame({ ...WELCOME, takes_cinema: takes });
+    return h;
+  };
+
+  it("is told to a brain that is there too, once it says so", () => {
+    const h = harness();
+    h.client.configure(CONFIG);
+    h.last().open();
+    expect(h.client.cinema(HERE), "before the welcome").toBe(false);
+    h.last().frame({ ...WELCOME, takes_cinema: true });
+    expect(h.client.takesCinema).toBe(true);
+    expect(h.client.cinema(HERE)).toBe(true);
+    expect(h.last().sent.at(-1)).toEqual({ type: "cinema", ...HERE });
+    h.last().shut(1006);
+    expect(h.client.takesCinema).toBe(false);
+  });
+
+  it("is told to no other, whatever that says: there is a word in it", () => {
+    for (const [url, takes] of [["ws://127.0.0.1:8001/companion", undefined], ["ws://127.0.0.1:8001/companion", "yes"], ["wss://brain.example/companion", true]] as const) {
+      const h = at(url, takes);
+      expect(h.client.takesCinema, `${url} ${takes}`).toBe(false);
+      expect(h.client.cinema(HERE)).toBe(false);
+      expect(h.last().sent.some((f) => f.type === "cinema")).toBe(false);
+    }
   });
 });
 

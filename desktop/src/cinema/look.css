@@ -85,6 +85,17 @@ body {
   text-wrap: pretty;
 }
 
+/* The film's own picture. One that doesn't come leaves no place for it. */
+.card .poster {
+  display: block;
+  width: min(9.5rem, 34vh);
+  aspect-ratio: 2 / 3;
+  margin: 0 auto var(--s5);
+  border-radius: var(--r-sm);
+  object-fit: cover;
+  box-shadow: var(--shadow-2);
+}
+
 .card .mark {
   display: block;
   width: 44px;

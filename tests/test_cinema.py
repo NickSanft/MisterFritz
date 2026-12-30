@@ -3,6 +3,7 @@ real sockets of this PC's: nobody without the word is answered at either door,
 nothing of the brain's is in it, and an evening ends when it should."""
 import ast
 import asyncio
+import base64
 import contextlib
 import json
 import math
@@ -63,6 +64,17 @@ class TestRooms(unittest.TestCase):
         self.assertIsNone(self.rooms.behind(a.word), "its hour has come, though nobody has looked yet")
         self.assertEqual({o.room for o in self.rooms.run_out()}, {a.id, b.id})
         self.assertEqual((list(self.rooms), self.rooms.left()), ([], None))
+
+    def test_a_poster_is_a_jpeg_or_none(self):
+        def opened(poster):
+            return self.rooms.open("Sintel", ["1"], [], self.clock.now + 60, **DOOR, poster=poster)
+
+        room = opened(base64.b64encode(b"\xff\xd8\xffJPEG").decode())
+        self.assertEqual((room.poster, opened(None).poster), (b"\xff\xd8\xffJPEG", b""))
+        self.assertNotIn("JPEG", repr(room))
+        for no in ("", "x", 5, base64.b64encode(b"<svg onload=x>").decode(), base64.b64encode(b"\xff\xd8\xff" + b"x" * 150_000).decode(), "\u0661"):
+            with self.subTest(str(no)[:20]), self.assertRaises(rooms.No):
+                opened(no)
 
     def test_the_word_the_film_and_the_people_are_in_no_repr(self):
         said = repr(self._open("Sintel", ["123456789"], []))
@@ -410,6 +422,19 @@ class TestTheFilmsPage(_Running):
         room = await self._open(reader, writer, film=film["film"])
         self.shown_in = _rooms_of(self.run_).of(room["room"])
         return reader, writer, room, room["path"] + "film/", next(iter(self.films))
+
+    async def test_its_poster_for_those_who_are_in(self):
+        reader, writer, _ = await self._line()
+        with_one, without = [await self._open(reader, writer, **more) for more in ({"poster": base64.b64encode(b"\xff\xd8\xffJPEG").decode()}, {})]
+        for room, there in ((with_one, True), (without, False)):
+            self.shown_in = _rooms_of(self.run_).of(room["room"])
+            _, _, page = await self._get(room["path"])
+            self.assertEqual(f'data-poster="{room["path"]}poster.jpg"'.encode() in page, there)
+            status, headers, picture = await self._get(room["path"] + "poster.jpg")
+            self.assertEqual((status, picture == b"\xff\xd8\xffJPEG"), (200, True) if there else (404, False))
+            if there:
+                self.assertEqual((headers["content-type"], headers["cache-control"]), ("image/jpeg", "no-store"))
+            self.assertNotEqual((await self._get(room["path"] + "poster.jpg", person=None))[0], 200, "a stranger sees no poster")
 
     async def test_all_a_player_asks_for(self):
         reader, writer, room, at, film = await self._shown()

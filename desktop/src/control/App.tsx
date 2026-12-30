@@ -27,6 +27,7 @@ import {
   type ModelInfo, type SettingsKept, type TourLeft, type UpdateStatus,
   fetchGoogleParts, googleClient, googlePartsStatus, parsePartsStatus, removeGoogleParts, setGoogleClient, stopGoogleParts, type GoogleClient,
   converterStatus, fetchConverter, parseConverterStatus, removeConverter, stopConverter,
+  CINEMA_EVENT, cinemaStatus, parseCinemaStatus, setCinemaOn, type CinemaStatus,
   DOOR_EVENT, doorStatus, fetchWebServer, parseDoorStatus, parseWebServerStatus, removeWebServer, setDoorName, setDoorRule, stopWebServer, tryDoor, WEB_SERVER_EVENT, webServerStatus, type DoorStatus,
   GOOGLE_SIGN_IN_EVENT, forgetGoogle, googleAccount, openGoogleSignIn, parseGoogleAccount, setGoogleEnabled, signInToGoogle, stopGoogleSignIn,
   type GoogleAccount,
@@ -313,6 +314,21 @@ function Page(props: { failures: Failures }): JSX.Element {
   /** The web server at the cinema's door, for its row there, and the door:
    * what is asked of that says itself what went wrong (Door.tsx). */
   const webServer = follow("webServer.fetch", "the web server", webServerStatus, fetchWebServer);
+  /** The cinema itself: whether there is one, its switch, and how it runs. */
+  const [cinema, setCinema] = createSignal<CinemaStatus | null>(null);
+  let cinemaEvents = 0;
+  const askCinema = async (run: () => Promise<CinemaStatus | null>): Promise<void> => {
+    const heard = cinemaEvents;
+    const c = await run();
+    if (c && heard === cinemaEvents) setCinema(c);
+  };
+  /** Switched, its parts are the owner's to fetch, or no longer. */
+  const turnCinema = async (on: boolean): Promise<void> => {
+    await askCinema(() => setCinemaOn(on));
+    converter.read();
+    webServer.read();
+    void askDoor(doorStatus).catch(() => {});
+  };
   const [door, setDoor] = createSignal<DoorStatus | null>(null);
   let doorEvents = 0;
   const askDoor = async (run: () => Promise<DoorStatus | null>): Promise<void> => {
@@ -565,6 +581,7 @@ function Page(props: { failures: Failures }): JSX.Element {
     webServer.read();
     // Without it there is no row to say so on.
     void askDoor(doorStatus).catch(() => {});
+    void askCinema(cinemaStatus).catch(() => {});
     readClient();
     readAccount();
     void readUpdate().catch((e) => setUpdateUnread(`Couldn't tell whether there is a newer version: ${typeof e === "string" ? e : String(e)}`));
@@ -636,6 +653,12 @@ function Page(props: { failures: Failures }): JSX.Element {
     unlisten.push(listen<unknown>(PLEX_SERVER_EVENT, (e) => plexServer.told(parsePlexServer(e.payload))));
     unlisten.push(listen<unknown>(CONVERTER_EVENT, (e) => converter.told(parseConverterStatus(e.payload))));
     unlisten.push(listen<unknown>(WEB_SERVER_EVENT, (e) => webServer.told(parseWebServerStatus(e.payload))));
+    unlisten.push(listen<unknown>(CINEMA_EVENT, (e) => {
+      const c = parseCinemaStatus(e.payload);
+      if (!c) return;
+      cinemaEvents += 1;
+      setCinema(c);
+    }));
     unlisten.push(listen<unknown>(DOOR_EVENT, (e) => {
       const d = parseDoorStatus(e.payload);
       if (!d) return;
@@ -1259,20 +1282,27 @@ function Page(props: { failures: Failures }): JSX.Element {
                 stop: () => void plexServer.ask(stopPlexInstall, "stop fetching Plex"),
                 start: () => void plexServer.ask(startPlex, "start Plex"),
               }}
-              converter={{
-                ...converter.props(),
-                stop: () => converter.ask(stopConverter, "stop the fetch"),
-                remove: () => void converter.ask(removeConverter, "remove what cuts a film"),
-              }}
-              door={{
-                status: door(),
-                save: (name, key) => askDoor(() => setDoorName(name, key)),
-                rule: (there) => askDoor(() => setDoorRule(there)),
-                tryIt: tryDoor,
-                server: {
-                  ...webServer.props(),
-                  stop: () => webServer.ask(stopWebServer, "stop the fetch"),
-                  remove: () => void webServer.ask(removeWebServer, "remove the web server"),
+              cinema={{
+                status: cinema(),
+                turn: turnCinema,
+                line: settings()?.cinema.line ?? null,
+                disk: settings()?.cinema.disk ?? null,
+                keep: (what, value) => set(`cinema.${what}`, value),
+                converter: {
+                  ...converter.props(),
+                  stop: () => converter.ask(stopConverter, "stop the fetch"),
+                  remove: () => void converter.ask(removeConverter, "remove what cuts a film"),
+                },
+                door: {
+                  status: door(),
+                  save: (name, key) => askDoor(() => setDoorName(name, key)),
+                  rule: (there) => askDoor(() => setDoorRule(there)),
+                  tryIt: tryDoor,
+                  server: {
+                    ...webServer.props(),
+                    stop: () => webServer.ask(stopWebServer, "stop the fetch"),
+                    remove: () => void webServer.ask(removeWebServer, "remove the web server"),
+                  },
                 },
               }}
             />

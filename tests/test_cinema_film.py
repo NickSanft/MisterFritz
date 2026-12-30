@@ -241,6 +241,7 @@ class TestAFilm(Cutting):
         self.assertEqual((said["film"], said["key"], said["broken"]), (film.id, "1", []))
         self.assertEqual(said["done"], {"original": 1.0, "sound": 1.0, "made": 1.0})
         self.assertGreater(said["size"], 1000)
+        self.assertEqual(said["needs"], 10**7, "what it was said to come to")
         self.assertIn(b"words of 0:3", film.words(3).read_bytes())
 
     def test_it_can_be_watched_while_it_is_cut(self):

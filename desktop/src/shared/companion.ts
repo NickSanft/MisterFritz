@@ -46,6 +46,7 @@ import {
   type Afresh,
   type BannerAction,
   type BannerAsk,
+  type CinemaHere,
   type PlexAsk,
   type Gw2,
   type Gw2Action,
@@ -191,6 +192,10 @@ export const bannerFrame = (askId: string, action: BannerAction): BannerAsk => (
 export type PlexAsked = Omit<PlexAsk, "type" | "ask_id">;
 export const plexFrame = (askId: string, asked: PlexAsked): PlexAsk => ({ type: "plex", ask_id: askId, ...asked });
 
+/** What he is told of the cinema on this PC. */
+export type CinemaSaid = Omit<CinemaHere, "type">;
+export const cinemaFrame = (said: CinemaSaid): CinemaHere => ({ type: "cinema", ...said });
+
 /** Whether `url`'s brain is on this PC: a loopback host (localhost, 127.x,
  * ::1). Settings › Brain says so ("On-device"). */
 export function onThisPc(url: string): boolean {
@@ -284,6 +289,8 @@ export class CompanionClient {
   private attempt = 0;
   private opened = false;
   private welcomed = false;
+  /** Its welcome says that this desk may tell it of the cinema. */
+  private asksOfCinema = false;
   private lastFrameAt = 0;
   private retryTimer: unknown = null;
   private welcomeTimer: unknown = null;
@@ -418,6 +425,17 @@ export class CompanionClient {
     return this.online() && this.send(plexFrame(askId, asked)) ? "sent" : "offline";
   }
 
+  /** Whether this brain is to be told of the cinema: it said so, and is on
+   * this PC. The word to it is given to no other, whatever it says. */
+  get takesCinema(): boolean {
+    return this.online() && this.asksOfCinema && this.config !== null && onThisPc(this.config.url);
+  }
+
+  /** How the cinema on this PC stands. Whether it went. */
+  cinema(said: CinemaSaid): boolean {
+    return this.takesCinema && this.send(cinemaFrame(said));
+  }
+
   /** Stop a turn (the brain ends it with `done`, interrupted). */
   cancel(turnId: string): void {
     if (this.online() && TURN_ID_PATTERN.test(turnId)) this.send(cancelFrame(turnId));
@@ -515,6 +533,7 @@ export class CompanionClient {
       return;
     }
     this.welcomed = true;
+    this.asksOfCinema = w.takes_cinema === true;
     this.attempt = 0;
     this.clear("welcomeTimer");
     this.lastFrameAt = this.deps.clock.now();
@@ -568,7 +587,7 @@ export class CompanionClient {
     this.clear("pingTimer");
     const sock = this.sock;
     this.sock = null;
-    this.welcomed = false;
+    this.welcomed = this.asksOfCinema = false;
     this.opened = false;
     if (sock) {
       sock.onopen = sock.onmessage = sock.onclose = sock.onerror = null;

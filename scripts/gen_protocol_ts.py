@@ -61,7 +61,8 @@ FIXTURES_FILE = "protocol.fixtures.json"
 # The module's own Literal aliases, emitted as named types.
 ALIASES = {"Cap": cp.Cap, "TurnState": cp.TurnState, "ErrorCode": cp.ErrorCode,
            "MoodName": cp.MoodName, "ToolAct": cp.ToolAct, "Gw2Action": cp.Gw2Action,
-           "BannerAction": cp.BannerAction, "PlexAction": cp.PlexAction, "PlexKind": cp.PlexKind, "PlexWho": cp.PlexWho}
+           "BannerAction": cp.BannerAction, "PlexAction": cp.PlexAction, "PlexKind": cp.PlexKind, "PlexWho": cp.PlexWho,
+           "CinemaDoor": cp.CinemaDoor}
 # Server frames' and widget payloads' fields that came after the first
 # desks, by model: an older brain's frame or payload hasn't them, and refused
 # for that it would be lost whole.
@@ -70,7 +71,7 @@ ADDED = {("Progress", "act"), ("Progress", "card"), ("WeatherPayload", "place"),
          ("DeskPayload", "whole"), ("DeskPayload", "earlier"), ("AgendaPayload", "read_at"), ("AgendaPayload", "coming"),
          ("AgendaPayload", "coming_more"), ("InboxPayload", "read_at"), ("InboxPayload", "mail"),
          *(("TyriaPayload", name) for name in ("gold", "daily", "week")), ("Reminder", "once"),
-         ("Error", "silent"), ("Done", "by_then")}
+         ("Error", "silent"), ("Done", "by_then"), ("Welcome", "takes_cinema"), ("PlexSaid", "cinema")}
 # A TypeScript name for a model whose own would shadow a global (Error) or be
 # taken for another module's type (settings.ts's Mood, the colours).
 RENAMED = {"Error": "ErrorFrame", "Mood": "MoodFrame"}
@@ -130,7 +131,7 @@ SAMPLE_BY_MODEL = {
     ("PlexAsk", "action"): "find",
     ("PlexAsk", "place"): "1088",
     ("PlexAsk", "words"): "zo",
-    **{("PlexAsk", name): None for name in ("kind", "folder", "library", "who", "person")},
+    **{("PlexAsk", name): None for name in ("kind", "folder", "library", "who", "person", "evening")},
     ("PlexSaid", "ask_id"): "plex-4",
     ("PlexSaid", "text"): "",
     ("PlexLibrary", "key"): "1",
@@ -148,6 +149,24 @@ SAMPLE_BY_MODEL = {
     ("PlexPerson", "handle"): "zojja",
     ("PlexPlace", "place"): "1088",
     ("PlexPlace", "name"): "Rata Sum",
+    ("CinemaHere", "port"): 50123,
+    ("CinemaHere", "word"): "0f" * 32,
+    ("CinemaHere", "address"): "https://cinema.test",
+    ("CinemaHere", "door"): "shut",
+    ("CinemaHere", "wants"): "",
+    ("CinemaHere", "why"): "",
+    ("CinemaHere", "line"): 460,
+    ("CinemaHere", "disk"): 200,
+    ("CinemaEvening", "evening"): "00112233aabbccdd",
+    ("CinemaEvening", "name"): "Sintel (2010)",
+    ("CinemaEvening", "until"): 1798700400,
+    ("CinemaEvening", "came"): 7,
+    ("CinemaFilm", "evening"): "ddccbbaa33221100",
+    ("CinemaFilm", "name"): "Sintel (2010)",
+    ("CinemaFilm", "size"): 1177000000,
+    ("CinemaFilm", "done"): 0.5,
+    ("CinemaLast", "at"): 1798614000,
+    ("PlexCinema", "back"): "https://cinema.test/back",
     ("ClockPayload", "now"): "2026-11-26T21:15:00-06:00",
     ("ClockPayload", "zone"): "America/Chicago",
     ("WeatherPayload", "code"): 2,

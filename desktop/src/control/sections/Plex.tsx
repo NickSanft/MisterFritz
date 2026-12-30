@@ -25,13 +25,11 @@ import { Segmented, type SegmentedOption } from "../../divora/components/Segment
 import { Toggle } from "../../divora/components/Toggle";
 import type { LinkStatus, PlexAsked } from "../../shared/companion";
 import type { PlexAction, PlexKind, PlexLibrary, PlexPerson, PlexPlace, PlexState, PlexWho } from "../../shared/protocol";
-import type { BrainHost, ConverterStatus, PlexAnswer, PlexOffer, PlexServer, WebServerStatus } from "../api";
+import type { BrainHost, PlexAnswer, PlexOffer, PlexServer } from "../api";
 import { createChoosing } from "../choosing";
 import { Act, Confirm, createRefusals, Failing, Row, Section } from "../layout";
 import type { SetupStore } from "../setupStore";
-import { converterLine } from "../view";
-import { Door, type DoorProps } from "./Door";
-import { Parts, type PartsProps } from "./Parts";
+import { Cinema, type CinemaProps } from "./Cinema";
 
 /** Plex Media Server on this PC, as the shell sees to it. */
 export interface PlexHere {
@@ -65,10 +63,8 @@ export interface PlexProps {
   /** The window came forward: a count of the times. */
   looks: number;
   pc: PlexHere;
-  /** What cuts a film for the cinema; its row is there while that is on. */
-  converter: PartsProps<ConverterStatus>;
-  /** By which friends come to it (Door.tsx), and what reads what comes. */
-  door: DoorProps & { server: PartsProps<WebServerStatus> };
+  /** Where he shows a film to others (Cinema.tsx). */
+  cinema: CinemaProps;
 }
 
 /** How often it is asked while something is on its way, and how many times
@@ -568,26 +564,7 @@ export function Plex(props: PlexProps): JSX.Element {
               </details>
             </div>
           </Show>
-          <Show when={props.converter.status?.wanted}>
-            <h3 class="part">The cinema</h3>
-            <p class="part-desc">It shows a film to those you name, in their own browsers.</p>
-            <div class="panel">
-              <Parts
-                {...props.converter}
-                title="What cuts a film for it"
-                desc={converterLine(props.converter.status)}
-                label="Fetch it"
-                asks={{
-                  title: "Remove what cuts a film?",
-                  desc: props.converter.status?.here
-                    ? "The cinema can cut no film until it is fetched again. Your films stay as they are."
-                    : "What fetches left is deleted, and the next fetch starts from nothing. Your films stay as they are.",
-                  keep: "Keep it",
-                }}
-              />
-            </div>
-          </Show>
-          <Door {...props.door} open={props.setup.open} />
+          <Cinema {...props.cinema} online={online()} enabled={on_()} here={props.here} ask={ask} looks={props.looks} shut={shut()} open={props.setup.open} />
         </>
       }
     >

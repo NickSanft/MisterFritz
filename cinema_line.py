@@ -9,10 +9,12 @@ It asks him one thing: who somebody is that comes back from Discord with a
 code, which he has Discord say (`discord_sign_in`).
 
 - **He calls, and it never does.** The desktop app tells him where it is and
-  the word they share, in his environment. A brain run by hand has neither, and
-  so no cinema.
-- **Nothing is asked while nothing goes on.** He tries once as he starts, for
-  the rooms of a Fritz before him, and then only when he has something to say.
+  the word they share, over the line the two have already, whoever runs him:
+  it has to be his owner's, on the same PC (companion_api). It says how the
+  cinema's door stands, too, and says all of it again as that changes (`Here`).
+- **Nothing is asked while nothing goes on.** He tries once as he is told of
+  it, for the rooms of a Fritz before him, and then only when he has something
+  to say.
   The line is kept open once there is one, as the cinema tells him over it when
   an evening ends by itself. Only while a room is open does he call again when
   the line breaks.
@@ -30,13 +32,12 @@ code, which he has Discord say (`discord_sign_in`).
 """
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import hmac
-import ipaddress
 import json
 import logging
-import os
 import queue
 import re
 import secrets
@@ -55,7 +56,7 @@ from observability import audit_log
 
 logger = logging.getLogger(__name__)
 
-SPEAKS = 3                  # the cinema's own SPEAKS: which words these are
+SPEAKS = 4                  # the cinema's own SPEAKS: which words these are
 CONNECT_S = 3.0
 ANSWER_S = 10.0
 LINE_BYTES = 64 * 1024
@@ -66,6 +67,10 @@ HELD_S = 60.0               # a line that lasted so long was a good one
 
 _now = time.time
 _wait = time.sleep
+
+# A film is handed to it as an open file, from one program to another as only
+# Windows does it.
+POSSIBLE = sys.platform == "win32"
 
 _ROOM = re.compile(r"[0-9a-f]{16}")
 _PATH = re.compile(r"/[A-Za-z0-9_-]{43}/")
@@ -82,7 +87,9 @@ _ASKED, _WITHIN_S = 200, 600.0
 _CAME = 100_000             # to an evening: its list may change as often as he likes
 _HANDLES = 3                # to a film: one for each converter at work
 _LANES = frozenset({"original", "sound", "made"})
-_LONGEST_S = 6 * 60 * 60 + 60   # a room's hour from now, and a minute for luck
+LONGEST_S = 6 * 60 * 60     # an evening ends by itself after so long
+_LONGEST_S = LONGEST_S + 60 # and a minute for luck
+_POSTER = 150_000           # bytes of one, at most
 _WHY = frozenset({"ended", "time", "stopping"})
 _LOST = "lost"              # his own: the cinema knows the room no more
 
@@ -91,8 +98,31 @@ class Away(Exception):
     """There is no cinema on the line: it is off, or starting again."""
 
 
+class Unsure(Away):
+    """It was asked, and what came of that he doesn't know."""
+
+
 class No(Exception):
     """The cinema was asked, and won't."""
+
+
+class Shut(Exception):
+    """Its door doesn't open, and why: words for its owner, "" where nobody
+    said."""
+
+
+@dataclass(frozen=True)
+class Here:
+    """The cinema and its door, as the desktop app says they stand
+    (companion_protocol.CinemaHere)."""
+    port: int                   # 0 while there is none
+    word: str = field(repr=False)
+    address: str = field(repr=False)    # what its links begin with
+    door: str                   # "shut", "opening", "open" or "failed"
+    wants: str = ""             # what has to be seen to before an evening
+    why: str = ""               # what keeps the door shut in one
+    line: int | None = None     # what the owner's line sends, in Mbps
+    disk: int | None = None     # the most its films may take, in GB
 
 
 @dataclass(frozen=True)
@@ -117,6 +147,7 @@ class Film:
     # and "made". Those that ended before the film did are broken.
     done: dict[str, float]
     broken: frozenset[str] = frozenset()
+    needs: int = 0              # bytes it may come to
 
 
 @dataclass(frozen=True)
@@ -172,7 +203,7 @@ def _film(said: object) -> Film:
             or not all(type(share) in (int, float) and 0 <= share <= 1 for share in done.values()):
         raise _Odd("how far it is")
     return Film(_match(_ROOM, said.get("film")), _match(_KEY, said.get("key")), _count(said.get("size"), 2**63),
-                {lane: float(share) for lane, share in done.items()}, frozenset(broken))
+                {lane: float(share) for lane, share in done.items()}, frozenset(broken), _count(said.get("needs"), 2**63))
 
 
 def _over(said: object) -> Over:
@@ -219,7 +250,7 @@ def _handed_in(path: str, pid: int) -> list[int]:
     """The film opened for reading, and handed into the process `pid`: the
     handles by which it knows them there. Its owner can move or delete the file
     meanwhile. OSError when it can't be opened, or there is no such process."""
-    if sys.platform != "win32":
+    if not POSSIBLE:
         raise OSError("the cinema runs on Windows")
     import _winapi
     read, whoever, there_already = 0x80000000, 0x1 | 0x2 | 0x4, 3
@@ -324,21 +355,25 @@ class _Line:
 
 class Cinema:
     """The one he knows. `over` hears of each evening's end, once, on a thread
-    of this class's or the caller's. `who` says who signed in at the door."""
+    of this class's or the caller's; `new`, on one too, of each new line to it:
+    what is open there may be another thing than he thinks. `who` says who
+    signed in at the door."""
 
     # Where its guests come in. Without one no evening is opened, and nobody
     # is asked who they are.
     door: Door | None = None
 
     def __init__(self, address: tuple[str, int], word: str, over: Callable[[Over], None],
-                 who: Callable[[Door, str, str], str | None] = discord_sign_in.who) -> None:
-        self._address, self._word, self._tell, self._who = address, word, over, who
+                 who: Callable[[Door, str, str], str | None] = discord_sign_in.who, new: Callable[[], None] = lambda: None) -> None:
+        self._address, self._word, self._tell, self._who, self._news = address, word, over, who, new
         self._signing_in = 0                # whom he is asking Discord about
         self._asked: deque[float] = deque(maxlen=_ASKED)    # when it asked, of the last so many
         self._asking = threading.Lock()     # one call or question at a time
         self._lock = threading.Lock()       # what is below
         self._line: _Line | None = None
         self._rooms: dict[str, float] = {}  # those he knows to be open, and until when
+        self._unsure = 0.0                  # until when one may be open that he doesn't know of; 0 for none
+        self._calling = False               # a thread calls again and again
         self._n = 0
         self._new = True                    # he has never been on the line
         self._tries = 0                     # calls since the last good line
@@ -362,11 +397,17 @@ class Cinema:
         return self._answered("drop", film=film)
 
     def open(self, title: str, people: Iterable[int | str], hosts: Iterable[int | str], until: float,
-             film: str | None = None) -> Room:
+             film: str | None = None, poster: bytes | None = None) -> Room:
+        """`poster` is a JPEG; one that is too large is left out."""
         if self.door is None:
             raise No("there is no door to ask anybody to")
-        return self._answered("open", title=title, people=[str(p) for p in people], hosts=[str(h) for h in hosts],
-                              until=until, film=film, app=self.door.app, address=self.door.address)
+        picture = base64.b64encode(poster).decode("ascii") if poster and len(poster) <= _POSTER else None
+        try:
+            return self._answered("open", title=title, people=[str(p) for p in people], hosts=[str(h) for h in hosts],
+                                  until=until, film=film, app=self.door.app, address=self.door.address, poster=picture)
+        except Unsure:
+            self._doubt(until)
+            raise
 
     def name(self, room: str, people: Iterable[int | str], hosts: Iterable[int | str]) -> Room:
         """Another list for that evening. Whoever isn't on it is out at once."""
@@ -375,8 +416,30 @@ class Cinema:
     def how(self) -> Now:
         return self._answered("how")
 
-    def end(self, room: str) -> Over:
-        return self._answered("end", room=room)
+    def end(self, room: str, keep: bool = False) -> Over:
+        """Its film goes with it, unless it is to be kept for another. Away:
+        it may be open still, and he calls until he knows."""
+        try:
+            return self._answered("end", room=room, keep=keep)
+        except Away:
+            self._doubt(_now() + LONGEST_S)
+            raise
+
+    def has(self, room: str) -> bool:
+        """Whether that one is open, by what he has heard. It asks nobody."""
+        with self._lock:
+            return room in self._rooms
+
+    def gone(self) -> None:
+        """The desktop app runs another by now, or none: he calls this one no
+        more, and what was open there is lost."""
+        with self._lock:
+            line, self._line = self._line, None
+            lost, self._rooms, self._unsure = list(self._rooms), {}, 0.0
+        if line is not None:
+            line.hang_up()
+        for room in lost:
+            self._ended(Over(room, _LOST))
 
     def _answered(self, ask: str, more: Callable[[_Line], dict] | None = None, **said: object):
         with self._asking:
@@ -391,9 +454,9 @@ class Cinema:
                     answer = line.answers.get(timeout=ANSWER_S)
             except (OSError, queue.Empty) as e:
                 line.hang_up()
-                raise Away("the cinema doesn't answer") from e
+                raise Unsure("the cinema doesn't answer") from e
             if answer is None:
-                raise Away("the cinema hung up")
+                raise Unsure("the cinema hung up")
             if isinstance(answer, No):
                 raise answer
             return answer
@@ -421,7 +484,7 @@ class Cinema:
             logger.warning("The cinema is of another version than Fritz: start the desktop app again.")
         with self._lock:
             known, self._rooms = self._rooms, {r.id: r.until for r in rooms}
-            self._line = line
+            self._line, self._unsure = line, 0.0
             new, self._new = self._new, False
         # Those of a Fritz before him are news once. Later he knows them all.
         ended = [o for o in ended if new or o.room in known]
@@ -431,6 +494,7 @@ class Cinema:
         for over in ended:
             self._ended(over)
         threading.Thread(target=self._listen, args=(line,), name="cinema-line", daemon=True).start()
+        self._news()
         return line
 
     def _listen(self, line: _Line) -> None:
@@ -521,21 +585,33 @@ class Cinema:
         except Exception:
             logger.exception("An evening's end wasn't written down.")
 
+    def _doubt(self, until: float) -> None:
+        with self._lock:
+            self._unsure = max(self._unsure, until)
+        threading.Thread(target=self._call_again, name="cinema-call", daemon=True).start()
+
     def _call_again(self) -> None:
-        """While a room is open: its end would be heard of by nobody."""
+        """While a room is open: its end would be heard of by nobody. Or one
+        may be."""
+        with self._lock:
+            if self._calling:
+                return
+            self._calling = True
         while True:
             with self._lock:
-                if self._line is not None or not self._rooms:
+                until = max((*self._rooms.values(), self._unsure))
+                if self._line is not None or not until:
+                    self._calling = False
                     return
-                if max(self._rooms.values()) < _now():
-                    lost, self._rooms = list(self._rooms), {}
+                if until < _now():
+                    self._calling = False
+                    lost, self._rooms, self._unsure = list(self._rooms), {}, 0.0
                     break
             _wait(AGAIN_S[min(self._tries, len(AGAIN_S) - 1)])
             self._tries += 1
             try:
                 with self._asking:
                     self._on_the_line()
-                return
             except Away:
                 pass
         for room in lost:
@@ -550,51 +626,118 @@ def _plain(said: object) -> str:
 
 # ── The one the desktop app told him of ────────────────────────────────────
 
+# What there is of an evening's end to do besides, and of a look at what is
+# there already: discord_cinema's. Each on a thread of this module's or the
+# caller's.
+heard: Callable[[Over], None] | None = None
+looked: Callable[[], None] | None = None
+
+_told = threading.Condition()       # what is below, and that it changed
+_here: Here | None = None
+_made: Cinema | None = None
+_app = ""                           # his application's number, once he is on Discord
+
 
 def _write_down(over: Over) -> None:
     logger.info("An evening at the cinema is over (%s).", over.why)
     audit_log("cinema_over", why=over.why, came=over.came, bytes_sent=over.served)
+    if heard is not None:
+        heard(over)
 
 
-_made: Cinema | None = None
-_making = threading.Lock()
+def _new_line() -> None:
+    if looked is not None:
+        looked()
+
+
+def _with_a_door() -> None:
+    """`_told` is held."""
+    if _made is not None:
+        _made.door = Door(_app, _here.address) if _app and _here.address else None
+
+
+def told(now: Here | None) -> None:
+    """The desktop app beside him says how its cinema stands: anew as that
+    changes, and with another word at each of its own starts."""
+    global _here, _made
+    gone = new = None
+    with _told:
+        before, _here = _here, now
+        if (now and (now.port, now.word)) != (before and (before.port, before.word)):
+            gone, _made = _made, Cinema(("127.0.0.1", now.port), now.word, _write_down, new=_new_line) if now and now.port and now.word else None
+            new = _made
+        _with_a_door()
+        _told.notify_all()
+    if gone is not None:
+        gone.gone()
+    if new is not None:
+        threading.Thread(target=_look, args=(new,), name="cinema-look", daemon=True).start()
+
+
+def on_discord(app: str) -> None:
+    """He has logged in there, as that application: its is the question a
+    guest is asked at the door."""
+    global _app
+    with _told:
+        _app = app
+        _with_a_door()
+
+
+def here() -> Here | None:
+    """How it stands, by the last that was said. None: nobody has told him of
+    one since he started."""
+    return _here
 
 
 def cinema() -> Cinema | None:
-    """The cinema beside him, whether it is on just now or not. None where
-    there is none: he is run by hand, or by a desktop app without one."""
-    global _made
-    with _making:
-        if _made is None:
-            address, word = os.environ.get("CINEMA_ADDRESS", ""), os.environ.get("CINEMA_WORD", "")
-            if not address or not word:
-                return None
-            host, _, port = address.rpartition(":")
-            try:
-                # Their word is for this PC alone.
-                if not ipaddress.ip_address(host).is_loopback or not 0 < int(port) < 65536:
-                    raise ValueError
-            except ValueError:
-                logger.warning("CINEMA_ADDRESS isn't a port of this PC's own: Fritz has no cinema.")
-                return None
-            _made = Cinema((host, int(port)), word, _write_down)
-        return _made
+    """The cinema beside him, whether it answers just now or not. None where
+    he knows of none, or it is switched off."""
+    return _made
+
+
+# How long a door that says it can't is still waited for: the desktop app
+# starts one that failed within seconds.
+_FAILING_S = 15.0
+# One that was open for another evening is begun anew for this one, and says
+# so within this.
+_SETTLES_S = 1.5
+_LOOKS_S = 1.0
+
+
+def opens(room: str, seconds: float, wanted: Callable[[], bool] = lambda: True) -> bool:
+    """Wait until the door is open for that evening: the desktop app opens it.
+    The first time it has a certificate fetched before. False when the evening
+    is over before that, or it isn't `wanted` any more; Shut when the door
+    doesn't open in that time, or can't; Away when the cinema is gone."""
+    began = time.monotonic()
+    until, failing, anew = began + seconds, None, False
+    with _told:
+        while True:
+            if _here is None or not _here.port or _made is None:
+                raise Away("the cinema is gone")
+            if not wanted() or not _made.has(room):
+                return False
+            now = time.monotonic()
+            if _here.door != "open":
+                anew = True
+            elif anew or now >= began + _SETTLES_S:
+                return True
+            failing = (failing or now) if _here.door == "failed" else None
+            if now >= until or failing and now >= failing + _FAILING_S:
+                raise Shut(_here.why)
+            _told.wait(min(_LOOKS_S, until - now, *([failing + _FAILING_S - now] if failing else []),
+                           *([] if anew else [max(0.0, began + _SETTLES_S - now)])))
 
 
 def _look(there: Cinema) -> None:
-    try:
-        now = there.how()
-    except (Away, No):
-        logger.info("The cinema is off.")
-    else:
-        logger.info("The cinema is on, with %d rooms open and %d films cut.", len(now.rooms), len(now.films))
-
-
-def start() -> bool:
-    """At the brain's start: whether the cinema beside him is on, and what is
-    open in it, looked at once on a thread of its own. Whether one went."""
-    there = cinema()
-    if there is None:
-        return False
-    threading.Thread(target=_look, args=(there,), name="cinema-look", daemon=True).start()
-    return True
+    """What is open in it, once. It may only be starting."""
+    for wait in (*AGAIN_S, None):
+        try:
+            now = there.how()       # whatever is new to him there, `looked` hears of with the line
+            break
+        except (Away, No):
+            if wait is None or _made is not there:
+                logger.info("The cinema doesn't answer.")
+                return
+            _wait(wait)
+    logger.info("The cinema is on, with %d rooms open and %d films cut.", len(now.rooms), len(now.films))

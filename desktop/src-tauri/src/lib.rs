@@ -1118,6 +1118,32 @@ async fn remove_google_parts(webview: tauri::Webview) -> Result<google_parts::St
     waiting(|| google_parts::remove(&brain_host::home())).await
 }
 
+/// Settings › Plex: whether this copy has the cinema, whether it is switched
+/// on and how it runs (cinema_host.rs). Only Fritz's Settings.
+#[tauri::command]
+async fn cinema_status(webview: tauri::Webview) -> Result<cinema_host::Stands, String> {
+    from_the_control(webview.label())?;
+    once_looked_for(cinema_host::status).await
+}
+
+/// Settings › Plex's *The cinema*, switched on or off. Off, whatever goes on
+/// there ends.
+#[tauri::command]
+async fn set_cinema_on(webview: tauri::Webview, on: bool) -> Result<cinema_host::Stands, String> {
+    from_the_control(webview.label())?;
+    cinema_host::set_on(on)?;
+    tracing::info!(on, "the cinema is switched");
+    Ok(cinema_host::status())
+}
+
+/// What the brain is told of the cinema by the avatar's page, which has the
+/// line to him: their word is in it, so no other window may have it.
+#[tauri::command]
+async fn cinema_here(webview: tauri::Webview) -> Result<cinema_host::Here, String> {
+    from_the_avatar(webview.label())?;
+    waiting(|| Ok(cinema_host::here())).await
+}
+
 /// Settings › Plex: whether the cinema has its converter, and how a fetch
 /// stands (converter.rs). Only Fritz's Settings.
 #[tauri::command]
@@ -1138,6 +1164,9 @@ async fn fetch_converter(app: AppHandle, webview: tauri::Webview) -> Result<conv
     let status = converter::start(&brain_host::home(), voice_fetch::winhttp(converter::USER_AGENT), move |s| {
         let _ = app.emit_to(CONTROL_LABEL, converter::STATUS_EVENT, s);
         taskbar::fill(&app, taskbar::What::Converter, s.fetching.as_ref().map(voice_fetch::Progress::at));
+        if s.fetching.is_none() {
+            cinema_host::changed();
+        }
     })?;
     tracing::info!("the converter: fetching");
     Ok(status)
@@ -1156,7 +1185,9 @@ async fn stop_converter(webview: tauri::Webview) -> Result<converter::Status, St
 #[tauri::command]
 async fn remove_converter(webview: tauri::Webview) -> Result<converter::Status, String> {
     from_the_control(webview.label())?;
-    waiting(|| converter::remove(&brain_host::home(), cinema_host::wanted())).await
+    let status = waiting(|| converter::remove(&brain_host::home(), cinema_host::wanted())).await?;
+    cinema_host::changed();
+    Ok(status)
 }
 
 /// Settings › Plex: whether the cinema's door has its web server, how a fetch
@@ -1228,6 +1259,7 @@ async fn set_door_name(webview: tauri::Webview, name: String, key: Option<String
     from_the_control(webview.label())?;
     waiting(move || {
         let name = door_name::read(&name)?;
+        cinema_door::may_be_called(&name)?;
         if let Some(key) = key {
             door_name::keep_key(&brain_host::home(), &key)?;
         }
@@ -1728,6 +1760,10 @@ pub(crate) fn change_setting(
     // closed.
     if path == "brain.url" {
         tell_link(app);
+    }
+    // How wide the owner's line is, or what the cinema may take of the disk.
+    if path.starts_with("cinema.") {
+        cinema_host::changed();
     }
     if tray::follows(path) {
         let handle = app.clone();
@@ -3225,8 +3261,9 @@ async fn banner_ask(app: AppHandle, webview: tauri::Webview, action: String) -> 
 }
 
 /// What Settings › Plex may ask, as `PlexAction` has it: the log says which.
-const PLEX_ACTIONS: [&str; 13] = [
+const PLEX_ACTIONS: [&str; 16] = [
     "status", "sign_in", "stop_sign_in", "sign_out", "add_library", "scan", "show", "hide", "places", "place", "find", "allow", "remove",
+    "cinema", "end_evening", "drop_film",
 ];
 /// No answer about the films: he may still see to it.
 const PLEX_UNSURE: &str = "His brain didn't answer in time. It may still be done: come back to this window to see.";
@@ -3241,7 +3278,7 @@ fn plex_outcome(answer: &serde_json::Value) -> Result<serde_json::Value, &'stati
             _ => "His brain couldn't read that request.",
         });
     }
-    let whole = ["text", "done", "state", "places", "people"].iter().all(|field| answer.get(field).is_some());
+    let whole = ["text", "done", "state", "places", "people", "cinema"].iter().all(|field| answer.get(field).is_some());
     whole.then(|| answer.clone()).ok_or("His window's answer didn't make sense.")
 }
 
@@ -3259,7 +3296,7 @@ async fn plex_ask(app: AppHandle, webview: tauri::Webview, ask: serde_json::Valu
     let heard = ask_through_his_page(&app, COMPANION_PLEX_EVENT, |id| serde_json::json!({ "id": id, "ask": ask })).await?;
     let outcome = heard.as_ref().map_or(Err(PLEX_UNSURE), plex_outcome);
     match &outcome {
-        Ok(_) if ["status", "places", "find"].contains(&action) => {}
+        Ok(_) if ["status", "places", "find", "cinema"].contains(&action) => {}
         Ok(said) => tracing::info!(done = %said["done"], "Settings › Plex: {action} answered"),
         Err(why) => tracing::warn!("Settings › Plex: {action} not answered: {why}"),
     }
@@ -3638,6 +3675,7 @@ pub fn run() {
             get_token_present,
             set_token,
             companion_config,
+            cinema_here,
             companion_report,
             companion_status,
             companion_connect,
@@ -3681,6 +3719,8 @@ pub fn run() {
             fetch_web_server,
             stop_web_server,
             remove_web_server,
+            cinema_status,
+            set_cinema_on,
             door_status,
             set_door_name,
             set_door_rule,
@@ -3767,6 +3807,7 @@ pub fn run() {
             let settings = handle.clone();
             cinema_door::heard_by(move || {
                 let _ = settings.emit_to(CONTROL_LABEL, cinema_door::STATUS_EVENT, cinema_door::status());
+                cinema_host::changed();
             });
             if let Err(e) = bring::clear_unfinished(&brain_host::home()) {
                 tracing::warn!(error = %e, "what was left of bringing him over stays for now");
@@ -3778,6 +3819,11 @@ pub fn run() {
                 if s.state == brain_host::Standing::Running {
                     let _ = h.emit_to(OVERLAY_LABEL, COMPANION_CONFIG_EVENT, ());
                 }
+            });
+            let h = handle.clone();
+            cinema_host::init(move || {
+                let _ = h.emit_to(CONTROL_LABEL, cinema_host::STATUS_EVENT, cinema_host::status());
+                let _ = h.emit_to(OVERLAY_LABEL, cinema_host::HERE_EVENT, ());
             });
             let h = handle.clone();
             plex_server::init(data_dir().join("plex"), move |s| {
@@ -4045,6 +4091,8 @@ mod tests {
         assert_eq!(events["converter"], crate::converter::STATUS_EVENT);
         assert_eq!(events["webServer"], crate::web_server::STATUS_EVENT);
         assert_eq!(events["door"], crate::cinema_door::STATUS_EVENT);
+        assert_eq!(events["cinema"], crate::cinema_host::STATUS_EVENT);
+        assert_eq!(events["cinemaHere"], crate::cinema_host::HERE_EVENT);
         assert_eq!(events["googleSignIn"], crate::google_account::SIGN_IN_EVENT);
         assert_eq!(events["plexServer"], crate::plex_server::STATUS_EVENT);
         assert_eq!(events["brainHost"], crate::brain_host::STATUS_EVENT);
@@ -4056,7 +4104,7 @@ mod tests {
         assert_eq!(events["controlShown"], super::CONTROL_SHOWN_EVENT);
         assert_eq!(events["saidKept"], crate::said::KEPT_EVENT);
         // The tour's ten: `tour_host::tests::the_names_are_his_pages`.
-        assert_eq!(events.len(), 66, "an event with no Rust half: {events:?}");
+        assert_eq!(events.len(), 68, "an event with no Rust half: {events:?}");
         let sorted = |v: &Value| {
             let mut k: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
             k.sort_unstable();
@@ -4650,6 +4698,8 @@ mod tests {
             "fetch_web_server",
             "stop_web_server",
             "remove_web_server",
+            "cinema_status",
+            "set_cinema_on",
             "door_status",
             "set_door_name",
             "set_door_rule",
@@ -5073,6 +5123,9 @@ mod tests {
             ("fetch_web_server", "from_the_control"),
             ("stop_web_server", "from_the_control"),
             ("remove_web_server", "from_the_control"),
+            ("cinema_status", "from_the_control"),
+            ("set_cinema_on", "from_the_control"),
+            ("cinema_here", "from_the_avatar"),
             ("door_status", "from_the_control"),
             ("set_door_name", "from_the_control"),
             ("set_door_rule", "from_the_control"),
@@ -5858,7 +5911,7 @@ mod tests {
     #[test]
     fn the_films_in_settings_words() {
         use serde_json::json;
-        let said = json!({ "text": "", "done": true, "state": null, "places": [], "people": null });
+        let said = json!({ "text": "", "done": true, "state": null, "places": [], "people": null, "cinema": null });
         assert_eq!(super::plex_outcome(&said), Ok(said.clone()));
         assert_eq!(super::plex_outcome(&json!({ "refused": "offline" })), Err(crate::companion::NOT_CONNECTED));
         for why in ["dropped", "silent"] {
@@ -5866,7 +5919,7 @@ mod tests {
         }
         assert!(super::plex_outcome(&json!({ "refused": "unsupported" })).unwrap_err().contains("update it"));
         assert!(super::plex_outcome(&json!({ "refused": "bad_frame" })).is_err());
-        for field in ["text", "done", "state", "places", "people"] {
+        for field in ["text", "done", "state", "places", "people", "cinema"] {
             let mut broken = said.clone();
             broken.as_object_mut().unwrap().remove(field);
             assert_eq!(super::plex_outcome(&broken), Err("His window's answer didn't make sense."), "{field}");

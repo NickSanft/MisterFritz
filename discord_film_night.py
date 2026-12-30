@@ -60,7 +60,7 @@ PAUSE_S = 2 * 60.0
 # How long he waits for one that nobody begins.
 WAITS_S = 12 * 60 * 60
 # Whom one menu holds, and how long Discord may take to say who is there.
-_MOST_CALLED, _LOOKS_S = 25, 3.0
+MOST_CALLED, _LOOKS_S = 25, 3.0
 
 ITS_TIME = "🔔 It is time for the film night: {event}"
 NO_CARD = "📚 It is time for **{name}**: {event}\nI can't put its card up: {why}"
@@ -115,13 +115,13 @@ def _links(**ways: str) -> discord.ui.View:
     return view
 
 
-def _them(people) -> dict:
+def them(people) -> dict:
     """What calls those, and nobody else."""
     return {"allowed_mentions": discord.AllowedMentions(everyone=False, roles=False, replied_user=False,
                                                         users=[discord.Object(who) for who in people])}
 
 
-def _to(people, said: str) -> str:
+def to(people, said: str) -> str:
     return "\n".join(filter(None, (" ".join(f"<@{who}>" for who in people), dressed(said))))
 
 
@@ -183,7 +183,7 @@ class Evenings:
         """What is due. For how long there is nothing then, or None for good."""
         now, wakes = time.time(), []
         for night in await asyncio.to_thread(film_nights.expected):
-            wakes.append(await self._see_to(night, now))
+            wakes.append(await self._seeto(night, now))
         for showing in list(self._showings.values()):
             if not showing.begun:
                 if now >= showing.since + WAITS_S:
@@ -215,7 +215,7 @@ class Evenings:
         if self._changed is not None:
             self._changed.set()
 
-    async def _see_to(self, night: Night, now: float) -> float | None:
+    async def _seeto(self, night: Night, now: float) -> float | None:
         """Put its card up if it is time, or see whether the event still
         stands. When to look again, or None for never."""
         due, looked = night.starts <= now, self._looked.get(night.event, 0.0)
@@ -261,7 +261,7 @@ class Evenings:
         METRICS.increment("discord_film_night.evening")
 
         async def send(in_words: bool) -> None:
-            how = self._as_message(guild, channel, film, ITS_TIME.format(event=event.url), join, in_words)
+            how = discord_plex.as_message(guild, channel, film, ITS_TIME.format(event=event.url), join, in_words)
             # One whose answer was lost isn't put up twice: Discord knows it by its nonce.
             await channel.send(files=how.pop("attachments"), nonce=night.event, **how)
         for in_words in (False, True):
@@ -272,18 +272,6 @@ class Evenings:
                 if in_words or e.status != 400:
                     raise
                 logger.warning("Discord refused a film's card (%s): it goes up in words.", e.code)
-
-    @staticmethod
-    def _as_message(guild: discord.Guild, channel, film: tuple, now: str, join: str | None, in_words: bool) -> dict:
-        """The film's card with a word of what is happening, as a message of
-        his is changed to it: without its poster where he may put none up."""
-        title, server, poster = film
-        if not (isinstance(channel, (discord.abc.GuildChannel, discord.Thread)) and discord_here.may(guild.me, channel).attach_files):
-            poster = None
-        shown = discord_plex.card(title, poster, dressed(now) if now else "")
-        file = shown.file()
-        return {"view": discord_plex.under(None if in_words else shown, title, server, join), "attachments": [file] if file else [],
-                "allowed_mentions": _NOBODY, **({"content": shown.in_words()} if in_words else {})}
 
     # ── Plex's own ──────────────────────────────────────────────────────────
 
@@ -374,8 +362,8 @@ class Evenings:
         showing = self._showings[showing.guild]
         try:
             post = await self._channel(showing).send(
-                _to(absent, BEGUN.format(name=showing.name, room=_room(showing.room))), view=_links(Join=_way(showing.guild, showing.room)),
-                **_them(absent))
+                to(absent, BEGUN.format(name=showing.name, room=_room(showing.room))), view=_links(Join=_way(showing.guild, showing.room)),
+                **them(absent))
             self._showings[showing.guild] = showing = showing._replace(post=post.id)
             await self._write(showing.guild, film_nights.said, showing.card, post.id)
         except _UNDONE as e:
@@ -435,15 +423,11 @@ class Evenings:
     async def _redraw(self, showing: Showing, now: str, over: bool = False) -> bool:
         """The card, by his own right to change it, with what is happening.
         Whether it says so."""
-        guild = self._client.get_guild(showing.guild)
         try:
             if showing.guild not in self._films:
                 self._films[showing.guild] = await asyncio.to_thread(discord_plex.looked_at, showing.film)
-            join = None if over else _way(showing.guild, showing.room)
-            there = guild and guild.get_channel_or_thread(showing.channel)
-            card = self._channel(showing).get_partial_message(showing.card)
-            await discord_seals.sent(lambda: card.edit(
-                **self._as_message(guild, there, self._films[showing.guild], now, join, showing.in_words)))
+            await discord_plex.redraw(self._client, showing, self._films[showing.guild], now,
+                                      None if over else _way(showing.guild, showing.room))
         except (*_UNDONE, plex_client.PlexError) as e:
             logger.warning("A film's card couldn't say how it stands: %s", type(e).__name__)
             return False
@@ -469,6 +453,14 @@ async def _here_still(guild: discord.Guild, people: list[int]) -> list[int]:
     return [who for who in people if who in there]
 
 
+async def named_here(press: discord.Interaction) -> list[int]:
+    """Who may ask for films in that server and is in it, without whoever
+    pressed."""
+    listed = await asyncio.to_thread(plex_guests.named, press.guild_id)
+    named = [int(number) for platform, number in map(fritz_utils.split_user_id, listed) if platform == "discord" and number.isdigit()]
+    return await _here_still(press.guild, [who for who in named if who != press.user.id][:MOST_CALLED])
+
+
 async def ways(press: discord.Interaction, key: str) -> tuple[str, discord.ui.View | None]:
     """What his owner alone is told beneath a card, and has to press
     (discord_plex.for_his_owner)."""
@@ -479,14 +471,12 @@ async def ways(press: discord.Interaction, key: str) -> tuple[str, discord.ui.Vi
         return NO_WAYS.format(why=I_LACK.format(lacks=lacks)), None
     try:
         film = await asyncio.to_thread(discord_plex.looked_at, key)
-        listed = await asyncio.to_thread(plex_guests.named, press.guild_id)
+        people = await named_here(press)
     except plex_client.PlexError as e:
         return NO_WAYS.format(why=f"{e} {e.cure}".rstrip()), None
     except sqlite3.Error as e:
         logger.warning("What his owner has to press couldn't be looked up: %s", type(e).__name__)
         return NO_WAYS.format(why=BUSY), None
-    named = [int(number) for platform, number in map(fritz_utils.split_user_id, listed) if platform == "discord" and number.isdigit()]
-    people = await _here_still(press.guild, [who for who in named if who != press.user.id][:_MOST_CALLED])
     voice = getattr(press.user, "voice", None)
     room = voice.channel.id if voice and isinstance(voice.channel, discord.VoiceChannel) else 0
     return YOURS, _Panel(press, film, Showing(press.guild_id, press.channel_id, press.message.id, not press.message.flags.components_v2,
@@ -519,7 +509,7 @@ class _Panel(discord.ui.View):
             placeholder="In which voice channel?", channel_types=[discord.ChannelType.voice], row=0,
             default_values=self._chosen(kinds.channel, *([at.room] if at.room else [])))
         self.people = discord.ui.UserSelect(
-            placeholder="Whom shall I call?", min_values=0, max_values=_MOST_CALLED, row=1,
+            placeholder="Whom shall I call?", min_values=0, max_values=MOST_CALLED, row=1,
             default_values=self._chosen(kinds.user, *at.called))
         self.rooms.callback, self.people.callback = self._room, self._people
         self.add_item(self.rooms)
@@ -586,7 +576,7 @@ class _Panel(discord.ui.View):
         nonce = hashlib.sha256(f"{self.at.card} {sorted(new)}".encode()).hexdigest()[:25]
         try:
             await interaction.response.edit_message(view=self)
-            await channel.send(_to(new, IN_PLEX.format(name=self.at.name)), **_them(new), nonce=nonce,
+            await channel.send(to(new, IN_PLEX.format(name=self.at.name)), **them(new), nonce=nonce,
                                view=_links(Plex_on_a_phone="https://watch.plex.tv/", Plex_on_a_computer="https://app.plex.tv/desktop/"))
         except _UNDONE as e:
             EVENINGS.not_to_plex(self.at.card, new)

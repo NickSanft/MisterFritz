@@ -3,6 +3,7 @@
 
     python scripts/build_brain_pack.py OUT      # build it into OUT, a new folder
     python scripts/build_brain_pack.py --lock   # work out desktop/brain/lock.txt again
+    python scripts/build_brain_pack.py --cinema OUT   # the cinema alone
 
 A pack runs on a Windows PC with no Python of its own:
 
@@ -19,6 +20,11 @@ rest against the pins below. About 150 MB is fetched the first time; --parts
 says where it is kept for the next. Then the pack's own Python runs his
 --preflight, with nothing of this PC in its environment. A pack that fails
 anywhere is taken away again.
+
+The cinema alone (plan 29, C24) is for a desktop app that is built without the
+installer, beside a brain that is run by hand: as a folder `cinema` beside its
+program, it is run from there (cinema_host.rs). It is Python, the few packages
+below and app/cinema, by the same rules.
 
 Run --lock after a change to pyproject.toml's dependencies or to
 requirements.txt, whose versions it keeps to, and read what it changed.
@@ -112,6 +118,9 @@ FOLDERS = ("admin_static", "admin_templates", "cinema", "discord_art", "gw2_data
 PAGE = Path("cinema", "site")
 PAGE_KINDS = (".js", ".css", ".woff2", ".svg", ".txt")
 PAGE_NEEDS = ("watch.js", "look.css", "licences.txt")
+
+# What the cinema has of the lock: a web server, and what that asks for.
+CINEMA_PACKAGES = ("click", "colorama", "h11", "uvicorn", "websockets")
 
 # What is no use to him: what builds and installs packages, the programs pip
 # writes (they name the folder they were built in), windows drawn with Tk,
@@ -234,8 +243,13 @@ def pip(python: Path, tmp: Path, parts: Path, *args: object, **more: str) -> Non
         raise PackError(f"pip {args[0]} failed (status {done.returncode}).")
 
 
-def install(python: Path, tmp: Path, parts: Path) -> None:
-    """The lock's packages, each checked against its hash, and no others."""
+def install(python: Path, tmp: Path, parts: Path, only: tuple[str, ...] = ()) -> None:
+    """The lock's packages, each checked against its hash, and no others: all
+    of them, or `only` those."""
+    lock = LOCK
+    if only:
+        lock = tmp / "lock.txt"
+        lock.write_text(locked(LOCK.read_text(encoding="utf-8"), only), encoding="utf-8")
     # What pip built from source before is kept there, and used without a check.
     shutil.rmtree(parts / "pip" / "wheels", ignore_errors=True)
     tools = tmp / "tools"
@@ -243,9 +257,17 @@ def install(python: Path, tmp: Path, parts: Path) -> None:
     only_setuptools.write_text(SETUPTOOLS, encoding="utf-8")
     checked = ("install", "--require-hashes", "--no-deps", "--no-compile", "--no-warn-script-location")
     pip(python, tmp, parts, *checked, "--target", tools, "-r", only_setuptools)
-    pip(python, tmp, parts, *checked, "--no-build-isolation", "-r", LOCK, PYTHONPATH=str(tools))
+    pip(python, tmp, parts, *checked, "--no-build-isolation", "-r", lock, PYTHONPATH=str(tools))
     # --no-deps installs a lock with a package missing without a word.
     pip(python, tmp, parts, "check")
+
+
+def locked(lock: str, only: tuple[str, ...]) -> str:
+    """The lines of the lock that are for those."""
+    lines = {name: whole for whole, name in re.findall(r"^(([a-z0-9-]+)==\S+ \\\n +--hash=\S+\n)", lock, re.M)}
+    if missing := [name for name in only if name not in lines]:
+        raise PackError(f"the lock has no {', '.join(missing)}.")
+    return "".join(lines[name] for name in only)
 
 
 def trim(python: Path) -> None:
@@ -373,6 +395,12 @@ def copy_app(repo: Path, app: Path) -> None:
         tar.extractall(app, filter="data")
 
 
+def copy_cinema(repo: Path, app: Path) -> None:
+    """The cinema alone, as the last commit has it."""
+    with tarfile.open(fileobj=io.BytesIO(_git(repo, "archive", "--format=tar", "HEAD", "--", "cinema"))) as tar:
+        tar.extractall(app, filter="data")
+
+
 def copy_page(repo: Path, app: Path) -> None:
     """The one thing of his that isn't as the last commit has it, but as it
     was built from the tree."""
@@ -464,6 +492,15 @@ def preflight(out: Path, tmp: Path) -> None:
         raise PackError(f"running him wrote into the pack: {sorted(map(str, new))[:5]}")
 
 
+def try_cinema(out: Path, tmp: Path) -> None:
+    """Run by the pack's Python and told nothing, the cinema has all it needs
+    if it says that it was told nothing."""
+    done = subprocess.run([out / "python" / "python.exe", "-X", "utf8", out / "app" / "cinema" / "__main__.py"],
+                          cwd=tmp, env=_environment(tmp), stdin=subprocess.DEVNULL, capture_output=True, encoding="utf-8")
+    if "The cinema wasn't told" not in done.stderr:
+        raise PackError(f"the cinema doesn't start: {done.stderr.strip()[-400:]}")
+
+
 def measure(out: Path) -> tuple[int, int]:
     """How many files it has, and their size in bytes: in the long form of
     the path, as a plain one too long for Windows isn't a file to Python."""
@@ -474,12 +511,12 @@ def measure(out: Path) -> tuple[int, int]:
     return len(files), sum(f.stat().st_size for f in files)
 
 
-def build(out: Path, parts: Path) -> None:
+def build(out: Path, parts: Path, cinema: bool = False) -> None:
     if out.exists() and any(out.iterdir()):
         raise PackError(f"{out} has something in it. Name a new folder.")
     out.mkdir(parents=True, exist_ok=True)
     try:
-        _build(out, parts)
+        (_build_cinema if cinema else _build)(out, parts)
     except BaseException:
         # Half a pack looks like a whole one.
         shutil.rmtree(out, ignore_errors=True)
@@ -509,6 +546,31 @@ def _build(out: Path, parts: Path) -> None:
             licences(python.parent / "Lib" / "site-packages")]), encoding="utf-8")
         print("Trying it")
         preflight(out, tmp)
+    _built(out)
+
+
+def _build_cinema(out: Path, parts: Path) -> None:
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        copy_cinema(REPO, out / "app")
+        copy_page(REPO, out / "app")
+        print("Python and the packages")
+        python = unpack_python(parts, out)
+        install(python, tmp, parts, CINEMA_PACKAGES)
+        trim(python)
+        (python.parent / "python312._pth").write_text(PTH, encoding="utf-8")
+        complete(python)
+        compile_code(out, tmp, python.parent / "Lib", out / "app")
+        (out / "LICENSES.txt").write_text("\n".join([
+            (python.parent / "LICENSE.txt").read_text(encoding="utf-8"),
+            fetch(PYTHON_LICENCES, parts).read_text(encoding="utf-8"),
+            licences(python.parent / "Lib" / "site-packages")]), encoding="utf-8")
+        print("Trying it")
+        try_cinema(out, tmp)
+    _built(out)
+
+
+def _built(out: Path) -> None:
     count, size = measure(out)
     print(f"Built: {count} files, {size / 1e6:.0f} MB, in {out}")
 
@@ -550,6 +612,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Build the brain pack the installer carries.")
     parser.add_argument("out", nargs="?", type=Path, help="a new folder for the pack")
     parser.add_argument("--lock", action="store_true", help="work out the lock again, and build nothing")
+    parser.add_argument("--cinema", action="store_true", help="the pack has the cinema in it and nothing else")
     parser.add_argument("--parts", type=Path, default=Path(tempfile.gettempdir()) / "fritz-brain-parts",
                         help="where what is fetched is kept (default: %(default)s)")
     args = parser.parse_args(argv)
@@ -562,7 +625,7 @@ def main(argv: list[str]) -> int:
         if args.lock:
             lock(parts)
         else:
-            build(args.out.resolve(), parts)
+            build(args.out.resolve(), parts, args.cinema)
     except PackError as e:
         print(f"Not built: {e}", file=sys.stderr)
         return 1

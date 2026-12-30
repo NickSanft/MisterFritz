@@ -47,6 +47,7 @@ Who = Callable[[Room, str, str], Awaitable[str | None]]
 
 SITE = Path(__file__).resolve().parent / "site"
 _THE_PAGE = "watch.js"
+_POSTER = "poster.jpg"
 _KINDS = {".css": b"text/css; charset=utf-8", ".js": b"text/javascript; charset=utf-8", ".svg": b"image/svg+xml",
           ".txt": b"text/plain; charset=utf-8", ".woff2": b"font/woff2"}
 _PAGE = """<!doctype html>
@@ -59,7 +60,7 @@ _PAGE = """<!doctype html>
 {body}
 """
 _FILM = """<body>
-<div id="root" data-title="{title}"></div>
+<div id="root" data-title="{title}"{poster}></div>
 <noscript>This page plays the film with JavaScript, which is switched off in this browser.</noscript>
 <script type="module" src="{path}site/watch.js"></script>"""
 # With the marks in its corners as desktop/src/shared/Plate.tsx draws them.
@@ -145,7 +146,8 @@ def _door(room: Room, status: int, text: str, link: str = "", name: str = "") ->
 def _film(room: Room) -> _Answer:
     """The page to watch it on."""
     title = html.escape(room.title)
-    page = _PAGE.format(path=room.path, title=title, body=_FILM.format(path=room.path, title=title))
+    poster = f' data-poster="{room.path}{_POSTER}"' if room.poster else ""
+    page = _PAGE.format(path=room.path, title=title, body=_FILM.format(path=room.path, title=title, poster=poster))
     # A socket is of another kind of address, and to some browsers another.
     return _Answer(200, _HTML, page.encode("utf-8"), may=_THE_FILM + re.sub("^http", "ws", room.address))
 
@@ -360,6 +362,8 @@ class Page:
             # Its look is the door's, too. The page itself asks for this again
             # to learn whether its person is still let in.
             answer = file if there or what[5:] != _THE_PAGE else _said(403, "Nobody without a pass has the page.")
+        elif what == _POSTER and there and room.poster:
+            answer = _Answer(200, b"image/jpeg", room.poster)
         elif what.startswith("film/"):
             if there is None:
                 answer = _said(403, "Nobody without a pass has any of the film.")

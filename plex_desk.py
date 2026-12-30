@@ -3,26 +3,34 @@ server there, says where their films are, and who may ask him for one.
 
 companion_api hands it each question, of his owner's desks alone and whoever
 runs his brain, as Discord's own commands do most of the same (discord_plex).
-It answers with how things stand afterwards, in the half that was asked about:
-the server, or his servers on Discord.
+It answers with how things stand afterwards, in the part that was asked about:
+the server, his servers on Discord, or the cinema (C24). The film evenings
+there are opened from Discord alone; here they can be looked at and ended.
 
 It imports nothing of discord.py: a brain that isn't on Discord has desks too.
 It reaches nothing that reaches the agent.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import os
 import threading
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Callable, Protocol
 
+import cinema_films
+import cinema_line
+import discord_sign_in
+import film_nights
 import fritz_utils
 import plex_client
 import plex_guests
 import plex_keys
 import widgets
-from companion_protocol import PlexAsk, PlexLibrary, PlexPerson, PlexPlace, PlexSaid, PlexState
+from companion_protocol import (CinemaEvening, CinemaFilm, CinemaLast, PlexAsk, PlexCinema, PlexLibrary, PlexPerson, PlexPlace,
+                                PlexSaid, PlexState)
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +50,12 @@ HAD = "Plex had that folder already, as “{name}”. I may show what is in it."
 NOT_ON_DISCORD = "I am not on Discord just now, so there is nobody there to ask me."
 NOT_THERE = "I am not in that server any more."
 NOT_LOOKED_UP = "Discord didn't tell me who is there. Try again shortly."
+TOLD_S = 15.0
+NO_CINEMA = "The cinema doesn't answer me just now."
+ENDED = "The evening is over."
+NOT_ON = "That evening was over already."
+DELETED = "The film is deleted here. Plex's own is untouched."
+SHOWS_IT = "That film is being shown, or is gone already."
 
 
 class No(Exception):
@@ -57,6 +71,10 @@ class Servers(Protocol):
     def people(self, accounts: dict[int, list[str]]) -> dict[tuple[int, str], tuple[str, str]]:
         """What those are called there, and their handles: without whoever he
         can't find."""
+        ...
+
+    def knows(self, address: str) -> bool | None:
+        """Whether Discord sends people back to that door after its sign-in."""
         ...
 
     def find(self, guild_id: int, words: str) -> list[tuple[str, str, str]] | None:
@@ -321,6 +339,75 @@ def _places() -> list[PlexPlace]:
                       people=[person(guild_id, account) for account in named[guild_id]]) for guild_id, name in guilds]
 
 
+# ── The cinema ─────────────────────────────────────────────────────────────
+
+
+def _the_cinema() -> cinema_line.Cinema:
+    there = cinema_line.cinema()
+    if there is None:
+        raise No(NO_CINEMA)
+    return there
+
+
+def _end_evening(asked: PlexAsk) -> str:
+    try:
+        _the_cinema().end(asked.evening)
+    except cinema_line.Away:
+        raise No(NO_CINEMA) from None
+    except cinema_line.No:
+        raise No(NOT_ON) from None
+    return ENDED
+
+
+def _drop_film(asked: PlexAsk) -> str:
+    try:
+        _the_cinema().drop(asked.evening)
+    except cinema_line.Away:
+        raise No(NO_CINEMA) from None
+    except cinema_line.No:
+        raise No(SHOWS_IT) from None
+    return DELETED
+
+
+_told: tuple[str, bool | None, float] = ("", None, 0.0)     # the door, whether Discord knows it, and until when that is taken as so
+
+
+def _knows(address: str) -> bool | None:
+    """Whether Discord knows that door. Settings asks every few seconds while
+    something goes on there, and Discord isn't asked as often."""
+    global _told
+    if not address or servers is None:
+        return None
+    if _told[0] == address and time.monotonic() < _told[2]:
+        return _told[1]
+    known = None
+    try:
+        known = servers.knows(address)
+    except Exception as e:
+        logger.info("Whether Discord knows the cinema's door couldn't be asked: %s", type(e).__name__)
+    _told = (address, known, time.monotonic() + TOLD_S)
+    return known
+
+
+def _cinema() -> PlexCinema:
+    here, there = cinema_line.here(), cinema_line.cinema()
+    now = None
+    if there is not None:
+        with contextlib.suppress(cinema_line.Away, cinema_line.No):
+            now = there.how()
+    names = {one.room: one.name for one in film_nights.evenings()}
+    films = {film.id: cinema_films.name(film.key) for film in now.films} if now else {}
+    address, last = here.address if here else "", film_nights.last()
+    return PlexCinema(
+        there=now is not None,
+        evenings=[CinemaEvening(evening=room.id, name=names.get(room.id) or films.get(room.film, cinema_films.A_FILM), until=int(room.until),
+                                came=room.came, served=room.served) for room in (now.rooms if now else [])],
+        films=[CinemaFilm(evening=film.id, name=films[film.id], size=film.size, done=cinema_films.how_far(film), broken=bool(film.broken),
+                          shown=any(room.film == film.id for room in now.rooms)) for film in (now.films if now else [])],
+        last=CinemaLast(at=last.at, came=last.came, served=last.served) if last else None,
+        back=address + discord_sign_in.BACK if address else "", known=_knows(address))
+
+
 # ── What is asked ──────────────────────────────────────────────────────────
 
 _OF_THE_SERVER: dict[str, Callable[[PlexAsk], str]] = {
@@ -328,6 +415,8 @@ _OF_THE_SERVER: dict[str, Callable[[PlexAsk], str]] = {
     "add_library": _add_library, "scan": _scan, "show": _show, "hide": _show}
 _OF_DISCORD: dict[str, Callable[[PlexAsk], str]] = {
     "places": lambda asked: _on_discord() and "", "place": _place, "allow": _allow, "remove": _remove}
+_OF_THE_CINEMA: dict[str, Callable[[PlexAsk], str]] = {
+    "cinema": lambda asked: "", "end_evening": _end_evening, "drop_film": _drop_film}
 
 
 def answer(asked: PlexAsk) -> PlexSaid:
@@ -342,11 +431,13 @@ def answer(asked: PlexAsk) -> PlexSaid:
         if asked.action == "find":
             said["people"] = _find(asked)
         else:
-            said["text"] = (_OF_THE_SERVER | _OF_DISCORD)[asked.action](asked)
+            said["text"] = (_OF_THE_SERVER | _OF_DISCORD | _OF_THE_CINEMA)[asked.action](asked)
     except (No, plex_client.PlexError) as e:
         said |= {"text": str(e), "done": False}
     if asked.action in _OF_THE_SERVER:
         said["state"] = _state()
+    elif asked.action in _OF_THE_CINEMA:
+        said["cinema"] = _cinema()
     elif asked.action in _OF_DISCORD and servers is not None:
         try:
             said["places"] = _places()

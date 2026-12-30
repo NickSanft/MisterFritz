@@ -536,7 +536,7 @@ class Film:
             return 0
 
     def said(self) -> dict:
-        return {"film": self.id, "key": self.order.key, "size": self.size(),
+        return {"film": self.id, "key": self.order.key, "size": self.size(), "needs": self.order.needs,
                 "done": {lane.lane: round(lane.share(), 3) for lane in self.lanes},
                 "broken": [lane.lane for lane in self.lanes if lane.broken]}
 

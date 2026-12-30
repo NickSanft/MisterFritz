@@ -703,22 +703,36 @@ keeps it waiting for five.
 | `door-key.bin` | The key to the door's name at Duck DNS, if it has one from there, sealed as his bot's token is |
 | `logs\cinema.log`, `logs\caddy.log` | What the cinema prints, if you have it on, and what the web server at its door does: kept the same way |
 
-**The cinema** (plan 29, C18 to C23) is a second program beside his brain,
-which will show a film to the friends Fritz names, at a link. So far it is only
-its beginnings: it can cut a film into what a browser is sent, lets in only
-whom Discord says to be somebody on the evening's list, and has the page to
-watch it on ([`src/cinema`](src/cinema)), which keeps them all at the same
-moment of the film. But Fritz can't open an evening yet, and it is off unless
-`cinema.on` is set in his settings file by hand. While it is on it is started
-and stopped with his brain
+**The cinema** (plan 29, C18 to C24) is a second program beside his brain,
+which shows a film to the friends you name, at a link: he opens an evening on
+Discord ([how](../README.md#the-cinema)). It cuts the film into what a browser
+is sent, lets in only whom Discord says to be somebody on the evening's list,
+and has the page to watch it on ([`src/cinema`](src/cinema)), which keeps them
+all at the same moment of the film. It is off until you switch it on, in
+Settings › Plex. From then on the desktop app runs it
 ([`cinema_host.rs`](src-tauri/src/cinema_host.rs)), in a box of the kind
 Windows makes for Store apps ([`cinema_box.rs`](src-tauri/src/cinema_box.rs)).
 In there it can read its own folder, Python's and its converter's, and nothing
 else of yours; whatever it starts is in the box with it, and there is only so
 much of that at once; and it has no network but the doors Fritz opens and hands
 in: two at this PC's own address, and one that its web server alone can come
-to. A film he opens himself, for reading, and hands in the same way. A brain you
-run yourself has no cinema.
+to. A film he opens himself, for reading, and hands in the same way.
+
+He runs the cinema he carries, whoever runs the brain. The brain hears from his
+window how it stands and by which word the two know each other
+([`cinemaLink.ts`](src/avatar/cinemaLink.ts)), over the line they have already:
+only a brain on this PC, that is to say, and only from its owner's desk
+(`ROOT_USER`). No brain can name him a program to run. A copy you build yourself
+has a cinema if there is a folder `cinema` beside its program, or his brain in
+`brain`: `python scripts/build_brain_pack.py --cinema OUT`, at the repository's
+root, makes the first, about 50 MB.
+
+While it is on, Settings › Plex ([`Cinema.tsx`](src/control/sections/Cinema.tsx))
+has what goes on there, from his brain: the evening that is on, the films that
+are cut, and how many came the last time. An evening can be ended there and a
+film deleted. Two numbers only you can say: what your line sends, by which he
+tells for how many the film goes out as it is, and how much of the disk the
+films may take.
 
 What cuts a film is ffmpeg, a program of its own that isn't in his installer.
 While the cinema is on, Settings › Plex has a row for it
@@ -734,9 +748,8 @@ besides. He begins none that would leave less than 10 GB free.
 **The cinema's door** ([`cinema_door.rs`](src-tauri/src/cinema_door.rs)) is
 what friends come in by: port 443 of your home, which your router forwards to
 this PC. It is there only while an evening is on, or for the five minutes you
-try it for. Four things are yours to do first, each a row in Settings › Plex
-while `cinema.on` is set, beside a brain you run yourself too, and he does none
-of them by himself:
+try it for. Five things are yours to do first, each a row in Settings › Plex
+while the cinema is on, and he does none of them by himself:
 
 1. *Fetch it*: Caddy, a web server of other people's making, about 18 MB from
    the page on GitHub where its makers publish it
@@ -751,6 +764,10 @@ of them by himself:
    for his desktop app and TCP port 443. Windows asks you, and *Keep them out*
    takes it away.
 4. Your router: forward port 443, TCP, to this PC. The row has the address.
+5. Discord, which says who comes: on his application's page in its Developer
+   Portal, under OAuth2, switch *Public Client* on and add the address the row
+   shows (`https://<the name>/back`) to the *Redirects*. The row says once
+   Discord knows it.
 
 Then *Try it from outside* opens the door for five minutes. On a phone with its
 Wi-Fi off, `https://<the name>/hello` says that it is open, and the name alone
@@ -1989,7 +2006,8 @@ his ears (a release build reads none of them).
 A debug build has no brain beside it: `FRITZ_BRAIN_PACK` names one to run, a
 folder made by `python scripts/build_brain_pack.py OUT` at the repository's
 root (a release build never reads it). The pack carries the cinema's page,
-which `pnpm build` or `pnpm build:cinema` has to have built. It uses the same
+which `pnpm build` or `pnpm build:cinema` has to have built. With `--cinema` it
+is the cinema alone. It uses the same
 data folder as an installed Fritz, so quit that one first: started beside it,
 the build only opens the other's Settings. `the_real_brain` starts and stops such a pack
 with a folder of its own: `-- --ignored --nocapture the_real_brain`.

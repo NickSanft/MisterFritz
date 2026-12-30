@@ -120,6 +120,10 @@ alone, and is answered by a `banner_said` with the picture.
 Settings › Plex (plan 29): a `plex` asks how the Plex server by the brain
 stands and who may ask him for a film, or changes something of it (plex_desk),
 for his owner's desks alone, one at a time per desk.
+
+The cinema (plan 29): such a desk on this very PC says how the one it runs
+stands, unanswered (`cinema`, for cinema_line), once the welcome has said that
+he takes it.
 """
 from __future__ import annotations
 
@@ -143,6 +147,7 @@ from starlette.routing import WebSocketRoute
 from starlette.websockets import WebSocket
 
 import bells
+import cinema_line
 import companion_tts
 import discord_banner
 import fritz_utils
@@ -155,7 +160,7 @@ from bot_adapters import fritz_error, run_blocking, why_not
 import widgets
 from companion_protocol import (CLOSE_BAD_FRAME, CLOSE_BAD_TOKEN, CLOSE_FULL, CLOSE_GONE_QUIET,
                                 CLOSE_NO_HELLO, CLOSE_UNSUPPORTED, PROTOCOL_VERSION, Afresh, AfreshSaid, AudioEnd, BadFrame,
-                                BannerAsk, BannerSaid, Cancel, Done, Error, Fed, Gw2, Gw2Said, Hello, Mood, Ping, PlexAsk, PlexSaid, Pong, Progress,
+                                BannerAsk, BannerSaid, Cancel, CinemaHere, Done, Error, Fed, Gw2, Gw2Said, Hello, Mood, Ping, PlexAsk, PlexSaid, Pong, Progress,
                                 Say, Shown, Speak, Reminder, State, Stt, Subscribe, Token, Welcome, Widget,
                                 parse_client_frame)
 from fritz_utils import MessageSource, canonical_user_id, resolve_identity
@@ -307,6 +312,7 @@ class _Session:
         # Settings › About you (G8): whether a key may come over this
         # connection, and whether a request of its is still being answered.
         self.private = _private_link(ws)
+        self.near = _near(ws)
         self.gw2_busy = False
         self.afresh_busy = False        # the same of its `afresh`
         self.banner_busy = False        # and of its `banner`
@@ -432,7 +438,7 @@ async def _handshake(ws: WebSocket) -> _Session | None:
     session.hears = "audio-in" in caps
     session.send(Welcome(protocol=PROTOCOL_VERSION, identity=session.identity,
                          display_name=session.display_name, server_caps=caps,
-                         thread_id=session.thread_id))
+                         thread_id=session.thread_id, takes_cinema=_takes_cinema(session)))
     session.welcomed = True
     logger.info("companion: %s", _connected_as(session.canonical_id, session.identity))
     audit_log("companion_connect", result="ok", user_id=session.identity,
@@ -540,6 +546,13 @@ def _dispatch(session: _Session, raw: str) -> None:
         _end_clip(session, frame)
     elif isinstance(frame, Shown):
         _shown(session, frame)
+    elif isinstance(frame, CinemaHere):
+        # Asked of his owner's desk on this PC alone: anybody else's could
+        # send him to a program of theirs with his owner's films.
+        if _takes_cinema(session):
+            cinema_line.told(cinema_line.Here(**frame.model_dump(exclude={"type"})))
+        else:
+            logger.warning("companion: %s spoke of a cinema, unasked", session.canonical_id)
     elif isinstance(frame, Subscribe):
         _subscribe(session, frame.widgets)
     elif isinstance(frame, Gw2):
@@ -562,6 +575,12 @@ def _dispatch(session: _Session, raw: str) -> None:
     else:   # a second hello
         logger.warning("companion: %s sent %s mid-session", session.canonical_id, frame.type)
         session.send(Error(code="bad_frame", text=_COPY_BAD_FRAME))
+
+
+def _takes_cinema(session: _Session) -> bool:
+    """Whether that desk's cinema is one he could use: his owner's, on this
+    PC, as a film is handed to it from one program of Windows' to another."""
+    return cinema_line.POSSIBLE and fritz_utils.PLEX_ENABLED and session.near and session.identity == fritz_utils.ROOT_USER
 
 
 def _stop(session: _Session, turn_id: str) -> None:
@@ -640,7 +659,7 @@ async def _plex(session: _Session, frame: PlexAsk) -> None:
         return
     finally:
         session.plex_busy = False
-    if frame.action not in ("status", "places", "find"):
+    if frame.action not in ("status", "places", "find", "cinema"):
         audit_log("companion_plex", user_id=session.identity, action=frame.action, done=said.done)
     session.send(said)
 
@@ -736,8 +755,11 @@ def _private_link(ws: WebSocket) -> bool:
     that forwards a port to the brain's loopback (portproxy, ssh -L, a proxy
     without TLS) makes every peer look local here, so the desk's check is the
     one that counts there."""
-    if ws.url.scheme == "wss":
-        return True
+    return ws.url.scheme == "wss" or _near(ws)
+
+
+def _near(ws: WebSocket) -> bool:
+    """Whether that desk looks to be on this PC."""
     host = ws.client.host if ws.client else None
     try:
         address = ipaddress.ip_address(host or "")

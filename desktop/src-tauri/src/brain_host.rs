@@ -291,6 +291,13 @@ impl Pack {
             .or_else(|| Some(exe?.parent()?.join("brain")))
             .and_then(Self::at)
     }
+
+    /// The one in `folder` that has `program`: the cinema's may have nothing
+    /// else in it (cinema_host.rs).
+    pub(crate) fn with(folder: PathBuf, program: &str) -> Option<Self> {
+        let pack = Self(folder);
+        (pack.python().is_file() && pack.app(program).is_file()).then_some(pack)
+    }
 }
 
 /// His data folder: `%LOCALAPPDATA%\com.divora.fritz\brain`. A test build
@@ -614,8 +621,7 @@ fn callable(host: &str) -> String {
 /// His environment: what is passed on of `pc`'s, and what is set for him,
 /// which wins over the same name in his .env. `discord` is his bot's token,
 /// `hearing` the folder of what he hears with, if he has it whole, and
-/// `told` what he is told of Google (`google::told`) and of the cinema
-/// (`cinema_host::told`).
+/// `told` what he is told of Google (`google::told`).
 #[allow(clippy::too_many_arguments)]
 fn environment(
     pc: impl IntoIterator<Item = (OsString, OsString)>,
@@ -1285,8 +1291,7 @@ fn made_ready(
         }
     };
     let env = |discord: Option<&str>| {
-        let told = [google::told(home), crate::cinema_host::told()].concat();
-        environment(std::env::vars_os(), pack, home, pairing, ports, discord, hearing::his(home), told)
+        environment(std::env::vars_os(), pack, home, pairing, ports, discord, hearing::his(home), google::told(home))
     };
     let mut log = Log::open(home, LOG_CAP);
     let mv = |identity: &str, copy: &Path| {
@@ -1382,8 +1387,6 @@ pub fn init(version: String, heard: impl Fn(&Status) + Send + 'static) {
         }
         heard(s);
     };
-    // First: what he and the cinema share is in his environment.
-    crate::cinema_host::init(&pack, wanted());
     match Desk::new(pack, home(), version, told) {
         Ok(desk) => {
             let desk = DESK.get_or_init(|| desk);
@@ -1468,8 +1471,6 @@ pub fn set_hosted(on: bool) -> Result<(), String> {
     // is saved last.
     crate::settings::update(|s| {
         s.brain.hosted = on;
-        // It is his alone: with a brain run by hand there is none.
-        crate::cinema_host::want(on && s.cinema.on);
         desk.host.ask(Event::Want(on));
     });
     Ok(())

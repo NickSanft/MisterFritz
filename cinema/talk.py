@@ -8,12 +8,12 @@ cinema is off. Nothing is said to anybody without the word: a wrong proof, none
 within `PATIENCE`, or something that isn't a line of JSON (a browser's request,
 say), and the line is hung up without an answer.
 
-    he:   {"speaks": 3, "at": 1767000000, "once": "…", "proof": "…"}
-    it:   {"speaks": 3, "proof": "…", "pid": 4711, "rooms": […], "films": […], "over": […]}
+    he:   {"speaks": 4, "at": 1767000000, "once": "…", "proof": "…"}
+    it:   {"speaks": 4, "proof": "…", "pid": 4711, "rooms": […], "films": […], "over": […]}
     he:   {"n": 6, "ask": "cut", "handles": [644, 648, 652], "key": "1", …}
     it:   {"n": 6, "yes": {"film": "…", "done": {"original": 0.02, …}, …}}
     he:   {"n": 7, "ask": "open", "film": "…", "title": "…", "people": ["…"], "hosts": [], "until": 1767000000,
-           "app": "…", "address": "https://…"}
+           "app": "…", "address": "https://…", "poster": "…"}
     it:   {"n": 7, "yes": {"room": "…", "path": "/…/"}}      or   {"n": 7, "no": "why"}
     he:   {"n": 8, "ask": "name", "room": "…", "people": ["…"], "hosts": []}
     it:   {"told": "over", "room": "…", "why": "time", "came": 3, "served": 0}
@@ -57,7 +57,7 @@ logger = logging.getLogger(__name__)
 PATIENCE = 5.0          # for his first line
 FRESH = 10              # seconds a proof of his is good for, once
 MOST_STRANGERS = 20     # who haven't said their first line yet
-LINE_BYTES = 64 * 1024
+LINE_BYTES = 256 * 1024     # there is a poster in one of his
 UNTOLD = 50             # evenings that ended while nobody was on the line
 WHO_S = 25.0            # for him to ask Discord who somebody is
 MOST_AT_THE_DOOR = 10   # whom he is asked about at once
@@ -191,7 +191,7 @@ class Talk:
             case "open":
                 film = None if said.get("film") is None else self._films.of(said["film"])
                 room = self._rooms.open(said.get("title"), said.get("people"), said.get("hosts"), said.get("until"),
-                                        said.get("app"), said.get("address"), film)
+                                        said.get("app"), said.get("address"), film, said.get("poster"))
                 self._changed.set()
                 logger.info("A room is open: %d may come.", len(room.guests.people))
                 return _said(room)
@@ -204,18 +204,19 @@ class Talk:
             case "how":
                 return self._how()
             case "end":
-                [over] = self._ending(lambda: [self._rooms.end(said.get("room"))])
+                [over] = self._ending(lambda: [self._rooms.end(said.get("room"))], said.get("keep") is True)
                 self._changed.set()
                 logger.info("A room has ended (%s): %d came.", over.why, over.came)
                 return asdict(over)
             case _:
                 raise No("the cinema doesn't know that word")
 
-    def _ending(self, end: Callable[[], list[Over]]) -> list[Over]:
-        """End rooms, and with each its film, unless another shows it too."""
+    def _ending(self, end: Callable[[], list[Over]], keep: bool = False) -> list[Over]:
+        """End rooms, and with each its film, unless another shows it too, or
+        it is to be kept: nobody came to that evening."""
         shown = {room.film for room in self._rooms}
         over = end()
-        for film in shown - {room.film for room in self._rooms} - {None}:
+        for film in () if keep else shown - {room.film for room in self._rooms} - {None}:
             self._films.drop(film.id)
         return over
 

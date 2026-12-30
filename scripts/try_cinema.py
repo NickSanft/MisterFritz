@@ -4,9 +4,11 @@ clock with many guests there is try_cinema_clock.py).
     cargo test --features custom-protocol --lib -- --ignored --nocapture the_real_cinema
 
 in desktop/src-tauri, with FRITZ_BRAIN_PACK at a pack with the cinema in it,
-runs it in its box and this beside it, as the desktop app runs Fritz: with
-CINEMA_ADDRESS and CINEMA_WORD in its environment, and the port of the page's
-door on the command line. It opens an evening, asks for its page with and
+runs it in its box and this beside it, in Fritz's place: with
+the port it talks to Fritz at and their word in FRITZ_TRY_CINEMA and
+FRITZ_TRY_WORD, and the port of the page's door on the command line. A pack
+with the cinema alone has too little for this one: name a Python of Fritz's in
+FRITZ_TRY_PYTHON then. It opens an evening, asks for its page with and
 without the evening's link, signs somebody in who is named and somebody who
 isn't (this is Discord, too), opens the clock's socket and fetches the page to
 watch on as each of them, and lets it end by its hour.
@@ -49,6 +51,7 @@ import cinema_line  # noqa: E402
 
 PORT = 8377
 NAME = "door.example.test"
+POSTER = b"\xff\xd8\xff\xe0" + bytes(60_000)      # as large as one is, and no picture
 HERE = cinema_line.Door("4711", f"https://{NAME}")
 
 
@@ -106,7 +109,7 @@ class Browser:
 def an_evening(there: cinema_line.Cinema, port: int, ended: threading.Event, door: bool) -> bool:
     began = time.monotonic()
     print("there already:", there.how())
-    room = there.open("A film", [1, 2], [1], time.time() + (15 if door else 3))
+    room = there.open("A film", [1, 2], [1], time.time() + (15 if door else 3), poster=POSTER)
     print(f"opened after {time.monotonic() - began:.2f} s:", room)
     guest, stranger = Browser(port, door), Browser(port, door)
     while door and not guest.fetched(room.path)[0] and time.monotonic() - began < 10:
@@ -120,13 +123,15 @@ def an_evening(there: cinema_line.Cinema, port: int, ended: threading.Event, doo
     pages = ["watch.js" in browser.fetched(room.path)[1].decode() for browser in (guest, stranger)]
     pages += [browser.fetched(room.path + "site/watch.js")[0] for browser in (guest, stranger)]
     print("the page to watch on, and what runs in it:", pages)
+    posters = [browser.fetched(room.path + "poster.jpg") for browser in (guest, stranger)]
+    print("the film's poster, for one and for the other:", [(status, len(body)) for status, body in posters])
     ended.wait(20)
     if door:
         time.sleep(1)       # the desk closes the port once it has heard
     came["after its hour"] = guest.asked(room.path)
     print(came)
     return came.pop("with its link").startswith("200") and set(came.values()) == {"hung up"} and signed_in == (303, 403, 403) and clock == (101, 403) \
-        and pages == [True, False, 200, 403] and ended.is_set()
+        and pages == [True, False, 200, 403] and posters[0] == (200, POSTER) and posters[1][0] != 200 and ended.is_set()
 
 
 def a_film(there: cinema_line.Cinema, port: int, path: str, lasts: float, door: bool) -> bool:
@@ -197,12 +202,9 @@ def the_door(app: str, person: str | None) -> int:
 
 def main(port: int, door: bool = False) -> int:
     ended = threading.Event()
-    there = cinema_line.cinema()
-    if there is None:
-        print("CINEMA_ADDRESS and CINEMA_WORD aren't set.")
-        return 2
-    there._tell = lambda over: (print("he is told:", over), ended.set())
-    there._who = lambda door, code, secret: code if code.isdigit() else None
+    there = cinema_line.Cinema(
+        ("127.0.0.1", int(os.environ["FRITZ_TRY_CINEMA"])), os.environ["FRITZ_TRY_WORD"],
+        lambda over: (print("he is told:", over), ended.set()), lambda door, code, secret: code if code.isdigit() else None)
     there.door = HERE
     good = an_evening(there, port, ended, door)
     if path := os.environ.get("FRITZ_TRY_FILM"):

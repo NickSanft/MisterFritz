@@ -27,7 +27,6 @@ from bot_adapters import fritz_error, run_blocking, split_into_chunks, why_not  
 import bot_commands
 from bot_commands import FritzCommands, GW2Commands, PlexCommands, handle_tree_error
 import brain_lock
-import cinema_line
 import discord_almanac
 import discord_answers
 import discord_banner
@@ -1515,8 +1514,6 @@ if __name__ == '__main__':
     # How the Plex server on this PC stands, said in the log: nothing unless
     # PLEX_ENABLED.
     plex_client.start()
-    # The cinema the desktop app runs beside him: nothing without one.
-    cinema_line.start()
     start_metrics_server()
     # The models he pins are pinned while he runs, and no longer. Not sooner:
     # a brain that could not start has pinned none.

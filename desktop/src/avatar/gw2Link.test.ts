@@ -346,7 +346,7 @@ describe("his banner on Discord", () => {
 });
 
 describe("the owner's films", () => {
-  const SAID = { text: "", done: true, state: null, places: [], people: null };
+  const SAID = { text: "", done: true, state: null, places: [], people: null, cinema: null };
 
   it("are asked about, and answered with all the brain says", () => {
     const h = harness();
@@ -376,6 +376,7 @@ describe("the owner's films", () => {
     expect(h.client.plexes).toEqual([]);
     expect(warn).toHaveBeenCalledTimes(bad.length);
     expect(parsePlexAsked({ action: "scan", library: "1", more: "x" }), "only what the protocol has").toEqual({ action: "scan", library: "1" });
+    expect(parsePlexAsked({ action: "end_evening", evening: "0123456789abcdef" })).toEqual({ action: "end_evening", evening: "0123456789abcdef" });
   });
 });
 

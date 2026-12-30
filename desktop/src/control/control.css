@@ -482,6 +482,26 @@ input {
   width: 280px;
 }
 
+/* What a row has is long, and goes beneath its words. */
+.row:has(> .row-control > .under) {
+  flex-wrap: wrap;
+  row-gap: var(--s2);
+}
+
+.row:has(> .row-control > .under) > * {
+  flex: 1 1 100%;
+}
+
+.under > .field {
+  flex: 0 1 460px;
+  min-width: 0;
+}
+
+/* Settings › Plex: a number of a few digits. */
+.amount {
+  width: 9ch;
+}
+
 /* The other way to make a client, folded away. */
 .fold {
   border-top: 1px solid var(--line);

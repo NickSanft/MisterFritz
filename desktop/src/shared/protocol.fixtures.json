@@ -12,7 +12,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -25,7 +26,8 @@
           "server_caps": [
             "audio-in"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -38,7 +40,8 @@
           "server_caps": [
             "audio-out"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -51,7 +54,8 @@
           "server_caps": [
             "speak-local"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -64,7 +68,8 @@
           "server_caps": [
             "vrm"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -76,6 +81,20 @@
           "display_name": "Nick",
           "server_caps": [
             "widgets"
+          ],
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
+        }
+      },
+      {
+        "why": "welcome from a server older than some of its fields",
+        "frame": {
+          "type": "welcome",
+          "protocol": 1,
+          "identity": "desktop-nick-pc",
+          "display_name": "Nick",
+          "server_caps": [
+            "text"
           ],
           "thread_id": "desktop-nick-pc#desktop"
         }
@@ -477,7 +496,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -508,7 +556,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -556,7 +633,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -611,7 +717,159 @@
               ]
             }
           ],
-          "people": null
+          "people": null,
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
+        }
+      },
+      {
+        "why": "plex_said with cinema null",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "watching": 1,
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ],
+          "cinema": null
+        }
+      },
+      {
+        "why": "plex_said from a server older than some of its fields",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "watching": 1,
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ]
         }
       },
       {
@@ -649,6 +907,7 @@
             "text"
           ],
           "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true,
           "since_v2": true
         }
       }
@@ -663,7 +922,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -676,7 +936,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -689,7 +950,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -702,7 +964,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -714,7 +977,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -727,7 +991,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -740,7 +1005,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -752,7 +1018,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -765,7 +1032,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -778,7 +1046,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -788,7 +1057,8 @@
           "protocol": 1,
           "identity": "desktop-nick-pc",
           "display_name": "Nick",
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -799,7 +1069,8 @@
           "identity": "desktop-nick-pc",
           "display_name": "Nick",
           "server_caps": null,
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -810,7 +1081,8 @@
           "identity": "desktop-nick-pc",
           "display_name": "Nick",
           "server_caps": "x",
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -823,7 +1095,8 @@
           "server_caps": [
             null
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -836,7 +1109,8 @@
           "server_caps": [
             "nonsense"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -849,7 +1123,8 @@
           "server_caps": [
             1
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -861,7 +1136,8 @@
           "display_name": "Nick",
           "server_caps": [
             "text"
-          ]
+          ],
+          "takes_cinema": true
         }
       },
       {
@@ -874,7 +1150,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": null
+          "thread_id": null,
+          "takes_cinema": true
         }
       },
       {
@@ -887,7 +1164,50 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": 1
+          "thread_id": 1,
+          "takes_cinema": true
+        }
+      },
+      {
+        "why": "welcome.takes_cinema: null where null isn't allowed",
+        "frame": {
+          "type": "welcome",
+          "protocol": 1,
+          "identity": "desktop-nick-pc",
+          "display_name": "Nick",
+          "server_caps": [
+            "text"
+          ],
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": null
+        }
+      },
+      {
+        "why": "welcome.takes_cinema: a string for a bool",
+        "frame": {
+          "type": "welcome",
+          "protocol": 1,
+          "identity": "desktop-nick-pc",
+          "display_name": "Nick",
+          "server_caps": [
+            "text"
+          ],
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": "true"
+        }
+      },
+      {
+        "why": "welcome.takes_cinema: a number for a bool",
+        "frame": {
+          "type": "welcome",
+          "protocol": 1,
+          "identity": "desktop-nick-pc",
+          "display_name": "Nick",
+          "server_caps": [
+            "text"
+          ],
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": 1
         }
       },
       {
@@ -2470,7 +2790,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -2531,7 +2880,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -2592,7 +2970,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -2652,7 +3059,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -2713,7 +3149,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -2774,7 +3239,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -2834,7 +3328,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -2895,7 +3418,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -2956,7 +3508,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -3017,7 +3598,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -3047,7 +3657,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -3078,7 +3717,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -3125,7 +3793,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -3173,7 +3870,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -3223,7 +3949,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -3273,7 +4028,36 @@
               "name": "Zojja",
               "handle": "zojja"
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -3327,7 +4111,36 @@
                 }
               ]
             }
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -3382,7 +4195,36 @@
               ]
             }
           ],
-          "people": "x"
+          "people": "x",
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -3439,7 +4281,36 @@
           ],
           "people": [
             null
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
         }
       },
       {
@@ -3496,7 +4367,98 @@
           ],
           "people": [
             "x"
-          ]
+          ],
+          "cinema": {
+            "there": true,
+            "evenings": [
+              {
+                "evening": "00112233aabbccdd",
+                "name": "Sintel (2010)",
+                "until": 1798700400,
+                "came": 7,
+                "served": 1
+              }
+            ],
+            "films": [
+              {
+                "evening": "ddccbbaa33221100",
+                "name": "Sintel (2010)",
+                "size": 1177000000,
+                "done": 0.5,
+                "broken": true,
+                "shown": true
+              }
+            ],
+            "last": {
+              "at": 1798614000,
+              "came": 1,
+              "served": 1
+            },
+            "back": "https://cinema.test/back",
+            "known": true
+          }
+        }
+      },
+      {
+        "why": "plex_said.cinema: a string for an object",
+        "frame": {
+          "type": "plex_said",
+          "ask_id": "plex-4",
+          "text": "",
+          "done": true,
+          "state": {
+            "enabled": true,
+            "beside": true,
+            "server": "up",
+            "version": "1.43.6.11212",
+            "why": "",
+            "sign_in": "out",
+            "page": "",
+            "account": "Zojja",
+            "plex_pass": true,
+            "open_outside": true,
+            "newer": "",
+            "watching": 1,
+            "libraries": [
+              {
+                "key": "1",
+                "name": "Films",
+                "kind": "films",
+                "folders": [
+                  "D:\\Films"
+                ],
+                "titles": 12,
+                "unmatched": 1,
+                "called": [
+                  "GOPR0042.mkv"
+                ],
+                "scanning": true,
+                "shown": true
+              }
+            ]
+          },
+          "places": [
+            {
+              "place": "1088",
+              "name": "Rata Sum",
+              "who": "off",
+              "people": [
+                {
+                  "person": "discord-20",
+                  "name": "Zojja",
+                  "handle": "zojja"
+                }
+              ]
+            }
+          ],
+          "people": [
+            {
+              "person": "discord-20",
+              "name": "Zojja",
+              "handle": "zojja"
+            }
+          ],
+          "cinema": "x"
         }
       },
       {
@@ -3563,7 +4525,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -3576,7 +4539,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -3589,7 +4553,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -3601,7 +4566,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -3614,7 +4580,8 @@
           "server_caps": [
             "text"
           ],
-          "thread_id": "desktop-nick-pc#desktop"
+          "thread_id": "desktop-nick-pc#desktop",
+          "takes_cinema": true
         }
       },
       {
@@ -3628,7 +4595,8 @@
             "server_caps": [
               "text"
             ],
-            "thread_id": "desktop-nick-pc#desktop"
+            "thread_id": "desktop-nick-pc#desktop",
+            "takes_cinema": true
           }
         ]
       },
@@ -3718,7 +4686,19 @@
         "place": "1088",
         "who": null,
         "words": "zo",
-        "person": null
+        "person": null,
+        "evening": null
+      },
+      "cinema": {
+        "type": "cinema",
+        "port": 50123,
+        "word": "0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f0f",
+        "address": "https://cinema.test",
+        "door": "shut",
+        "wants": "",
+        "why": "",
+        "line": 460,
+        "disk": 200
       },
       "ping": {
         "type": "ping",

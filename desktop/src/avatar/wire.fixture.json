@@ -61,6 +61,8 @@
     "converter": "converter:status",
     "webServer": "door:server",
     "door": "door:status",
+    "cinema": "cinema:status",
+    "cinemaHere": "cinema:here",
     "brainHost": "brain:host",
     "bringStatus": "bring:status",
     "setupModels": "setup:models",
@@ -113,6 +115,12 @@
     "failed": { "wanted": true, "here": false, "version": null, "newer": null, "anything": true, "fetching": null, "failed": "caddy_2.11.9_windows_amd64.zip: the connection was dropped", "size": 18384117 },
     "here": { "wanted": true, "here": true, "version": "2.11.9", "newer": null, "anything": true, "fetching": null, "failed": null, "size": 0 },
     "newer": { "wanted": true, "here": true, "version": "2.11.9", "newer": "2.12.0", "anything": true, "fetching": null, "failed": null, "size": 18500000 }
+  },
+  "cinemaSamples": {
+    "none": { "there": false, "on": false, "state": "off", "why": null },
+    "off": { "there": true, "on": false, "state": "off", "why": null },
+    "on": { "there": true, "on": true, "state": "running", "why": null },
+    "failed": { "there": true, "on": true, "state": "failed", "why": "It broke off." }
   },
   "doorSamples": {
     "unwanted": { "wanted": false, "name": "", "key": "no", "rule": "missing", "address": null, "opened": "shut", "why": null, "evening": false, "trying": null, "certificate": null, "led": null, "turned": null },
@@ -628,6 +636,14 @@
       "name": "remove_web_server",
       "args": []
     },
+    "cinemaStatus": {
+      "name": "cinema_status",
+      "args": []
+    },
+    "setCinemaOn": {
+      "name": "set_cinema_on",
+      "args": ["on"]
+    },
     "doorStatus": {
       "name": "door_status",
       "args": []
@@ -953,6 +969,10 @@
     },
     "companionConfig": {
       "name": "companion_config",
+      "args": []
+    },
+    "cinemaHere": {
+      "name": "cinema_here",
       "args": []
     },
     "companionReport": {

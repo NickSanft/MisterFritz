@@ -26,7 +26,9 @@ import sqlite3
 import discord
 
 import discord_cards
+import discord_here
 import discord_seals
+import discord_sign_in
 import fritz_utils
 import plex_client
 import plex_desk
@@ -35,6 +37,7 @@ import relay_format
 from bot_adapters import fritz_error, why_not
 from discord_answers import linked, say
 from discord_cards import Card, Picture
+from discord_seals import dressed
 from observability import METRICS
 
 logger = logging.getLogger(__name__)
@@ -138,8 +141,9 @@ async def invited(user_id: str, guild_id: int | None) -> bool:
 
 
 # What his owner is told beside that, and given to press: discord_film_night's,
-# once it is there. It has the press, put off, and the film's key.
-for_his_owner = None
+# and in a message of its own discord_cinema's, or a word with nothing to
+# press. Each has the press, put off, and the film's key.
+for_his_owner = at_the_cinema = None
 
 
 # --- What Plex says, made fit for a message -------------------------------------
@@ -153,9 +157,14 @@ def _said(text: str, most: int) -> str:
     return relay_format.inert(text).replace("://", ":\u200b//")
 
 
+def in_a_message(name: str) -> str:
+    """A title's name, as his messages have it."""
+    return _said(name, 200)
+
+
 def name_of(title: plex_client.Title) -> str:
-    """Its name in full, as his messages have it."""
-    return _said(plex_guests.called(title), 200)
+    """Its name in full, so."""
+    return in_a_message(plex_guests.called(title))
 
 
 def card(title: plex_client.Title, poster: bytes | None, now: str = "") -> Card:
@@ -200,7 +209,11 @@ class TogetherButton(discord.ui.DynamicItem[discord.ui.Button], template=r"fritz
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         more, view = await for_his_owner(interaction, self.key)
-        await say(interaction, f"{said}\n\n{more}", ephemeral=True, allowed_mentions=_NOBODY, **({"view": view} if view else {}))
+        cinema, its = await at_the_cinema(interaction, self.key) if at_the_cinema else ("", None)
+        more = "\n\n".join(filter(None, (said, more, "" if its else cinema)))
+        await say(interaction, more, ephemeral=True, allowed_mentions=_NOBODY, **({"view": view} if view else {}))
+        if its:
+            its.message = await say(interaction, cinema, ephemeral=True, allowed_mentions=_NOBODY, view=its)
 
 
 def _under(title: plex_client.Title, server: str, join: str | None) -> list[discord.ui.Item]:
@@ -224,6 +237,27 @@ def under(shown: Card | None, title: plex_client.Title, server: str, join: str |
     # Before it is sent, as the relay's (relay_router.relay_view says why).
     view.stop()
     return view
+
+
+def as_message(guild: discord.Guild, channel, film: tuple, now: str, join: str | None, in_words: bool) -> dict:
+    """A film's card with a word of what is happening, as a message of his is
+    changed to it: without its poster where he may put none up."""
+    title, server, poster = film
+    if not (isinstance(channel, (discord.abc.GuildChannel, discord.Thread)) and discord_here.may(guild.me, channel).attach_files):
+        poster = None
+    shown = card(title, poster, dressed(now) if now else "")
+    file = shown.file()
+    return {"view": under(None if in_words else shown, title, server, join), "attachments": [file] if file else [],
+            "allowed_mentions": _NOBODY, **({"content": shown.in_words()} if in_words else {})}
+
+
+async def redraw(client, at, film: tuple, now: str, join: str | None = None) -> None:
+    """The card of a Showing or an Evening, by his own right to change it, with
+    what is happening."""
+    guild = client.get_guild(at.guild)
+    there = guild and guild.get_channel_or_thread(at.channel)
+    message = client.get_partial_messageable(at.channel, guild_id=at.guild).get_partial_message(at.card)
+    await discord_seals.sent(lambda: message.edit(**as_message(guild, there, film, now, join, at.in_words)))
 
 
 async def _put_up(interaction: discord.Interaction, title: plex_client.Title, server: str, poster: bytes | None) -> None:
@@ -505,6 +539,9 @@ class Servers:
     def find(self, guild_id: int, words: str) -> list[tuple[str, str, str]] | None:
         found = self._said(self._members(guild_id, query=words, limit=_MOST_FOUND))
         return found and [(_account(member), _plain(member.display_name), member.name) for member in found if not member.bot]
+
+    def knows(self, address: str) -> bool | None:
+        return self._said(discord_sign_in.knows(self._client, address))
 
 
 def keep(client) -> None:
