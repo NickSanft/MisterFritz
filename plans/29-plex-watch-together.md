@@ -878,7 +878,7 @@ You asked on 28 December whether these links can be kept to specific Discord use
 - The cinema is reached only by a request that carries the word.
 - **Boxed in.** Caddy and the cinema run with fewer rights than you have: that evening's folder, their own settings, and nothing else of yours. A flaw in either should then give up that evening's film, and not this PC or what it can reach at home. C17 tried it: the cinema can be shut in with no way to your files, your other programs, your home's network or the internet. Caddy needs the network, so its box is looser: your files and programs shut, the network open. _(C21 did better: Caddy needs it only while it fetches its certificate, and the one that serves an evening has none.)_
 - The firewall's rule names Fritz's desk app, which opens the port and hands it to Caddy (C21), and port 443, and nothing wider. Neither program ever asks the router to open anything. Caddy's own control address is switched off. **(Caddy)**
-- He counts what was turned away in an evening and tells you in a line. No address is kept. **(untried)**
+- He counts what was turned away in an evening and tells you in a line. No address is kept. _(Tried on 31 December 2026: C25.)_
 
 **What would keep every stranger's knock out of your home.** Only a door that isn't in your home. With the rented server in front, written above as the door not taken, strangers reach that machine, and this PC opens no port. With a private network app on every friend's device, nothing answers a stranger anywhere, but that is an app to install and not a link.
 
@@ -1133,7 +1133,14 @@ _**What the box can still read:** Windows' own files, the names of the programs 
 
 _Then the new defences were broken on purpose, one by one, and a test noticed each. The live checks ran again with the real Caddy, the real cinema in its box and a real film; new in them are a request that never ends, a certificate signer's question from a stranger, and whether a guest hears the goodbye._
 
-_Not tried yet: the bare address, a guessed link and a link passed on, each from outside, and the link opened at home, which some routers don't lead back in. And the evening itself._
+_**A trial evening with you, 31 December 2026,** with a free film and only you on the list:_
+
+- _Your link played on your phone over mobile data and on your PC at home, both at once. Your router leads back in._
+- _From outside, a guessed link and the bare name got nothing._
+- _It ended by itself after its six hours. The room closed at once, the port was shut two seconds later, the film's pieces were gone, and its card and its thread were told._
+- _118 calls were turned away at the door in those six hours. A few were these tries. The rest are most likely the programs that knock at every address on the internet: nothing is kept that would say. The cinema's log has nobody but you._
+
+_Not tried yet: a link passed on to a real Discord account that isn't on the list (only with pretend ones), the bare address from outside, and *End the evening* pressed on the real Discord. And the evening itself._
 
 - The whole of the cinema read by somebody who didn't write it, before any friend is let in.
 - The door tried from outside as a stranger would, before any friend is let in: by the bare address, the bare name, a guessed link and a link passed on. And from inside the two programs, what of this PC they can reach.
