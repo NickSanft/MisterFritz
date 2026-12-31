@@ -369,23 +369,23 @@ def _drop_film(asked: PlexAsk) -> str:
     return DELETED
 
 
-_told: tuple[str, bool | None, float] = ("", None, 0.0)     # the door, whether Discord knows it, and until when that is taken as so
+_door: tuple[str, bool | None, float] = ("", None, 0.0)     # where it is, whether Discord knows it, and until when that is taken as so
 
 
 def _knows(address: str) -> bool | None:
     """Whether Discord knows that door. Settings asks every few seconds while
     something goes on there, and Discord isn't asked as often."""
-    global _told
+    global _door
     if not address or servers is None:
         return None
-    if _told[0] == address and time.monotonic() < _told[2]:
-        return _told[1]
+    if _door[0] == address and time.monotonic() < _door[2]:
+        return _door[1]
     known = None
     try:
         known = servers.knows(address)
     except Exception as e:
         logger.info("Whether Discord knows the cinema's door couldn't be asked: %s", type(e).__name__)
-    _told = (address, known, time.monotonic() + TOLD_S)
+    _door = (address, known, time.monotonic() + TOLD_S)
     return known
 
 

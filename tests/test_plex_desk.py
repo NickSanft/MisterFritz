@@ -448,7 +448,7 @@ class TestTheCinema(CinemaCase):
         super().setUp()
         self.ready()
         self.servers = SimpleNamespace(knows=MagicMock(return_value=True))
-        patched = patch.multiple(plex_desk, servers=self.servers, _told=("", None, 0.0))
+        patched = patch.multiple(plex_desk, servers=self.servers, _door=("", None, 0.0))
         patched.start()
         self.addCleanup(patched.stop)
 
@@ -507,6 +507,16 @@ class TestTheCinema(CinemaCase):
         self.assertIsNone(self.ask("cinema").cinema.known)
         with patch.object(plex_desk, "servers", None):
             self.assertIsNone(self.ask("cinema").cinema.known)
+
+    def test_a_newer_plex_is_another_matter(self):
+        """Settings asks how the server does before it asks this, and he told
+        his owner of a newer one: neither forgets what the other knows."""
+        with patch.object(widgets, "leave_note") as left:
+            for newer in ("1.50.0", "1.50.0", "", ""):
+                plex_desk._note(newer)
+                self.assertIs(self.ask("cinema").cinema.known, True)
+        left.assert_called_once()
+        self.servers.knows.assert_called_once()
 
     def test_discord_isnt_asked_as_often_as_he_is(self):
         now = [100.0]
