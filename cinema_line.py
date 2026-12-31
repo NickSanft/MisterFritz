@@ -64,6 +64,7 @@ LINE_BYTES = 64 * 1024
 # them again and again. The desktop app starts one that failed within seconds.
 AGAIN_S = (1.0, 2.0, 5.0, 10.0, 30.0)
 HELD_S = 60.0               # a line that lasted so long was a good one
+_REFUSED = 4                # calls in a row, with nobody there to take them: it is gone, and all that was open in it
 
 _now = time.time
 _wait = time.sleep
@@ -82,7 +83,7 @@ _MOST = 50                  # people in a room, and evenings told of at once
 _ROOMS = 4                  # rooms there are at most, and films
 # Whom it asks about at once, and in so many seconds: twice what the cinema
 # lets through (talk.MOST_AT_THE_DOOR, MOST_ASKED), as they don't count alike.
-_AT_THE_DOOR = 20
+_AT_THE_DOOR = 40
 _ASKED, _WITHIN_S = 200, 600.0
 _CAME = 100_000             # to an evening: its list may change as often as he likes
 _HANDLES = 3                # to a film: one for each converter at work
@@ -597,13 +598,14 @@ class Cinema:
             if self._calling:
                 return
             self._calling = True
+        refused = 0
         while True:
             with self._lock:
                 until = max((*self._rooms.values(), self._unsure))
                 if self._line is not None or not until:
                     self._calling = False
                     return
-                if until < _now():
+                if until < _now() or refused >= _REFUSED:
                     self._calling = False
                     lost, self._rooms, self._unsure = list(self._rooms), {}, 0.0
                     break
@@ -612,8 +614,8 @@ class Cinema:
             try:
                 with self._asking:
                     self._on_the_line()
-            except Away:
-                pass
+            except Away as e:
+                refused = refused + 1 if isinstance(e.__cause__, ConnectionRefusedError) else 0
         for room in lost:
             self._ended(Over(room, _LOST))
 

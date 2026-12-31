@@ -5,6 +5,7 @@ server; nothing here reaches Discord or Plex."""
 import asyncio
 import sqlite3
 import threading
+import time
 import unittest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -15,6 +16,7 @@ from langchain_core.messages import AIMessage
 import agent_tools
 import bot_commands
 import discord_plex
+import film_nights
 import fritz_utils
 import main_discord
 import mister_fritz
@@ -518,8 +520,10 @@ class TestTheOwnersCommands(FilmCase):
         self.assertTrue((await self.plex("allow", member=bob)).startswith(f"<@{BOB}> was on the list already.\n"))
         self.assertIn(f"In this server 2 people may ask for films, and you: <@{BOB}>, <@{ANN}>.", await self.plex("allow", member=ann))
         self.assertTrue((await self.plex("remove", member=bob)).startswith(f"<@{BOB}> is off the list.\n"))
+        film_nights.on(film_nights.Evening(SERVER, 1, 2, False, "1", "Sintel", "ab" * 8, int(time.time()) + 99, OWNER, (BOB, ANN)))
+        self.assertTrue((await self.plex("remove", member=bob)).startswith(f"<@{BOB}> wasn't on the list.{discord_plex.OUT_OF_IT}\n"))
         self.assertTrue((await self.plex("remove", member=bob)).startswith(f"<@{BOB}> wasn't on the list.\n"))
-        self.assertEqual(await self.plex("stop"), f"{discord_plex.OFF} The list, of one person, is kept for then.\n{shows}")
+        self.assertEqual(await self.plex("stop"), f"{discord_plex.OFF} The list, of one person, is kept for then.{discord_plex.STILL_ON}\n{shows}")
         self.assertEqual(await self.plex("here", who="everyone"), f"{discord_plex.FOR_ALL}\n{shows}")
         self.assertEqual(await self.plex("who"), f"{discord_plex.FOR_ALL}\n{shows}")
 

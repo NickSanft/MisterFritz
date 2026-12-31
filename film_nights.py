@@ -148,7 +148,8 @@ def over(guild: int) -> None:
 # ── At the cinema ──────────────────────────────────────────────────────────
 
 
-# Who hears that somebody had themselves forgotten who may come to an evening.
+# Who hears that somebody may come to an evening no more: they had themselves
+# forgotten, or were taken off the server's list.
 struck: Callable[[int], None] | None = None
 
 
@@ -171,6 +172,24 @@ def evenings() -> list[Evening]:
         return _evenings(conn)
 
 
+def uninvite(guild: int, user_id: str) -> bool:
+    """They may ask him for no film in that server any more, and come to none
+    of its evenings. Whether they were asked to one."""
+    platform, number = fritz_utils.split_user_id(user_id)
+    if platform != "discord" or not number.isdigit():
+        return False
+    them = int(number)
+    with _db() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        evening = next((one for one in _evenings(conn) if one.guild == guild and them in one.people), None)
+        if evening is not None:
+            conn.execute("UPDATE cinema_evenings SET people = ? WHERE guild = ?",
+                         (json.dumps([who for who in evening.people if who != them]), guild))
+    if evening is not None and struck is not None:
+        struck(them)
+    return evening is not None
+
+
 def changed(evening: Evening) -> None:
     """Who may come, and who holds the film, by now."""
     with _db() as conn:
@@ -179,7 +198,8 @@ def changed(evening: Evening) -> None:
 
 
 def posted(evening: Evening) -> bool:
-    """Where its link is. Whether the evening is on still."""
+    """Where its link is to be, and in what he said there once he has: it is
+    quite open then. Whether the evening is on still."""
     with _db() as conn:
         return conn.execute("UPDATE cinema_evenings SET thread = ?, post = ? WHERE room = ?",
                             (evening.thread, evening.post, evening.room)).rowcount > 0

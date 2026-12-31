@@ -209,12 +209,31 @@ class TestWithTheCinema(_Case):
         self.assertEqual(self.fritz.how(), NOTHING)
         self.assertTrue(self.over.empty())
 
-    def test_one_that_never_comes_back_is_called_until_its_hour(self):
+    def test_one_that_can_t_be_reached_is_called_until_its_hour(self):
         self.beside.start()
         lost = self._open(0.5)
-        with patch("cinema.talk.Talk._tell"):
+        with patch.object(cinema_line, "_Line", side_effect=TimeoutError()) as calls, patch("cinema.talk.Talk._tell"):
             self.beside.stop()
-        self.assertEqual(self._told(), Over(lost.id, "lost"))
+            self.assertEqual(self._told(), Over(lost.id, "lost"))
+        self.assertGreater(calls.call_count, cinema_line._REFUSED)
+
+    def test_where_nobody_listens_any_more_it_is_gone(self):
+        """The desktop app was ended, and couldn't say so. Its hour is far."""
+        self.beside.start()
+        lost, seen = self._open(3600), []
+        real = cinema_line._Line
+
+        def calls(address):
+            try:
+                return real(address)
+            except OSError as e:
+                seen.append(type(e))
+                raise
+        with patch.object(cinema_line, "_Line", calls), patch("cinema.talk.Talk._tell"):
+            self.beside.stop()
+            self.assertEqual(self._told(), Over(lost.id, "lost"))
+        self.assertEqual(seen, [ConnectionRefusedError] * cinema_line._REFUSED)
+        self.assertFalse(self.fritz.has(lost.id))
 
     def test_another_fritz_finds_the_rooms_and_hears_of_their_end(self):
         self.beside.start()

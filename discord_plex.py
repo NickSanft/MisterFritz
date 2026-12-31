@@ -27,6 +27,7 @@ import discord
 
 import discord_cards
 import discord_here
+import film_nights
 import discord_seals
 import discord_sign_in
 import fritz_utils
@@ -79,6 +80,8 @@ NOW_NAMED = "{who} may ask for films here now."
 NAMED_ALREADY = "{who} was on the list already."
 STRUCK = "{who} is off the list."
 NOT_ON_IT = "{who} wasn't on the list."
+OUT_OF_IT = " The evening at the cinema is shut to them as well."
+STILL_ON = " The evening at the cinema goes on, for those who were asked to it: its card ends it."
 OFF = "Films are switched off in this server: nobody but you can ask for one. `/plex here` switches them on."
 KEPT = " The list, of {many}, is kept for then."
 FOR_ALL = "Everybody in this server may ask for films."
@@ -395,7 +398,8 @@ def _many(count: int) -> str:
 def _who_may(guild_id: int) -> str:
     place, named = plex_guests.place(guild_id), plex_guests.named(guild_id)
     if place == "off":
-        return OFF + (KEPT.format(many=_many(len(named))) if named else "")
+        on = any(one.guild == guild_id for one in film_nights.evenings())
+        return OFF + (KEPT.format(many=_many(len(named))) if named else "") + (STILL_ON if on else "")
     if place == "everyone":
         return FOR_ALL
     if not named:
@@ -443,7 +447,8 @@ async def allow(interaction: discord.Interaction, member: discord.Member) -> Non
 
 async def remove(interaction: discord.Interaction, user: discord.User) -> None:
     gone = await asyncio.to_thread(plex_guests.strike, interaction.guild_id, _account(user))
-    await stands(interaction, (STRUCK if gone else NOT_ON_IT).format(who=user.mention))
+    out = await asyncio.to_thread(film_nights.uninvite, interaction.guild_id, _account(user))
+    await stands(interaction, (STRUCK if gone else NOT_ON_IT).format(who=user.mention) + (OUT_OF_IT if out else ""))
 
 
 class _Libraries(discord.ui.View):

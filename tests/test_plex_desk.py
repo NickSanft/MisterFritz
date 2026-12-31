@@ -409,7 +409,9 @@ class TestWhoMayAskFromTheDesk(DeskCase):
     def test_named_and_struck(self):
         self.assertEqual([one.person for one in self.ask("allow", place="1088", person=ZOJJA).places[0].people], [ZOJJA])
         self.assertEqual(self.ask("allow", place="1088", person="discord-1").places[0].people[1:], [], "his owner needs no naming")
-        self.assertEqual(self.ask("remove", place="1088", person=ZOJJA).places[0].people, [])
+        with patch("film_nights.uninvite") as out:
+            self.assertEqual(self.ask("remove", place="1088", person=ZOJJA).places[0].people, [])
+        out.assert_called_once_with(1088, ZOJJA)            # of its evening, too
 
     def test_found_by_name(self):
         said = self.ask("find", place="1088", words="zo")

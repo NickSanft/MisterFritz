@@ -57,8 +57,8 @@ _NEVER = (discord.NotFound, discord.Forbidden)
 AGAIN_S = 5 * 60.0
 
 CLOSED = "**The cinema** isn't to be had now. {why} *I'll show it* goes without it."
-ONE_IS_ON = "**{name}** is on there for this server, in {thread}. End that evening first, from its own card."
-OTHER = f"**The cinema:** {ONE_IS_ON}"
+ONE_IS_ON = "**{name}** is on there for this server, in {thread}. End that evening first."
+OTHER = f"**The cinema, for you alone:** {ONE_IS_ON}"
 YOURS = ("**The cinema, for you alone:** they watch in their browser, everybody's film in step, and need nothing but Discord. I open a "
          "private thread here for those you choose, with the way in. Discord's sign-in says who comes, and nobody else gets past the "
          "door.\n{film}")
@@ -75,6 +75,9 @@ OPENED = "**It is on.** The way in is in {thread}, and I have called those you c
 OPENED_ALONE = "**It is on.** The way in is in {thread}. You are the only one asked so far: choose the others here."
 NOT_ADDED = " Discord wouldn't have me add {who} there: they may not see this channel."
 NOW_ASKED = "Those are asked now."
+NO_THREAD_NOW = " Its thread is gone, though, and the way in with it: whoever hasn't come in yet can't. End it, and open it anew."
+LIST_UNHEARD = " The cinema doesn't answer just now, though: it hears of this as soon as it does, and goes by the old list until then."
+MORE_LATER = "*The evening at the cinema: to end it, or to ask others, press Watch together again under a film's card.*"
 WHO_HOLDS = ("Now you alone can pause it, or go to another place in it.", "Now all of them can pause it, or go to another place in it.")
 OVER_NOW = "**The evening is over.** {came}"
 OVER_ALREADY = "That evening was over already."
@@ -133,6 +136,9 @@ class Evenings:
         # Plex is away.
         self._films: dict[str, tuple] = {}
         self._seen_to: set[asyncio.Future] = set()
+        # Who may come is read, written down and told to the cinema by one at a
+        # time: the last word there is the last that was written.
+        self._listing = asyncio.Lock()
         # He looks what is open; and was asked to while he did, or while one
         # was being opened.
         self._looking = self._again = self._put_off = False
@@ -170,9 +176,12 @@ class Evenings:
         whether or not the cinema was there to say so."""
         for evening in await asyncio.to_thread(film_nights.evenings):
             if evening.guild == guild:
-                if evening.until > time.time():
+                if evening.until <= time.time():
+                    await self.over(Over(evening.room, "lost"))
+                elif evening.post or guild in self._opening:
                     return evening
-                await self.over(Over(evening.room, "lost"))
+                else:                           # it never came to be, and couldn't be undone then
+                    await self.end(evening)
         return None
 
     def opening(self, guild: int) -> bool:
@@ -213,9 +222,12 @@ class Evenings:
                 continue
             if evening.room not in open_there and evening.room in before:
                 await self.over(Over(evening.room, "lost"))
-            elif evening.room in open_there and not evening.thread:
+            elif evening.room in open_there and not evening.post:
                 logger.info("An evening at the cinema was never quite opened: it is ended.")
                 await self.end(evening)
+            elif evening.room in open_there:
+                with contextlib.suppress(Away, No):
+                    await self._told_again(there, evening.room)
         if opening:
             self._put_off = True                # one of them may be that one
             return
@@ -224,18 +236,29 @@ class Evenings:
             with contextlib.suppress(Away, No):
                 await asyncio.to_thread(there.end, room)
 
+    async def _told_again(self, there: cinema_line.Cinema, room: str) -> None:
+        """The cinema has the list that is written down: it may have been away
+        when that changed."""
+        async with self._listing:
+            for evening in await asyncio.to_thread(film_nights.evenings):
+                if evening.room == room:
+                    await asyncio.to_thread(there.name, room, self._people(evening), self._hosts(evening))
+
     async def _struck(self, who: int) -> None:
-        """Somebody had themselves forgotten. They may come to no evening any
-        more, and one that they opened is over."""
+        """Somebody had themselves forgotten, or is off a server's list. They
+        may come to no evening there any more, and one that they opened is
+        over."""
         while self._opening:                    # with a list from before
             await asyncio.sleep(1)
         for evening in await asyncio.to_thread(film_nights.evenings):
             if not evening.host:
                 await self.end(evening)
                 continue
+            if who in self._people(evening):    # another server's
+                continue
             if there := cinema_line.cinema():
                 with contextlib.suppress(Away, No):
-                    await asyncio.to_thread(there.name, evening.room, self._people(evening), self._hosts(evening))
+                    await self._told_again(there, evening.room)
             with contextlib.suppress(*_UNDONE):
                 if thread := await self._thread_of(evening):
                     await thread.remove_user(discord.Object(who))
@@ -249,9 +272,11 @@ class Evenings:
 
     async def _says_it_is_over(self, evening: Evening) -> bool:
         """Its card and its thread. Whether that is done with."""
-        # Another may have been opened from the same card by now.
+        # Another may have been opened from the same card by now, or its film
+        # is shown on a screen; and one that never quite opened isn't on it.
         others = {(one.channel, one.card) for one in await asyncio.to_thread(film_nights.evenings)}
-        drawn = (evening.channel, evening.card) in others or await self._draw(evening, WAS_ON_THE_CARD)
+        others |= {(evening.channel, evening.card)} if discord_film_night.EVENINGS.shown(evening.guild, evening.card) else set()
+        drawn = not evening.post or (evening.channel, evening.card) in others or await self._draw(evening, WAS_ON_THE_CARD)
         done = (not evening.thread or await self._close(evening)) and drawn
         if done:
             self._films.pop(evening.room, None)
@@ -303,8 +328,11 @@ class Evenings:
                 await thread.get_partial_message(evening.post).edit(
                     content=WAS_IN_THE_THREAD.format(name=discord_plex.in_a_message(evening.name)), view=None,
                     allowed_mentions=discord.AllowedMentions.none())
-            lock = {"locked": True} if discord_here.may(thread.guild.me, thread).manage_threads else {}
-            await thread.edit(archived=True, **lock)
+            his = discord_here.may(thread.guild.me, thread).manage_threads
+            if his and not evening.post:        # what he said there, if he did, says that it is on
+                await thread.delete()
+                return True
+            await thread.edit(archived=True, **({"locked": True} if his else {}))
         except _UNDONE as e:
             logger.info("The thread of an evening stays as it was: %s", type(e).__name__)
             return isinstance(e, _NEVER)
@@ -318,11 +346,17 @@ class Evenings:
         where it doesn't go."""
         if at.guild in self._opening:
             raise NotNow(BEING_OPENED)
-        self._opening.add(at.guild)
         try:
             # Its panel may be an old one.
-            if other := await self.at(at.guild):
-                raise NotNow(ONE_IS_ON.format(name=discord_plex.in_a_message(other.name), thread=f"<#{other.thread}>"))
+            other = await self.at(at.guild)
+        except sqlite3.Error as e:
+            raise NotNow(BUSY) from e
+        if at.guild in self._opening:
+            raise NotNow(BEING_OPENED)
+        if other:
+            raise NotNow(ONE_IS_ON.format(name=discord_plex.in_a_message(other.name), thread=f"<#{other.thread}>"))
+        self._opening.add(at.guild)
+        try:
             return await self._opened(at, place, step)
         except sqlite3.Error as e:
             raise NotNow(BUSY) from e
@@ -355,6 +389,9 @@ class Evenings:
                 # Whoever is let in by another guest finds the door shut: it
                 # goes by the list. Where he may, he spares them that.
                 invitable=not discord_here.may(place.guild.me, place).manage_threads)
+            at = at._replace(thread=thread.id)
+            if not await asyncio.to_thread(film_nights.posted, at):
+                raise NotNow(ENDED_MEANWHILE)
             missing = await self._add(thread, self._people(at))
             called = [who for who in self._people(at) if who not in missing]
             view = discord.ui.View(timeout=None)
@@ -362,7 +399,7 @@ class Evenings:
             view.stop()
             post = await thread.send(to(called, IN_THE_THREAD.format(name=discord_plex.in_a_message(at.name), until=_hour(at.until))),
                                      view=view, **them(called))
-            at = at._replace(thread=thread.id, post=post.id)
+            at = at._replace(post=post.id)
             if not await asyncio.to_thread(film_nights.posted, at):
                 raise NotNow(ENDED_MEANWHILE)
         except BaseException as e:
@@ -374,6 +411,8 @@ class Evenings:
                 raise NotNow(GONE) from e
             if isinstance(e, sqlite3.Error):
                 raise NotNow(BUSY) from e
+            if thread is not None and isinstance(e, discord.NotFound):
+                raise NotNow(ENDED_MEANWHILE) from e        # and its thread went with it
             if isinstance(e, _UNDONE):
                 raise NotNow(NO_THREAD.format(why=getattr(e, "text", "") or discord_film_night.NO_ANSWER)) from e
             raise
@@ -419,18 +458,37 @@ class Evenings:
 
     # ── While it is on ──────────────────────────────────────────────────────
 
-    async def ask(self, was: Evening, people: tuple[int, ...], everybody: bool) -> tuple[Evening, list[int]]:
-        """Other people for it, or others who hold it. Whoever isn't asked any
-        more is out at once. NotNow, where the cinema doesn't have it so."""
-        now, there = was._replace(people=people, everybody=everybody), cinema_line.cinema()
-        if there is None:
-            raise NotNow(cinema_films.why_not() or cinema_films.NO_ANSWER)
-        with cinema_films.in_words():
-            await asyncio.to_thread(there.name, now.room, self._people(now), self._hosts(now))
-        await asyncio.to_thread(film_nights.changed, now)
-        new, gone = [who for who in people if who not in was.people], [who for who in was.people if who not in people]
+    async def ask(self, panel: Evening, people: tuple[int, ...], everybody: bool | None) -> tuple[Evening | None, str]:
+        """Others than the panel shows, or others who hold it; None: as it is.
+        Whoever isn't asked any more is out at once. The evening as it is then,
+        None where it is over, and what else there is to say. NotNow, where the
+        cinema won't have it so."""
+        unheard = ""
+        async with self._listing:
+            was = await self.at(panel.guild)
+            if was is None or was.room != panel.room:
+                return None, ""
+            there = cinema_line.cinema()
+            if there is None:
+                raise NotNow(cinema_films.why_not() or cinema_films.NO_ANSWER)
+            # As it is by now: another panel may have changed it, or somebody
+            # had themselves forgotten.
+            new, gone = [who for who in people if who not in (*panel.people, *was.people)], [who for who in panel.people if who not in people]
+            now = was._replace(people=(*(who for who in was.people if who not in gone), *new),
+                               everybody=was.everybody if everybody is None else everybody)
+            await asyncio.to_thread(film_nights.changed, now)
+            try:
+                with cinema_films.in_words():
+                    await asyncio.to_thread(there.name, now.room, self._people(now), self._hosts(now))
+            except NotNow as e:
+                # Not heard isn't refused. So it stands, and `look` tells the
+                # cinema again once it answers: nobody comes back by themself.
+                if not isinstance(e.__cause__, Away):
+                    await asyncio.to_thread(film_nights.changed, was)
+                    raise
+                unheard = LIST_UNHEARD
         if not (new or gone):
-            return now, []
+            return now, unheard
         missing = new
         try:
             if (thread := await self._thread_of(now)) is not None:
@@ -443,13 +501,17 @@ class Evenings:
                     await thread.send(to(called, ASKED_TOO.format(name=discord_plex.in_a_message(now.name), post=post)), **them(called))
         except _UNDONE as e:
             logger.warning("The cinema's thread couldn't be changed: %s", type(e).__name__)
-        return now, missing
+            if isinstance(e, discord.NotFound):
+                return now, NO_THREAD_NOW + unheard
+        return now, (NOT_ADDED.format(who=_names(missing)) if missing else "") + unheard
 
     async def end(self, evening: Evening) -> Over | None:
         """End it. What came of it; None where it was over already. Where the
         cinema doesn't answer, its `why` is "unheard": cinema_line calls until
         it does, and what is open there then is ended by `look`."""
-        there, over = cinema_line.cinema(), Over(evening.room, "lost")
+        there = cinema_line.cinema()
+        # Not told of any since he started, he can't say that it is over.
+        over = Over(evening.room, "lost" if there or cinema_line.here() else "unheard")
         known = any(one.room == evening.room for one in await asyncio.to_thread(film_nights.evenings))
         if there is not None:
             try:
@@ -497,10 +559,10 @@ async def ways(press: discord.Interaction, key: str) -> tuple[str, "_Panel | Non
         return "", None
     try:
         evening = await EVENINGS.at(press.guild_id)
-        if evening and evening.thread:
-            if evening.card == press.message.id:
-                return await _how_it_is(evening), _On(evening)
-            return OTHER.format(name=discord_plex.in_a_message(evening.name), thread=f"<#{evening.thread}>"), None
+        if evening and evening.post:
+            # From any film's card: its own may be gone.
+            other = "" if evening.card == press.message.id else OTHER.format(name=discord_plex.in_a_message(evening.name), thread=f"<#{evening.thread}>")
+            return other or await _how_it_is(evening), _On(evening)
         if evening or EVENINGS.opening(press.guild_id):
             raise NotNow(BEING_OPENED)
         if why := cinema_films.why_not():
@@ -525,6 +587,8 @@ async def ways(press: discord.Interaction, key: str) -> tuple[str, "_Panel | Non
 class _Panel(discord.ui.View):
     """For his owner alone, in a message of its own. `at` is what the evening
     comes to: as it was chosen so far, or as it is."""
+
+    LAST = None                 # what it says once Discord lets nothing in it be pressed
 
     def __init__(self, at: Evening) -> None:
         super().__init__(timeout=discord_cards.LASTS_S)
@@ -565,11 +629,12 @@ class _Panel(discord.ui.View):
             self._busy = False
 
     async def on_timeout(self) -> None:
+        said = {"content": self.LAST} if self.LAST else {}
         with contextlib.suppress(discord.HTTPException):
             if self.press is not None:
-                await self.press.edit_original_response(view=None)
+                await self.press.edit_original_response(view=None, **said)
             elif self.message is not None:
-                await self.message.edit(view=None)
+                await self.message.edit(view=None, **said)
 
     async def on_error(self, interaction: discord.Interaction, error: Exception, item) -> None:
         with contextlib.suppress(discord.HTTPException):
@@ -618,6 +683,8 @@ class _Before(_Panel):
 
 
 class _On(_Panel):
+    LAST = MORE_LATER
+
     def __init__(self, at: Evening) -> None:
         super().__init__(at)
         self._says_who_holds()
@@ -626,24 +693,21 @@ class _On(_Panel):
         self.holds.label = "I alone may pause" if self.at.everybody else "Everybody may pause"
 
     async def _change(self, interaction: discord.Interaction, people: Callable[[], tuple[int, ...]], everybody: bool | None, said: str) -> None:
-        """`everybody` None: as it is."""
         async with self._one_at_a_time(interaction) as first:
             if not first:
                 return
             try:
-                # As it is by now: another of these may have changed it.
-                evening = await EVENINGS.at(self.at.guild)
-                if evening is None or evening.room != self.at.room:
+                evening, more = await EVENINGS.ask(self.at, people(), everybody)
+                if evening is None:
                     self.stop()
                     await self._now(OVER_ALREADY, None)
                     return
-                self.at = evening
-                self.at, missing = await EVENINGS.ask(evening, people(), evening.everybody if everybody is None else everybody)
+                self.at, said = evening, said + more
             except (NotNow, sqlite3.Error) as e:
-                said, missing = NOT_YET.format(why=e if isinstance(e, NotNow) else BUSY), []
+                said = NOT_YET.format(why=e if isinstance(e, NotNow) else BUSY)
             self._shown()
             self._says_who_holds()
-            await self._now(f"{said}{NOT_ADDED.format(who=_names(missing)) if missing else ''}\n{await _how_it_is(self.at)}", self)
+            await self._now(f"{said}\n{await _how_it_is(self.at)}", self)
 
     async def _chosen(self, interaction: discord.Interaction) -> None:
         await self._change(interaction, self._those, None, NOW_ASKED)

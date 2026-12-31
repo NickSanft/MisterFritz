@@ -953,6 +953,20 @@ class TestWhatIsKept(unittest.TestCase):
         self.assertTrue(film_nights.forget("discord-6"))
         self.assertEqual(film_nights.showings(), [])
 
+    def test_whoever_may_ask_no_more_comes_to_no_evening_there(self):
+        import time
+        there = film_nights.Evening(SERVER, 1, 2, False, "1", "Sintel", "ab" * 8, int(time.time()) + 99, ANN, (ANN, BOB, CY))
+        for one in (there, elsewhere := there._replace(guild=SERVER + 1, room="cd" * 8, card=3)):
+            film_nights.on(one)
+        told = []
+        with patch.object(film_nights, "struck", told.append):
+            self.assertTrue(film_nights.uninvite(SERVER, f"discord-{BOB}"))
+            for nobody in (f"discord-{BOB}", "discord-77", f"web-{CY}", str(CY), ""):
+                self.assertFalse(film_nights.uninvite(SERVER, nobody), nobody)
+            self.assertFalse(film_nights.uninvite(5, f"discord-{CY}"), "no evening is on there")
+        self.assertEqual(told, [BOB])
+        self.assertEqual(film_nights.evenings(), [there._replace(people=(ANN, CY)), elsewhere])
+
     def test_what_has_begun(self):
         one = film_nights.Showing(1, 2, 3, False, "4", "Sintel", 5, 6, (7, 8), 9)
         film_nights.keep(one)

@@ -12,6 +12,7 @@ import discord
 import cinema_films
 import cinema_line
 import discord_cinema
+import discord_film_night
 import discord_plex
 import discord_sign_in
 import film_nights
@@ -287,8 +288,18 @@ class TestAnEvening(EveningCase):
         self.assertIn(discord_cinema.YOURS_NOW.split("{")[0], self.told[-1][1])
         self.assertIn("Nobody has come in yet.", self.told[-1][1])
         await self.watch("plex:2")
-        self.assertNotIn(OPEN, await self.panel())
+        parts = await self.panel()
+        self.assertEqual(list(parts), [WHOM, ALL_HOLD, END], "from any other as well: its own may be gone")
         self.assertIn(discord_cinema.OTHER.format(name="Sintel (2010)", thread=f"<#{THREAD}>"), self.told[-1][1])
+        await self.push(parts[END])
+        await self.seen_to()
+        self.assertEqual((self.cinema.rooms, self.words(self.card)), ({}, discord_cinema.WAS_ON_THE_CARD))
+
+    async def test_an_old_panel_says_where_to_press(self):
+        await self.evening()
+        view = next(one for one in self.bot._connection._view_store._synced_message_views.values() if isinstance(one, discord_cinema._On))
+        await view.on_timeout()
+        self.assertEqual(self.told[-1][1], discord_cinema.MORE_LATER)
 
 
 class TestWhereItDoesntGo(EveningCase):
@@ -347,6 +358,33 @@ class TestWhereItDoesntGo(EveningCase):
             asyncio.get_running_loop().call_later(0.3, self.cinema.rooms.clear)
             await asyncio.wait_for(self.fails(discord_cinema.ENDED_MEANWHILE), 20)
         self.assertEqual(self.threads, {})
+
+    async def test_the_card_never_said_so_of_one_that_was_ended_first(self):
+        self.beside(here(door="opening"), self.cinema)
+
+        def ended():
+            self.cinema.rooms.clear()
+            cinema_line.heard(Over(ROOM, "ended", 0, 0))
+        with patch.object(discord_cinema, "DOOR_S", 60), patch.object(cinema_line, "_LOOKS_S", 0.02):
+            asyncio.get_running_loop().call_later(0.3, ended)
+            parts = await self.cinema_panel()
+            await asyncio.wait_for(self.push(parts[OPEN]), 20)
+        await self.seen_to()
+        self.assertIn(discord_cinema.ENDED_MEANWHILE, self.told[-1][1])
+        self.assertEqual(self.says(self.card)[1], "A film · 15 min · PG")
+
+    async def test_nor_can_it_be_undone(self):
+        """fritz.db is busy for so long that he can't even strike it out. It
+        isn't in the way of the next one."""
+        busy = sqlite3.OperationalError("locked")
+        with patch.object(film_nights, "posted", side_effect=busy), patch.object(film_nights, "off", side_effect=busy):
+            parts = await self.cinema_panel()
+            await self.push(parts[OPEN])
+        self.assertIn(discord_cinema.BUSY, self.told[-1][1])
+        self.assertEqual((len(film_nights.evenings()), self.cinema.rooms, self.threads), (1, {}, {}))
+        await self.push(self.parts()[OPEN])
+        self.assertEqual((len(film_nights.evenings()), len(self.called)), (1, 1))
+        self.assertTrue(film_nights.evenings()[0].post)
 
     async def test_he_goes_while_the_door_opens(self):
         """He waits for his threads as he does, though the cinema doesn't
@@ -418,6 +456,19 @@ class TestWhileItIsOn(EveningCase):
         self.assertIn(cinema_films.WONT, self.told[-1][1])
         self.assertEqual((film_nights.evenings(), self.added), ([evening], [OWNER, ANN, BOB]))
 
+    async def test_where_the_cinema_doesn_t_hear_of_it(self):
+        """It stands, and is told again: nobody comes back by themself."""
+        await self.evening()
+        self.cinema.fails["name"] = Away("x")
+        await self.push(self.parts()[WHOM], BOB)
+        self.assertIn(discord_cinema.NOW_ASKED + discord_cinema.LIST_UNHEARD, self.told[-1][1])
+        await self.push(self.parts()[ALL_HOLD])
+        self.assertIn(discord_cinema.WHO_HOLDS[1] + discord_cinema.LIST_UNHEARD, self.told[-1][1])
+        self.assertEqual((film_nights.evenings()[0].people, self.removed), ((BOB,), [ANN]))
+        self.cinema.fails.clear()
+        await self.nights.look()
+        self.assertEqual(self.cinema.asked[-1], ("name", ROOM, [OWNER, BOB], [OWNER, BOB]))
+
     async def test_one_that_was_over_already(self):
         await self.evening()
         parts, menu = self.parts(), self.menu
@@ -429,6 +480,68 @@ class TestWhileItIsOn(EveningCase):
             self.assertEqual(self.told[-1][1], discord_cinema.OVER_ALREADY)
             if part == ALL_HOLD:
                 break
+
+    async def test_an_old_panel_brings_nobody_back(self):
+        evening = await self.evening()
+        self.members.append(CY)
+        old, menu = self.parts(), self.menu
+        await self.push((await self.panel(on=self.card))[WHOM], BOB)
+        for part, chosen in ((WHOM, (ANN, BOB, CY)), (ALL_HOLD, ())):
+            self.menu = menu
+            await self.push(old[part], *chosen)
+            self.assertEqual(film_nights.evenings()[0].people, (BOB, CY), part)
+        self.assertEqual(self.cinema.asked[-2], ("name", ROOM, [OWNER, BOB, CY], [OWNER, BOB, CY]))
+        self.assertEqual((self.removed, evening.people), ([ANN], (ANN, BOB)))
+
+    async def test_two_changes_at_once(self):
+        await self.evening()
+        panel, told = film_nights.evenings()[0], []
+        name = self.cinema.name
+
+        def slowly(room, people, hosts):
+            told.append(tuple(people))
+            time.sleep(0.05)
+            return name(room, people, hosts)
+        with patch.object(self.cinema, "name", slowly):
+            await asyncio.gather(self.nights.ask(panel, (BOB,), None), self.nights.ask(panel, (ANN, BOB), True))
+        [evening] = film_nights.evenings()
+        self.assertEqual((evening.people, evening.everybody, told[-1]), ((BOB,), True, (OWNER, BOB)))
+
+    async def test_what_isn_t_written_down_isn_t_told_either(self):
+        evening = await self.evening()
+        with patch.object(film_nights, "changed", side_effect=sqlite3.OperationalError("locked")):
+            await self.push(self.parts()[WHOM], BOB)
+        self.assertIn(discord_cinema.BUSY, self.told[-1][1])
+        self.assertEqual((film_nights.evenings(), [one for one in self.cinema.asked if one[0] == "name"]), ([evening], []))
+
+    async def test_its_thread_was_deleted_by_hand(self):
+        await self.evening()
+        self.members.append(CY)
+        self.threads.clear()
+        self.guild._remove_thread(discord.Object(THREAD))
+        with self.assertLogs("discord_cinema", "WARNING"):
+            await self.push(self.parts()[WHOM], ANN, BOB, CY)
+        self.assertTrue(self.told[-1][1].startswith(discord_cinema.NOW_ASKED + discord_cinema.NO_THREAD_NOW))
+        self.assertEqual(film_nights.evenings()[0].people, (ANN, BOB, CY))
+
+    async def test_its_film_is_shown_on_a_screen_by_now(self):
+        await self.evening()
+        said = self.words(self.card)
+        with patch.object(discord_film_night, "EVENINGS") as shown:
+            shown.shown.side_effect = lambda guild, card: (guild, card) == (SERVER, self.card)
+            await self.push(self.parts()[END])
+            await self.seen_to()
+        self.assertEqual((self.words(self.card), film_nights.evenings(), film_nights.still_unsaid()), (said, [], []))
+
+    async def test_ended_before_the_desktop_app_told_him_of_a_cinema(self):
+        for said, words in ((None, discord_cinema.UNHEARD), (here(port=0), "**The evening is over.**")):
+            await self.evening()
+            parts = self.parts()
+            self.beside(said)
+            await self.push(parts[END])
+            self.assertEqual(self.told[-1][1], words)
+            await self.seen_to()
+            self.beside(here(door="open"))
 
     async def test_ended_though_the_cinema_is_gone(self):
         await self.evening()
@@ -452,10 +565,23 @@ class TestWhileItIsOn(EveningCase):
         self.assertEqual((evening.everybody, evening.people), (True, (CY,)))
         self.assertEqual(self.cinema.asked[-2], ("name", ROOM, [OWNER, CY], [OWNER, CY]))
 
-    async def forgets(self, who):
+    async def struck(self, how, *whom):
         film_nights.struck = lambda them: self.nights._soon(self.nights._struck, them)
-        self.assertTrue(await asyncio.to_thread(film_nights.forget, f"discord-{who}"))
+        self.assertTrue(await asyncio.to_thread(how, *whom))
         await self.seen_to()
+
+    async def forgets(self, who):
+        await self.struck(film_nights.forget, f"discord-{who}")
+
+    async def test_a_guest_who_is_off_the_server_s_list(self):
+        await self.evening()
+        film_nights.on(film_nights.evenings()[0]._replace(guild=5, room="ef" * 8, thread=6600))
+        self.cinema.open("Another", [OWNER, ANN], [OWNER], 99.0)
+        await self.struck(film_nights.uninvite, SERVER, f"discord-{ANN}")
+        self.assertEqual([one for one in self.cinema.asked if one[0] == "name"], [("name", ROOM, [OWNER, BOB], [OWNER])])
+        self.assertEqual([(one.guild, one.people) for one in film_nights.evenings()], [(SERVER, (BOB,)), (5, (ANN, BOB))][::-1])
+        self.assertEqual(self.removed, [ANN], "from the one thread")
+        self.assertFalse(film_nights.uninvite(SERVER, f"discord-{ANN}"))
 
     async def test_a_guest_who_had_themselves_forgotten(self):
         await self.evening()
@@ -478,13 +604,40 @@ class TestAfterARestart(EveningCase):
         self.assertEqual((film_nights.evenings(), self.links_of(evening.post)), ([], {}))
 
     async def test_one_he_was_stopped_in_the_middle_of(self):
+        """Those he had called already are left with no way in that leads
+        nowhere."""
+        for looks in (True, False):
+            evening = await self.evening()
+            film_nights.posted(evening._replace(post=0))
+            if looks:
+                with self.assertLogs("discord_cinema", "INFO"):
+                    await self.nights.look()
+            self.assertIn(OPEN, await self.panel(on=self.card))
+            await self.seen_to()
+            self.assertEqual((self.cinema.rooms, film_nights.evenings(), self.threads), ({}, [], {}), looks)
+
+    async def test_its_thread_is_known_before_anybody_is_called(self):
+        posted, kept = film_nights.posted, []
+
+        def seen(evening):
+            kept.append((evening.thread, bool(evening.post), list(self.added)))
+            return posted(evening)
+        with patch.object(film_nights, "posted", seen):
+            await self.evening()
+        self.assertEqual(kept, [(THREAD, False, []), (THREAD, True, [OWNER, ANN, BOB])])
+
+    async def test_the_cinema_is_told_again_who_may_come(self):
+        """It was away as somebody had themselves forgotten."""
         await self.evening()
-        film_nights.posted(film_nights.evenings()[0]._replace(thread=0, post=0))
-        self.assertIn(discord_cinema.BEING_OPENED, [await self.panel(on=self.card), self.told[-1][1]][1])
-        with self.assertLogs("discord_cinema", "INFO"):
+        self.cinema.fails["name"] = Away("x")
+        film_nights.struck = lambda them: self.nights._soon(self.nights._struck, them)
+        await asyncio.to_thread(film_nights.forget, f"discord-{ANN}")
+        await self.seen_to()
+        for self.cinema.fails["name"] in (Away("x"), No("x")):
             await self.nights.look()
-        self.assertEqual((self.cinema.rooms, film_nights.evenings()), ({}, []))
-        self.assertIn(OPEN, await self.panel(on=self.card))
+        self.cinema.fails.clear()
+        await self.nights.look()
+        self.assertEqual(self.cinema.asked[-1], ("name", ROOM, [OWNER, BOB], [OWNER]))
 
     async def test_nothing_is_over_because_the_cinema_doesn_t_answer(self):
         await self.evening()

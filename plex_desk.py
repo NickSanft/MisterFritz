@@ -314,7 +314,9 @@ def _allow(asked: PlexAsk) -> str:
 
 
 def _remove(asked: PlexAsk) -> str:
-    plex_guests.strike(_guild(asked), asked.person)
+    guild_id = _guild(asked)
+    plex_guests.strike(guild_id, asked.person)
+    film_nights.uninvite(guild_id, asked.person)
     return ""
 
 
