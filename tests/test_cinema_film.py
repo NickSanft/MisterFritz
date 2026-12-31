@@ -435,7 +435,40 @@ class TestAFilm(Cutting):
         sound = film.lanes[1]
         self.assertEqual(sound.count(), 4)
         self.assertEqual(lists.pieces(film, "two-1").count("#EXTINF"), 4)
+        self.assertEqual(film.said()["broken"], ["original"], "the file breaks off, whatever ffmpeg made of that")
+        self.assertFalse(film.lanes[0].broken, "it is all there is of it: cut afresh, it comes to the same")
+        self.assertEqual(self.done(self.cut({"key": "2"}, ends=29.5)).said()["broken"], [], "its last picture was a little earlier")
+
+    def test_a_converter_that_neither_writes_nor_ends_is_ended(self):
+        with patch.object(filming, "STUCK_S", 3.0), self.assertLogs("cinema.film", "WARNING") as logs:
+            film = self.done(self.cut(hangs={"made": 1}))
+        self.assertIn("A run of the made has written nothing for 3 seconds", "".join(logs.output))
+        self.fits(film)
         self.assertEqual(film.said()["broken"], [])
+        # The last way there is has longer, and then there is no more to try.
+        with patch.multiple(filming, STUCK_S=1.0, LAST_S=2.0), self.assertLogs("cinema.film", "WARNING") as logs:
+            film = self.done(self.cut({"key": "2"}, hangs={"made": 99}))
+        said = [seconds for seconds in (1, 2) for line in logs.output if f"has written nothing for {seconds} seconds" in line]
+        self.assertEqual((said[0], said[-1], sorted(set(said))), (1, 2, [1, 2]))
+        self.assertEqual(film.said()["broken"], ["made"])
+
+    def test_what_comes_to_far_more_than_the_film_is_ended(self):
+        with patch.object(filming, "_ROOM", 1_000_000), self.assertLogs("cinema.film", "ERROR") as logs:
+            film = self.done(self.cut({"needs": 0}, swells={"made": 400_000}))
+        self.assertIn("far more than the film", "".join(logs.output))
+        self.assertEqual(film.said()["broken"], ["made"])
+        self.assertLess(sum(one.stat().st_size for one in film.folder.iterdir()), 8_000_000)
+        for command in (way.run(0, {"original": "o"}) for way in cuts.as_it_is(film.order)):
+            limits = [int(command[i + 1]) for i, one in enumerate(command) if one == "-fs"]
+            self.assertGreater(limits[0], film.order.size * 1.1)
+            self.assertEqual(len(limits), command.count("-map"), "of what is copied, each")
+
+    def test_an_original_no_player_knows_is_left_out_of_the_list(self):
+        film = self.done(self.cut(unknown=True))
+        said = lists.master(film)
+        self.assertNotIn("original.m3u8", said)
+        self.assertEqual((said.count("#EXT-X-STREAM-INF"), "large.m3u8" in said), (2, True))
+        self.assertEqual(film.said()["broken"], ["original"])
 
     def test_one_that_isnt_wanted_leaves_nothing(self):
         film = self.cut(slow=dict.fromkeys(("original", "made", "sound"), 0.2), lasts=300.0, keys=range(0, 300, 5))

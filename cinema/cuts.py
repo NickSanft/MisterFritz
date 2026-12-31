@@ -48,6 +48,9 @@ A_HAIR = 0.005                                  # less than any picture's time
 # anywhere, and be read only from their next key picture on: so it has to begin
 # before the one that is wanted, or by the clock before whichever is the last.
 TO_THE_KEY, BY_THE_CLOCK = 2.0, 5.0
+# What is copied comes to no more than there was, and a little for its boxes.
+# A file can be made to say the same bytes over and over.
+_WORDS_BYTES = 20_000_000
 
 # However much of a track can't be read, the rest is worth having: what is
 # wrong with one mustn't end the run of the others.
@@ -79,14 +82,15 @@ def as_it_is(order: Order) -> list[Way]:
     def way(words: list[str]) -> Way:
         def run(_k: int, files: dict[str, str]) -> list[str]:
             tag = ["-tag:v", "hvc1"] if order.picture.codec == "hevc" else []
-            return [*_film(0), "-map", f"0:{order.picture.track}", "-c:v", "copy", *tag, *_PICTURES, files["original"], *words]
+            most = order.size + order.size // 10 + 10_000_000
+            return [*_film(0), "-map", f"0:{order.picture.track}", "-c:v", "copy", *tag, "-fs", str(most), *_PICTURES, files["original"], *words]
         return Way(run, ("original",))
     return [way(_words(order)), way([])] if order.words else [way([])]
 
 
 def _words(order: Order) -> list[str]:
     return [part for one in order.words for part in
-            ("-map", f"0:{one.track}", "-c:s", "webvtt", "-f", "webvtt", words_file(one.track))]
+            ("-map", f"0:{one.track}", "-c:s", "webvtt", "-fs", str(_WORDS_BYTES), "-f", "webvtt", words_file(one.track))]
 
 
 def words_alone(order: Order) -> list[str]:

@@ -30,9 +30,13 @@ if TYPE_CHECKING:
     import asyncio
 
 # Of one person's, at once: browsers with a pass, and requests that are being
-# answered or waited with. A player has three or four of those.
+# answered or waited with. A player has three or four of those, and a page that
+# is being opened seven, on a phone and a computer at the same time.
 MOST_DEVICES = 4
-MOST_ASKS = 16
+MOST_ASKS = 24
+# And of all those without one, together: there are the door and its look for
+# them, and whoever only has the link keeps no guest from the film.
+MOST_STRANGERS = 40
 # What one person may fetch, in times all there is of the film.
 ENOUGH = 5
 SIGN_IN_S = 10 * 60         # for Discord's question
@@ -56,7 +60,7 @@ class Guests:
     def __init__(self, people: frozenset[str], hosts: frozenset[str], clock: Callable[[], float] = time.time) -> None:
         self.people, self.hosts = people, hosts         # by Discord's own number
         self.came: set[str] = set()
-        self.asks: Counter[str] = Counter()             # that are under way, by person
+        self.asks: Counter[str | None] = Counter()      # that are under way, by person; None for all without a pass
         self.taken: Counter[str] = Counter()            # bytes of the film, by person
         self.newest: dict[tuple[str, str], object] = {}  # what each asked of a lane last
         # Over which some of the film goes just now, and by which pass.

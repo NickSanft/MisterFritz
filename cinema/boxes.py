@@ -86,6 +86,7 @@ class Growing:
         self._scale = 0
         self._begun: tuple[int, float, float] | None = None     # a fragment whose film isn't all there
         self.head: bytes | None = None
+        self.size = 0                                   # as it was at the last look
 
     def close(self) -> None:
         if self._file is not None:
@@ -98,7 +99,7 @@ class Growing:
                 self._file = open(self._path, "rb", buffering=0)
             except FileNotFoundError:
                 return
-        there = os.fstat(self._file.fileno()).st_size
+        self.size = there = os.fstat(self._file.fileno()).st_size
         while self._at + 8 <= there:
             self._file.seek(self._at)
             start = self._file.read(16)

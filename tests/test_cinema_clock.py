@@ -442,6 +442,15 @@ class TestInStep(_Running):
                 await self._says(it, {"t": t})
                 self.assertEqual((await self._told(it, lambda said: "t" in said))["t"], t)
 
+    async def test_a_heap_of_words_at_once_isnt_even_read(self):
+        it, _ = await self._page()
+        # One letter each, as a browser frames it.
+        with self.assertLogs("cinema.page", "INFO") as logs, patch.object(page._Socket, "handle_text") as read:
+            it.transport.write((b"\x81\x81" + bytes(4) + b"x") * 50_000)
+            self.assertIsNone(await self._bye(it))
+        self.assertIn("far too much at once", logs.output[0])
+        self.assertLess(read.call_count, 2 * page._FLOOD // 7)
+
     async def test_whoever_has_to_go_is_told_why(self):
         pages = [(await self._page(person))[0] for person in ("1", "2", "2")]
         await self._say(self.reader, self.writer, {"n": 2, "ask": "name", "room": self.room.id, "people": ["1"], "hosts": ["1"]})

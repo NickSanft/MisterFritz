@@ -143,6 +143,22 @@ class TestTheDoor(_Running):
         self.assertEqual((await self._to_discord(browser, how="in?again"))["prompt"], "consent")
         self.assertEqual((await browser.get(self.link + "film/master.m3u8"))[0], 403)
 
+    async def test_whoever_only_has_the_link_keeps_no_guest_from_the_film(self):
+        """However many ask at once, there is room for those who are in."""
+        asks, guest = self.there.guests.asks, pass_for(self.there, "1")
+        with patch.object(guests, "MOST_STRANGERS", 2):
+            two = [_Browser(self) for _ in range(2)]
+            backs = [self._back(await self._to_discord(browser)) for browser in two]
+            waiting = [asyncio.create_task(browser.get(back)) for browser, back in zip(two, backs)]
+            told = [await self._hear(self.reader) for _ in two]             # Fritz thinks about it
+            self.assertEqual(asks[None], 2)
+            self.assertEqual((await _Browser(self).get(self.link))[0], 0, "the third is hung up on")
+            self.assertIn(b"Sintel", await self._raw(self.page, _get(self.link, guest)))
+            for n, one in enumerate(told):
+                await self._say(self.reader, self.writer, {"n": n, "ask": "is", "asked": one["asked"], "who": "nobody"})
+            self.assertEqual([status for status, *_ in await asyncio.gather(*waiting)], [403, 403])
+            self.assertEqual((asks[None], (await _Browser(self).get(self.link))[0]), (0, 200))
+
     async def test_a_code_that_is_nobodys_opens_nothing(self):
         for who, status in (("nobody", 403), ("later", 503)):
             browser = _Browser(self)

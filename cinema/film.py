@@ -32,7 +32,14 @@ NEAR = 8                    # pieces ahead that a run is waited for, rather than
 TURN_S = 1.0                # a run is left at work so long, whoever waits for another part
 WAITING_S = 2.0             # somebody who hasn't asked again since has gone
 TICK = 0.05                 # between two looks at what ffmpeg wrote
+# A run that writes nothing for so long won't: the card's driver hangs, or the
+# file sends it round. The first is for one with another way behind it, as the
+# whole list waits for its first piece; the last way may be a slow one.
+STUCK_S, LAST_S = 60.0, 300.0
+WORDS_S = 3600.0            # for subtitles alone, which say nothing on the way: a slow disk, and a very large film
+WHOLE = 0.97                # of its length a film has to have, or it broke off: the last picture may end a little early
 AGAIN_S = (0.5, 2.0, 5.0, 15.0)     # after a run that couldn't begin, or made nothing where one did before
+_ROOM = 100_000_000         # beside what a film was said to come to, for one run
 _CLOSE = 0.02               # two times this near are the same
 # Windows: no window, not even a hidden one, which would be a process more
 # than the box allows; and after whatever the PC's owner is doing.
@@ -109,6 +116,7 @@ class Lane(threading.Thread):
         self.gaps: set[int] = set()                 # where the film has nothing of this
         self.finished = False
         self.broken = False                         # it finished, and not at the film's end
+        self.short = False                          # its file does, long before the hour it should
 
     # ── What there is ──────────────────────────────────────────────────────
 
@@ -226,11 +234,22 @@ class Lane(threading.Thread):
             self._again()
             return
         with converting as at_work:
+            # Counted in looks, and not by a clock: that goes on while the PC
+            # sleeps.
+            written, still = 0, 0
+            patience = STUCK_S if len(self._ways) > 1 else LAST_S
             try:
                 while True:
                     ended = at_work.ended()         # first: what it wrote is all there then
                     for out in outs:
                         self._read(k, out)
+                    before, written = written, sum(out.growing.size for out in outs)
+                    still = 0 if ended or written != before else still + 1
+                    if written > 2 * self.film.order.needs + _ROOM:
+                        raise RuntimeError("it comes to far more than the film does")
+                    if still * TICK >= patience:
+                        logger.warning("A run of the %s has written nothing for %d seconds, and is ended.", self.lane, patience)
+                        break
                     if through := all(out.through for out in outs):
                         break
                     self._at = max(k, min(out.at(k) for out in outs))
@@ -354,12 +373,20 @@ class Original(Lane):
     def _ended(self, k: int, code: int, made: int) -> None:
         if made:
             # Broken off, it is all there is: whatever broke it is in the way
-            # of the others too.
-            self.broken = code != 0
+            # of the others too. The file itself may, and that is no fault to
+            # ffmpeg; nor is a kind of picture that no player knows.
             self._that_was_it(made)
+            self.broken = code != 0 or not self._can_be_told()
+            self.short = self.places.end < WHOLE * self.film.order.lasts
             self.film.has_words = len(self._ways) > 1 and not code
         else:
             super()._ended(k, code, made)
+
+    def _can_be_told(self) -> bool:
+        try:
+            return bool(boxes.picture(self.rungs[0].head))
+        except boxes.NotAFilm:
+            return False
 
     def _that_was_it(self, made: int) -> None:
         with self.film.lock:
@@ -493,8 +520,9 @@ class Film:
 
     def _words_in_one_go(self, handle: int) -> bool:
         with self.converting(handle, cuts.words_alone(self.order)) as at_work:
+            looks = 0
             while not at_work.ended():
-                if self.over:
+                if self.over or (looks := looks + 1) * TICK >= WORDS_S:
                     return False
                 time.sleep(TICK)
         if at_work.code:
@@ -538,7 +566,7 @@ class Film:
     def said(self) -> dict:
         return {"film": self.id, "key": self.order.key, "size": self.size(), "needs": self.order.needs,
                 "done": {lane.lane: round(lane.share(), 3) for lane in self.lanes},
-                "broken": [lane.lane for lane in self.lanes if lane.broken]}
+                "broken": [lane.lane for lane in self.lanes if lane.broken or lane.short]}
 
     def stop(self) -> threading.Thread:
         """It isn't wanted any more: what is at work for it ends, and what

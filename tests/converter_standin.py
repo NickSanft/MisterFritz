@@ -60,7 +60,9 @@ def film(path, lasts=30.0, keys=(0, 2, 4.5, 9, 13, 14, 20, 26), **goes):
     file it breaks off without; "ends", where the film does after all; "gap", a
     time it has no picture in; "refuses", by lane, how many ways of cutting it
     are refused once the first file has two pieces; "unreadable", a sound track
-    nothing can be read of."""
+    nothing can be read of; "hangs", by lane, how many ways of cutting it
+    neither write nor end; "swells", by lane, bytes more in each fragment;
+    "unknown", an original of a kind no player knows."""
     said = json.dumps({"lasts": lasts, "keys": list(keys), **goes}).encode("utf-8")
     with open(path, "wb") as f:
         f.write(said + b"\n" + b"." * 1000)
@@ -118,6 +120,8 @@ def main(args):
         way = 0 if len({o["-map"] for _, o in each}) > 1 else 1
     if way < of.get("ways", {}).get(lane, 0) or lane == "sound" and any(o["-map"] == f"0:{of.get('unreadable')}" for _, o in each):
         sys.exit("it can't be done this way")
+    if way < of.get("hangs", {}).get(lane, 0):
+        time.sleep(600)
     refused = way < of.get("refuses", {}).get(lane, 0)
     files = []
     for name, options in each:
@@ -129,6 +133,8 @@ def main(args):
                 .get(of.get("codec"), (b"avc1", box(b"avcC", AVC)))}.get(options.get("-c:v"), (b"avc1", box(b"avcC", AVC)))
         if lane == "sound":
             kind = b"mp4a", box(b"esds", bytes(8))
+        elif lane == "original" and of.get("unknown"):
+            kind = b"avc3", kind[1]
         file = open(name, "wb", buffering=0)
         # A head is the encoder's own.
         file.write(head(*kind, *((640, 360) if name.startswith("small") else (1280, 720)), by=way if lane == "made" else 0))
@@ -144,7 +150,7 @@ def main(args):
         for name, file, starts, end in files:
             if n < len(starts):
                 until = starts[n + 1] if n + 1 < len(starts) else end
-                file.write(fragment(starts[n] + AHEAD, until + AHEAD, f"{name} from {starts[n]:.2f} ".encode() * 20))
+                file.write(fragment(starts[n] + AHEAD, until + AHEAD, f"{name} from {starts[n]:.2f} ".encode() * 20 + bytes(of.get("swells", {}).get(lane, 0))))
         time.sleep(of.get("slow", {}).get(lane, 0))
 
 

@@ -50,7 +50,10 @@ def master(film: Film) -> str | None:
     for name, kbps in [("original", order.size * 8 / order.lasts / 1000), *((one.name, one.kbps) for one in order.made)]:
         if name not in there:
             continue
-        codec, width, height = boxes.picture(film.rung(name)[1].head)
+        try:
+            codec, width, height = boxes.picture(film.rung(name)[1].head)
+        except boxes.NotAFilm:                  # no player would know what to make of it, and there are others
+            continue
         bright = order.picture.bright.upper() if name == "original" else ""
         sound = _WIDE if _WIDE in groups and name == "original" else _STEREO if _STEREO in groups else ""
         lines += [f'#EXT-X-STREAM-INF:BANDWIDTH={round(kbps * 1500) + 384_000},AVERAGE-BANDWIDTH={round(kbps * 1000) + 192_000},'

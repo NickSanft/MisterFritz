@@ -282,6 +282,7 @@ class TestNobodyWithoutTheWord(_Running):
         lines = head.decode().lower().split("\r\n")
         self.assertEqual(lines[0], "http/1.1 200 ok")
         self.assertIn("cache-control: no-store", lines)
+        self.assertIn("connection: close", (await self._raw(self.page, _get(yes["path"]))).decode().lower().split("\r\n"), "a line is for one question")
         self.assertIn("referrer-policy: no-referrer", lines)
         self.assertIn("x-content-type-options: nosniff", lines)
         self.assertTrue(any(h.startswith("content-security-policy: default-src 'none'") for h in lines), lines)

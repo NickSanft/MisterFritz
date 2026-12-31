@@ -89,9 +89,12 @@ _NO = {
 }
 
 # Nothing of a page is kept, shown inside another site, or tells another site
-# where somebody came from: the word is in the address.
+# where somebody came from: the word is in the address. And each line is for one
+# question: a server in front of this keeps those that are left open for the
+# next, and somebody who only has the link could have it keep them all.
 _HEADERS = [
     (b"cache-control", b"no-store"),
+    (b"connection", b"close"),
     (b"cross-origin-opener-policy", b"same-origin"),
     (b"cross-origin-resource-policy", b"same-origin"),
     (b"referrer-policy", b"no-referrer"),
@@ -110,6 +113,7 @@ PATIENCE = 10.0         # for a whole request, or for the next
 YET_S = 8.0             # a piece that isn't cut yet is waited for so long
 STALLED_S = 30.0        # for the next of a piece to be taken: a phone may sleep
 SAID_BYTES = 1024       # by a page that keeps in step, at once
+_FLOOD = 8 * SAID_BYTES # in one go: what a page says is some thirty bytes
 _LOOK_S = 0.05
 _SAYS, _HANGS_UP = 1, 8     # what a frame of a socket's is, by RFC 6455
 _AT_ONCE = 256 * 1024   # of a piece, read and sent
@@ -230,6 +234,12 @@ class _Socket(WebSocketsSansIOProtocol):
         super().connection_lost(exc)
 
     def data_received(self, data: bytes) -> None:
+        if self.handshake_complete and len(data) > _FLOOD:
+            # websockets takes all of it apart before any of it is counted,
+            # and everybody waits for that.
+            logger.info("A page that said far too much at once was hung up on.")
+            self.transport.abort()
+            return
         try:
             super().data_received(data)
         except Exception:
@@ -337,11 +347,28 @@ class Page:
         if room is None:
             await self._hang_up(scope, receive)
             return
-        answer, there = _said(404, "There is nothing here."), room.guests.shown(_cookie(scope, _pass(room)))
+        there = room.guests.shown(_cookie(scope, _pass(room)))
+        asks, person = room.guests.asks, there and there[1]
+        if asks[person] >= (guests.MOST_ASKS if person else guests.MOST_STRANGERS):
+            if person:                                  # a player tries a 503 again, and nothing in the four hundreds
+                await self._send(_said(503, "You are asking for too much at once."), scope, send)
+            else:
+                await self._hang_up(scope, receive)
+            return
+        asks[person] += 1
+        try:
+            await self._answered(room, there, back, what, asked, query, scope, send)
+        finally:
+            asks[person] -= 1
+
+    async def _answered(self, room: Room, there: tuple[bytes, str] | None, back: bool, what: str, asked: str, query: dict[str, str],
+                        scope, send) -> None:
+        answer, word = _said(404, "There is nothing here."), room.word
         if scope["method"] == "GET" and back:
             answer = await self._back(room, scope, query)
             if self._rooms.behind(word) is not room:    # it ended meanwhile
-                await self._hang_up(scope, receive)
+                scope["state"]["line"].abort()
+                await asyncio.sleep(0)                  # and uvicorn knows it has, or calls it a mistake of ours
                 return
         elif scope["method"] not in ("GET", "HEAD") or back:
             pass
@@ -454,26 +481,18 @@ class Page:
         if held.taken[person] >= guests.ENOUGH * max(film.order.needs, film.order.size):
             await self._send(_said(403, "You have had all of this film, and more than once."), scope, send)
             return
-        # A player tries a 503 again, and nothing in the four hundreds.
-        if held.asks[person] >= guests.MOST_ASKS:
-            await self._send(_said(503, "You are asking for too much at once."), scope, send)
-            return
-        held.asks[person] += 1
         try:
-            try:
-                answer = _Answer(200, *await self._of_the_film(room, film, what, person, line))
-            except TimeoutError:                        # which is an OSError, too
-                answer = _said(503, "That isn't cut yet.")
-            except (KeyError, OSError):                 # or its film is gone
-                answer = _said(404, "There is nothing here.")
-            if not held.good(there):                    # it was waited for, and they are off the list
-                line.abort()
-                await asyncio.sleep(0)
-                return
-            if await self._send(answer, scope, send) and isinstance(answer.body, Piece) and scope["method"] == "GET":
-                await self._send_piece(room, there, person, answer.body, send, line)
-        finally:
-            held.asks[person] -= 1
+            answer = _Answer(200, *await self._of_the_film(room, film, what, person, line))
+        except TimeoutError:                            # which is an OSError, too
+            answer = _said(503, "That isn't cut yet.")
+        except (KeyError, OSError):                     # or its film is gone
+            answer = _said(404, "There is nothing here.")
+        if not held.good(there):                        # it was waited for, and they are off the list
+            line.abort()
+            await asyncio.sleep(0)
+            return
+        if await self._send(answer, scope, send) and isinstance(answer.body, Piece) and scope["method"] == "GET":
+            await self._send_piece(room, there, person, answer.body, send, line)
 
     async def _once_there(self, film: Film, line: asyncio.Transport, look: Callable[[], T | None]) -> T:
         """What `look` finds, waited for a little: it may just be being cut."""
