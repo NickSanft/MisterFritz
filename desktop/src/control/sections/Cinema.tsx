@@ -147,11 +147,14 @@ export function Cinema(
     }
   };
 
+  /** The door is open for an evening, and he can't be asked which. */
+  const alone = () => props.door.status?.evening === true && !up();
   const line = (): string => {
     const now = props.status!;
     if (now.state === "stopping") return "It is being switched off.";
     if (!now.on) return "It is off, and nothing of it runs.";
     if (now.state !== "running") return "It is starting.";
+    if (alone()) return "An evening is still on there, and he isn't: so it can't be seen to from here. Switch the cinema off to end it.";
     if (!props.online) return "It runs on this PC. He isn't connected, so nothing can be opened there.";
     if (!props.here) return "It runs on this PC, but his brain is on another, which can't reach it.";
     if (!props.enabled) return "It runs on this PC. He doesn't look at Plex, so he has no film to show.";
@@ -159,7 +162,7 @@ export function Cinema(
     return "It runs on this PC. On Discord, press Watch together beneath a film's card: there you make a film ready, and open the cinema.";
   };
   /** There is something to lose by switching it off. */
-  const busy = () => (said()?.evenings.length ?? 0) > 0 || (said()?.films.length ?? 0) > 0;
+  const busy = () => alone() || (said()?.evenings.length ?? 0) > 0 || (said()?.films.length ?? 0) > 0;
 
   const evening = (id: string) => {
     const one = createMemo((was?: PlexCinema["evenings"][number]) => said()?.evenings.find((e) => e.evening === id) ?? was!);

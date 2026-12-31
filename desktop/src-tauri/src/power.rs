@@ -140,6 +140,7 @@ pub fn start(app: AppHandle) {
             // A controller can come back blank after a sleep (Lorraine's
             // lesson): the study scene is built anew.
             crate::wallpaper::resumed();
+            crate::cinema_door::woke();
         }
         if let Seen::Saver(which, on) = seen {
             if let Some(on) = note_saver(which, on) {

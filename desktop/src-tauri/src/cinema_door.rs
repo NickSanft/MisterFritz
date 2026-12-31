@@ -8,10 +8,13 @@
 //! - **Caddy reads what comes** (web_server.rs), and passes on only what
 //!   carries the word of an evening that is on. The cinema says its words
 //!   itself (cinema_host.rs). Whatever comes without one is closed on, with
-//!   not a byte said and no certificate shown for any other name. Two answers
-//!   Caddy can't be kept from: one line, "400", to plain HTTP at this port,
-//!   and "400" or "431" to what is no whole request, though it came with the
-//!   right name.
+//!   not a byte said and no certificate shown for any other name. Some answers
+//!   are its server's own, given before it looks at any of this, and Caddy
+//!   can't be kept from them: one line, "400", to plain HTTP at this port; and
+//!   to who knows the name, "400", "431" or "501" to what is no whole request,
+//!   and an empty "200" to `OPTIONS *`. Over HTTP/2 it is the request that is
+//!   closed on, and the line goes when nothing more is asked over it. None of
+//!   them says that there is an evening.
 //! - **Caddy is boxed in** (cinema_box.rs). It opens nothing itself: the port
 //!   is the desk's, handed in as it starts, and the way on to the cinema is a
 //!   socket at a file which those two alone share. It reads its own program and
@@ -96,6 +99,10 @@ const TIMES: Times = Times {
 
 /// Let's Encrypt's own, for real.
 const OFFICE: &str = "https://acme-v02.api.letsencrypt.org/directory";
+/// It stays so long once it is to close, for the cinema's goodbye to come
+/// through to every page: longer than those have to hang up by themselves
+/// (cinema/in_step.py's BYE_S).
+const STOP: Duration = Duration::from_secs(2);
 const MEMORY: usize = 1 << 30;
 /// Go tidies up when it comes to this.
 const MEMORY_WANTED: &str = "400MiB";
@@ -215,6 +222,9 @@ fn settings(plan: &Plan, door: RawSocket, home: &Path, issuer: fn() -> Value) ->
             "listen": [format!("fd/{door}")],
             "protocols": ["h1", "h2"],
             "read_header_timeout": "5s",
+            // All of it: nobody holds a line with a body that never comes. The
+            // clock's own line is no request any more, and has no such end.
+            "read_timeout": "10s",
             "idle_timeout": "60s",
             "max_header_bytes": 16384,
             "automatic_https": https,
@@ -227,11 +237,23 @@ fn settings(plan: &Plan, door: RawSocket, home: &Path, issuer: fn() -> Value) ->
             "logs": {},
         } },
     });
+    // One that serves has nothing to say of certificates but who asked for
+    // what. One that fetches does, and leaves out who came.
+    let mut aside = vec!["http.log", "http.handlers", "http.stdlib"];
+    if plan.with.is_some() {
+        aside.push("tls");
+    }
+    let whose: serde_json::Map<String, Value> = ["remote", "remote_addr", "server_name"].iter().map(|k| ((*k).to_owned(), json!({ "filter": "delete" }))).collect();
     json!({
         "admin": { "disabled": true, "config": { "persist": false } },
         "storage": { "module": "file_system", "root": kept(home) },
         "logging": { "logs": {
-            "default": { "level": "INFO", "writer": { "output": "stdout" }, "exclude": ["http.log", "http.handlers", "http.stdlib"] },
+            "default": {
+                "level": "INFO",
+                "writer": { "output": "stdout" },
+                "exclude": aside,
+                "encoder": { "format": "filter", "wrap": { "format": "json" }, "fields": whose },
+            },
             "turned": {
                 "level": "DEBUG",
                 "writer": { "output": "stdout" },
@@ -361,6 +383,8 @@ struct Ways {
     called: Box<dyn Fn() -> Option<String> + Send + Sync>,
     rule: Box<dyn Fn() -> Rule + Send + Sync>,
     lead: Leads,
+    /// Has the PC stay awake, on the keeper's thread, or lets it sleep again.
+    awake: Box<dyn Fn(bool) + Send + Sync>,
     /// Hears that something has changed.
     changed: Box<dyn Fn() + Send + Sync>,
 }
@@ -436,6 +460,8 @@ struct Keeper {
     fetching: Option<Instant>,
     leading: Leading,
     asked: u64,
+    /// It has the PC stay awake.
+    awake: bool,
 }
 
 impl Keeper {
@@ -475,9 +501,19 @@ impl Keeper {
                 }
                 Message::Led(..) => continue,
                 // His host goes with the keeper, and Caddy with that.
-                Message::Over => return,
+                Message::Over => {
+                    if self.serves.is_some() {
+                        std::thread::sleep(self.ways.waits.stop);
+                    }
+                    return;
+                }
             }
             wakes = self.settle(now);
+            // Nobody may touch this PC for as long as a film lasts.
+            if self.awake == self.words.is_empty() {
+                self.awake = !self.awake;
+                (self.ways.awake)(self.awake);
+            }
             self.anew = false;
             (self.ways.changed)();
         }
@@ -662,6 +698,7 @@ impl Door {
             fetching: None,
             leading: Leading::Never,
             asked: 0,
+            awake: false,
         };
         std::thread::Builder::new().name("door-keeper".into()).spawn(move || keeper.keep(&messages)).map_err(|e| e.to_string())?;
         Ok(Self { ways, notes, tell, stands })
@@ -737,8 +774,7 @@ fn door() -> Option<&'static Door> {
             name: BOX,
             fetches: FETCHES,
             at: (Ipv4Addr::UNSPECIFIED, PORT).into(),
-            // There is nothing in it to be lost.
-            waits: Waits { stop: Duration::ZERO, start: Duration::from_secs(30), ..WAITS },
+            waits: Waits { stop: STOP, start: Duration::from_secs(30), ..WAITS },
             times: TIMES,
             program: web_server::program,
             args: ["run", "--config", "-"].map(OsString::from).to_vec(),
@@ -750,6 +786,7 @@ fn door() -> Option<&'static Door> {
                 let (part, Key::Kept(key)) = (door_name::duck(name)?.to_owned(), key) else { return None };
                 Some(Box::new(move || door_name::lead(crate::voice_fetch::winhttp(web_server::USER_AGENT)()?.as_mut(), &part, &key)))
             }),
+            awake: Box::new(stay_awake),
             changed: Box::new(|| {
                 if let Some(tell) = TELLS.get() {
                     tell();
@@ -759,6 +796,21 @@ fn door() -> Option<&'static Door> {
         Door::new(ways).inspect_err(|e| tracing::warn!("the cinema can have no door: {e}")).ok()
     });
     made.as_ref()
+}
+
+/// Windows has this PC stay awake for as long as this thread says so. Its
+/// screen may go dark. On battery Windows does as it likes after some minutes,
+/// and a lid that is closed is the owner's own word.
+fn stay_awake(on: bool) {
+    use windows::Win32::System::Power::{SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED};
+    // SAFETY: it takes two flags, and gives those that were set before, or none
+    // where it is refused.
+    let before = unsafe { SetThreadExecutionState(if on { ES_CONTINUOUS | ES_SYSTEM_REQUIRED } else { ES_CONTINUOUS }) };
+    match (on, before.0) {
+        (_, 0) => tracing::warn!("Windows won't be kept awake for the evening"),
+        (true, _) => tracing::info!("the PC stays awake for the evening"),
+        (false, _) => tracing::info!("the PC may sleep again"),
+    }
 }
 
 /// The words of the evenings that are on, whenever that changes: the cinema's
@@ -805,6 +857,13 @@ pub(crate) fn named() {
 pub(crate) fn look() {
     if let Some(Some(door)) = DOOR.get() {
         door.say(Message::Anew);
+    }
+}
+
+/// The PC has slept, which no wait counts: what was to end in the meantime does.
+pub(crate) fn woke() {
+    if let Some(Some(door)) = DOOR.get() {
+        door.say(Message::Look);
     }
 }
 
@@ -1047,6 +1106,7 @@ pub(crate) mod tests {
             called: Box::new(|| Some(NAME.to_owned())),
             rule: Box::new(|| Rule::There),
             lead: Box::new(|_| None),
+            awake: Box::new(|_| {}),
             changed: Box::new(|| {}),
         };
         more(&mut ways);
@@ -1135,6 +1195,44 @@ pub(crate) mod tests {
         assert_eq!(said_at(port).unwrap(), "hello");
         door.say(Message::Over);
         until("it goes", || shut(port));
+    }
+
+    /// The goodbye of an evening comes through before it closes, and the PC
+    /// stays awake for as long as there is one.
+    #[test]
+    fn it_sees_an_evening_out_and_keeps_the_pc_awake_for_it() {
+        let its = include_str!("../../../cinema/in_step.py");
+        let bye: f32 = its.split_once("\nBYE_S = ").unwrap().1.split(' ').next().unwrap().parse().unwrap();
+        assert!(STOP.as_secs_f32() > bye);
+        let home = a_home("door-goodbye");
+        let _cinema = a_cinema(&home);
+        let told = Arc::<Mutex<Vec<bool>>>::default();
+        let hears = told.clone();
+        let (door, port) = a_door(&home, "com.divora.fritz.door.goodbye", |ways| {
+            ways.waits.stop = Duration::from_millis(1500);
+            ways.awake = Box::new(move |on| lock(&hears).push(on));
+        });
+        door.say(Message::Try(true));
+        until("it opens", || stands(&door).opened == Opened::Open);
+        assert!(lock(&told).is_empty(), "a try needs nobody awake");
+        door.say(Message::Words(vec![word('a')]));
+        door.say(Message::Look);
+        until("it is the evening's", || said_at(port).is_ok_and(|said| said == "the cinema"));
+        assert_eq!(*lock(&told), [true]);
+        let closes = |over: Message| {
+            let ended = Instant::now();
+            door.say(over);
+            assert_eq!(said_at(port).unwrap(), "the cinema");
+            until("it closes", || shut(port));
+            assert!(ended.elapsed() >= Duration::from_millis(1400), "{:?}", ended.elapsed());
+        };
+        closes(Message::Words(Vec::new()));
+        assert_eq!(*lock(&told), [true, false]);
+        door.say(Message::Words(vec![word('b')]));
+        until("it opens for another", || stands(&door).opened == Opened::Open);
+        assert_eq!(*lock(&told), [true, false, true]);
+        // And when he goes.
+        closes(Message::Over);
     }
 
     /// It closes by itself. And an evening that begins in the meantime has no
@@ -1315,7 +1413,8 @@ pub(crate) mod tests {
         let quiet = json!({ "handler": "headers", "response": { "deferred": true, "delete": ["Via", "Server"] } });
         assert_eq!((&routes[0]["handle"][0], &routes[0]["handle"][1]), (&json!({ "handler": "vars", "log_skip": true }), &quiet));
         let logs = &told["logging"]["logs"];
-        assert_eq!(logs["default"]["exclude"], json!(["http.log", "http.handlers", "http.stdlib"]));
+        assert_eq!(logs["default"]["exclude"], json!(["http.log", "http.handlers", "http.stdlib", "tls"]), "who asked it for what is nobody's to know");
+        assert_eq!((&server["read_header_timeout"], &server["read_timeout"]), (&json!("5s"), &json!("10s")));
         let kept = &logs["turned"]["encoder"];
         assert_eq!(kept["fields"]["request"], json!({ "filter": "delete" }));
         assert_eq!(kept["wrap"]["message_key"], json!(""), "a TLS error has an address in it");
@@ -1332,6 +1431,10 @@ pub(crate) mod tests {
         assert!(tls["automation"].is_null() && told["apps"]["pki"].is_null());
         // The one that fetches it passes nothing on, and says nothing.
         let told = of(&Plan { with: None, ..plan(&[], false) });
+        let logs = &told["logging"]["logs"]["default"];
+        assert_eq!(logs["exclude"], json!(["http.log", "http.handlers", "http.stdlib"]), "how it gets one is the owner's to know");
+        let gone = json!({ "filter": "delete" });
+        assert_eq!(logs["encoder"]["fields"], json!({ "remote": gone, "remote_addr": gone, "server_name": gone }));
         let server = &told["apps"]["http"]["servers"]["door"];
         assert_eq!(server["routes"], json!([{ "match": [{ "host": [NAME] }], "handle": close, "terminal": true }, { "handle": close }]));
         assert_eq!(server["tls_connection_policies"][0]["alpn"], json!(["h2", "http/1.1", "acme-tls/1"]));
@@ -1516,6 +1619,7 @@ pub(crate) mod tests {
             fs::create_dir_all(web_server::dir(home)).unwrap();
             fs::copy(std::env::var_os("FRITZ_TRY_CADDY").expect("FRITZ_TRY_CADDY names no program"), web_server::dir(home).join("caddy-2.11.9.exe")).unwrap();
             let (door, port) = a_door(home, "com.divora.fritz.door.real", |ways| {
+                ways.waits.stop = STOP;
                 ways.program = web_server::program;
                 ways.args = ["run", "--config", "-"].map(OsString::from).to_vec();
             });

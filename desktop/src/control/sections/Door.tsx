@@ -122,7 +122,7 @@ export function Door(
                 !named()
                   ? "It has none yet. A free one from Duck DNS will do, or one of your own."
                   : free(s().name)
-                    ? `${s().name}. While the door is open, he has it lead to this home.`
+                    ? `${s().name}. While the door is open, he has it lead to this home. It goes on leading here after that, where nothing answers.`
                     : `${s().name}. It is yours to have lead to this home.`
               }
               alert={
@@ -174,7 +174,7 @@ export function Door(
         </Row>
         <Row
           title="Your router"
-          desc={`This is yours to do, on your router's own page: forward port 443, TCP, to this PC${s().address ? `, which is ${s().address} at home` : ""}. Have the router give this PC the same address each time, too. He never asks a router for anything himself.`}
+          desc={`This is yours to do, on your router's own page: forward port 443, TCP, to this PC${s().address ? `, which is ${s().address} at home` : ""}. Have the router give this PC the same address each time, too. The links open at home as well where your router leads such a call back in, and some don't. He never asks a router for anything himself.`}
         />
         <Row
           title="Try it from outside"

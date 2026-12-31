@@ -15,7 +15,10 @@ watch on as each of them, and lets it end by its hour.
 
 `the_real_door` in its place, with FRITZ_TRY_CADDY at a caddy.exe besides, has
 the guests come in by the cinema's door (C21), whose port is then the second on
-the command line: over TLS, with a certificate Caddy made for itself.
+the command line: over TLS, with a certificate Caddy made for itself. Beside
+them somebody begins a request that never ends, and somebody asks for what only
+a certificate's signer does; and one guest's clock is listened to until its
+evening's goodbye.
 
 With FRITZ_TRY_FILM at a film (its picture H.264, its first track, and its
 sound the second), FRITZ_TRY_LASTS (its seconds) and FRITZ_TRY_FFMPEG at an
@@ -33,6 +36,7 @@ the list. Fritz needn't run, and nothing of his is read.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import http.client
 import os
 import secrets
@@ -42,6 +46,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
@@ -53,6 +58,8 @@ PORT = 8377
 NAME = "door.example.test"
 POSTER = b"\xff\xd8\xff\xe0" + bytes(60_000)      # as large as one is, and no picture
 HERE = cinema_line.Door("4711", f"https://{NAME}")
+CLOCK = {"Connection": "Upgrade", "Upgrade": "websocket", "Origin": HERE.address, "Sec-WebSocket-Version": "13",
+         "Sec-WebSocket-Key": "AAAAAAAAAAAAAAAAAAAAAA=="}
 
 
 class Browser:
@@ -94,9 +101,19 @@ class Browser:
 
     def in_step(self, room: cinema_line.Room) -> int:
         """Whether its socket would be opened, which is a 101."""
-        return self.fetched(room.path + "clock", **{
-            "Connection": "Upgrade", "Upgrade": "websocket", "Origin": HERE.address, "Sec-WebSocket-Version": "13",
-            "Sec-WebSocket-Key": "AAAAAAAAAAAAAAAAAAAAAA=="})[0]
+        return self.fetched(room.path + "clock", **CLOCK)[0]
+
+    def kept(self, asks: str, path: str, **headers: str) -> tuple[float, bytes]:
+        """How long its line is kept once it has said so much and says no
+        more, and what it heard."""
+        line, began, heard = self._line().sock, time.monotonic(), b""
+        cookies = "; ".join(f"{name}={value}" for name, value in self._kept.items())
+        said = {"Host": NAME, "Cookie": cookies, **headers}
+        line.sendall("".join([f"{asks} {path} HTTP/1.1\r\n", *(f"{name}: {value}\r\n" for name, value in said.items()), "\r\n"]).encode())
+        with contextlib.suppress(OSError), line:
+            while more := line.recv(65536):
+                heard += more
+        return time.monotonic() - began, heard
 
     def signed_in(self, room: cinema_line.Room, who: str) -> int:
         """Discord's question answered as `who`, whose number is the code."""
@@ -106,10 +123,23 @@ class Browser:
         return status if self.sent_to == room.path else self.fetched(self.sent_to)[0]
 
 
+def a_signers_question(port: int) -> bool:
+    """Whether somebody gets in as only the one who signs its certificate
+    does, while that is being fetched."""
+    tls = ssl.create_default_context()
+    tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE
+    tls.set_alpn_protocols(["acme-tls/1"])
+    try:
+        with tls.wrap_socket(socket.create_connection(("127.0.0.1", port), 30), server_hostname=NAME):
+            return True
+    except OSError:
+        return False
+
+
 def an_evening(there: cinema_line.Cinema, port: int, ended: threading.Event, door: bool) -> bool:
     began = time.monotonic()
     print("there already:", there.how())
-    room = there.open("A film", [1, 2], [1], time.time() + (15 if door else 3), poster=POSTER)
+    room = there.open("A film", [1, 2], [1], time.time() + (20 if door else 3), poster=POSTER)
     print(f"opened after {time.monotonic() - began:.2f} s:", room)
     guest, stranger = Browser(port, door), Browser(port, door)
     while door and not guest.fetched(room.path)[0] and time.monotonic() - began < 10:
@@ -125,13 +155,23 @@ def an_evening(there: cinema_line.Cinema, port: int, ended: threading.Event, doo
     print("the page to watch on, and what runs in it:", pages)
     posters = [browser.fetched(room.path + "poster.jpg") for browser in (guest, stranger)]
     print("the film's poster, for one and for the other:", [(status, len(body)) for status, body in posters])
+    others = True
+    if door:
+        with ThreadPoolExecutor() as beside:
+            stays = beside.submit(guest.kept, "GET", room.path + "clock", **CLOCK)
+            stalls = beside.submit(stranger.kept, "POST", "/", **{"Content-Length": "5", "Expect": "100-continue"})
+            signer = a_signers_question(port)
+        (long, heard), (short, answer) = stays.result(), stalls.result()
+        print(f"a guest's clock went on for {long:.1f} s, and said goodbye: {b'"bye"' in heard}")
+        print(f"a request that never ends was kept for {short:.1f} s, and heard {len(answer)} bytes; its signer's question was let in: {signer}")
+        others = long > 12 and b'"bye"' in heard and short < 12 and not answer and not signer
     ended.wait(20)
     if door:
-        time.sleep(1)       # the desk closes the port once it has heard
+        time.sleep(3)       # the desk closes the port once it has heard, and the goodbyes are through
     came["after its hour"] = guest.asked(room.path)
     print(came)
     return came.pop("with its link").startswith("200") and set(came.values()) == {"hung up"} and signed_in == (303, 403, 403) and clock == (101, 403) \
-        and pages == [True, False, 200, 403] and posters[0] == (200, POSTER) and posters[1][0] != 200 and ended.is_set()
+        and pages == [True, False, 200, 403] and posters[0] == (200, POSTER) and posters[1][0] != 200 and ended.is_set() and others
 
 
 def a_film(there: cinema_line.Cinema, port: int, path: str, lasts: float, door: bool) -> bool:

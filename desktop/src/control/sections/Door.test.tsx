@@ -66,6 +66,7 @@ describe("what is there", () => {
   it("gives the address the router is to forward to, which is nobody else's to know", () => {
     const on = mount(AT.ready);
     expect(on.row("Your router")).toHaveTextContent("forward port 443, TCP, to this PC, which is 192.0.2.7 at home.");
+    expect(on.row("Your router")).toHaveTextContent("The links open at home as well where your router leads such a call back in");
     expect(within(on.row("Your router")).queryByRole("button")).toBeNull();
     on.setStatus({ ...AT.ready, address: null });
     expect(on.row("Your router")).toHaveTextContent("to this PC. Have the router");
@@ -126,7 +127,7 @@ describe("the name of its links", () => {
 
   it("can be changed with the key that is kept, or left as it is", async () => {
     const on = mount(AT.ready);
-    expect(on.row("The name of its links")).toHaveTextContent(`${NAME}. While the door is open, he has it lead to this home.`);
+    expect(on.row("The name of its links")).toHaveTextContent(`${NAME}. While the door is open, he has it lead to this home. It goes on leading here after that, where nothing answers.`);
     fireEvent.click(on.button("Change it"));
     expect(on.view.getByLabelText<HTMLInputElement>("The name of its links").value).toBe(NAME);
     fireEvent.click(on.button("Cancel"));
@@ -186,7 +187,7 @@ describe("whether it is open", () => {
     expect(on.row("It is opening")).toHaveTextContent("Nobody comes in before it has a certificate.");
     expect(within(on.row("Try it from outside")).getByRole("alert")).toHaveTextContent("the port isn't forwarded to this PC");
     on.setStatus(AT.evening);
-    expect(on.row("It is open")).toHaveTextContent("For as long as the evening lasts. So far 38 callers without a link were turned away.");
+    expect(on.row("It is open")).toHaveTextContent("For as long as the evening lasts. Plug this PC in: it stays awake for it, but on battery Windows lets it sleep all the same. So far 38 callers without a link were turned away.");
     on.setStatus(AT.failed);
     expect(within(on.row("It isn't open")).getByRole("alert")).toHaveTextContent("Windows has a rule that keeps everybody out.");
     on.setStatus({ ...AT.ready, turned: 1 });
@@ -212,7 +213,7 @@ describe("whether it is open", () => {
 
   it("says so while it still waits for its certificate", () => {
     expect(doorLine({ ...AT.trying, opened: "opening", certificate: null })).toBe("Its certificate is fetched first, which can take a minute.");
-    expect(doorLine({ ...AT.evening, turned: 0 })).toBe("For as long as the evening lasts.");
+    expect(doorLine({ ...AT.evening, turned: 0 })).toBe("For as long as the evening lasts. Plug this PC in: it stays awake for it, but on battery Windows lets it sleep all the same.");
     expect(doorLine({ ...AT.trying, opened: "opening" })).toBe("One moment…");
   });
 });

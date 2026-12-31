@@ -233,7 +233,7 @@ export function doorLine(s: DoorStatus): string {
       if (!s.certificate) return "Its certificate is fetched first, which can take a minute.";
       return s.certificate.well ? "One moment…" : "Nobody comes in before it has a certificate. It is asked for again by itself.";
     case "open": {
-      const how = s.evening ? "For as long as the evening lasts." : "For five minutes at most.";
+      const how = s.evening ? "For as long as the evening lasts. Plug this PC in: it stays awake for it, but on battery Windows lets it sleep all the same." : "For five minutes at most.";
       const came = n > 0 ? ` So far ${turned}` : "";
       return how + came;
     }

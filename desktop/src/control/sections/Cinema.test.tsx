@@ -113,6 +113,17 @@ describe("its switch", () => {
     expect(on.turn.mock.calls).toEqual([[false]]);
     expect(within(on.row("The cinema")).getByRole("alert")).toHaveTextContent("has no cinema in it");
     cleanup();
+    // He was closed, and the evening goes on without him.
+    const alone = await mount({ online: false, door: DOORS.evening });
+    expect(alone.row("The cinema")).toHaveTextContent("An evening is still on there, and he isn't");
+    await alone.flip();
+    expect(alone.turn).not.toHaveBeenCalled();
+    await alone.press("Switch it off");
+    expect(alone.turn).toHaveBeenCalledWith(false);
+    alone.setOnline(true);
+    await settle();
+    expect(alone.row("The cinema")).toHaveTextContent("On Discord, press Watch together");
+    cleanup();
     const idle = await mount();
     await idle.flip();
     expect(idle.turn, "with nothing to lose").toHaveBeenCalledWith(false);
