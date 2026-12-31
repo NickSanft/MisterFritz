@@ -773,15 +773,15 @@ pub(crate) struct Job(OwnedHandle);
 
 impl Job {
     fn new() -> windows::core::Result<Self> {
-        Self::of(None, None)
+        Self::of(None, None, None)
     }
 
     /// One in which no more than `most` processes run at once, and all of
     /// them have no more than `memory`, in bytes: where that is said.
-    pub(crate) fn of(most: Option<u32>, memory: Option<usize>) -> windows::core::Result<Self> {
+    pub(crate) fn of(most: Option<u32>, memory: Option<usize>, each: Option<usize>) -> windows::core::Result<Self> {
         use windows::Win32::System::JobObjects::{
             CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-            JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+            JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
         };
         // SAFETY: an unnamed job with default security; the handle returned
         // is ours alone, and OwnedHandle closes it once.
@@ -795,6 +795,10 @@ impl Job {
         if let Some(memory) = memory {
             limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
             limits.JobMemoryLimit = memory;
+        }
+        if let Some(each) = each {
+            limits.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+            limits.ProcessMemoryLimit = each;
         }
         // SAFETY: `limits` is the structure this class is set from, live for
         // the call, and its size is the one given.
@@ -842,7 +846,8 @@ pub(crate) static STARTING: Mutex<()> = Mutex::new(());
 
 /// Start `command` while nothing that is another's is open to inherit: a pipe,
 /// or the port of the cinema's door (cinema_box.rs). Whatever the desk starts
-/// is started here.
+/// is started here. What Windows' own shell starts for it (ShellExecuteExW) is
+/// given nothing that is open: tried.
 pub(crate) fn start_program(command: &mut Command) -> io::Result<Child> {
     let _alone = lock(&STARTING);
     command.spawn()
@@ -2526,6 +2531,35 @@ mod tests {
 
     /// Whatever is started elsewhere could take along what is open to inherit
     /// just then: the end of a pipe, or the port of the cinema's door.
+    /// One that runs away with this PC's memory is held to its share, and
+    /// what stands beside it keeps its own.
+    #[test]
+    fn a_job_has_so_much_memory_and_each_in_it() {
+        use windows::Win32::System::JobObjects::{
+            JobObjectExtendedLimitInformation, QueryInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+            JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+        };
+        let of = |job: Job| {
+            let mut is = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+            // SAFETY: `is` is what this class is written to, and its size is
+            // the one given.
+            unsafe {
+                QueryInformationJobObject(
+                    Some(job.handle()),
+                    JobObjectExtendedLimitInformation,
+                    std::ptr::from_mut(&mut is).cast(),
+                    size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                    None,
+                )
+            }
+            .unwrap();
+            (is.BasicLimitInformation.LimitFlags, is.JobMemoryLimit, is.ProcessMemoryLimit)
+        };
+        let all = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS | JOB_OBJECT_LIMIT_JOB_MEMORY | JOB_OBJECT_LIMIT_PROCESS_MEMORY;
+        assert_eq!(of(Job::of(Some(3), Some(1 << 30), Some(1 << 28)).unwrap()), (all, 1 << 30, 1 << 28));
+        assert_eq!(of(Job::new().unwrap()).0, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE);
+    }
+
     #[test]
     fn every_program_is_started_in_one_place() {
         for (name, src) in crate::keyboard::tests::SOURCES {

@@ -11,6 +11,18 @@
 //! ([`Boxed::calls_out`]) has the internet and with it this home's network,
 //! but still no other program of this PC.
 //!
+//! Nor does it see the owner's screen, their windows, their keys or their
+//! clipboard, which a box by itself leaves open (C25). It is started as
+//! nobody who has signed in to Windows here ([`not_signed_in`]), and has its
+//! windows where nobody looks ([`elsewhere`]).
+//!
+//! What it can still read is what Windows shows every Store app: its own
+//! files, the names of what is installed, and much of the registry, with the
+//! environment variables the owner has set for good. A key is no safer there
+//! than on the desktop. There is a kind of box without the registry, but
+//! neither Python nor Caddy runs in it (tried in C25): Windows itself looks
+//! there as it loads the one's libraries, and the other's sockets.
+//!
 //! - **Its doors are handed in.** Windows also keeps this PC's own programs
 //!   from reaching what listens in such a box. A socket that listened before
 //!   it was handed in is reached all the same, so the desk opens them
@@ -32,7 +44,7 @@ use std::net::TcpListener;
 use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsRawHandle, AsRawSocket, FromRawHandle, FromRawSocket, OwnedHandle, OwnedSocket, RawSocket};
 use std::path::Path;
-use std::sync::PoisonError;
+use std::sync::{OnceLock, PoisonError};
 use std::time::Duration;
 
 use windows::core::{HSTRING, PWSTR};
@@ -44,21 +56,28 @@ use windows::Win32::Networking::WinSock::{
     WSAPROTOCOL_INFOW, WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED,
 };
 use windows::Win32::Security::Authorization::{
-    GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W, GRANT_ACCESS, SE_FILE_OBJECT,
-    TRUSTEE_IS_SID, TRUSTEE_W,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW, SetEntriesInAclW,
+    SetNamedSecurityInfoW, EXPLICIT_ACCESS_W, GRANT_ACCESS, SDDL_REVISION_1, SE_FILE_OBJECT, TRUSTEE_IS_SID, TRUSTEE_W,
 };
 use windows::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows::Win32::Security::{
-    CreateWellKnownSid, EqualSid, FreeSid, GetAce, WinCapabilityInternetClientSid, ACCESS_ALLOWED_ACE, ACL, CONTAINER_INHERIT_ACE,
-    DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE, OBJECT_INHERIT_ACE, PSECURITY_DESCRIPTOR, PSID, SECURITY_CAPABILITIES,
-    SECURITY_MAX_SID_SIZE, SID_AND_ATTRIBUTES,
+    CreateRestrictedToken, CreateWellKnownSid, EqualSid, FreeSid, GetAce, GetTokenInformation, TokenGroups, TokenUser,
+    WinCapabilityInternetClientSid, ACCESS_ALLOWED_ACE, ACL, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION,
+    DISABLE_MAX_PRIVILEGE, INHERIT_ONLY_ACE, OBJECT_INHERIT_ACE, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
+    SECURITY_CAPABILITIES, SECURITY_MAX_SID_SIZE, SID_AND_ATTRIBUTES, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_GROUPS,
+    TOKEN_INFORMATION_CLASS, TOKEN_QUERY, TOKEN_USER,
 };
 use windows::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE};
+use windows::Win32::System::StationsAndDesktops::{
+    CreateDesktopW, CreateWindowStationW, GetProcessWindowStation, GetUserObjectInformationW, SetProcessWindowStation,
+    DESKTOP_CONTROL_FLAGS, UOI_NAME,
+};
+use windows::Win32::System::SystemServices::{MAXIMUM_ALLOWED, SE_GROUP_LOGON_ID};
 use windows::Win32::System::Threading::{
-    CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess, InitializeProcThreadAttributeList,
-    UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT,
+    CreateProcessAsUserW, DeleteProcThreadAttributeList, GetCurrentProcess, GetExitCodeProcess, InitializeProcThreadAttributeList,
+    OpenProcessToken, UpdateProcThreadAttribute, WaitForSingleObject, CREATE_NO_WINDOW, CREATE_UNICODE_ENVIRONMENT,
     EXTENDED_STARTUPINFO_PRESENT, INFINITE, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
     PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_JOB_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
     STARTF_USESTDHANDLES, STARTUPINFOEXW,
@@ -295,6 +314,8 @@ pub(crate) struct Boxed<'a> {
     pub(crate) most: u32,
     /// No more memory than this, in bytes, for them all.
     pub(crate) memory: Option<usize>,
+    /// Nor than this for each: one that runs away takes nothing from the rest.
+    pub(crate) each: Option<usize>,
     pub(crate) calls_out: bool,
     /// Sockets it has from the first, by the numbers they have here.
     pub(crate) sockets: &'a [&'a TcpListener],
@@ -311,6 +332,7 @@ impl Default for Boxed<'_> {
             writes: &[],
             most: 1,
             memory: None,
+            each: None,
             calls_out: false,
             sockets: &[],
         }
@@ -325,18 +347,105 @@ fn way_out() -> windows::core::Result<[u8; SECURITY_MAX_SID_SIZE as usize]> {
     Ok(sid)
 }
 
+/// What `token` says of itself.
+fn told(token: &OwnedHandle, what: TOKEN_INFORMATION_CLASS) -> windows::core::Result<Vec<u64>> {
+    let mut size = 0;
+    // SAFETY: asked for its size alone, it writes nothing else, and says so by
+    // failing. Then it has as much room as it asked for, aligned.
+    unsafe {
+        let _ = GetTokenInformation(handle(token), what, None, 0, &mut size);
+        let mut room = vec![0u64; (size as usize).div_ceil(size_of::<u64>()).max(1)];
+        GetTokenInformation(handle(token), what, Some(room.as_mut_ptr().cast()), size, &mut size)?;
+        Ok(room)
+    }
+}
+
+/// Who this program runs as.
+fn who() -> windows::core::Result<OwnedHandle> {
+    let mut mine = HANDLE::default();
+    // SAFETY: the handle is ours alone, and closed once.
+    unsafe {
+        OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY, &mut mine)?;
+        Ok(OwnedHandle::from_raw_handle(mine.0))
+    }
+}
+
+/// The owner, but as one who hasn't signed in here. Windows gives each sign-in
+/// a number, and to that number, not to the owner, it opens the screen, the
+/// keys and the clipboard. This is all the owner is but the number.
+fn not_signed_in() -> windows::core::Result<OwnedHandle> {
+    let mine = who()?;
+    let room = told(&mine, TokenGroups)?;
+    let mut fewer = HANDLE::default();
+    // SAFETY: Windows filled `room` with its list, as many as it says, and it
+    // lives until the call is done; the new handle is ours, closed once.
+    unsafe {
+        let groups = room.as_ptr().cast::<TOKEN_GROUPS>();
+        let all = std::slice::from_raw_parts(std::ptr::from_ref(&(*groups).Groups).cast::<SID_AND_ATTRIBUTES>(), (*groups).GroupCount as usize);
+        let sign_in = SE_GROUP_LOGON_ID.cast_unsigned();
+        let without: Vec<SID_AND_ATTRIBUTES> =
+            all.iter().filter(|g| g.Attributes & sign_in == sign_in).map(|g| SID_AND_ATTRIBUTES { Sid: g.Sid, Attributes: 0 }).collect();
+        CreateRestrictedToken(handle(&mine), DISABLE_MAX_PRIVILEGE, Some(&without), None, None, &mut fewer)?;
+        Ok(OwnedHandle::from_raw_handle(fewer.0))
+    }
+}
+
+/// Where what runs in a box has its windows and its clipboard: a *window
+/// station* with one desktop in it, which no screen shows. By its name, as a
+/// program is started there.
+///
+/// To make the desktop this whole program is in that station for a moment, so
+/// the desk makes it as it starts, before it has a window or a second thread.
+/// It stays for as long as the desk runs.
+pub(crate) fn elsewhere() -> Result<&'static HSTRING, String> {
+    static PLACE: OnceLock<Result<HSTRING, String>> = OnceLock::new();
+    PLACE.get_or_init(|| make_elsewhere().map_err(|e| format!("Windows gave no box for it: {e}"))).as_ref().map_err(Clone::clone)
+}
+
+fn make_elsewhere() -> windows::core::Result<HSTRING> {
+    let room = told(&who()?, TokenUser)?;
+    let (mut whole, mut name) = (PSECURITY_DESCRIPTOR::default(), PWSTR::null());
+    let (mut called, mut size) = ([0u16; 128], 0);
+    // SAFETY: Windows filled `room` with whose number it is, and it lives past
+    // the calls. What Windows allocates is given back once, `may` and what it
+    // points to outlive the two that are made with it, and `called` is as
+    // large as is said.
+    unsafe {
+        ConvertSidToStringSidW((*room.as_ptr().cast::<TOKEN_USER>()).User.Sid, &mut name)?;
+        let _name = Local(name.0.cast());
+        // The owner all, and what is in a box no more than to be there.
+        let who_may = HSTRING::from(format!("D:(A;OICI;GA;;;{})(A;OICI;GRGWGX;;;AC)", name.display()));
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(&who_may, SDDL_REVISION_1, &mut whole, None)?;
+        let _whole = Local(whole.0);
+        let may = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: whole.0, bInheritHandle: false.into() };
+        // Unnamed, it is named by Windows, which leaves other names to
+        // administrators. Its handle and the desktop's are never closed.
+        let station = CreateWindowStationW(None, 0, MAXIMUM_ALLOWED, Some(&may))?;
+        GetUserObjectInformationW(HANDLE(station.0), UOI_NAME, Some(called.as_mut_ptr().cast()), size_of_val(&called) as u32, Some(&mut size))?;
+        let ours = GetProcessWindowStation()?;
+        SetProcessWindowStation(station)?;
+        let made = CreateDesktopW(&HSTRING::from("default"), None, None, DESKTOP_CONTROL_FLAGS(0), MAXIMUM_ALLOWED, Some(&may));
+        SetProcessWindowStation(ours)?;
+        made?;
+    }
+    let length = called.iter().position(|c| *c == 0).unwrap_or(called.len());
+    Ok(HSTRING::from(format!("{}\\default", String::from_utf16_lossy(&called[..length]))))
+}
+
 /// Start `of` in its box, hidden. `tell` is given its input, to say what it is
 /// told there; the input then stays open until it is to stop.
 pub(crate) fn start(of: &Boxed<'_>, tell: impl FnOnce(&mut Inside) -> Result<(), String>) -> Result<Begun, String> {
     let no_box = |e: windows::core::Error| format!("Windows gave no box for it: {e}");
     let no_pipe = |e: io::Error| format!("Windows gave no pipe for it: {e}");
+    let elsewhere = elsewhere()?;
+    let fewer = not_signed_in().map_err(no_box)?;
     let (known, sid) = of.name.made().map_err(no_box)?;
     for (folders, what, called) in [(of.reads, READS, "read"), (of.writes, WRITES, "write to")] {
         for folder in folders {
             let_in(folder, &sid, what).map_err(|e| format!("Its box can't be let {called} {}: {e}", folder.display()))?;
         }
     }
-    let job = Job::of(Some(of.most), of.memory).map_err(|e| format!("Windows gave no job for it: {e}"))?;
+    let job = Job::of(Some(of.most), of.memory, of.each).map_err(|e| format!("Windows gave no job for it: {e}"))?;
     let (its_input, input) = io::pipe().map_err(no_pipe)?;
     let (output, its_output) = io::pipe().map_err(no_pipe)?;
     let (stdin, stdout) = (handle(&its_input), handle(&its_output));
@@ -361,6 +470,8 @@ pub(crate) fn start(of: &Boxed<'_>, tell: impl FnOnce(&mut Inside) -> Result<(),
     let mut how = STARTUPINFOEXW { lpAttributeList: attributes.list(), ..Default::default() };
     how.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
     how.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+    let mut place: Vec<u16> = elsewhere.iter().copied().chain([0]).collect();
+    how.StartupInfo.lpDesktop = PWSTR(place.as_mut_ptr());
     (how.StartupInfo.hStdInput, how.StartupInfo.hStdOutput, how.StartupInfo.hStdError) = (stdin, stdout, stdout);
     let (exe, mut line, env) = (HSTRING::from(of.program.as_os_str()), command_line(of.program, of.args), block(of.env));
     // A folder it can hold open with nobody minding: his own would be in the
@@ -374,10 +485,11 @@ pub(crate) fn start(of: &Boxed<'_>, tell: impl FnOnce(&mut Inside) -> Result<(),
         unsafe { SetHandleInformation(*its, HANDLE_FLAG_INHERIT.0, HANDLE_FLAG_INHERIT) }.map_err(no_box)?;
     }
     // SAFETY: every pointer is to something live for the call, the command
-    // line is ours to write to, and `how` says by its size and its flag that
-    // the attributes follow it.
+    // line and the desktop's name are ours to write to, and `how` says by its
+    // size and its flag that the attributes follow it.
     let started = unsafe {
-        CreateProcessW(
+        CreateProcessAsUserW(
+            Some(handle(&fewer)),
             &exe,
             Some(PWSTR(line.as_mut_ptr())),
             None,
@@ -571,6 +683,60 @@ pub(crate) mod tests {
             let written = fs::read_to_string(&old).unwrap() != "old";
             assert_eq!((new.exists(), written), (may, may), "{}: {said:?}", folder.display());
         }
+    }
+
+    /// Try `what` as the program of that number, on a thread of its own.
+    fn as_it<T: Send>(pid: u32, what: impl FnOnce() -> T + Send) -> T {
+        use windows::Win32::Security::{ImpersonateLoggedOnUser, RevertToSelf, TOKEN_IMPERSONATE};
+        use windows::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        let its = |do_it: &dyn Fn(HANDLE)| {
+            // SAFETY: both handles are open for what is done with them, and
+            // closed once.
+            unsafe {
+                let process = OwnedHandle::from_raw_handle(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).unwrap().0);
+                let mut token = HANDLE::default();
+                OpenProcessToken(handle(&process), TOKEN_DUPLICATE | TOKEN_IMPERSONATE | TOKEN_QUERY, &mut token).unwrap();
+                do_it(handle(&OwnedHandle::from_raw_handle(token.0)));
+            }
+        };
+        std::thread::scope(|s| {
+            let done = s.spawn(move || {
+                // SAFETY: the thread is itself again before it ends.
+                its(&|token| unsafe { ImpersonateLoggedOnUser(token) }.unwrap());
+                let got = what();
+                unsafe { RevertToSelf() }.unwrap();
+                got
+            });
+            done.join().unwrap()
+        })
+    }
+
+    /// Whether whoever asks can have the desktop the owner looks at.
+    fn sees_the_screen() -> bool {
+        use windows::Win32::System::StationsAndDesktops::{CloseDesktop, OpenDesktopW, DESKTOP_READOBJECTS};
+        // SAFETY: it is closed once, and nothing is on it.
+        unsafe { OpenDesktopW(windows::core::w!("default"), DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS.0).map(|d| CloseDesktop(d)).is_ok() }
+    }
+
+    /// Nor the clipboard, the keys or another's window, which are there too.
+    #[test]
+    fn it_has_no_screen_and_starts_all_the_same() {
+        let of_windows = |name: &str| Path::new(&std::env::var_os("SYSTEMROOT").unwrap()).join("System32").join(name);
+        let (cmd, env, mut pid) = (of_windows("cmd.exe"), environment(), 0);
+        let tell = |inside: &mut Inside| {
+            pid = inside.pid;
+            Ok(())
+        };
+        let of = Boxed { name: Name("com.divora.fritz.cinema.looks"), program: &cmd, args: &["/d".into(), "/q".into()], env: &env, ..Default::default() };
+        let begun = start(&of, tell).unwrap();
+        assert!(!as_it(pid, sees_the_screen));
+        drop(begun);
+        // One that asks Windows for a place for its windows ends at once where
+        // it gets none; this one says how it is called.
+        let its = of_windows("where.exe");
+        let mut begun = start(&Boxed { program: &its, args: &["/?".into()], ..of }, |_| Ok(())).unwrap();
+        begun.output.read_to_end(&mut Vec::new()).unwrap();
+        assert_eq!((begun.wait)(), Some(0));
     }
 
     /// Call who listens at the file `at`.

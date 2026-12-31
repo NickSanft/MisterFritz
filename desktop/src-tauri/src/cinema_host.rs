@@ -56,6 +56,13 @@ const MOST_ROOMS: usize = 4;
 /// (cinema/films.py's MOST_FILMS, cinema/order.py's HANDLES).
 const MOST: u32 = 1 + 4 * 3;
 
+/// What it and all its converters may have of this PC's memory, and each of
+/// them. A film in 4K and HDR takes 2.6 GB of it where the processor makes the
+/// rungs, the most of any (measured); a file that is made to can ask for all
+/// there is.
+const MEMORY: usize = 12 << 30;
+const MEMORY_EACH: usize = 6 << 30;
+
 /// What Settings › Plex hears as it starts, stops or fails: [`Stands`], to the
 /// control window alone.
 pub const STATUS_EVENT: &str = "cinema:status";
@@ -164,7 +171,7 @@ impl Cinema {
                     inside.input.write_all(line.as_bytes()).map_err(|e| format!("It couldn't be told its word: {e}"))
                 };
                 let (name, program, args, env) = (parts.name, &parts.program, &parts.args, &cinema_box::environment());
-                let begun = cinema_box::start(&Boxed { name, program, args, env, reads: &reads, most: MOST, ..Boxed::default() }, tell)?;
+                let begun = cinema_box::start(&Boxed { name, program, args, env, reads: &reads, most: MOST, memory: Some(MEMORY), each: Some(MEMORY_EACH), ..Boxed::default() }, tell)?;
                 *lock(&held) = Some(doors);
                 Ok(begun)
             });
@@ -771,6 +778,7 @@ pub(crate) mod tests {
         println!("{}", logs.join("\n"));
         assert!(went.success());
         assert!(!logs.iter().any(|log| log.contains(ROOMS) || log.contains("reverse_proxy")));
+        assert!(!logs[1].contains("remote_addr"), "nobody who came is in its log");
         // One that is started twice for each start would pass otherwise.
         assert!(!logs[1].contains(r#""level":"error""#));
         c.host.want(false);

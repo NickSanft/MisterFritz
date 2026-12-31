@@ -3598,6 +3598,8 @@ pub fn run() {
     if !single::first() {
         return;
     }
+    // Before there is a window, or a second thread, and said when it matters.
+    let _ = cinema_box::elsewhere();
     lost_page::begin();
     windows_ext::set_dpi_awareness();
     windows_ext::end_before_his_brain();
