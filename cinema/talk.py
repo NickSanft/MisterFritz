@@ -8,8 +8,8 @@ cinema is off. Nothing is said to anybody without the word: a wrong proof, none
 within `PATIENCE`, or something that isn't a line of JSON (a browser's request,
 say), and the line is hung up without an answer.
 
-    he:   {"speaks": 4, "at": 1767000000, "once": "…", "proof": "…"}
-    it:   {"speaks": 4, "proof": "…", "pid": 4711, "rooms": […], "films": […], "over": […]}
+    he:   {"speaks": 5, "at": 1767000000, "once": "…", "proof": "…"}
+    it:   {"speaks": 5, "proof": "…", "pid": 4711, "rooms": […], "films": […], "over": […]}
     he:   {"n": 6, "ask": "cut", "handles": [644, 648, 652], "key": "1", …}
     it:   {"n": 6, "yes": {"film": "…", "done": {"original": 0.02, …}, …}}
     he:   {"n": 7, "ask": "open", "film": "…", "title": "…", "people": ["…"], "hosts": [], "until": 1767000000,
@@ -269,8 +269,8 @@ class Talk:
             self._untold.append(over)
 
     async def keep_time(self) -> None:
-        """End each evening at its hour, and delete a film nobody watches.
-        While there is neither it sleeps."""
+        """End each evening at its hour, or once nobody watches any more, and
+        delete a film no evening shows. While there is neither it sleeps."""
         while True:
             self._changed.clear()
             left = min((one for one in (self._rooms.left(), self._films.left()) if one is not None), default=None)

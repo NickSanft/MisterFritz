@@ -18,6 +18,12 @@ if TYPE_CHECKING:
 
 # An evening ends by itself after this long, whatever Fritz says.
 LONGEST = 6 * 60 * 60
+# And sooner once its film has run and nobody has watched for so long: the door
+# stands open for nobody then.
+IDLE = 30 * 60
+# It is looked at every minute. Where nobody has for so long, this PC slept, and
+# those it cut off get their time to come back.
+SLEPT = 2 * 60
 MOST_ROOMS = 4
 MOST_PEOPLE = 50
 TITLE_CHARS = 200
@@ -57,7 +63,7 @@ class Room:
 class Over:
     """An evening that has ended, as Fritz is told of it."""
     room: str
-    why: str            # "ended" (he said so), "time" or "stopping"
+    why: str            # "ended" (he said so), "time", "left" (nobody watches any more) or "stopping"
     came: int
     served: int
 
@@ -99,6 +105,7 @@ class Rooms:
     def __init__(self, clock: Callable[[], float] = time.time, words: Callable[[Collection[str]], None] = lambda words: None) -> None:
         self._clock, self._words = clock, words
         self._open: dict[str, Room] = {}
+        self._looked = clock()
 
     def _changed(self) -> None:
         self._words([room.word for room in self])
@@ -137,7 +144,10 @@ class Rooms:
     def name(self, room_id: object, people: object, hosts: object) -> Room:
         """Another list for a room there is."""
         room = self.of(room_id)
-        room.guests.name(*_list(people, hosts))
+        before, (named, holding) = room.guests.people, _list(people, hosts)
+        room.guests.name(named, holding)
+        if named - before:          # they are being called to it
+            room.clock.comes()
         room.clock.wake()           # who may hold it, and who is out
         return room
 
@@ -152,15 +162,26 @@ class Rooms:
     def end_all(self, why: str) -> list[Over]:
         return [self.end(room.id, why) for room in self]
 
+    def _look(self) -> float:
+        """What time it is, for whoever keeps it."""
+        now, before = self._clock(), self._looked
+        self._looked = now
+        if now - before > SLEPT:
+            for room in self:
+                room.clock.comes()
+        return now
+
     def run_out(self) -> list[Over]:
-        """End those whose hour has come."""
-        now = self._clock()
-        return [self.end(room.id, "time") for room in self if room.until <= now]
+        """End those whose hour has come, and those that nobody watches any more."""
+        now = self._look()
+        due = [(room.id, "time" if room.until <= now else "left") for room in self if room.until <= now or room.clock.idle() >= IDLE]
+        return [self.end(room, why) for room, why in due]
 
     def left(self) -> float | None:
-        """Seconds until the next evening's hour; None while there is none.
-        Never past a minute: the PC's clock may be set, or the PC sleep."""
-        return min((max(0.0, min(60.0, room.until - self._clock())) for room in self), default=None)
+        """Seconds until one could be over; None while there is none. Never
+        past a minute: the PC's clock may be set, or the PC sleep."""
+        now = self._look()
+        return min((max(0.0, min(60.0, room.until - now, IDLE - room.clock.idle())) for room in self), default=None)
 
     def lasts(self, room: Room) -> float:
         """Seconds until its hour."""

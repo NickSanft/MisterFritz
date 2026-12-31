@@ -1333,7 +1333,7 @@ Then, on Discord, put up the film's card with `/watch` in an ordinary text chann
 1. Choose whom to ask. Those you named for the server are chosen already.
 2. **Make it ready**, if you have the time: the film is cut beforehand, and stays until it was shown, for three days at most and only while the desktop app runs. You needn't: it can be cut while it is shown.
 3. **Open the cinema.** He has the door opened, makes a private thread for those you chose, calls them there once, and puts the way in. The card says that it is on, by invitation.
-4. While it is on, the same place on the card has who is asked, whether they may pause the film as well, and **End the evening**. It ends by itself after six hours.
+4. While it is on, the same place on the card has who is asked, whether they may pause the film as well, and **End the evening**. It ends by itself after six hours, and sooner once the film has run: half an hour after everybody has left, or after the film's end.
 
 The link alone lets nobody in. Discord says who somebody is, and only those you chose get past. When something is missing (the cinema is off, the door can't be opened, there isn't room on the disk), he says so in a line, and **I'll show it** goes without it. In the desktop app Settings › Plex shows the evening that is on, the films that are cut and how many came the last time, and can end the one and delete the others.
 

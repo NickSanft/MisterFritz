@@ -6,7 +6,8 @@ the film cut and the door opened, makes a private thread for those who are
 asked, and puts the way in there. The card says that it is on, and by
 invitation: the way itself is nowhere but in that thread. While it is on, his
 owner finds there who is asked, who may pause the film, and **End the
-evening**; it ends by itself after its hour.
+evening**; it ends by itself after its hour, or half an hour after the last of
+them has left the film.
 
 What goes on is the cinema's to know (cinema_line), and film_nights keeps
 where he said so. After a restart of either, he goes by what the cinema has: an
@@ -63,7 +64,8 @@ YOURS = ("**The cinema, for you alone:** they watch in their browser, everybody'
          "private thread here for those you choose, with the way in. Discord's sign-in says who comes, and nobody else gets past the "
          "door.\n{film}")
 HAS_IT = " It has the film already: {far}."
-YOURS_NOW = "**The cinema, for you alone:** it is on until {until}, in {thread}. {came}"
+YOURS_NOW = ("**The cinema, for you alone:** it is on until {until} at the latest, in {thread}. Once the film has run, it ends by "
+             "itself half an hour after everybody has left, or after the film's end. {came}")
 CAME = ("Nobody has come in yet.", "One has come in.", "{many} have come in.")
 READY = ("**It is being made ready:** {far}. It stays until it was shown, for three days at most, and only while the desktop app runs. "
          "Press again to see how far it is.")
@@ -84,9 +86,9 @@ OVER_ALREADY = "That evening was over already."
 UNHEARD = ("**The cinema doesn't answer,** so it may go on there. I have taken the way in away, and end it as soon as it answers. To end it "
            "at once, switch the cinema off in the desktop app, under Settings › Plex.")
 
-ON_THE_CARD = "🎬 It is on at the cinema until {until}, by invitation: whoever is asked has the way in, in a thread of their own."
+ON_THE_CARD = "🎬 It is on at the cinema until {until} at the latest, by invitation: whoever is asked has the way in, in a thread of their own."
 WAS_ON_THE_CARD = "🎬 It was on at the cinema, and is over."
-IN_THE_THREAD = ("🎬 **{name}** is on at the cinema, until {until}. It plays in your browser, on a computer or a phone, and everybody's film "
+IN_THE_THREAD = ("🎬 **{name}** is on at the cinema, until {until} at the latest. It plays in your browser, on a computer or a phone, and everybody's film "
                  "is in step. The door is open to those I have asked here and to nobody else, so Discord asks who you are first.")
 ASKED_TOO = "🎬 You are asked to **{name}**, too. The way in is here: {post}"
 WAS_IN_THE_THREAD = "🎬 **{name}** was on at the cinema, and is over."

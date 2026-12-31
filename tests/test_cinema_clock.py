@@ -12,7 +12,7 @@ import unittest
 from asyncio.selector_events import _SelectorTransport
 from unittest.mock import patch
 
-from cinema import clock, guests, in_step, page
+from cinema import clock, guests, in_step, page, rooms
 from cinema.clock import GATHER_S, GONE_S, LEAD_S, WAIT_S, Clock
 from test_cinema import REPO, _get, _rooms_of, _Running, pass_for
 from websockets.asyncio.client import connect
@@ -176,6 +176,66 @@ class TestTheClock(unittest.TestCase):
         self.clock.play()
         self._on(LEAD_S + 1)
         self._is(30 + GONE_S)
+
+    def test_it_knows_how_long_nobody_has_watched(self):
+        [one] = self._guests(1)
+        self._on(3600)
+        self.clock.leave(one)
+        self.time += 3600
+        self.assertEqual(self.clock.idle(), 0, "it hasn't run: they looked in before the hour")
+        self.clock.comes()
+        self.time += 3600
+        self.assertEqual(self.clock.idle(), 0)
+        [one] = self._guests(1)
+        self.clock.play()
+        self.assertEqual(self.clock.idle(), 0)
+        self._on(LEAD_S + 60)
+        self.assertLess(self.clock.idle(), 0.01)
+        self.clock.pause()
+        self._on(3600)
+        self.assertLess(self.clock.idle(), 0.01, "it stands, and they are there")
+        self.clock.leave(one)
+        self.time += 1000
+        self.assertAlmostEqual(self.clock.idle(), 1000, 1)
+        self.clock.comes()
+        self.assertEqual(self.clock.idle(), 0)
+        # They left while it ran, and one is back after where it would have ended.
+        [one] = self._guests(1)
+        self.clock.play()
+        self._on(LEAD_S + 60)
+        self.clock.leave(one)
+        self.time += LASTS
+        self.assertAlmostEqual(self.clock.idle(), LASTS, 1)
+        self._guests(1)
+        self.clock.look()
+        self.assertEqual(self.clock.idle(), 0)
+
+    def test_nobody_watches_a_film_that_came_to_its_end(self):
+        [one] = self._guests(1)
+        self.clock.seek(LASTS - 60)
+        self.clock.ready(one, 2)
+        self.clock.play()
+        self._on(LEAD_S + 60 + 1000)
+        self.assertTrue(1000 <= self.clock.idle() <= 1000 + in_step.BEAT_S, self.clock.idle())
+        self.clock.seek(LASTS - 60)                         # that again
+        self._on(1000)
+        self.assertLess(self.clock.idle(), 0.01)
+        self.clock.seek(LASTS)
+        self._on(1000)
+        self.assertGreaterEqual(self.clock.idle(), 1000)
+        self.clock.play()                                   # and from its beginning
+        self._on(1)
+        self.assertLess(self.clock.idle(), 0.01)
+
+    def test_an_end_is_the_end_to_the_last_digit(self):
+        """Or a page left there would seem to have the film paused."""
+        self.time = 0.0
+        there = Clock(1976.74, lambda: self.time)
+        there.play()
+        there.since, there._seen, self.time = 4637.3781571, 6610.0, 6614.1181571
+        self.assertLess(there.where(there.now()), there.lasts, "as the numbers have it")
+        there.look()
+        self.assertEqual((there.at, there.since), (there.lasts, None))
 
     def test_nobody_is_told_how_long_this_pc_has_run(self):
         self.assertEqual(self.clock.now(), 0.0)
@@ -512,6 +572,20 @@ class TestInStep(_Running):
         self.room.until = 0.0
         self.room.clock.wake()
         self.assertEqual(await self._bye(it), "over")
+
+    async def test_an_evening_they_have_all_left_is_over_and_fritz_is_told(self):
+        with patch.object(rooms, "IDLE", 0.5), patch.object(in_step, "BEAT_S", 0.05):
+            it, _ = await self._page()
+            await self._says(it, {"do": "play"})
+            await self._told(it, lambda said: said.get("since") is not None)
+            other = await self._open(self.reader, self.writer)          # whose film hasn't run
+            await asyncio.sleep(1)
+            self.assertEqual(len(list(_rooms_of(self.run_))), 2, "they are there")
+            await it.close()
+            self.assertEqual(await self._hear(self.reader), {"told": "over", "room": self.room.id, "why": "left", "came": 1, "served": 0})
+            self.assertIsNone(await self._raw(self.page, _get(self.room.path)))
+            await asyncio.sleep(1)
+            self.assertEqual([one.id for one in _rooms_of(self.run_)], [other["room"]])
 
     async def test_one_that_says_nothing_any_more_is_gone(self):
         it, _ = await self._page()

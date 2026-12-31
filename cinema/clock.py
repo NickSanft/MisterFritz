@@ -15,6 +15,9 @@ moves it; the socket that carries it is in `page.py`.
   (`look`), and learns when there is something to look for again. Where nobody
   has looked for a minute, nobody was here, or this PC slept: the film is then
   where they left it.
+- **It knows how long nobody has watched.** They have all left, or the film came
+  to its end and a page stands there forgotten: the evening is over soon then
+  (`rooms.py`), and with it the door is shut.
 """
 from __future__ import annotations
 
@@ -59,6 +62,7 @@ class Clock:
         self.followers: list[Follower] = []
         self._until = 0.0               # then it starts, whoever isn't ready
         self._seen = 0.0                # when anybody last looked
+        self._watched: float | None = None      # when the film was last there for somebody; None: it hasn't run yet
 
     def now(self) -> float:
         return self._tick() - self._made
@@ -76,14 +80,28 @@ class Clock:
                 self._stand(before)
                 self.plays = False
             elif (left := self.since + self.lasts - self.at - now) > 0:
+                self._watched = now
                 return left
             else:
                 self._stand(now)
-                self.plays = False
+                self.at, self.plays = self.lasts, False     # to the last digit
+        if self._watched is not None and self.at < self.lasts:
+            self._watched = now
         self._go(now)
         if self.since is not None:
             return self.since + self.lasts - self.at - now
         return self._until - now if self.plays else math.inf
+
+    def idle(self) -> float:
+        """For how long nobody has watched: they have all left, or it came to
+        its end. 0 until it has run once, as people look in before the hour
+        and leave again."""
+        return 0.0 if self._watched is None else self.now() - self._watched
+
+    def comes(self) -> None:
+        """Somebody may be here in a moment."""
+        if self._watched is not None:
+            self._watched = self.now()
 
     # ── Who holds it ───────────────────────────────────────────────────────
 
@@ -208,5 +226,5 @@ class Clock:
             return
         for one in missing:                     # until they can play again
             one.counts = False
-        self.since = now + LEAD_S
+        self.since, self._watched = now + LEAD_S, now
         self.wake()

@@ -22,6 +22,7 @@ from unittest.mock import patch
 import converter_standin as standin
 from cinema import SPEAKS, films, page, rooms, talk
 from cinema import __main__ as program
+from cinema.clock import Clock
 from test_cinema_film import CONVERTER, asked
 
 REPO = Path(__file__).resolve().parent.parent
@@ -118,6 +119,55 @@ class TestRooms(unittest.TestCase):
         self.assertEqual(self.rooms.left(), 5)
         self.clock.now += 100                                       # the PC slept
         self.assertEqual(self.rooms.left(), 0)
+
+    def _watched(self):
+        """One that has six hours, and whose only guest has just left the film."""
+        room = self._open(until=self.clock.now + rooms.LONGEST)
+        room.clock = Clock(7200.0, self.clock)
+        room.guests.came.add("1")
+        one = room.clock.follow("1", 8)
+        room.clock.play()
+        room.clock.leave(one)
+        return room
+
+    def _by(self, minutes):
+        """Looked at every minute, as the cinema does."""
+        over = []
+        for _ in range(minutes):
+            self.assertGreater(self.rooms.left(), 0)
+            self.clock.now += 60
+            over += self.rooms.run_out()
+        return over
+
+    def test_one_that_nobody_watches_any_more_is_over_before_its_hour(self):
+        room, waits = self._watched(), self._open(until=self.clock.now + rooms.LONGEST)
+        self.assertEqual((self._by(29), self.rooms.left()), ([], 60))
+        self.clock.now += 50
+        self.assertEqual((self.rooms.run_out(), self.rooms.left()), ([], 10))
+        self.clock.now += 10
+        self.assertEqual(self.rooms.left(), 0)
+        self.assertEqual(self.rooms.run_out(), [rooms.Over(room.id, "left", 1, 0)])
+        self.assertEqual((self._by(300), list(self.rooms)), ([], [waits]), "nobody has seen that one's film yet")
+        self.assertEqual([one.why for one in self._by(30)], ["time"])
+
+    def test_whoever_is_asked_late_has_time_to_come(self):
+        room = self._watched()
+        self._by(28)
+        self.rooms.name(room.id, ["1", "2", "3"], ["1"])
+        self.assertEqual(self._by(20), [])
+        for same in (["1", "2", "3"], ["1", "3"]):            # Fritz says it again, or one of them is off it
+            self.rooms.name(room.id, same, ["1"])
+        self.assertEqual(self._by(9), [])
+        self.assertEqual(self._by(1), [rooms.Over(room.id, "left", 1, 0)])
+
+    def test_after_this_pc_slept_they_have_their_half_hour_anew(self):
+        for first in (self.rooms.run_out, self.rooms.left):
+            room = self._watched()
+            self._by(20)
+            self.clock.now += 2 * 3600
+            self.assertIn(first(), ([], 60))
+            self.assertEqual(self._by(29), [])
+            self.assertEqual(self._by(1), [rooms.Over(room.id, "left", 1, 0)])
 
 
 class _Running(unittest.IsolatedAsyncioTestCase):

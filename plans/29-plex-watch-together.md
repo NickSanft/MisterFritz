@@ -772,7 +772,7 @@ The discs' limits are Wikipedia's, and the services' figures Netflix's. The widt
 5. On the list, they see the poster and **Join the film.** Not on it, a line that says it is by invitation.
 6. You press play, and everybody is in step. You hold play, pause and seek, unless you let the guests.
 7. Each friend sees the best picture their device and line can take, with their own sound track, subtitles and volume.
-8. **End the evening,** by your button, or by itself six hours after the room was made: the room, its addresses and the cut pieces are gone, and the thread is closed.
+8. **End the evening,** by your button, or by itself six hours after the room was made, or half an hour after everybody has left the film (C25): the room, its addresses and the cut pieces are gone, and the thread is closed.
 
 Started on the spot, the original should be playable within a minute or two, and the made rungs follow while the first minutes play. **(untried)**
 
@@ -1139,6 +1139,15 @@ _**A trial evening with you, 31 December 2026,** with a free film and only you o
 - _From outside, a guessed link and the bare name got nothing._
 - _It ended by itself after its six hours. The room closed at once, the port was shut two seconds later, the film's pieces were gone, and its card and its thread were told._
 - _118 calls were turned away at the door in those six hours. A few were these tries. The rest are most likely the programs that knock at every address on the internet: nothing is kept that would say. The cinema's log has nobody but you._
+
+_**It ends sooner now.** The door stood open for hours after the film, for nobody. You chose that an evening ends by itself half an hour after everybody has left, built the same day. What was settled in the building:_
+
+- _The half hour counts only once the film has run. Friends press a link when they are called, and leave again until it starts: that evening waits for them, up to its six hours._
+- _A film that came to its end counts as left, even where a page still stands there: a tab somebody forgot keeps no door open. One that is paused with a page open keeps the evening on._
+- _Whoever signs in, or presses play again, has the evening go on. A friend you ask late has half an hour to come. After this PC slept, those it cut off have the half hour anew._
+- _Your panel on Discord says so. Fritz and the desk app have to be renewed together, as the cinema has a new word for him (its talk is version 5)._
+
+_Tried on this PC with the real cinema and a real film, the half hour made three seconds: it stayed open before the film ran and while it was watched, ended once the last one had left, and the card, the thread and the link knew it._
 
 _Not tried yet: a link passed on to a real Discord account that isn't on the list (only with pretend ones), the bare address from outside, and *End the evening* pressed on the real Discord. And the evening itself._
 

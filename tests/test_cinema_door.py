@@ -95,6 +95,7 @@ class TestTheDoor(_Running):
         self.assertEqual((status, browser.kept), (200, {}))
         self.assertIn(f'href="{self.link}in"', door)
         self.assertNotIn("Sintel", door)
+        self.there.clock._watched = -1700.0             # the others left a while ago
         with self.assertLogs("cinema", "INFO") as logs:
             (status, headers, _), question, told = await self._comes_in(browser, "2")
         self.assertEqual({name: value for name, value in question.items() if name not in ("state", "code_challenge")}, {
@@ -106,6 +107,7 @@ class TestTheDoor(_Running):
         self.assertRegex(told["secret"], r"^[\w-]{43}$")
         self.assertNotIn(told["secret"], str(browser.kept) + str(question))
         self.assertEqual((status, headers["location"]), (303, self.link))
+        self.assertLess(self.there.clock.idle(), 60, "the evening isn't ended under them")
         # Nothing of the sign-in is left in the browser, and the pass is for this evening alone.
         self.assertEqual(list(browser.kept), [f"__Host-pass-{self.room['room']}"])
         given = browser.set[-1].split("; ")

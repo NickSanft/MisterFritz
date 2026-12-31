@@ -450,6 +450,7 @@ class Page:
         if (token := room.guests.let_in(person)) is None:
             logger.info("Somebody who isn't named was turned away.")
             return no("not-named", used)
+        room.clock.comes()
         room.clock.wake()           # it may have taken the place of another of theirs
         logger.info("Somebody came in: %d have.", len(room.guests.came))
         return _on_to(room.path, used, _keeps(_pass(room), token, self._rooms.lasts(room)))

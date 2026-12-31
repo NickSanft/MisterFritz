@@ -56,7 +56,7 @@ from observability import audit_log
 
 logger = logging.getLogger(__name__)
 
-SPEAKS = 4                  # the cinema's own SPEAKS: which words these are
+SPEAKS = 5                  # the cinema's own SPEAKS: which words these are
 CONNECT_S = 3.0
 ANSWER_S = 10.0
 LINE_BYTES = 64 * 1024
@@ -91,7 +91,7 @@ _LANES = frozenset({"original", "sound", "made"})
 LONGEST_S = 6 * 60 * 60     # an evening ends by itself after so long
 _LONGEST_S = LONGEST_S + 60 # and a minute for luck
 _POSTER = 150_000           # bytes of one, at most
-_WHY = frozenset({"ended", "time", "stopping"})
+_WHY = frozenset({"ended", "time", "left", "stopping"})
 _LOST = "lost"              # his own: the cinema knows the room no more
 
 

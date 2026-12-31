@@ -17,6 +17,7 @@ import discord_plex
 import discord_sign_in
 import film_nights
 import plex_client
+from cinema.rooms import IDLE
 from cinema_line import Away, No, Over, Room
 from film_nights import Evening, Last
 from table_case import ANN, BOB, CHANNEL, CY, FRITZ, SERVER, no
@@ -287,6 +288,10 @@ class TestAnEvening(EveningCase):
         self.assertEqual(list(await self.panel(on=self.card)), [WHOM, ALL_HOLD, END], "from its own card it can be seen to")
         self.assertIn(discord_cinema.YOURS_NOW.split("{")[0], self.told[-1][1])
         self.assertIn("Nobody has come in yet.", self.told[-1][1])
+        self.assertIn("Once the film has run, it ends by itself half an hour after everybody has left", self.told[-1][1])
+        self.assertEqual(IDLE, 30 * 60, "what he says of it")
+        for one in (discord_cinema.YOURS_NOW, discord_cinema.ON_THE_CARD, discord_cinema.IN_THE_THREAD):
+            self.assertIn("until {until} at the latest", one)
         await self.watch("plex:2")
         parts = await self.panel()
         self.assertEqual(list(parts), [WHOM, ALL_HOLD, END], "from any other as well: its own may be gone")

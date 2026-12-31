@@ -600,6 +600,12 @@ class TestWithOneThatIsntItself(_Case):
                 self._says({"n": 1, "no": said}).how()
             self.assertEqual(str(no.exception), reads)
 
+    def test_every_end_the_cinema_knows_is_one_to_him(self):
+        whys = ("ended", "time", "left", "stopping")
+        welcome = {**WELCOME, "over": [{**OVER, "why": why} for why in whys]}
+        self._says({"n": 1, "yes": {"rooms": [], "films": []}}, welcome=welcome).how()
+        self.assertEqual([self._told().why for _ in whys], list(whys))
+
     def test_the_evenings_of_a_fritz_before_him_are_news_once(self):
         there = self._says({"n": 1, "yes": {"rooms": [], "films": []}}, welcome={**WELCOME, "over": [OVER]})
         self.assertEqual(there.how(), NOTHING)
