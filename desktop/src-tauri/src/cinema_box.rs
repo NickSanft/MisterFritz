@@ -63,11 +63,12 @@ use windows::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
 };
 use windows::Win32::Security::{
-    CreateRestrictedToken, CreateWellKnownSid, EqualSid, FreeSid, GetAce, GetTokenInformation, TokenGroups, TokenUser,
+    CreateRestrictedToken, CreateWellKnownSid, EqualSid, FreeSid, GetAce, GetSecurityDescriptorDacl, GetTokenInformation,
+    IsWellKnownSid, SetTokenInformation, TokenDefaultDacl, TokenGroups, TokenUser, WinBuiltinAdministratorsSid,
     WinCapabilityInternetClientSid, ACCESS_ALLOWED_ACE, ACL, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION,
     DISABLE_MAX_PRIVILEGE, INHERIT_ONLY_ACE, OBJECT_INHERIT_ACE, PSECURITY_DESCRIPTOR, PSID, SECURITY_ATTRIBUTES,
-    SECURITY_CAPABILITIES, SECURITY_MAX_SID_SIZE, SID_AND_ATTRIBUTES, TOKEN_ASSIGN_PRIMARY, TOKEN_DUPLICATE, TOKEN_GROUPS,
-    TOKEN_INFORMATION_CLASS, TOKEN_QUERY, TOKEN_USER,
+    SECURITY_CAPABILITIES, SECURITY_MAX_SID_SIZE, SID_AND_ATTRIBUTES, TOKEN_ADJUST_DEFAULT, TOKEN_ASSIGN_PRIMARY,
+    TOKEN_DEFAULT_DACL, TOKEN_DUPLICATE, TOKEN_GROUPS, TOKEN_INFORMATION_CLASS, TOKEN_QUERY, TOKEN_USER,
 };
 use windows::Win32::Storage::FileSystem::{DELETE, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE};
 use windows::Win32::System::StationsAndDesktops::{
@@ -365,28 +366,64 @@ fn who() -> windows::core::Result<OwnedHandle> {
     let mut mine = HANDLE::default();
     // SAFETY: the handle is ours alone, and closed once.
     unsafe {
-        OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_QUERY, &mut mine)?;
+        OpenProcessToken(GetCurrentProcess(), TOKEN_DUPLICATE | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT | TOKEN_QUERY, &mut mine)?;
         Ok(OwnedHandle::from_raw_handle(mine.0))
     }
 }
 
+/// Their number, as Windows writes it.
+fn whose() -> windows::core::Result<String> {
+    let room = told(&who()?, TokenUser)?;
+    let mut name = PWSTR::null();
+    // SAFETY: Windows filled `room` with whose number it is, and it lives past
+    // the call; what Windows allocates is given back once, after it is read.
+    unsafe {
+        ConvertSidToStringSidW((*room.as_ptr().cast::<TOKEN_USER>()).User.Sid, &mut name)?;
+        let _name = Local(name.0.cast());
+        let written = name.display().to_string();
+        Ok(written)
+    }
+}
+
+/// Who may do what, out of how Windows writes it.
+fn list_of(written: &str) -> windows::core::Result<Local> {
+    let mut whole = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: what Windows allocates is given back once.
+    unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(written), SDDL_REVISION_1, &mut whole, None)? };
+    Ok(Local(whole.0))
+}
+
 /// The owner, but as one who hasn't signed in here. Windows gives each sign-in
 /// a number, and to that number, not to the owner, it opens the screen, the
-/// keys and the clipboard. This is all the owner is but the number.
+/// keys and the clipboard. It opens them to administrators as well, which
+/// counts where the desk was started as one. This is all the owner is but
+/// those two.
+///
+/// What it makes is the owner's: an administrator's is all administrators',
+/// and one who is none any longer can't even start.
 fn not_signed_in() -> windows::core::Result<OwnedHandle> {
     let mine = who()?;
     let room = told(&mine, TokenGroups)?;
-    let mut fewer = HANDLE::default();
+    let its = list_of(&format!("D:(A;;GA;;;{})(A;;GA;;;SY)", whose()?))?;
+    let (mut fewer, mut there, mut by_default) = (HANDLE::default(), false.into(), false.into());
+    let mut makes = TOKEN_DEFAULT_DACL::default();
     // SAFETY: Windows filled `room` with its list, as many as it says, and it
     // lives until the call is done; the new handle is ours, closed once.
+    // `makes` points into `its`, which outlives the last call.
     unsafe {
         let groups = room.as_ptr().cast::<TOKEN_GROUPS>();
         let all = std::slice::from_raw_parts(std::ptr::from_ref(&(*groups).Groups).cast::<SID_AND_ATTRIBUTES>(), (*groups).GroupCount as usize);
         let sign_in = SE_GROUP_LOGON_ID.cast_unsigned();
+        let opens = |g: &&SID_AND_ATTRIBUTES| {
+            g.Attributes & sign_in == sign_in || IsWellKnownSid(g.Sid, WinBuiltinAdministratorsSid).as_bool()
+        };
         let without: Vec<SID_AND_ATTRIBUTES> =
-            all.iter().filter(|g| g.Attributes & sign_in == sign_in).map(|g| SID_AND_ATTRIBUTES { Sid: g.Sid, Attributes: 0 }).collect();
+            all.iter().filter(opens).map(|g| SID_AND_ATTRIBUTES { Sid: g.Sid, Attributes: 0 }).collect();
         CreateRestrictedToken(handle(&mine), DISABLE_MAX_PRIVILEGE, Some(&without), None, None, &mut fewer)?;
-        Ok(OwnedHandle::from_raw_handle(fewer.0))
+        let fewer = OwnedHandle::from_raw_handle(fewer.0);
+        GetSecurityDescriptorDacl(PSECURITY_DESCRIPTOR(its.0), &mut there, &mut makes.DefaultDacl, &mut by_default)?;
+        SetTokenInformation(handle(&fewer), TokenDefaultDacl, std::ptr::from_ref(&makes).cast(), size_of_val(&makes) as u32)?;
+        Ok(fewer)
     }
 }
 
@@ -403,21 +440,13 @@ pub(crate) fn elsewhere() -> Result<&'static HSTRING, String> {
 }
 
 fn make_elsewhere() -> windows::core::Result<HSTRING> {
-    let room = told(&who()?, TokenUser)?;
-    let (mut whole, mut name) = (PSECURITY_DESCRIPTOR::default(), PWSTR::null());
+    // The owner all, and what is in a box no more than to be there.
+    let list = list_of(&format!("D:(A;OICI;GA;;;{})(A;OICI;GRGWGX;;;AC)", whose()?))?;
+    let may = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: list.0, bInheritHandle: false.into() };
     let (mut called, mut size) = ([0u16; 128], 0);
-    // SAFETY: Windows filled `room` with whose number it is, and it lives past
-    // the calls. What Windows allocates is given back once, `may` and what it
-    // points to outlive the two that are made with it, and `called` is as
-    // large as is said.
+    // SAFETY: `may` and what it points to outlive the two that are made with
+    // it, and `called` is as large as is said.
     unsafe {
-        ConvertSidToStringSidW((*room.as_ptr().cast::<TOKEN_USER>()).User.Sid, &mut name)?;
-        let _name = Local(name.0.cast());
-        // The owner all, and what is in a box no more than to be there.
-        let who_may = HSTRING::from(format!("D:(A;OICI;GA;;;{})(A;OICI;GRGWGX;;;AC)", name.display()));
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(&who_may, SDDL_REVISION_1, &mut whole, None)?;
-        let _whole = Local(whole.0);
-        let may = SECURITY_ATTRIBUTES { nLength: size_of::<SECURITY_ATTRIBUTES>() as u32, lpSecurityDescriptor: whole.0, bInheritHandle: false.into() };
         // Unnamed, it is named by Windows, which leaves other names to
         // administrators. Its handle and the desktop's are never closed.
         let station = CreateWindowStationW(None, 0, MAXIMUM_ALLOWED, Some(&may))?;
@@ -719,6 +748,7 @@ pub(crate) mod tests {
     }
 
     /// Nor the clipboard, the keys or another's window, which are there too.
+    /// GitHub runs this as an administrator, who has a way of their own there.
     #[test]
     fn it_has_no_screen_and_starts_all_the_same() {
         let of_windows = |name: &str| Path::new(&std::env::var_os("SYSTEMROOT").unwrap()).join("System32").join(name);
