@@ -1440,7 +1440,8 @@ describe("Settings › Layout", () => {
       expect(t.getByText("Undo goes back no further. Back to how they were does.")).toBeTruthy();
       fireEvent.click(button(t, were));
       expect(at(t.chip("clock")).left).toBe("3%");
-    });
+      // Three seconds on GitHub's machines as a rule, and more on a slow day.
+    }, 30_000);
   });
 
   it("stops looking once it closes", () => {
