@@ -241,12 +241,14 @@ class TestXtts(unittest.TestCase):
 
 class TestWhatIsSaid(unittest.TestCase):
     def test_it_is_for_the_ear(self):
+        at = datetime(datetime.now(timezone.utc).year, 12, 23, 14, tzinfo=timezone.utc)
         for text, said in (
             ("**Good evening**, sir. See [the page](https://example.com/a_b).", ["Good evening, sir.", "See the page."]),
             ("## Today\n- The *kettle* is on.\n- So is `the light`.", ["Today, The kettle is on.", "So is the light."]),
+            (f"It is at <t:{at.timestamp():.0f}:F> (<t:{at.timestamp():.0f}:R>), sir.",
+             [f"It is at {at:%A} 23 December at 2 PM (UTC), sir."]),
             # With its year, once that is over.
-            ("It is at <t:1798034400:F> (<t:1798034400:R>), sir.",
-             ["It is at Wednesday 23 December at 2 PM (UTC), sir."]),
+            ("It was at <t:1608732000:F>, sir.", ["It was at Wednesday 23 December 2020 at 2 PM (UTC), sir."]),
             ("Ask <@123>, <@!4>, <@&5> or <#6> <a:wave:78>now.", ["Ask , ,  or now."]),
             ("", []), ("  \n ", []),
         ):
