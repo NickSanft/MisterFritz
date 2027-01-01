@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 14 — the desktop companion](14-desktop-companion.md) (PR 15, his Google) · [plan 25 — Google in the installer](25-google-in-the-installer.md) · [decisions](DECISIONS.md)
 
-_Written 1 January 2027, from the tree at `d455152`. The owner asked whether Fritz could review a Google Doc and give critique on it, and ideally put his suggestions on the doc itself. He can. The slices are R0–R4 (R for review). Plan 14's build conventions hold: tests and mutants in scratch, one commit at a time, the owner's review before each push. Nothing here is built. Line numbers drift: find the symbol._
+_Written 1 January 2027, from the tree at `d455152`. The owner asked whether Fritz could review a Google Doc and give critique on it, and ideally put his suggestions on the doc itself. He can. The slices are R0–R4 (R for review). Plan 14's build conventions hold: tests and mutants in scratch, one commit at a time, the owner's review before each push. Nothing here is built; the first half of R0, the trial of his judgement, was run the same day. Line numbers drift: find the symbol._
 
 ---
 
@@ -12,7 +12,7 @@ _Written 1 January 2027, from the tree at `d455152`. The owner asked whether Fri
 - **Critique in chat needs no new permission.** The sign-in Fritz has already lets him read a doc whole, with the place of every word. He only needs the Google Docs API switched on in your Google Cloud project, which is one button.
 - **Writing needs one new permission, and Google has none that means "suggest only".** The one that lets him suggest also lets a program edit. So the promise that he only suggests is kept by his own code, which has no way to write anything else, and is checked after every write.
 - **What the doc says can't make him write.** He writes only on a doc whose link is in the message you just sent, or from a list of suggestions you have already been shown. His code checks that, not the model.
-- **The open question is how good his critique is.** He runs on a 12-billion-parameter model on your graphics card. It should catch wording, repetition and unclear sentences. Whether its view of an argument is worth reading isn't known, so R0 measures that first, and can stop the plan.
+- **His critique is good enough to build, as a proofreader who also checks the facts.** In the trial on 1 January 2027 he found 34 of 47 planted faults, twice over, and about one in ten of his rewordings made the text worse. Judging an argument is beyond him. [What the trial found](#what-the-trial-found) has the rest.
 
 ## What you'd see
 
@@ -77,24 +77,30 @@ So a small module of his own, `google_docs.py`, talks to Google's Docs address d
 - **Up to some twenty pages of prose,** counted in tokens (`tokens.about`) and not in characters: a page of figures takes three times the room of a page of prose, and Ollama drops what doesn't fit without a word. Past that he says so and asks which heading or tab you want read.
 - **Said plainly:** the Docs API not switched on (with the page that does it), a Word file or PDF, a doc he can't open.
 
-### Critique: two kinds of pass, and the quotes checked
+### Critique: three kinds of pass, and the quotes checked
 
 1. **The whole,** once: what it is for, what works, what doesn't, at most five points about its argument, order and tone.
-2. **Each part,** about 6,000 characters at a time at paragraph ends. The model answers in a fixed form (a JSON schema): which paragraph, the exact words, what to put instead or nothing, and why.
+2. **The facts,** once (added after the trial): he lists the names, numbers, dates and places the doc states, works out each sum and share, and only then says what contradicts what, what is claimed with nothing behind it, and what is said twice. This is thinking with an end to it: his own thinking took over a minute a doc and often never finished.
+3. **Each part,** about 6,000 characters at a time at paragraph ends. The model answers in a fixed form (a JSON schema): which paragraph, the exact words, what to put instead or nothing, and why.
 
-Both calls go through LangChain with the turn's own settings, so that *Stop* reaches them, and are tagged `nostream`: without that, the executor would write their JSON into his reply as it comes. (Memory extraction's way, Ollama's own client, can't be stopped.)
+His thinking stays off in all three. The first and second are told to leave grammar alone, or they spend their answers on it. Every text in the form has a longest length, and a pass that comes back cut off or not at all is asked once more at the model's usual temperature, then done without, and he says so.
+
+All the calls go through LangChain with the turn's own settings, so that *Stop* reaches them, and are tagged `nostream`: without that, the executor would write their JSON into his reply as it comes. (Memory extraction's way, Ollama's own client, can't be stopped.)
 
 Then plain code looks over every item, since a model will quote words that aren't there:
 
 - The words must stand in that paragraph exactly once. Curly quotes, dashes and odd spaces are evened out first.
 - A change is cut down to the words that differ, so that you see "utilise → use" and not a struck-out paragraph.
-- Dropped: a change that changes nothing, one that overlaps another or a suggestion already pending there, and one that would remove a picture, a chip or a footnote's mark.
+- **The word `null` is nothing:** he writes it out as a word, as the fault or as what to put instead. Unchecked, it would have been suggested on your doc.
+- **A remark must be a fault.** Each says in a field of its own whether something is wrong, and those that say no are dropped. He likes to list what he checked and found in order.
+- **A reworded sentence is read again whole,** by him, before it is offered, and by code for a doubled full stop. The bad ones in the trial were good words in a sentence they no longer fitted.
+- Dropped: a remark on a heading that gives nothing to put instead, a change that changes nothing, one that overlaps another or a suggestion already pending there, and one that would remove a picture, a chip or a footnote's mark.
 - **Names and addresses are defused:** an `@`, a `+` before an address, and e-mail addresses are taken out of every comment and reason, so that nothing in a doc can have him notify somebody.
 - At most 25, the weightiest first. He says how many he left out.
 
 `focus` is your own words for what to look at ("only the tone", "is the ending too long?").
 
-**What it costs.** At the 120 tokens a second Gemma was measured at, I'd expect under a minute for five pages and two to three for twenty. He shows which part he is reading, and *Stop* works until the first write. From there he finishes the write and its check, and says what he did. Somebody else who asks him something meanwhile waits until the part he is on is done. His first answer after a review starts a few seconds late, as he has to read his own instructions again.
+**What it costs.** At the 120 tokens a second Gemma was measured at, I'd expect under a minute for five pages and two to three for twenty. In the trial, docs of up to 1,060 words took 17 to 24 seconds. He shows which part he is reading, and *Stop* works until the first write. From there he finishes the write and its check, and says what he did. Somebody else who asks him something meanwhile waits until the part he is on is done. His first answer after a review starts a few seconds late, as he has to read his own instructions again.
 
 ### Two tools, and who decides to write
 
@@ -139,11 +145,35 @@ A second sign-in, of its own, off until you turn it on (`GOOGLE_DOCS_SUGGEST`). 
 - **Then the check.** He reads the doc as it would be with every suggestion refused, before and after. **The two must be the same text.** That is only asked where the doc is still at the revision his last write left: if somebody typed since, he says he couldn't check. If the texts differ, or Google says the suggestions weren't saved, he stops, says what stands changed and where, and links the doc's version history. He doesn't try to mend it himself: that would be an edit.
 - **What he put there is kept** by its ids, never its words, so that he can take it back.
 
+## What the trial found
+
+_R0's first half, run on 1 January 2027 with Gemma 4 12B as Fritz runs it. No Google Doc was touched._
+
+An essay, a council proposal and a short story, 500 to 1,060 words each, with 35 faults planted and written down before he saw them: spelling and grammar, wording, meaning (sums, contradictions, claims with nothing behind them, promises not kept) and the shape of the whole. After the first runs I added the facts pass. Those three docs could no longer judge it fairly, so I wrote a fourth, a note about moving a repair cafe, with 12 more faults, before the pass had run on anything.
+
+| | Found, of 47 (two runs) | Grammar, of 17 | Wording, of 9 | Meaning, of 17 | The whole, of 4 | Time a doc |
+|---|---|---|---|---|---|---|
+| As first designed | 27, 25 | 14, 14 | 7, 7 | 4, 2 | 2, 2 | 4 to 9 s |
+| **With the facts pass** | **34, 34** | 14, 13 | 6, 7 | **11, 11** | 3, 3 | 17 to 24 s |
+
+On the fourth doc alone, the fair test: 7 and 6 of 12 as first designed, 10 and 10 with the facts pass.
+
+- **Thinking on isn't worth it.** One run on the first three docs took 74, 92 and 109 seconds, and three of its six answers ran out of room and came back empty. The essay went well; the story got nothing at all.
+- **His rewordings:** 38 over the two runs, of which 4 left the sentence worse ("There are a several ways we could raise the money"). He changed almost nothing that was sound, and left the story's fragments and dialect alone.
+- **His remarks on facts and the whole:** 62, of which 15 were wrong or no fault at all, 7 of them in one run on the essay. That is about one in four, the edge of what I'd allow, and why a remark has to say whether it is a fault.
+- **What he catches,** in most runs: a total £500 out, 65% called almost three quarters (once of two), a yearly rent with two digits swapped, January against March, sixty lamps against forty, a paragraph said twice, a school-essay ending.
+- **What he misses:** a promise the doc doesn't keep, a comparison that can't work, a request that comes too late, a library open on Saturday in one place and shut in another. In the story he missed clichés and a narrator who explains too much. **He is no judge of whether an argument holds, or of style in fiction.**
+- **Parts of 2,200 characters** rather than 6,000 found one or two faults more in the first three docs, and brought thirteen changes and remarks on sentences that were sound. Left at 6,000.
+
+**What this doesn't show:** the faults were mine and plainer than real ones, and I judged his answers alone. The longest doc was about three pages, so a doc of several parts hasn't been tried. Nor have two of the checks it led to: a remark that says whether it is a fault, and a reworded sentence read again. R1 runs the four docs once more with both.
+
+**So:** the plan goes on. R1 is built as proofreading and fact-checking, and he doesn't claim to judge the argument.
+
 ## Slices
 
 | Slice | What | Needs |
 |---|---|---|
-| **R0** | **The trial, in two halves.** *His judgement:* three docs I write with planted faults, run through his model as designed above. Counted: faults found, false alarms, quotes that don't match, time. Gemma as he runs it, then with thinking on. *Google:* a script, a doc made for it, the questions above, each of the five kinds of request marked `SUGGEST`, and the check tried on a real suggestion. | The first half, your word to run his model. The second, your browser. |
+| **R0** | **The trial, in two halves.** *His judgement:* **done,** [above](#what-the-trial-found). *Google:* a script, a doc made for it, the questions above, each of the five kinds of request marked `SUGGEST`, and the check tried on a real suggestion. | The second half, your browser. |
 | **R1** | **Critique in chat.** `google_docs.py`'s reading, the passes, the checks, `review_google_doc` without writing, the list beneath his reply. | The Docs API switched on |
 | **R2** | **The key.** Its sign-in, in `setup.py --google` and as a step of `google_mcp.py`; `status` and `forget` know of it; the setting. | Your choice, A or B |
 | **R3** | **On the doc.** Suggestions, comments, reasons, the check, `mark_up_google_doc`, taking back. | R0's second half |
@@ -151,7 +181,7 @@ A second sign-in, of its own, off until you turn it on (`GOOGLE_DOCS_SUGGEST`). 
 
 R1 is useful by itself, and everything up to it leaves Google read-only.
 
-**What stops it:** if R0 finds that he misses most of the planted faults, or that more than about one in four of his changes makes the text worse, R1 is built for wording alone, or not at all.
+**What would have stopped it:** if R0 found that he misses most of the planted faults, or that more than about one in four of his changes makes the text worse, R1 was to be built for wording alone, or not at all. Neither came true.
 
 ## What this plan doesn't do
 
@@ -163,7 +193,7 @@ R1 is useful by itself, and everything up to it leaves Google read-only.
 
 ## Risks, ranked
 
-1. **His critique isn't good enough.** The likeliest way for this to disappoint. R0 first.
+1. **His critique disappoints.** It is a proofreader's, with about one remark in four off the mark before the new checks. R1 is tried on a few docs of yours before anything is written on one.
 2. **A suggestion that lands as an edit.** Google warns of it. The check finds it, and Google keeps the earlier version.
 3. **People who share the doc are e-mailed,** under your name. R0 finds out. Until then he says how many others can see a doc, and on a shared one he gives the critique and asks before he writes.
 4. **Forgetting one sign-in may end both,** as Google can take back everything a client was given at once. R0 tries it, and *Forget* will say which.
@@ -173,7 +203,7 @@ R1 is useful by itself, and everything up to it leaves Google read-only.
 ## Questions only you can answer, with the defaults I'd take
 
 1. **Which permission, A or B?** **Default: A,** every doc, with one sign-in.
-2. **May R0 run his model** on three docs I make up, a few minutes of your graphics card? **Default: asked before it runs.**
+2. ~~May R0 run his model on docs I make up?~~ Yes, on 1 January 2027, and it's done.
 3. **A reason under every suggestion,** or only in the chat? **Default: under each.** On a doc you share, others see it.
 4. **A doc you share with others?** **Default: critique first, and he asks before he writes on it.**
 
