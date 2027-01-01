@@ -2029,7 +2029,9 @@ class NothingIsKeptAfterReading(_Loaded):
         mister_fritz._AGENT_CACHE.clear()
         self.addCleanup(mister_fritz._AGENT_CACHE.clear)
         self.addCleanup(privacy.forget_conversation, OWNER, thread)
-        with patch.object(mister_fritz, "ollama_instance", Scripted()), \
+        # The agent of somebody who isn't the owner is kept as long as the
+        # process, and another file's tests can have left it one of their own.
+        with patch.object(mister_fritz, "ollama_instance", Scripted()), patch.object(mister_fritz, "_conversation_react_agent", None), \
                 patch.object(mister_fritz, "search_memories_internal", side_effect=lambda *a, **k: "{}"), \
                 patch.object(mister_fritz, "get_user_profile", side_effect=lambda *a, **k: {}), \
                 patch.object(mister_fritz.identity_store, "record"), \
