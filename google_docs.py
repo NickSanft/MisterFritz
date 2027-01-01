@@ -4,7 +4,8 @@ Fritz can read a file in Drive with workspace-mcp (google_mcp), but only its
 first 8,000 characters. This reads a doc whole, from Google's Docs address
 itself, and has his model go through it: a proofreader who also checks the
 facts. Nothing is written on a doc, and nothing here could: there is one
-request to Google's Docs, and it is a GET.
+request to Google's Docs, and one to their Drive where they named the doc by
+its title (_by_its_name), and both are a GET.
 
 Reading it: with the sign-in there is (google_mcp's tokens, whose
 drive.readonly Google takes for a doc as well). The tokens' file is read and
@@ -36,6 +37,11 @@ What he made of it is kept in memory, a day at most: the list goes beneath
 his reply (turn_flags.beneath), which the conversation doesn't keep, and "what
 did you mean by 3?" is to be answered all the same.
 Nothing of a doc is logged but how long it was and how long it took.
+
+And no review he didn't make: refused one, his model wrote it all the same, as
+if he had read the doc, out of an older talk about the story in it (the first
+try on a real doc, 1 January 2027). So where nothing came of it, what they are
+told is written here (TO_THEM, as_it_is), not by him.
 """
 from __future__ import annotations
 
@@ -48,6 +54,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
+from datetime import datetime
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
 import httpx
@@ -71,6 +78,7 @@ LINE = ("Read a whole Google Doc of the owner's and say what is wrong with it: i
 # ── Google ──────────────────────────────────────────────────────────────────
 
 DOCS_URL = "https://docs.googleapis.com/v1/documents/"
+FILES_URL = "https://www.googleapis.com/drive/v3/files"
 # Never the one in the tokens' file: what goes there is the key to the
 # owner's mail.
 TOKEN_URL = "https://oauth2.googleapis.com/token"
@@ -87,15 +95,25 @@ SPARE_S = 120.0
 _ID = re.compile(r"[A-Za-z0-9_-]{20,}")
 _IN_A_LINK = re.compile(r"/(?:document|file)/(?:u/\d+/)?d/([A-Za-z0-9_-]+)")
 _GOOGLES = ("docs.google.com", "drive.google.com")
+# What is a link, and no doc's title: one may have a "1/15/2027" in it, or be
+# "Node.js/React notes".
+_A_LINK = re.compile(r"://|^\W*[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}/\S*$", re.IGNORECASE)
 
 # What is raised is told the model as it is, unless it looks like a path
 # (mister_fritz._tool_error_message): none of these may. What holds a link, or
 # the doc's own headings ("Notes 1/15/2027"), is given as an answer (_ToSay).
-NOT_A_DOC = ("That is no Google Doc's link, nor its file ID from search_drive_files. The link is the one in the address "
-             "bar while the doc is open. Nothing was read.")
+NOT_A_DOC = ("That is no Google Doc's link, nor the title of one. Ask the owner which doc they mean: its link is the one in "
+             "the address bar while it is open. Nothing was read.")
+NO_SUCH_NAME = ("The owner's Drive has no Google Doc of that name; a Word file or a PDF is none. Ask them for its link, or for "
+                "its title as it stands there. Nothing was read.")
+SEVERAL = ("NOT READ. More than one Google Doc of the owner's goes by that name:\n{docs}\nOnly if their message says which of these "
+           "they mean, call review_google_doc again with its ID. If it doesn't, ask them.")
+# In a server's channel, where nothing of their Drive is said.
+SEVERAL_HERE = ("More than one Google Doc of the owner's goes by that name, and others read your reply here, so they aren't named "
+                "to you. Ask the owner for its link, or to ask you in a direct message. Nothing was read.")
 PUBLISHED = ("That link is to the page a doc was published as, not to the doc. The doc's own is the one in the address "
              "bar where it is edited. Nothing was read.")
-NOT_ON = ("NOT READ. The Google Docs API isn't switched on in the owner's Google Cloud project, which takes one click: "
+NOT_ON = ("NOT READ. The {api} isn't switched on in the owner's Google Cloud project, which takes one click: "
           "{link}\nGive them that link, and tell them to press Enable there, wait a minute and ask you again. Nothing "
           "else has to change: they needn't sign in again.")
 NOT_THERE = ("Google finds no such doc, or none that the owner's account may open. Ask them for its link again. Nothing "
@@ -112,6 +130,7 @@ NOT_IN_PUBLIC = ("A point of a review quotes the doc, and others would read it h
 NOT_BY_A_REMINDER = ("A review isn't made on a reminder: it takes a while, and the owner isn't there to read it. Nothing was "
                      f"read. {google_mcp.UNTIL_THEIR_NEXT} Remind them to ask for it.")
 ONE_A_TURN = f"One doc at a time: a review takes a while. {google_mcp.IN_ITS_OWN}"
+ASKED_ALREADY = "That doc was asked for already in this message, and once is all: tell the owner what came of it."
 NO_SUCH_SECTION = "NOT GONE THROUGH. It has no heading or tab of that name. {there}"
 TOO_LONG = ("NOT GONE THROUGH. It is too long to go through at once: about {pages} pages, and about {most} is the most. Ask the "
             "owner which part they want, and give it as `section`. {there}")
@@ -125,6 +144,47 @@ NO_TOKENS = "The owner's sign-in to Google couldn't be read just now. Nothing wa
 # (mister_fritz._refused_again).
 ITS_OWN = (NOT_IN_PUBLIC, NOT_BY_A_REMINDER, ONE_A_TURN)
 GOT_NOWHERE = "Your model couldn't get through the doc this time. Nothing came of it. They can ask again."
+NONE_KEPT = ("There is no review of that doc any more: one is kept for a day, or until you are started again. Ask the owner "
+             "whether you are to go through it once more.")
+NO_SUCH_POINT = "That review has {points}: there is no point {point}."
+
+# What the owner is told where no review came of it, in place of what he would
+# have made of each of these (as_it_is). Google's own refusals, of a sign-in
+# or after the web, aren't here: those he tells in his own words, after UNREAD.
+UNREAD = "I haven't gone through your doc, I'm afraid."
+# And of another than the one he did go through.
+ONE_UNREAD = "One of them I haven't gone through, I'm afraid."
+TO_THEM = {
+    NOT_A_DOC: f"{UNREAD} I can't tell which one you mean. Give me its link, or its title as it stands in your Drive.",
+    NO_SUCH_NAME: (f"{UNREAD} I find no Google Doc of that name in your Drive. Give me its link, or its title as it stands there. If "
+                   "it is a Word file or a PDF, I can't review it."),
+    SEVERAL_HERE: (f"{UNREAD} More than one of yours goes by that name, and others read along here, so I name none of them. Give me "
+                   "its link, or ask me in a direct message."),
+    PUBLISHED: (f"{UNREAD} That link is to the page it was published as. Give me the one in the address bar where you edit it."),
+    NOT_THERE: f"{UNREAD} Google finds no such doc, or none that your account may open. Give me its link again.",
+    NOT_THEIRS: f"{UNREAD} Your Google account may not open that one.",
+    NOT_A_GOOGLE_DOC: (f"{UNREAD} It is a Word file or the like, which Google Docs only shows. In Docs, File › Save as Google Docs "
+                       "makes one of it, and that one I can review."),
+    GOOGLE_AWAY: f"{UNREAD} Google can't be reached just now. Ask me again in a while.",
+    TOO_LARGE: f"{UNREAD} It is too large for me to read.",
+    EMPTY: "I have no review for you: there are no words in that doc, or none in the part you asked for.",
+    NOT_IN_PUBLIC: "A point of a review quotes your doc, and others would read it here. Ask me for it in a direct message, or at your desk.",
+    NOT_BY_A_REMINDER: ("You wanted a doc gone through about now. I don't do that by myself, as it takes a while and you may not be "
+                        "there to read it: ask me for it, and I will."),
+    ONE_A_TURN: "I have gone through one doc alone: it takes a while. Ask me for the other in a message of its own.",
+    NO_TOKENS: f"{UNREAD} I couldn't read your sign-in to Google just now. It may work in a minute.",
+    GOT_NOWHERE: "I have no review for you: I couldn't get through the doc this time. Do ask me again.",
+    NONE_KEPT: "I no longer have a review of that doc: I keep one for a day, or until I am started again. Shall I go through it once more?",
+}
+SEVERAL_TOLD = "I haven't begun: more than one of your docs goes by that name. Which is it?\n{docs}"
+NOT_ON_TOLD = (f"{UNREAD} The {{api}} isn't switched on in your Google Cloud project, which takes one click: {{link}}\nPress Enable "
+               "there, wait a minute, and ask me again. Nothing else has to change: you needn't sign in again.")
+NO_SUCH_SECTION_TOLD = f"{UNREAD} It has no heading or tab of that name. {{there}}"
+TOO_LONG_TOLD = (f"{UNREAD} It is too long to go through at once: about {{pages}} pages, and about {{most}} is the most I can. I can "
+                 "take one part of it, by its heading or its tab. {there}")
+NOT_NAMED_TOLD = "Others read along here, so I name none of its headings: ask me in a direct message."
+# Where he told of a doc, with no tool called, as if he had opened it.
+NOT_OPENED_TOLD = "I haven't opened a Google Doc for that, I'm afraid, so I have nothing to say of one. Give me its link or its title, and I'll go through it."
 
 # The access Google last gave: the tokens' file and when it was written, the
 # key, and until when it is good (monotonic).
@@ -222,24 +282,28 @@ def _no_access() -> None:
         _ACCESS = None
 
 
-def _switch_it_on() -> str:
+class _ToSay(Exception):
+    """What he is told in place of a review, as an answer: it may look like
+    a path. And what the owner is (TO_THEM has the others')."""
+
+    def __init__(self, told: str, to_them: str, listing: str = "") -> None:
+        super().__init__(told)
+        self.to_them = to_them
+        self.listing = listing          # the docs they are to choose from
+
+
+def _switch_it_on(api: str) -> _ToSay:
     """NOT_ON, with the page that does it: in their own project, whose number
     a client's ID begins with."""
     number = re.match(r"\d+(?=-)", fritz_utils.GOOGLE_OAUTH_CLIENT_ID or "")
-    return NOT_ON.format(link="https://console.cloud.google.com/apis/library/docs.googleapis.com"
-                              + (f"?project={number[0]}" if number else ""))
+    page = {"api": f"Google {api.capitalize()} API", "link": f"https://console.cloud.google.com/apis/library/{api}.googleapis.com"
+                                                             + (f"?project={number[0]}" if number else "")}
+    return _ToSay(NOT_ON.format(**page), NOT_ON_TOLD.format(**page))
 
 
-class _ToSay(Exception):
-    """What he is told in place of a review, as an answer: it may look like
-    a path."""
-
-
-def _document(doc_id: str, path: str) -> dict:
-    """The doc as Google gives it, every tab. Its suggestions inline where the
-    owner may edit it, and as if refused where they may only read it: Google's
-    own choice, as asking for the first would be refused them."""
-    url = f"{DOCS_URL}{quote(doc_id, safe='')}?includeTabsContent=true"
+def _asked(url: str, path: str, api: str) -> dict:
+    """What Google answers at `url`, a page of its `api`, with the sign-in in
+    `path`; _Said, where it won't for a reason of that page's own."""
     # Before it is asked: the owner may sign in again meanwhile.
     written = google_mcp.written_at(path)
     for again in (False, True):
@@ -252,15 +316,25 @@ def _document(doc_id: str, path: str) -> dict:
             if e.status == 401:
                 raise ValueError(google_mcp.to_sign_in_again(written)) from None
             if e.status == 403 and ("SERVICE_DISABLED" in e.reasons or "has not been used in project" in e.words):
-                raise _ToSay(_switch_it_on()) from None
+                raise _switch_it_on(api) from None
             if e.status == 403 and "ACCESS_TOKEN_SCOPE_INSUFFICIENT" in e.reasons:
                 raise ValueError(google_mcp.didnt_allow("drive")) from None
-            if e.status == 400 and "FAILED_PRECONDITION" in e.reasons:
-                raise ValueError(NOT_A_GOOGLE_DOC) from None
-            if e.status in (403, 404):
-                raise ValueError(NOT_THEIRS if e.status == 403 else NOT_THERE) from None
-            raise ValueError(GOOGLE_TROUBLE.format(status=e.status)) from None
+            raise
     raise AssertionError("unreachable")
+
+
+def _document(doc_id: str, path: str) -> dict:
+    """The doc as Google gives it, every tab. Its suggestions inline where the
+    owner may edit it, and as if refused where they may only read it: Google's
+    own choice, as asking for the first would be refused them."""
+    try:
+        return _asked(f"{DOCS_URL}{quote(doc_id, safe='')}?includeTabsContent=true", path, "docs")
+    except _Said as e:
+        if e.status == 400 and "FAILED_PRECONDITION" in e.reasons:
+            raise ValueError(NOT_A_GOOGLE_DOC) from None
+        if e.status in (403, 404):
+            raise ValueError(NOT_THEIRS if e.status == 403 else NOT_THERE) from None
+        raise ValueError(GOOGLE_TROUBLE.format(status=e.status)) from None
 
 
 def which(said: str) -> str:
@@ -275,6 +349,68 @@ def which(said: str) -> str:
     if _ID.fullmatch(said):
         return said
     raise ValueError(NOT_A_DOC)
+
+
+# Of "my Google Doc about the move" and "the doc called Plan A", what comes
+# before the name; and of "the move doc", what comes after.
+_BEFORE_IT = frozenset("a about an called doc docs document file google my named of our that the this titled".split())
+_AFTER_IT = frozenset("doc docs document file google".split())
+MOST_NAMED = 6
+
+
+def _name(text: str) -> list[str]:
+    """The words a doc goes by, without what only says that it is one."""
+    words = re.findall(r"\w+", text.lower())
+    while words and words[0] in _BEFORE_IT:
+        del words[0]
+    while words and words[-1] in _AFTER_IT:
+        del words[-1]
+    return words
+
+
+def _when(given: str) -> str:
+    """When Drive says a file was last changed, by this PC's clock."""
+    try:
+        at = datetime.fromisoformat(given.replace("Z", "+00:00")).astimezone()
+    except ValueError:
+        return "at a time unknown"
+    return f"{at.day} {at:%B %Y at %H:%M}"
+
+
+def _by_its_name(said: str, path: str, private: bool) -> str:
+    """The ID of the doc of theirs that goes by `said`: the one with that very
+    title, or the only one with all its words in it. Asked of Drive itself,
+    and not through search_drive_files: with a title and no link, his model
+    made a review up sooner than look for the doc."""
+    words = _name(said)
+    if not words:
+        raise ValueError(NOT_A_DOC)
+    # Drive takes a word for the beginning of one, and so a letter for most of
+    # them: those are looked for here. \w alone: none can end a quote.
+    sought = [word for word in words if len(word) > 1][:12] or words[:1]
+    letters = {word for word in words if len(word) == 1}
+    which_ones = " and ".join([*(f"name contains '{word}'" for word in sought), "trashed = false",
+                               "mimeType = 'application/vnd.google-apps.document'"])
+    asked = {"q": which_ones, "orderBy": "modifiedTime desc", "pageSize": 100, "fields": "files(id,name,modifiedTime)"}
+    try:
+        given = _asked(f"{FILES_URL}?{urlencode(asked)}", path, "drive").get("files")
+    except _Said as e:
+        raise ValueError(GOOGLE_TROUBLE.format(status=e.status)) from None
+    google_mcp.worked()
+    files = [one for one in (given if isinstance(given, list) else ()) if isinstance(one, dict)
+             and _ID.fullmatch(str(one.get("id") or "")) and letters <= set(_name(str(one.get("name") or "")))]
+    files = [one for one in files if _name(str(one.get("name") or "")) == words] or files
+    if not files:
+        raise ValueError(NO_SUCH_NAME)
+    if len(files) == 1:
+        return files[0]["id"]
+    if not private:
+        raise ValueError(SEVERAL_HERE)
+    named = [(f"- “{_short(_plain(google_mcp.without_the_address(str(one.get('name') or ''))), 100)}”, last changed "
+              f"{_when(str(one.get('modifiedTime') or ''))}", one["id"]) for one in files[:MOST_NAMED]]
+    more = [f"- and {len(files) - MOST_NAMED} more"] if len(files) > MOST_NAMED else []
+    listing = "\n".join([*(f"{one}; its ID: {doc_id}" for one, doc_id in named), *more])
+    raise _ToSay(SEVERAL.format(docs=listing), SEVERAL_TOLD.format(docs="\n".join([*(one for one, _ in named), *more])), listing)
 
 
 # ── the doc, as numbered paragraphs ─────────────────────────────────────────
@@ -469,8 +605,14 @@ def _there(doc: Doc, private: bool) -> str:
         return NO_HEADINGS
     if not private:
         return NOT_NAMED_HERE
-    named = "; ".join(f"“{_short(head, 60)}”" for head in heads[:20])
+    named = "; ".join(f"“{_short(_plain(head), 60)}”" for head in heads[:20])
     return THERE.format(heads=named + (f" and {len(heads) - 20} more" if len(heads) > 20 else ""))
+
+
+def _which_part(told: str, to_them: str, doc: Doc, private: bool, **figures) -> _ToSay:
+    there = _there(doc, private)
+    return _ToSay(told.format(there=there, **figures),
+                  to_them.format(there=NOT_NAMED_TOLD if there == NOT_NAMED_HERE else there, **figures))
 
 
 def _section(doc: Doc, section: str, private: bool = True) -> Doc:
@@ -481,7 +623,7 @@ def _section(doc: Doc, section: str, private: bool = True) -> Doc:
     named = [(i, p, " ".join(p.even.casefold().split())) for i, p in heads]
     first = next((n for n in named if n[2] == wanted), None) or next((n for n in named if wanted in n[2]), None)
     if first is None:
-        raise _ToSay(NO_SUCH_SECTION.format(there=_there(doc, private)))
+        raise _which_part(NO_SUCH_SECTION, NO_SUCH_SECTION_TOLD, doc, private)
     i, head, _ = first
     end = next((j for j, p in heads if j > i and p.level <= head.level), len(doc.paragraphs))
     return Doc(doc.title, doc.paragraphs[i:end], head.text.strip())
@@ -1061,11 +1203,9 @@ def _told_the_model(review: Review, metadata: dict, again: bool = False) -> str:
 KEPT_S = 24 * 3600
 KEPT_MOST = 5
 _KEPT: dict[str, Review] = {}
-
-NONE_KEPT = ("There is no review of that doc any more: one is kept for a day, or until you are started again. Ask the owner "
-             "whether you are to go through it once more.")
-NO_SUCH_POINT = "That review has {points}: there is no point {point}."
-
+# The docs he last had them choose from, by conversation: told "the older one"
+# he looked for the title again, and had them choose again (1 January 2027).
+_TO_CHOOSE: dict[str, str] = {}
 
 def _keep(doc_id: str, review: Review) -> None:
     with _LOCK:
@@ -1107,6 +1247,8 @@ REVIEWED = ("A Google Doc: you went through one of theirs lately and found {poin
             "list again, or what you found, call it, with `document` \"the last one\" and `point` its number, or `show_again` "
             "true; and say only what it gives you. Never name a point of it, nor anything the doc says, from memory.")
 _NUMBERED_TO = ", each with a number, the last point of all being number {last}"
+WHICH_ONE = ("A Google Doc: you asked them which of these they mean:\n{docs}\nIf their message says which, call review_google_doc "
+             "with its ID as `document`, and not its title. If it is about something else, leave it.")
 GONE = ("A Google Doc: you went through one of theirs earlier in this conversation, and have neither the list of what you "
         "found nor the doc any more. If their message asks about it, say so, and offer to go through the doc again. Never "
         "name a point of it, nor anything the doc says, from memory.")
@@ -1117,15 +1259,21 @@ _LINK = re.compile(r"\b(?:docs\.google\.com/(?:\S*/)?document/|drive\.google\.co
 _SPEAKS_OF_IT = re.compile(r"\b(?:review|proofread|critique|points?|list|docs?|document|you found|suggest(?:ions?|ed))\b", re.IGNORECASE)
 
 
-def rule(metadata: dict, words: str, told: bool) -> str:
+def rule(metadata: dict, words: str, told: bool, after_none: bool = False) -> str:
     """What is to be said to him of their docs on a turn whose message is
     `words`; `told`, whether a reply of his about a review is among what he is
     shown. Where none is, only where they speak of such a thing: a server's
-    channel sends them to a DM for the list."""
+    channel sends them to a DM for the list. `after_none`, whether his last
+    reply was that there is none (asks)."""
     if metadata.get("surface") == "scheduler":
         return ""
     if _LINK.search(words):
         return LINKED
+    if after_none and metadata.get("private") is True:
+        with _LOCK:
+            docs = _TO_CHOOSE.get(str(metadata.get("thread_id") or ""))
+        if docs:
+            return WHICH_ONE.format(docs=docs)
     review = _kept(LAST_ONE)
     if review is None:
         return GONE if told else ""
@@ -1141,15 +1289,18 @@ def forget(user_id: str, thread_id: str | None = None) -> None:
     one he told them of it in (privacy)."""
     with _LOCK:
         if thread_id:
+            _TO_CHOOSE.pop(thread_id, None)
             for told in [one for one, review in _KEPT.items() if thread_id in review.threads]:
                 del _KEPT[told]
         elif fritz_utils.resolve_identity(user_id) == fritz_utils.ROOT_USER:
             _KEPT.clear()
+            _TO_CHOOSE.clear()
 
 
 def _the_point(review: Review, point: int) -> str:
     if not 1 <= point <= len(review.points):
-        raise ValueError(NO_SUCH_POINT.format(points=_points(review), point=point))
+        none = NO_SUCH_POINT.format(points=_points(review), point=point)
+        raise _ToSay(none, none)
     one = review.points[point - 1]
     around = "\n".join(review.doc.paragraphs[n - 1].text.strip() for n in one.paragraphs[:3])
     return (f"A point of the review you gave them of “{_plain(review.doc.title)}”, and what the doc says there, as it was then. "
@@ -1168,15 +1319,18 @@ def _one_a_turn(flags, doc_id: str) -> bool:
         return True
 
 
-def _tells(metadata: dict, review: Review) -> None:
-    """His reply is of that review: marked so in the conversation (rule),
-    which it is forgotten with."""
-    review.threads.add(str(metadata.get("thread_id") or ""))
+def _tells(metadata: dict, review: Review, began: float) -> None:
+    """His reply is of that review, which he was asked for at `began`: marked
+    so in the conversation (rule), which it is forgotten with."""
+    thread = str(metadata.get("thread_id") or "")
+    with _LOCK:
+        review.threads.add(thread)
+        _TO_CHOOSE.pop(thread, None)
     if (flags := metadata.get("turn_flags")) is not None:
-        flags.of_a_doc = True
+        flags.of_a_doc, flags.review_began = True, began
 
 
-def _again(metadata: dict, document: str, point: int) -> str:
+def _again(metadata: dict, document: str, point: int, began: float) -> str:
     """A review he gave them, or a point of it."""
     if point and metadata.get("private") is not True:
         raise ValueError(NOT_IN_PUBLIC)
@@ -1185,39 +1339,65 @@ def _again(metadata: dict, document: str, point: int) -> str:
     review = _kept(document)
     if review is None:
         raise ValueError(NONE_KEPT)
-    _tells(metadata, review)
-    return _the_point(review, point) if point else _told_the_model(review, metadata, again=True)
+    told = _the_point(review, point) if point else _told_the_model(review, metadata, again=True)
+    _tells(metadata, review, began)
+    return told
 
 
-def _answer(*asked) -> str:
+def _answer(config, document: str, *asked) -> str:
+    began, metadata = time.perf_counter(), (config or {}).get("metadata") or {}
     try:
-        return _review(*asked)
-    except _ToSay as e:
-        return str(e)
+        return _review(config, began, document, *asked)
+    except Exception as e:
+        flags = metadata.get("turn_flags")
+        if listing := getattr(e, "listing", ""):
+            with _LOCK:
+                _TO_CHOOSE[str(metadata.get("thread_id") or "")] = listing
+                while len(_TO_CHOOSE) > KEPT_MOST:
+                    del _TO_CHOOSE[next(iter(_TO_CHOOSE))]
+        if flags is not None and str(e) != ASKED_ALREADY:
+            flags.no_review.append((time.perf_counter(), getattr(e, "to_them", None) or TO_THEM.get(str(e)) or UNREAD))
+        if isinstance(e, _ToSay):
+            return str(e)
+        raise
 
 
-def _review(config, document: str, focus: str, section: str, show_again: bool, point: int) -> str:
+def _review(config, asked_at: float, document: str, focus: str, section: str, show_again: bool, point: int) -> str:
     metadata = (config or {}).get("metadata") or {}
     flags = metadata.get("turn_flags")
     if metadata.get("surface") == "scheduler":
         raise ValueError(NOT_BY_A_REMINDER)
     if show_again or point:
-        return _again(metadata, document, point)
-    doc_id = which(document)
+        return _again(metadata, document, point, asked_at)
+    private = metadata.get("private") is True
+    try:
+        doc_id = which(document)
+    except ValueError:
+        if _A_LINK.search(document) or not _name(document):
+            raise
+        doc_id = ""
     path = google_mcp.may_read("drive", flags)
     began = time.monotonic()
-    doc = laid_out(_document(doc_id, path))
+    doc_id = doc_id or _by_its_name(document, path, private)
+    try:
+        given = _document(doc_id, path)
+    except ValueError as e:
+        # A title may look like an ID: "Essay_on_the_Lighthouse_2027".
+        if str(e) != NOT_THERE or _A_LINK.search(document):
+            raise
+        doc_id = _by_its_name(document, path, private)
+        given = _document(doc_id, path)
+    doc = laid_out(given)
     google_mcp.worked()
-    private = metadata.get("private") is True
     if section.strip():
         doc = _section(doc, section, private)
     if not doc.paragraphs:
         raise ValueError(EMPTY)
     long, room = sum(tokens.about(p.shown()) + 4 for p in doc.paragraphs), _room()
     if long > room:
-        raise _ToSay(TOO_LONG.format(pages=max(_pages(long), _pages(room) + 1), most=_pages(room), there=_there(doc, private)))
+        raise _which_part(TOO_LONG, TOO_LONG_TOLD, doc, private, pages=max(_pages(long), _pages(room) + 1), most=_pages(room))
     if not _one_a_turn(flags, doc_id):
-        raise ValueError(ONE_A_TURN)
+        raise ValueError(ASKED_ALREADY if flags.reviewed == doc_id else ONE_A_TURN)
     read = time.monotonic()
     try:
         review = _gone_through(doc, focus, config)
@@ -1227,11 +1407,95 @@ def _review(config, document: str, focus: str, section: str, show_again: bool, p
             # Ollama is away at times for a moment.
             flags.reviewed = ""
         raise
-    _tells(metadata, review)
+    _tells(metadata, review, asked_at)
     logger.info("google_docs: a doc of about %d tokens read in %.1f s and gone through in %.1f s: %d points", long,
                 read - began, time.monotonic() - read, len(review.points))
     _keep(doc_id, review)
     return _told_the_model(review, metadata)
+
+
+# ── what he says where there was none ───────────────────────────────────────
+
+# What he may ask besides, of which nothing he tells of is another matter: he
+# made the first one up out of what had been said of it before.
+OF_THE_SAME = (TOOL, "search_drive_files", "search_memories")
+# Longer, and what they want looked at may be there in the message itself. And
+# a longer one after "which is it?" is no answer to that.
+ASKS_IN_WORDS, ANSWERS_IN_WORDS = 60, 12
+_OF_ONE = re.compile(r"\bgoogle doc", re.IGNORECASE)
+# Of a review that there was they may say as much without wanting another.
+_A_REQUEST = re.compile(r"\b(?:can|could|would|will) you\b|\bplease\b|^\W*(?:(?:now|then|next|and|also)\W+)*(?:proofread|review|critique|check|"
+                        r"read|edit|go (?:over|through)|look (?:at|over|through))\b", re.IGNORECASE)
+_READ = (r"(?:reviewed|(?<!to )read|proofread|(?:gone|went|been|going|looked|looking) (?:\w+ )?(?:through|over|at)|reading|reviewing|"
+         r"perus(?:ed|ing|al)|examin(?:ed|ing|ation)|studied|assessed|inspect(?:ed|ion))\b")
+_DID = re.compile(
+    # "I have taken the liberty of reading it", and not "I have set a reminder
+    # to have it reviewed".
+    rf"\bI(?:['’]ve)?\b,?(?: (?!(?:to|for|that|who|reminder)\b)[\w'’-]+,?){{0,6}}? {_READ}|\b(?:able|managed) to (?:read|review|look|go)\b"
+    rf"|\b(?:having|upon|after|from|on) (?:[\w-]+ ){{0,3}}{_READ}|\bmy (?:[\w-]+ ){{0,3}}(?:review|critique|proofreading|assessment|perusal)\b"
+    r"|\b(?:has|have) (?:now )?been (?:\w+ly )?(?:reviewed|read|proofread|examined)\b", re.IGNORECASE)
+_DIDNT = re.compile(
+    r"\b(?:not|never|no|nor|without|cannot|unable|unless|until|once|if|before|when|whether|will|shall|would|could|should|can|may|might|must"
+    r"|need|let|allow|ready|happy|forward|want|wish|like)\b|n['’]t\b|['’](?:ll|d)\b", re.IGNORECASE)
+
+
+def claims(reply: str) -> bool:
+    """Whether he tells in it of something as read through: by how he puts
+    it, so that one who only says what is wrong with a doc gets by."""
+    return any((did := _DID.search(one)) is not None and _DIDNT.search(one[:did.end()]) is None
+               for one in re.split(r"(?<=[.!?:;])\s|\n", reply))
+
+
+def asks(words: str, told: bool, after_none: bool) -> bool:
+    """Whether a message of theirs is of a doc he would have to open. `told`,
+    whether he told of a review in the conversation, and `after_none`, whether
+    his last reply was that there is none: "the first one", they say then."""
+    many = len(words.split())
+    return ((after_none and many <= ANSWERS_IN_WORDS)
+            or (many <= ASKS_IN_WORDS and (_LINK.search(words) is not None or (
+                _OF_ONE.search(words) is not None and (not told or _A_REQUEST.search(words) is not None)))))
+
+
+def _why(flags, called: bool) -> str | None:
+    """Why the owner has no review, or not of each doc they named; None where
+    they have, or none was asked for. `called`: he asked for one, though it
+    may not have got as far as the tool."""
+    made = flags.review_began
+    # Refused before he began on the one he made, it was the same doc, asked
+    # for in another way.
+    refused = [why for at, why in flags.no_review if made is None or at > made]
+    if made is None:
+        # Of two that came to nothing, the other is no "one doc alone".
+        refused = [why for why in refused if why != TO_THEM[ONE_A_TURN]]
+        return refused[-1] if refused else UNREAD if called else None
+    if not refused:
+        return None
+    return ONE_UNREAD + refused[-1][len(UNREAD):] if refused[-1].startswith(UNREAD) else refused[-1]
+
+
+def in_doubt(flags, asked: bool, called: bool) -> bool:
+    """Whether what he writes now may not be what the owner is to have
+    (as_it_is), and so isn't to be shown as he writes it."""
+    return _why(flags, called) is not None or (asked and not flags.of_a_doc)
+
+
+def as_it_is(reply: str, flags, asked: bool, called: bool, done: set[str]) -> str:
+    """`reply`, as the owner is to have it: with what is so of the doc in it
+    where no review came of it, whatever he wrote. `asked`, whether their
+    message is of one (asks); `called`, whether he asked for a review; `done`,
+    the tools that gave him something in the turn."""
+    why, others = _why(flags, called), done - set(OF_THE_SAME)
+    if why is None:
+        # Where another of Google's tools gave him it, he may have read it.
+        if not asked or flags.of_a_doc or not claims(reply) or any(map(google_mcp.is_tool, others)):
+            return reply
+        why = NOT_OPENED_TOLD
+    elif not flags.of_a_doc and claims(reply):
+        return why
+    # What he says besides may be of what he did besides, or it is his to
+    # explain, as a sign-in that is wanted is.
+    his = flags.of_a_doc or others or why == UNREAD
+    return f"{why}\n\n{reply}" if his and reply.strip() else why
 
 
 def make_tool() -> BaseTool:
@@ -1243,8 +1507,8 @@ def make_tool() -> BaseTool:
         proofread, check or critique a doc, or what you think of one: never get_drive_file_content for
         that, which has only a doc's beginning, nor scrape_web, which can't open one. It takes a minute
         or so. It writes nothing on the doc, and can't yet.
-        document: the doc's link as they gave it; or, where they only named it, its file ID from
-        search_drive_files. With show_again or point, "the last one" will do.
+        document: the doc's link as they gave it; or, where they only named it, its title, which is
+        looked for in their Drive. With show_again or point, "the last one" will do.
         focus: what they want looked at above all, in their words ("the tone"), if they said.
         section: the heading or the tab to go through alone, if they named one.
         show_again: true only when they ask for the list of a review you already made.

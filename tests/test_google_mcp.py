@@ -2373,7 +2373,8 @@ class ARefusalIsNotAskedForAgain(_Loaded):
         said_to_it = {}
         for module in (google_mcp, google_docs, agent_tools):
             for name, said in vars(module).items():
-                if name.isupper() and isinstance(said, str):
+                # What the owner is told isn't said to it (google_docs.as_it_is).
+                if name.isupper() and isinstance(said, str) and not name.endswith("_TOLD"):
                     self.assertNotRegex(said, r"(?i)(?<!can )\b(ask|tell) me\b", name)
                     if google_mcp.UNTIL_THEIR_NEXT in said or "may ask again" in re.sub(r"\s+", " ", said):
                         said_to_it[name] = said

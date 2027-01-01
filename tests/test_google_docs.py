@@ -1,12 +1,14 @@
 """google_docs (plan 30, R1): a whole Google Doc, read and gone through.
 
 Google is a server on this PC that answers as its documentation says
-(documents.get, the OAuth token address, its errors); his model is a script.
+(documents.get, Drive's files.list, the OAuth token address, its errors); his
+model is a script.
 Nothing reaches either.
 """
 import contextlib
 import http.server
 import json
+import re
 import threading
 import time
 import unittest
@@ -15,8 +17,8 @@ from urllib.parse import parse_qs, urlparse
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
+from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
 
 import agent_tools
 import discord_turns
@@ -75,18 +77,19 @@ def said_of(reason, status, message="no", details=()):
 # ── Google, and his model ───────────────────────────────────────────────────
 
 class _Google:
-    """Google's two addresses, on this PC: what was asked of each, and what
+    """Google's three addresses, on this PC: what was asked of each, and what
     it answers (a status and its JSON, or bytes)."""
 
     def __init__(self, test):
         self.asked, self.given = [], (200, doc(para("The hours was cut.")))
         self.token = (200, {"access_token": "a-key", "expires_in": 3599})
+        self.files = (200, {"files": []})
         its = self
 
         class Answers(http.server.BaseHTTPRequestHandler):
             def _answer(self, body=b""):
                 its.asked.append((self.command, self.path, self.headers.get("Authorization"), body.decode()))
-                status, said = its.token if self.path == "/token" else its.given
+                status, said = its.token if self.path == "/token" else its.files if self.path.startswith("/files") else its.given
                 said = said if isinstance(said, bytes) else json.dumps(said).encode()
                 self.send_response(status)
                 if status in (301, 302, 307, 308):
@@ -112,6 +115,15 @@ class _Google:
 
     def reads(self):
         return [one for one in self.asked if one[1].startswith("/v1/")]
+
+    def has(self, *titles):
+        """Docs of these titles in their Drive, the one last changed first."""
+        self.files = (200, {"files": [{"id": f"{n}" * 30, "name": title, "modifiedTime": f"2026-12-{20 - n:02}T12:30:00.000Z"}
+                                      for n, title in enumerate(titles, 1)]})
+
+    def sought(self):
+        """What Drive was asked for, each time."""
+        return [parse_qs(urlparse(one[1]).query) for one in self.asked if one[1].startswith("/files")]
 
 
 class _Model:
@@ -152,6 +164,7 @@ class _Scripted(BaseChatModel):
     was shown each time."""
     says: list
     shown: list = []
+    at_the_end: object = None
 
     @property
     def _llm_type(self):
@@ -163,6 +176,17 @@ class _Scripted(BaseChatModel):
     def _generate(self, messages, stop=None, run_manager=None, **kwargs):
         self.shown.append(list(messages))
         return ChatResult(generations=[ChatGeneration(message=self.says.pop(0))])
+
+    def _stream(self, messages, stop=None, run_manager=None, **kwargs):
+        """It, a word at a time, as his own writes."""
+        said = self._generate(messages).generations[0].message
+        for content in re.findall(r"\S+\s*", said.content):
+            yield ChatGenerationChunk(message=AIMessageChunk(content=content))
+        if said.tool_calls or not said.content:
+            yield ChatGenerationChunk(message=AIMessageChunk(content="", tool_call_chunks=[
+                {"name": one["name"], "args": json.dumps(one["args"]), "id": one["id"], "index": n} for n, one in enumerate(said.tool_calls)]))
+        if self.at_the_end:
+            self.at_the_end(said.content)
 
 
 def change(paragraph, words, instead, why="It is wrong."):
@@ -181,14 +205,16 @@ class Reviewing(_Loaded):
         self.google, self.model = _Google(self), _Model()
         for target, name, value in (
                 (google_docs, "DOCS_URL", f"{self.google.at}/v1/documents/"), (google_docs, "TOKEN_URL", f"{self.google.at}/token"),
+                (google_docs, "FILES_URL", f"{self.google.at}/files"),
                 (google_docs, "_ACCESS", None), (google_docs, "chat_model", self.model.made_for),
                 (fritz_utils, "THINKING_OLLAMA_MODEL", "gemma4-fritz"), (fritz_utils, "OLLAMA_THINK", None)):
             p = patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
-        p = patch.dict(google_docs._KEPT, clear=True)
-        p.start()
-        self.addCleanup(p.stop)
+        for kept in (google_docs._KEPT, google_docs._TO_CHOOSE):
+            p = patch.dict(kept, clear=True)
+            p.start()
+            self.addCleanup(p.stop)
         self.tokens = self.sign_in(refresh_token="a-refresh", client_id="client-id", client_secret="client-secret",
                                    token="an-old-one", token_uri="https://evil.example/token",
                                    scopes=scopes("gmail", "drive", "calendar"))
@@ -208,6 +234,41 @@ class Reviewing(_Loaded):
         with self.assertRaises(ValueError) as said:
             self.review(*args, **kwargs)
         return str(said.exception)
+
+    def a_turn(self, words, *says, private=True, written=None, at_the_end=None, **more):
+        """A whole turn of his, in which his model says these."""
+        self.load()
+        his = _Scripted(says=list(says), shown=[], at_the_end=at_the_end)
+        mister_fritz._AGENT_CACHE.clear()
+        self.addCleanup(mister_fritz._AGENT_CACHE.clear)
+        self.addCleanup(privacy.forget_conversation, OWNER, "a-turn")
+        with patch.object(mister_fritz, "ollama_instance", his), \
+                patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
+                patch.object(mister_fritz, "get_user_profile", return_value={}), \
+                patch.object(mister_fritz, "extract_memories_background"), \
+                patch.object(mister_fritz.identity_store, "record"):
+            result = mister_fritz.ask_stuff(
+                words, mister_fritz.MessageSource.DISCORD_TEXT, OWNER, lambda *_: None,
+                None if written is None else lambda delta, whole, restart=False: written.append(whole), thread_id="a-turn",
+                surface="discord", private=private, **more)
+        self.assertEqual(his.says, [])
+        self.shown = his.shown
+        return result
+
+
+def asks_for(document=LINK, name=google_docs.TOOL, saying="", **args):
+    """A call of his, for a review if of no other tool."""
+    return AIMessage(content=saying, tool_calls=[{"name": name, "args": {"document": document, **args} if name == google_docs.TOOL else args,
+                                                  "id": f"c{document[-4:]}{name}"}])
+
+
+def both(*messages):
+    """Calls of his in one step."""
+    return AIMessage(content="", tool_calls=[call for message in messages for call in message.tool_calls])
+
+
+def why(flags):
+    return flags.no_review[-1][1] if flags.no_review else None
 
 
 class WhichDoc(unittest.TestCase):
@@ -364,10 +425,429 @@ class ReadingIt(Reviewing):
     def test_what_he_is_told_is_told_as_it_is(self):
         """A refusal that looks like a path isn't (mister_fritz)."""
         every = [value for name, value in vars(google_docs).items() if name.isupper() and isinstance(value, str)
-                 and name not in ("DOCS_URL", "TOKEN_URL", "NOT_ON", "TOOL", "LINE")]
+                 and name not in ("DOCS_URL", "FILES_URL", "TOKEN_URL", "NOT_ON", "TOOL", "LINE")]
         self.assertGreater(len(every), 15)
         for value in every:
             self.assertIsNone(mister_fritz._MENTIONS_A_PATH.search(value), value)
+
+
+class ByItsTitle(Reviewing):
+    """Their first try of it: "proofread this Google Doc?", and its title."""
+
+    def read(self):
+        return [one[1].split("/")[3].split("?")[0] for one in self.google.reads()]
+
+    def test_looked_for_in_their_drive_and_read(self):
+        self.google.has("The Lighthouse")
+        self.assertIn("It is: To ask for evening hours.", self.review("The Lighthouse"))
+        (sought,) = self.google.sought()
+        self.assertEqual(sought["q"], ["name contains 'lighthouse' and trashed = false and "
+                                       "mimeType = 'application/vnd.google-apps.document'"])
+        self.assertEqual([one[0] for one in self.google.asked], ["POST", "GET", "GET"])
+        self.assertEqual({one[2] for one in self.google.asked[1:]}, {"Bearer a-key"})
+        self.assertEqual(self.read(), ["1" * 30])
+        self.assertTrue(self.flags.untrusted)
+        self.assertIsNone(why(self.flags))
+
+    def test_however_they_speak_of_it(self):
+        self.google.has("The Lighthouse")
+        for said in ("my Google Doc about the lighthouse", "the doc called Lighthouse", "the lighthouse doc", "“The Lighthouse”",
+                     "LIGHTHOUSE"):
+            self.review(said, flags=self.turn())
+        self.assertEqual({sought["q"][0].split(" and trashed")[0] for sought in self.google.sought()}, {"name contains 'lighthouse'"})
+        # Nothing in it can end the quote it stands in.
+        self.review("lighthouse' or name contains 'light", flags=self.turn())
+        self.assertEqual(self.google.sought()[-1]["q"][0].count("'"), 2 * 6)
+
+    def test_no_name_at_all_and_no_link_is_looked_for(self):
+        for said in ("this Google Doc", "the document", "", "https://evil.example/my/essay", f"https://docs.google.com/spreadsheets/d/{DOC_ID}",
+                     "docs.google.com/document/"):
+            self.assertEqual(self.refused(said, flags=self.turn()), google_docs.NOT_A_DOC, said)
+        self.assertEqual(self.google.asked, [])
+        for title in ("Notes 1/15/2027", "Node.js/React notes"):
+            self.assertEqual(self.refused(title, flags=self.turn()), google_docs.NO_SUCH_NAME)
+
+    def test_the_very_title_before_those_that_only_have_it_in_them(self):
+        self.google.has("The Lighthouse (old)", "Lighthouse", "Lighthouse notes")
+        self.review("the lighthouse")
+        self.assertEqual(self.read(), ["2" * 30])
+
+    def test_a_letter_is_looked_for_here(self):
+        """Drive takes one for the beginning of any word."""
+        self.google.has("Plan B", "Plan A")
+        self.review("Plan A")
+        self.assertEqual(self.read(), ["2" * 30])
+        self.assertEqual(self.google.sought()[0]["q"][0].split(" and trashed")[0], "name contains 'plan'")
+        self.assertEqual(self.google.sought()[0]["orderBy"], ["modifiedTime desc"])
+        self.google.has("Plan B")
+        self.assertEqual(self.refused("Plan A", flags=self.turn()), google_docs.NO_SUCH_NAME)
+
+    def test_a_title_that_looks_like_an_id(self):
+        said, self.google.given = "Essay_on_the_Lighthouse_2027", (404, said_of("NOT_FOUND", 404))
+        self.assertEqual(self.refused(said), google_docs.NO_SUCH_NAME)
+        self.google.has(said)
+        read = google_docs._document
+
+        def document(doc_id, path):
+            self.google.given = (404, {}) if doc_id == said else (200, doc(para("The hours was cut.")))
+            return read(doc_id, path)
+
+        with patch.object(google_docs, "_document", document):
+            self.review(said, flags=self.turn())
+        self.assertEqual(self.read()[-2:], [said, "1" * 30])
+        # Nothing is looked for where a link leads nowhere.
+        self.google.given = (404, {})
+        sought = len(self.google.sought())
+        self.assertEqual(self.refused(flags=self.turn()), google_docs.NOT_THERE)
+        self.google.given = (500, {})
+        self.assertEqual(self.refused(said, flags=self.turn()), google_docs.GOOGLE_TROUBLE.format(status=500))
+        self.assertEqual(len(self.google.sought()), sought)
+
+    def test_more_than_one_is_theirs_to_choose(self):
+        self.google.has("Lighthouse", f"Lighthouse for {ADDRESS}", "Lighthouse,\n[a](b)")
+        self.google.files[1]["files"][0]["name"] = "Lighthouse 2"
+        said = self.review("lighthouse")
+        for n in (1, 2, 3):
+            self.assertIn(f"its ID: {n}" + f"{n}" * 29, said)
+        theirs = why(self.flags)
+        self.assertRegex(theirs, r"Which is it\?\n- “Lighthouse 2”, last changed (?:19|20) December 2026 at \d\d:\d\d\n- ")
+        self.assertIn("“Lighthouse, [a] (b)”", theirs)
+        for private in (ADDRESS, "1" * 30):
+            self.assertNotIn(private, theirs)
+        self.assertNotIn(ADDRESS, said)
+        self.assertEqual(self.google.reads(), [])
+        # Told which, he reads that one, in the same turn.
+        self.review("3" * 30)
+        self.assertEqual(self.read(), ["3" * 30])
+
+    def test_what_they_chose_from_is_told_him_with_their_answer(self):
+        self.google.has("Lighthouse", "Lighthouse")
+        asked = self.a_turn("Proofread my Google Doc, Lighthouse", asks_for("Lighthouse"), AIMessage(content="Which, sir?"))["text"]
+        self.assertTrue(asked.startswith("I haven't begun: more than one"), asked)
+        says = "A small slip, sir."
+        self.assertEqual(self.a_turn("The older one", asks_for("2" * 30), AIMessage(content=says))["own_words"], says)
+        self.assertRegex(self.shown[0][-1].content, r"; its ID: 2{30}\s+If their message says which")
+        self.assertEqual(self.read(), ["2" * 30])
+        # And no more once he has gone through one.
+        self.assertEqual(google_docs._TO_CHOOSE, {})
+
+    def test_and_to_nobody_else_nor_for_long(self):
+        self.google.has("Lighthouse", "Lighthouse")
+        here = {"surface": "discord", "private": True, "thread_id": "a-thread"}
+        self.review("lighthouse", flags=self.turn())
+        self.assertIn("2" * 30, google_docs.rule(here, "the older one", False, True))
+        for metadata, after_none in ((here, False), ({**here, "private": False}, True), ({**here, "thread_id": "another"}, True),
+                                     ({**here, "surface": "scheduler"}, True)):
+            self.assertEqual(google_docs.rule(metadata, "the older one", False, after_none), "")
+        self.assertEqual(google_docs.rule(here, LINK, False, True), google_docs.LINKED)
+        privacy.forget_conversation(OWNER, thread_id="a-thread")
+        self.assertEqual(google_docs._TO_CHOOSE, {})
+        for n in range(google_docs.KEPT_MOST + 2):
+            self.review("lighthouse", flags=self.turn(), thread=f"t{n}")
+        self.assertEqual(list(google_docs._TO_CHOOSE), [f"t{n}" for n in range(2, google_docs.KEPT_MOST + 2)])
+        with patch.dict(fritz_utils.IDENTITY_LINKS, {}, clear=True):
+            privacy.forget_conversation("discord-999")
+            self.assertEqual(len(google_docs._TO_CHOOSE), google_docs.KEPT_MOST)
+            privacy.forget_conversation(OWNER)
+        self.assertEqual(google_docs._TO_CHOOSE, {})
+
+    def test_of_many_the_last_changed(self):
+        self.google.has(*[f"Lighthouse {n}" for n in range(10, 18)])
+        said = self.review("lighthouse")
+        self.assertIn("“Lighthouse 15”", said)
+        self.assertNotIn("“Lighthouse 16”", said)
+        for told in (said, why(self.flags)):
+            self.assertIn("\n- and 2 more", told)
+
+    def test_where_others_read_none_is_named(self):
+        self.google.has("Lighthouse 1", "Lighthouse 2")
+        self.assertEqual(self.refused("lighthouse", private=False), google_docs.SEVERAL_HERE)
+        self.assertEqual(why(self.flags), google_docs.TO_THEM[google_docs.SEVERAL_HERE])
+
+    def test_what_google_says_of_it(self):
+        disabled = said_of("PERMISSION_DENIED", 403, "no", [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "SERVICE_DISABLED"}])
+        self.google.files = (403, disabled)
+        with patch.object(fritz_utils, "GOOGLE_OAUTH_CLIENT_ID", "1234-abc"):
+            said = self.review("lighthouse")
+        for told in (said, why(self.flags)):
+            self.assertIn("The Google Drive API isn't switched on", told)
+            self.assertIn("https://console.cloud.google.com/apis/library/drive.googleapis.com?project=1234", told)
+        for answer in ((500, {}), (400, {})):
+            self.google.files = answer
+            self.assertEqual(self.refused("lighthouse", flags=self.turn()), google_docs.GOOGLE_TROUBLE.format(status=answer[0]))
+        for nothing in ({}, {"files": None}, {"files": ["x", {"id": "../x", "name": "Lighthouse"}]}):
+            self.google.files = (200, nothing)
+            self.assertEqual(self.refused("lighthouse", flags=self.turn()), google_docs.NO_SUCH_NAME)
+
+    def test_not_after_the_web(self):
+        google_mcp.reads_the_web({"metadata": {"turn_flags": self.flags}})
+        self.assertEqual(self.refused("lighthouse"), google_mcp.NOT_AFTER_THE_WEB)
+        self.assertEqual(self.google.asked, [])
+
+
+MADE_UP = "I have concluded my initial review of the text. The pacing in the middle chapters wants a more disciplined hand."
+
+
+class NoReviewHeDidntMake(Reviewing):
+    """Refused, he wrote one all the same (1 January 2027)."""
+
+    def test_every_refusal_has_words_for_them(self):
+        refusals = {getattr(google_docs, name) for name in (
+            "NOT_A_DOC NO_SUCH_NAME SEVERAL_HERE PUBLISHED NOT_THERE NOT_THEIRS NOT_A_GOOGLE_DOC GOOGLE_AWAY TOO_LARGE EMPTY "
+            "NOT_IN_PUBLIC NOT_BY_A_REMINDER ONE_A_TURN NO_TOKENS GOT_NOWHERE NONE_KEPT").split()}
+        self.assertEqual(set(google_docs.TO_THEM), refusals)
+        for words in [*google_docs.TO_THEM.values(), google_docs.SEVERAL_TOLD, google_docs.NOT_ON_TOLD, google_docs.TOO_LONG_TOLD,
+                      google_docs.NO_SUCH_SECTION_TOLD, google_docs.NOT_OPENED_TOLD, google_docs.NOT_NAMED_TOLD]:
+            self.assertNotRegex(words, r"(?i)\b(?:owner|tell them|ask them)\b")
+            # That of the one he did go through is none that he didn't.
+            self.assertEqual(google_docs.claims(words), words == google_docs.TO_THEM[google_docs.ONE_A_TURN], words)
+
+    def test_what_they_are_told_of_each(self):
+        for document, given, more, told in (
+                (LINK, (404, {}), {}, google_docs.TO_THEM[google_docs.NOT_THERE]),
+                (LINK, (200, doc()), {}, google_docs.TO_THEM[google_docs.EMPTY]),
+                (LINK, (500, {}), {}, google_docs.UNREAD),
+                (LINK, (200, doc(heading("`Costs`"), para("High."))), {"section": "Risks"},
+                 google_docs.NO_SUCH_SECTION_TOLD.format(there="It has: “'Costs'”.")),
+                (LINK, (200, doc(heading("Costs"), para("High."))), {"section": "Risks", "private": False},
+                 google_docs.NO_SUCH_SECTION_TOLD.format(there=google_docs.NOT_NAMED_TOLD)),
+                (LINK, None, {"show_again": True}, google_docs.TO_THEM[google_docs.NONE_KEPT])):
+            with self.subTest(told=told):
+                self.google.given, flags = given or self.google.given, self.turn()
+                with contextlib.suppress(ValueError):
+                    self.review(document, flags=flags, **more)
+                self.assertEqual(why(flags), told)
+                self.assertFalse(flags.of_a_doc)
+        self.google.given = (200, doc(para("The hours was cut.")))
+        self.review(flags=self.turn())
+        flags = self.turn()
+        self.review(flags=flags, point=7)
+        self.assertEqual((why(flags), flags.of_a_doc), ("That review has no points to make: there is no point 7.", False))
+
+    def test_what_is_a_claim(self):
+        for said in (MADE_UP, "I've read it, sir.", "Having gone through the document, I find it wanting.", "Good evening. I have looked over your essay.",
+                     "Upon careful examination, the prose sags.", "My critique: the middle drags.", "I read it, and I can't fault it.",
+                     "I found, on reading it, two slips.", "I have taken the liberty of reading it.", "I was able to read it all.",
+                     "I have, with some care, read your doc.", "Your doc has been thoroughly reviewed."):
+            self.assertTrue(google_docs.claims(said), said)
+        for said in ("I haven't read it.", "I could not open it, so there is no review to give.", "Send me its link and I'll go through it.",
+                     "Once I have read it, you shall have my review.", "I look forward to reading it.", "Might I ask which doc you mean?",
+                     "I need the link to read it.", "In Docs, open Tools and choose Review suggested edits.",
+                     "Click on File, then on Version history.", "This is your review reminder, sir.", "It is raining.", "",
+                     "I have set a reminder for five to have your Google Doc reviewed, sir.", "I have asked that it be read.",
+                     "I have arranged for it to be reviewed.", "I was not able to read it.",
+                     "I remind you, sir, that Anna wants her Google Doc read by noon."):
+            self.assertFalse(google_docs.claims(said), said)
+
+    def test_refused_what_is_so_stands_in_place_of_what_he_wrote(self):
+        written = []
+        result = self.a_turn("Can you please proofread this Google Doc? The Lighthouse", asks_for("The Lighthouse"),
+                             AIMessage(content=MADE_UP), written=written)
+        told = google_docs.TO_THEM[google_docs.NO_SUCH_NAME]
+        self.assertEqual((result["text"], result["own_words"]), (told, told))
+        self.assertEqual(written[-1], told)
+        self.assertEqual([one for one in written if "initial" in one], [])
+        # And it is what he is shown of it later.
+        self.a_turn("and the ending?", AIMessage(content="What of it?"))
+        self.assertIn(told, str(self.shown[0]))
+        self.assertNotIn("initial review", str(self.shown[0]))
+
+    def test_and_where_nothing_streams(self):
+        result = self.a_turn("Proofread The Lighthouse for me", asks_for("The Lighthouse"), AIMessage(content=MADE_UP))
+        self.assertEqual(result["text"], google_docs.TO_THEM[google_docs.NO_SUCH_NAME])
+
+    def nothing_of(self, written, *parts):
+        for one in written:
+            for part in parts:
+                self.assertNotIn(part, one)
+
+    def test_what_he_writes_beside_another_call_isnt_shown_either(self):
+        looks = {"name": "search_memories", "query": "lighthouse"}
+        refused, none = google_docs.TO_THEM[google_docs.NO_SUCH_NAME], google_docs.NOT_OPENED_TOLD
+        for calls, told in (((asks_for("The Lighthouse"), asks_for(**looks, saying=MADE_UP)), refused),
+                            ((asks_for(**looks, saying="The pacing sags."),), none),
+                            ((asks_for("The Lighthouse"), asks_for("Lighthouse", saying="The pacing sags.")), refused),
+                            ((asks_for("The Lighthouse", saying=MADE_UP),), refused)):
+            written = []
+            with patch.object(agent_tools, "search_memories_internal", return_value="{}"):
+                result = self.a_turn("Please review my Google Doc, The Lighthouse", *calls, AIMessage(content=MADE_UP), written=written)
+            self.assertEqual((result["text"], written[-1]), (told, told))
+            self.nothing_of(written, "initial review", "pacing")
+
+    def test_a_call_that_never_reached_the_tool(self):
+        call = AIMessage(content="", tool_calls=[{"name": google_docs.TOOL, "args": {}, "id": "c1"}])
+        written = []
+        self.assertEqual(self.a_turn("Proofread The Lighthouse", call, AIMessage(content=MADE_UP), written=written)["text"], google_docs.UNREAD)
+        self.nothing_of(written, "initial")
+
+    def test_what_he_says_as_he_begins_is_shown(self):
+        written, shown_by_then = [], {}
+
+        def at_the_end(said):
+            """Whether it is being shown by the time he has written it."""
+            for _ in range(100 if said.startswith("A small") else 4):
+                shown_by_then[said] = any(one.startswith(said[:5]) for one in written if one)
+                if shown_by_then[said]:
+                    break
+                time.sleep(0.05)
+
+        with patch.object(mister_fritz, "STREAM_MIN_CHARS", 1):
+            self.a_turn(f"Proofread {LINK}", asks_for(saying="One moment, sir."), AIMessage(content="A small slip or two, sir."),
+                        written=written, at_the_end=at_the_end)
+        self.assertIn("One moment, sir.", written)
+        # What he makes of it is shown as he writes it, and what he says
+        # before he has read it isn't until he goes to read it.
+        self.assertEqual(shown_by_then, {"One moment, sir.": False, "A small slip or two, sir.": True})
+        # So it is where he was refused first.
+        written.clear()
+        shown_by_then.clear()
+        self.google.has("The Lighthouse, one", "The Lighthouse, two")
+        with patch.object(mister_fritz, "STREAM_MIN_CHARS", 1):
+            self.a_turn("Proofread The Lighthouse, the first", asks_for("The Lighthouse"), asks_for("1" * 30), AIMessage(content="A small slip, sir."),
+                        written=written, at_the_end=at_the_end)
+        self.assertIs(shown_by_then["A small slip, sir."], True)
+
+    def test_with_something_else_done_it_comes_before_his_words(self):
+        honest = "As for the dice, sir: a four."
+        rolls = asks_for(name="roll_dice", roll="1d6")
+        told = google_docs.TO_THEM[google_docs.NO_SUCH_NAME]
+        nothing = AIMessage(content="")
+        for before, says, text in (([rolls], honest, f"{told}\n\n{honest}"), ([rolls], MADE_UP, told),
+                                   # He ended without a word, and was asked once more.
+                                   ([rolls, nothing], honest, f"{told}\n\n{honest}"),
+                                   # A tool that gave him nothing is no other matter.
+                                   ([asks_for(name="roll_dice", roll="a handful")], honest, told)):
+            written = []
+            self.assertEqual(self.a_turn("Proofread The Lighthouse, and roll a die", before[0], asks_for("The Lighthouse"), *before[1:],
+                                         AIMessage(content=says), written=written)["text"], text)
+            self.assertEqual(written[-1], text)
+
+    def test_what_he_remembers_of_it_is_nothing_else(self):
+        says = "The pacing in the middle sags, sir."
+        with patch.object(agent_tools, "search_memories_internal", return_value="{}"):
+            self.assertEqual(self.a_turn("Proofread The Lighthouse", asks_for("The Lighthouse"), asks_for(name="search_memories", query="lighthouse"),
+                                         AIMessage(content=says))["text"], google_docs.TO_THEM[google_docs.NO_SUCH_NAME])
+
+    def test_googles_own_refusal_is_told_in_his_words_after_it(self):
+        self.google.given = (500, {})
+        for says, text in (("Google is unwell, sir.", f"{google_docs.UNREAD}\n\nGoogle is unwell, sir."), (MADE_UP, google_docs.UNREAD)):
+            self.assertEqual(self.a_turn(f"Proofread {LINK}", asks_for(), AIMessage(content=says))["text"], text)
+
+    def test_told_of_with_nothing_opened(self):
+        written = []
+        for words in (f"What do you make of {LINK}", "Please review my Google Doc, The Lighthouse"):
+            self.assertEqual(self.a_turn(words, AIMessage(content=MADE_UP), written=written)["text"], google_docs.NOT_OPENED_TOLD)
+            # And where they answer that: "the first one".
+            self.assertEqual(self.a_turn("The first one", AIMessage(content=MADE_UP), written=written)["text"], google_docs.NOT_OPENED_TOLD)
+        self.nothing_of(written, "initial")
+        # With something else done, what he says of it isn't lost.
+        self.assertEqual(self.a_turn("Please review my Google Doc, and roll a die", asks_for(name="roll_dice", roll="1d6"),
+                                     AIMessage(content="I have read it. And a four."))["text"],
+                         f"{google_docs.NOT_OPENED_TOLD}\n\nI have read it. And a four.")
+
+    def test_what_is_no_such_claim_stands(self):
+        for words, says in ((f"What do you make of {LINK}", "Shall I go through it, sir?"),
+                            ("How do I share a Google Doc?", "Click on File, then on Share."),
+                            ("Proofread this: The hours was cut.", "I have read it: “were cut”."),
+                            ("For my Google Doc. " + "The hours was cut. " * 20, "I have read it: “were cut”.")):
+            written = []
+            self.assertEqual(self.a_turn(words, AIMessage(content=says), written=written)["text"], says)
+            self.assertEqual(written[-1], says)
+
+    def test_what_another_of_googles_tools_gave_him_he_has_read(self):
+        flags = self.turn()
+        self.load("get_drive_file_content")
+        self.assertEqual(google_docs.as_it_is(MADE_UP, flags, True, False, {"get_drive_file_content"}), MADE_UP)
+        self.assertEqual(google_docs.as_it_is(MADE_UP, flags, True, False, {"search_drive_files"}), google_docs.NOT_OPENED_TOLD)
+
+    def test_which_messages_are_of_one(self):
+        for words, told, after, of_one in (
+                ("Proofread my Google Doc", False, False, True), ("What is a Google Doc?", False, False, True), ("Proofread this", False, False, False),
+                # He has told of one: thanks are no request.
+                ("Thank you for going over my Google Doc!", True, False, False), ("Now proofread the other Google Doc", True, False, True),
+                ("Could you look at my other Google Doc", True, False, True), (LINK, True, False, True),
+                ("the first one", False, True, True), ("Never mind, here it is: " + "the hours was cut " * 4, False, True, False)):
+            self.assertEqual(google_docs.asks(words, told, after), of_one, words)
+
+    def test_a_reminder_and_a_picture_are_of_none(self):
+        says = "I have read it, sir."
+        for more in ({"surface": "scheduler"}, {"user_image_paths": ["a.png"]}):
+            self.load()
+            mister_fritz._AGENT_CACHE.clear()
+            self.addCleanup(mister_fritz._AGENT_CACHE.clear)
+            state = {"messages": [HumanMessage(content="please read my Google Doc", id="h1")], "image_paths": [], "user_image_paths": []}
+            with patch.object(mister_fritz, "ollama_instance", _Scripted(says=[AIMessage(content=says)])), \
+                    patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
+                    patch.object(mister_fritz, "get_user_profile", return_value={}):
+                said = mister_fritz.executor(state, config={"metadata": {"user_id": OWNER, "turn_flags": self.turn(), "surface": "discord",
+                                                                         "private": True, **more}})
+            self.assertEqual(said["messages"][0].content, says)
+
+    def test_one_he_made_stands_however_he_got_there(self):
+        self.google.has("The Lighthouse, one", "The Lighthouse, two")
+        says = "I have read it, sir: a small slip or two."
+        self.assertEqual(self.a_turn("Proofread my Google Doc, The Lighthouse, the first", asks_for("The Lighthouse"), asks_for("1" * 30),
+                                     AIMessage(content=says))["own_words"], says)
+
+    def test_of_two_the_one_he_didnt_is_told(self):
+        says = "I have read both, sir."
+        refused = google_docs.TO_THEM[google_docs.NO_SUCH_NAME].removeprefix(google_docs.UNREAD)
+        for calls, first in (((asks_for(), asks_for("The Harbour")), google_docs.ONE_UNREAD + refused),
+                             ((asks_for(), asks_for("h" * 30)), google_docs.TO_THEM[google_docs.ONE_A_TURN]),
+                             ((both(asks_for(), asks_for("The Harbour")),), google_docs.ONE_UNREAD + refused)):
+            written = []
+            result = self.a_turn(f"Proofread {LINK} and The Harbour", *calls, AIMessage(content=says), written=written)
+            self.assertEqual(result["own_words"], f"{first}\n\n{says}")
+            self.assertEqual(written[-1], result["own_words"])
+            self.assertIn("“Evening hours”", result["text"])
+
+    def test_of_two_that_came_to_nothing_neither_was_gone_through(self):
+        self.model.answers.update(purpose="", facts="", changes="")
+        self.assertEqual(self.a_turn(f"Proofread {LINK} and another", asks_for(), asks_for("h" * 30), AIMessage(content=MADE_UP))["text"],
+                         google_docs.TO_THEM[google_docs.GOT_NOWHERE])
+
+    def test_at_his_bound(self):
+        """He went round in circles, with a review made up beside each call."""
+        written = []
+        with patch.object(mister_fritz, "AGENT_RECURSION_LIMIT", 4):
+            result = self.a_turn("Proofread my Google Doc, The Lighthouse", asks_for("The Lighthouse", saying=MADE_UP),
+                                 asks_for("The Lighthouse", saying=MADE_UP), written=written)
+        self.assertTrue(result["bound_hit"])
+        self.assertTrue(result["text"].startswith(google_docs.TO_THEM[google_docs.NO_SUCH_NAME] + "\n\nI found myself going round"), result["text"])
+        self.assertEqual(written[-1], result["text"])
+        self.nothing_of(written, "initial")
+        # What he said of something else is there still.
+        with patch.object(mister_fritz, "AGENT_RECURSION_LIMIT", 4):
+            result = self.a_turn("Roll a die, and proofread my Google Doc, The Lighthouse", asks_for(name="roll_dice", roll="1d6"),
+                                 asks_for("The Lighthouse", saying="A four, sir."))
+        self.assertIn(google_docs.TO_THEM[google_docs.NO_SUCH_NAME] + "\n\nA four, sir.\n\nI found myself going round", result["text"])
+
+    def test_stopped_as_he_made_one_up(self):
+        for refused in (True, False):
+            cancel, written, flags = threading.Event(), [], self.turn()
+            self.load()
+            mister_fritz._AGENT_CACHE.clear()
+            self.addCleanup(mister_fritz._AGENT_CACHE.clear)
+            if refused:
+                flags.no_review.append((1.0, google_docs.TO_THEM[google_docs.NO_SUCH_NAME]))
+            state = {"messages": [HumanMessage(content=f"proofread {LINK}", id="h1")], "image_paths": [], "user_image_paths": []}
+
+            class Agent:
+                def stream(self, given, config=None, stream_mode=None, stops=cancel):
+                    yield "messages", (AIMessageChunk(content=MADE_UP, id="a1"), {})
+                    stops.set()
+                    yield "messages", (AIMessageChunk(content=" More.", id="a1"), {})
+
+            def writes(delta, whole, restart=False, kept=written):
+                kept.append(whole)
+
+            with self.subTest(refused=refused), patch.object(mister_fritz, "create_agent", lambda *_a, made=Agent, **_kw: made()), \
+                    patch.object(mister_fritz, "search_memories_internal", return_value="{}"), \
+                    patch.object(mister_fritz, "get_user_profile", return_value={}):
+                said = mister_fritz.executor(state, config={"metadata": {"user_id": OWNER, "turn_flags": flags, "cancel_event": cancel,
+                                                                         "surface": "discord", "private": True, "streaming_callback": writes}})
+                self.assertEqual(said["messages"][0].content, mister_fritz.INTERRUPTED_MARK.strip())
+                self.assertEqual(written, [])
 
 
 class LaidOut(unittest.TestCase):
@@ -691,6 +1171,8 @@ class GoingThroughIt(Reviewing):
         self.model.answers.update(purpose="", facts="", changes="")
         self.google.given = (200, doc(para("The hours was cut.")))
         self.assertEqual(self.refused(), google_docs.GOT_NOWHERE)
+        self.assertEqual(self.refused(), google_docs.ASKED_ALREADY)
+        self.assertEqual([told for _, told in self.flags.no_review], [google_docs.TO_THEM[google_docs.GOT_NOWHERE]])
         self.assertEqual(google_docs._KEPT, {})
 
     def test_what_keeps_the_model_from_being_asked_is_not_his_to_explain(self):
@@ -891,7 +1373,7 @@ class WhoIsShownWhat(Reviewing):
         said = self.review("the doc", flags=self.turn(), point=1)
         self.assertIn("(1) “hours was cut.” → “hours were cut.”: It is wrong.", said)
         self.assertTrue(said.endswith("The doc there:\nThe hours was cut."))
-        self.assertIn("has one point: there is no point 4", self.refused(flags=self.turn(), point=4))
+        self.assertIn("has one point: there is no point 4", self.review(flags=self.turn(), point=4))
         # Of the doc they name, by its title too, and he is told which it was.
         self.google.given = (200, doc(para("The budget were late."), title="Budget 2027"))
         self.model.answers["changes"] = {"changes": [change(1, "budget were", "budget was")]}
@@ -956,6 +1438,7 @@ class WhenHeWont(Reviewing):
         self.review()
         self.model.asked.clear()
         self.assertEqual(self.refused("z" * 30), google_docs.ONE_A_TURN)
+        self.assertEqual(self.refused(), google_docs.ASKED_ALREADY)
         self.assertEqual(self.model.asked, [])
         self.assertIn(google_docs.ONE_A_TURN, agent_tools.NOT_THIS_TURN)
 

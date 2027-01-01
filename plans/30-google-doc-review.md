@@ -194,6 +194,17 @@ No real Google Doc has been read yet: the trial's docs came from a made-up Googl
 - **Points are numbered "(1)",** as the web chat starts a Markdown list at 1 again after each heading.
 - **In a server's channel the model isn't given the points at all,** nor the doc's headings, only how many points there are.
 - **Kept reviews go with the conversation** they were told in, when that is forgotten.
+- **A doc may be named by its title,** and where no review came of it the code says so, not his model: [below](#the-first-try-on-a-real-doc).
+
+### The first try on a real doc
+
+On 1 January 2027, with the Docs API switched on, the owner asked him to proofread a Google Doc and gave its title. No doc was read, and two things were wrong:
+
+- **He took links alone.** With a title his model called the tool, was refused, and didn't look for the doc with `search_drive_files`, as it was told it could. The tool now looks in their Drive itself (`files.list`, one GET, with the sign-in there is): the doc with that very title, or the only one that has all its words. Of more than one he asks which, by title and when each was last changed, and in a server's channel he names none. The list, with each doc's ID, is given him with their next message: told "the older one" of two with the same title, his model looked for that title again and had them choose again.
+- **He made a review up.** Refused, his model wrote that it had concluded its review, with details out of a talk about the same story some days before. So where no review came of it the code says so, and why (`google_docs.TO_THEM`, `as_it_is`), and his own words are held back while he writes them. They are left out, save in three cases, where they come after it: another tool gave him something too, which they may be of; the refusal is Google's own (a sign-in that is wanted, say) and his to explain; or he did go through one doc and not the other. In the first two they are left out all the same if they tell of something as read.
+- **And with no tool called at all,** on a message about a Google Doc: if he tells of it as read, the code says that none was opened. So it does where he only looked for the doc, or through what he remembers, and where he is asked "which is it?" and answered.
+
+What this can't do: whether he tells of a doc as read goes by how he puts it (`claims`). A made-up remark that only says what is wrong with it can still pass where no review was asked for, and stand after what is so in the first two of those cases. And a message that asks for a review and for something that needs no tool gets the refusal alone.
 
 ## Slices
 

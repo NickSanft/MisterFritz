@@ -1797,6 +1797,11 @@ class _TurnFlags:
         # such a review, or of one before (google_docs).
         self.beneath: list[str] | None = None
         self.reviewed = ""
+        # Each that was refused: when, and why, as they are told it in place
+        # of what he says (google_docs.as_it_is); and when the one that he
+        # made was asked for.
+        self.no_review: list[tuple[float, str]] = []
+        self.review_began: float | None = None
         self.of_a_doc = False
         # Their words asked about a part of their own Guild Wars 2 account
         # (gw2_tools.topics): whatever the reply says of it, no memory is
@@ -1987,6 +1992,8 @@ def _gw2_open(decided: tuple) -> bool:
 _GW2_MARKS = ("gw2", "gw2_seen")
 # And one that tells of a Google Doc he went through: the list isn't in it.
 _DOC_MARK = "doc_review"
+# And one that says there was none (google_docs.as_it_is).
+_NO_DOC_MARK = "no_doc_review"
 # One given on a turn that read the owner's Google, and one that repeats
 # something of such a reply, or of another that did (google_mcp.repeats). They
 # stay in the conversation, and a later turn is shown them; but what he
@@ -2558,10 +2565,17 @@ def executor(state: EnhancedState, config: RunnableConfig):
         words = _chunk_text(messages[-1])
         if gw2_tools.names_the_game(words) or gw2_tools.topics(words, gw2_tools.NAMES, True):
             rules.append(GW2_KEY_SHUT)
-    # A doc he went through, which a later turn may ask more of.
-    if google_docs.TOOL in per_user and messages and isinstance(messages[-1], HumanMessage):
-        rules.append(google_docs.rule(metadata, _chunk_text(messages[-1]), told=any(
-            isinstance(m, AIMessage) and _marked(m, (_DOC_MARK,)) for m in history)))
+    # A doc he went through, which a later turn may ask more of; and whether
+    # this one is of a doc, and so not to be answered with none opened.
+    may_review = google_docs.TOOL in per_user
+    of_a_doc = False
+    if may_review and messages and isinstance(messages[-1], HumanMessage):
+        told = any(isinstance(m, AIMessage) and _marked(m, (_DOC_MARK,)) for m in history)
+        last = next((m for m in reversed(history) if isinstance(m, AIMessage)), None)
+        after_none = last is not None and _marked(last, (_NO_DOC_MARK,))
+        rules.append(google_docs.rule(metadata, _chunk_text(messages[-1]), told, after_none))
+        of_a_doc = (metadata.get("surface") != "scheduler" and not metadata.get("user_image_paths")
+                    and google_docs.asks(_chunk_text(messages[-1]), told, after_none))
     # The pictures that came with it, looked at before he answers and not only
     # if he thinks of it.
     seen, saw = "", ""
@@ -2592,8 +2606,11 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # On a turn about their own Guild Wars 2 account, what is written waits
     # until a tool is called; after a Guild Wars 2 tool's call, until the
     # reply is whole (_HeldBack), and his mood with it.
-    held = (_HeldBack(streaming_callback, holding=gw2_sure or gw2_where or gw2_stuck, on_mood=mood_callback)
-            if gw2_open and streaming_callback is not None else None)
+    # And on one about a doc of theirs, until he has gone through it; and once
+    # a review of one was refused, until the reply is whole (google_docs.as_it_is).
+    review_called = False
+    held = (_HeldBack(streaming_callback, holding=gw2_sure or gw2_where or gw2_stuck or of_a_doc, on_mood=mood_callback)
+            if (gw2_open or may_review) and streaming_callback is not None else None)
     emitter = _DeltaEmitter(held or streaming_callback,
                             on_mood=held.mood if held is not None and mood_callback is not None else mood_callback)
     # A LIST — even of one mode — is what makes LangGraph tuple its output as
@@ -2621,7 +2638,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
 
     def run(given, config_now) -> None:
         """One run of the agent over `given`, streamed as it goes."""
-        nonlocal final_state, interrupted
+        nonlocal final_state, interrupted, review_called
         stream = _until_the_bound(
             agent.stream(given, config=config_now, stream_mode=stream_modes),
             lambda: bound_hit.append(True),
@@ -2638,8 +2655,19 @@ def executor(state: EnhancedState, config: RunnableConfig):
                     final_state = payload
                     if "messages" in payload and payload["messages"]:
                         latest = payload["messages"][-1]
+                        if held is not None and isinstance(latest, ToolMessage) and google_docs.in_doubt(
+                                turn_flags, of_a_doc, review_called):
+                            held.hold()
                         if getattr(latest, "tool_calls", None):
+                            reviews = any(call.get("name") == google_docs.TOOL for call in latest.tool_calls)
+                            # What he wrote beside the call: "let me see" is
+                            # shown, and nothing that may be made up.
+                            unsaid = google_docs.in_doubt(turn_flags, of_a_doc, review_called) and (
+                                review_called or not reviews or google_docs.claims(_chunk_text(latest)))
+                            review_called = review_called or reviews
                             if held is not None:
+                                if unsaid:
+                                    held.drop()
                                 held.let_go()
                                 if turn_flags.gw2_ran or any(str(call.get("name", "")).startswith("gw2_")
                                                              for call in latest.tool_calls):
@@ -2916,6 +2944,36 @@ def executor(state: EnhancedState, config: RunnableConfig):
             if held is not None:
                 held.drop()              # ...dropped
                 held.replay(dropped)
+    # A review of a doc that never was, told as one: what is so goes in its
+    # place, or before it. Nobody has seen it yet (it was held back), and
+    # where nothing streams nobody will.
+    in_place = None
+    if may_review and interrupted:
+        if not turn_flags.of_a_doc and google_docs.in_doubt(turn_flags, of_a_doc, review_called):
+            emitter.finish()
+            segments.clear()
+            if held is not None:
+                held.drop()
+    elif may_review:
+        given = (final_state or {}).get("messages") or []
+        # Since their message, and not a note put to him after it.
+        theirs = next((i for i in range(len(given) - 1, -1, -1)
+                       if isinstance(given[i], HumanMessage) and not _chunk_text(given[i]).startswith(_A_NOTE)), -1)
+        answers = [m for m in given[theirs + 1:] if isinstance(m, ToolMessage)]
+        ended_on = given[-1] if given else None
+        reply = (_last_said(given) if bound_hit or cut_twice
+                 else mood_tags.strip_leading(_chunk_text(ended_on))[1] if isinstance(ended_on, AIMessage) else "")
+        truth = google_docs.as_it_is(reply, turn_flags, of_a_doc, any(m.name == google_docs.TOOL for m in answers),
+                                     {m.name for m in answers if m.status != "error"})
+        if truth != reply:
+            in_place = truth
+            METRICS.increment("agent.doc_not_reviewed")
+            logger.warning("the owner is told what came of a doc %s his reply",
+                           "before" if reply.strip() and truth.endswith(reply) else "in place of")
+            emitter.finish()
+            if held is not None:
+                held.drop()
+            emitter.feed(truth, segment_id=google_docs.TOOL)
     if held is not None:
         held.let_go()
 
@@ -2939,6 +2997,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # desk's done all read: never the tag, as the stream never showed it.
         if isinstance(resp, str):
             resp = mood_tags.strip_leading(resp)[1]
+        if in_place is not None:
+            resp = in_place
     if (bound_hit or cut_twice) and not interrupted:
         turn_flags.bound_hit = True
         if cut_twice:
@@ -2954,7 +3014,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # The turn ends on a tool's output or a call for one, not an answer:
         # the reply is what the model last said, as the stream showed it
         # (its ends trimmed).
-        said = _last_said(final_state["messages"]) if final_state and "messages" in final_state else ""
+        said = in_place or (_last_said(final_state["messages"]) if final_state and "messages" in final_state else "")
         resp = f"{said}\n\n{stopped}" if said else stopped
         # Streamed as well, or a spoken turn's voice stops on the last
         # preamble ("Let me try that again") and never says why.
@@ -2964,8 +3024,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
         resp = f"I have {_acts(turn_flags.did)}."
         emitter.end_with(resp)
     elif not interrupted and isinstance(resp, str) and resp.strip():
-        ends = [READ_TOO_MUCH] if turn_flags.left_out else []
-        if _ran_on(final_state):
+        ends = [READ_TOO_MUCH] if turn_flags.left_out and in_place is None else []
+        if in_place is None and _ran_on(final_state):
             turn_flags.bound_hit = True
             METRICS.increment("agent.ran_on")
             ends.append(RAN_ON)
@@ -3019,6 +3079,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
         said[_KEPT_BACK_MARK] = True
     if turn_flags.of_a_doc:
         said[_DOC_MARK] = True
+    elif in_place is not None:
+        said[_NO_DOC_MARK] = True
     if turn_flags.quoted:
         said[_QUOTED_MARK] = True
     if turn_flags.gw2_perhaps:
