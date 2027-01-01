@@ -362,6 +362,14 @@ def read_file(config: RunnableConfig, path: str, offset: int = 0, limit: Optiona
     return header + "\n" + "\n".join(numbered)
 
 
+def _after_reading(config: RunnableConfig) -> str:
+    """Why no file may be changed on this turn, or "": it has read the owner's
+    Google, and what an email had him write a later turn would read back,
+    with the web and commands to hand."""
+    import google_mcp
+    return google_mcp.not_kept(config, google_mcp.NO_FILE_AFTER_READING)
+
+
 @tool(parse_docstring=True)
 @_timed("write_file")
 @_one_at_a_time
@@ -377,6 +385,8 @@ def write_file(config: RunnableConfig, path: str, content: str) -> str:
     Returns:
         A confirmation message.
     """
+    if refused := _after_reading(config):
+        return refused
     workspace = _get_workspace(config)
     target = _resolve_safe_path(workspace, path)
 
@@ -449,6 +459,8 @@ def edit_file(config: RunnableConfig, path: str, old_text: str, new_text: str) -
     Returns:
         A confirmation message showing the edit was applied.
     """
+    if refused := _after_reading(config):
+        return refused
     workspace = _get_workspace(config)
     target = _resolve_safe_path(workspace, path)
     user_id, workspace_root = _audit_identity(config)

@@ -50,6 +50,7 @@ from agent_tools import (
     NOT_THIS_TURN,
     POLL_LINES,
     QUOTED_REFUSING,
+    READ_REFUSING,
     KindAlone,
     Relays,
     _zone,
@@ -679,9 +680,10 @@ def summarize_conversation(state: EnhancedState, config: RunnableConfig):
     # Of what goes alone: the rest is in the next one.
     # Without Guild Wars 2: the summary is read back in every context. Nor
     # what he said of somebody else's words: nothing of those is remembered.
+    # Nor what he said of the owner's Google.
     kept = _kept_at_a_trim(state["messages"])
     going = state["messages"][:kept]
-    snapshot = _closed(_without_gw2(list(going), marks=(*GATE_CLOSED_MARKS, _QUOTED_MARK)))
+    snapshot = _closed(_without_google(_without_gw2(list(going), marks=(*GATE_CLOSED_MARKS, _QUOTED_MARK))))
 
     if not snapshot:
         # A thread that is all Guild Wars 2, or about what others wrote:
@@ -1740,8 +1742,20 @@ class _TurnFlags:
         self.interrupted = False
         # A tool read the owner's own mail, files or diary (google_mcp):
         # what it says isn't anyone's word here, so the tools that would
-        # send something out refuse for the rest of the turn.
+        # send something out, or keep it for a later turn, refuse for the
+        # rest of the turn.
         self.untrusted = False
+        # The person's own message, for such a tool to tell whether it was
+        # they who asked for it (google_mcp.not_kept).
+        self.their_words = ""
+        # And whether it was, and refused, in this turn, or in the one before:
+        # "Yes, please" is then enough.
+        self.kept_back = self.asked_before = False
+        # What the model is shown of his answers from such turns, and whether
+        # this one's repeats any: nothing of it is remembered then either
+        # (_GOOGLE_MARKS).
+        self.google_shown: list[str] = []
+        self.google_again = False
         # A tool read the web (google_mcp.reads_the_web): the owner's own
         # isn't read for the rest of the turn.
         self.read_the_web = False
@@ -1973,6 +1987,16 @@ def _gw2_open(decided: tuple) -> bool:
 _GW2_MARKS = ("gw2", "gw2_seen")
 # And one that tells of a Google Doc he went through: the list isn't in it.
 _DOC_MARK = "doc_review"
+# One given on a turn that read the owner's Google, and one that repeats
+# something of such a reply, or of another that did (google_mcp.repeats). They
+# stay in the conversation, and a later turn is shown them; but what he
+# remembers reaches every other, in a server's channel too, and an email can be
+# written to be remembered. So of both, only what the person said themselves is
+# gone through for facts, and is in the summary (_without_google).
+_GOOGLE_MARKS = ("google", "google_seen")
+LEFT_OUT = "(My answer is left out here.)"
+# And one of a turn in which they asked him to keep something, and he couldn't.
+_KEPT_BACK_MARK = "kept_back"
 # How many turns after a Guild Wars 2 answer are shown it (the gate open):
 # enough for "and karma?", and a tool can always be asked again. Past them,
 # it and the replies that saw it are shown no more, so the turns after are
@@ -2126,6 +2150,13 @@ def _without_gw2(messages: list, older_than: float | None = None, marks=_GW2_MAR
             if i and isinstance(messages[i - 1], HumanMessage):
                 dropped.add(i - 1)
     return [msg for i, msg in enumerate(messages) if i not in dropped] if dropped else messages
+
+
+def _without_google(messages: list) -> list:
+    """The conversation with LEFT_OUT for each reply marked as of the
+    owner's Google (_GOOGLE_MARKS): for the summary. What they said stays."""
+    return [msg.model_copy(update={"content": LEFT_OUT}) if isinstance(msg, AIMessage) and _marked(msg, _GOOGLE_MARKS) else msg
+            for msg in messages]
 
 
 class _Offered(NamedTuple):
@@ -2462,6 +2493,14 @@ def executor(state: EnhancedState, config: RunnableConfig):
         # Shown to others where he can't tell it from any other of his (/gw2,
         # shared): this reply isn't, in the next place.
         turn_flags.gw2_perhaps = _holds_a_key(user_id)
+    turn_flags.their_words = _chunk_text(messages[-1]) if messages else ""
+    # His answers from the owner's Google among them, the one they reply to,
+    # and one of his that he can't place, which may be one: in a server's
+    # channel it can be the owner's, and they somebody else.
+    turn_flags.google_shown = [_chunk_text(m) for m in (*history, *placed) if isinstance(m, AIMessage) and _marked(m, _GOOGLE_MARKS)]
+    if to_his and not placed and fritz_utils.GOOGLE_MCP_ENABLED:
+        turn_flags.google_shown.append(turn_flags.answering.partition("\n")[2])
+    turn_flags.asked_before = any(_marked(m, (_KEPT_BACK_MARK,)) for m in [m for m in messages if isinstance(m, AIMessage)][-1:])
     just_asked = ""
     if gw2_open and not turn_flags.gw2_in_view and not asked and metadata.get("surface") != "scheduler":
         just_asked = _just_asked(messages)
@@ -2624,6 +2663,11 @@ def executor(state: EnhancedState, config: RunnableConfig):
                                             and not fritz_utils.DOCUMENTS_SHARED):
                                         continue
                                     if turn_flags.gw2_perhaps and tool_name in QUOTED_REFUSING:
+                                        continue
+                                    if turn_flags.untrusted and tool_name in READ_REFUSING:
+                                        continue
+                                    if tool_name in QUOTED_REFUSING and google_mcp.unasked(
+                                            turn_flags, " ".join(map(str, (tool_call.get("args") or {}).values()))):
                                         continue
                                     if tool_name == "generate_image" and image_guard.lacking():
                                         continue        # not offered, and called all the same
@@ -2967,6 +3011,12 @@ def executor(state: EnhancedState, config: RunnableConfig):
         said["gw2"] = True
     elif turn_flags.gw2_in_view:
         said["gw2_seen"] = True
+    if turn_flags.untrusted:
+        said[_GOOGLE_MARKS[0]] = True
+    elif google_mcp.repeats(resp, turn_flags.google_shown, turn_flags.their_words):
+        said[_GOOGLE_MARKS[1]] = turn_flags.google_again = True
+    if turn_flags.kept_back:
+        said[_KEPT_BACK_MARK] = True
     if turn_flags.of_a_doc:
         said[_DOC_MARK] = True
     if turn_flags.quoted:
@@ -3279,11 +3329,14 @@ def ask_stuff(
     # for every context that memory reaches. Nor from one that somebody else's
     # words came with: what he says of them is no fact about this person.
     # Nor from one he kept something of himself (save_memory); nor from a
-    # schedule's, whose words are the same each time it comes.
+    # schedule's, whose words are the same each time it comes. And from one
+    # that read the owner's Google, or repeats what he said of it, only what
+    # they said themselves.
     if (final_text and base_prompt and not turn_flags.interrupted and not quoted
             and not turn_flags.remembered and surface != "scheduler"
             and not (turn_flags.gw2_ran or turn_flags.gw2_in_view or turn_flags.gw2_topic or turn_flags.gw2_perhaps)):
-        extract_memories_background(user_id_clean, base_prompt, final_text, config["metadata"]["memories_since"])
+        of_google = turn_flags.untrusted or turn_flags.google_again
+        extract_memories_background(user_id_clean, base_prompt, None if of_google else final_text, config["metadata"]["memories_since"])
 
     if turn_flags.stamped is not None:
         final_text = turn_flags.stamped

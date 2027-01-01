@@ -21,6 +21,9 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 
 - **He goes through a Google Doc for you.** Give him its link and ask him to proofread it. He reads the whole of it, not its first pages, checks its facts and sums against each other, and lists what he found beneath his reply: the words, what he would put instead, and why. Ask about a point by its number. It is a proofreader's work, by his own model on your PC, and it writes nothing on the doc. He needs your Google sign-in and the Google Docs API switched on in your project, and gives you the link for that where it isn't (plan 30, R1).
 
+### Changed
+- **He keeps nothing of your mail, files or diary that you didn't ask for.** A mail can be written to steer him, and until now one could have him remember something false about you, leave a note of it on his desk, or write it in a file, where a later turn read it back. In a turn that has read your Google he now does none of the three. Where you asked for it, he says that it isn't done yet and does it at your next word; unasked, he doesn't remember or note it later either. Nor does he pick up facts about you from what he answers then, or from a later answer that repeats it, only from what you say yourself.
+
 ### Fixed
 - **A burst of broken-off calls no longer leaves him deaf.** On Windows, a program on your PC that called his admin panel, his web chat or the desktop app's line and hung up at once, a few times over, could close that door for good. Whoever was connected stayed so, and nobody new got in until he was started again. He opens it again within a second now, and those who are connected notice nothing.
 

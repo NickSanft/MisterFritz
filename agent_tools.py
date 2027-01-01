@@ -173,8 +173,9 @@ _EXTRACTION_PROMPT = (
     "habits, names of people they mention, etc. "
     "Return short plain-English fact strings, or nothing if there is nothing "
     "notable. Do not explain.\n\n"
-    "User said: {user_msg}\nAssistant replied: {assistant_msg}"
+    "User said: {user_msg}"
 )
+_EXTRACTION_REPLY = "\nAssistant replied: {assistant_msg}"
 
 # JSON schema handed to Ollama for the extraction above. Native structured
 # output replaces a "Return ONLY a JSON array" instruction plus
@@ -196,28 +197,28 @@ _EXTRACTION_SCHEMA = {
 _EXTRACTION_TOKENS = 1024
 
 
-def _extract_and_store_memories(user_id: str, user_message: str, assistant_response: str,
+def _extract_and_store_memories(user_id: str, user_message: str, assistant_response: str | None,
                                 since: int | None = None) -> None:
     """Run a fast LLM pass to pull facts from the turn and persist them. Non-blocking caller.
-    None is kept of a turn that began before their memories were forgotten (`since`)."""
-    if not user_message or not assistant_response:
+    None is kept of a turn that began before their memories were forgotten (`since`). With None
+    for the reply, which isn't to be gone through, only what they said themselves is."""
+    if not user_message or assistant_response == "":
         return
     # Trivial turns ("hi", "lol", "thanks") almost never carry memorable facts.
     # Gating them out skips a wasted LLM call + N embedding writes per turn.
     if (
         len(user_message.strip()) < MEMORY_EXTRACT_MIN_USER_CHARS
-        or len(assistant_response.strip()) < MEMORY_EXTRACT_MIN_REPLY_CHARS
+        or assistant_response is not None and len(assistant_response.strip()) < MEMORY_EXTRACT_MIN_REPLY_CHARS
     ):
         METRICS.increment("memory_extract_skipped")
         logger.debug(
             "Skipping memory extraction for %s (user=%d chars, reply=%d chars)",
-            user_id, len(user_message), len(assistant_response),
+            user_id, len(user_message), len(assistant_response or ""),
         )
         return
-    prompt = _EXTRACTION_PROMPT.format(
-        user_msg=user_message[:600],
-        assistant_msg=assistant_response[:600],
-    )
+    prompt = _EXTRACTION_PROMPT.format(user_msg=user_message[:600])
+    if assistant_response is not None:
+        prompt += _EXTRACTION_REPLY.format(assistant_msg=assistant_response[:600])
     try:
         # With a time limit, as every other: Ollama has one answer written at a
         # time, so a call that hung would have kept the next message waiting.
@@ -246,7 +247,7 @@ def _extract_and_store_memories(user_id: str, user_message: str, assistant_respo
         logger.debug("Memory extraction skipped (non-fatal): %s", e)
 
 
-def extract_memories_background(user_id: str, user_message: str, assistant_response: str,
+def extract_memories_background(user_id: str, user_message: str, assistant_response: str | None,
                                 since: int | None = None) -> None:
     """Spawn a daemon thread to extract memories without blocking the response."""
     import threading
@@ -551,6 +552,11 @@ def save_memory(config: RunnableConfig, fact: str):
     # chose that it refuse here (plans/15-guild-wars-2.md, question 7).
     if gw2_tools.in_this_turn(config):
         return GW2_NO_MEMORY
+    # Nor once he has read the owner's Google: an email can say what to
+    # remember, and a later turn would have it with the web's tools to hand.
+    # Nor, unasked, what an answer of his from it says.
+    if refused := google_mcp.not_kept(config, google_mcp.NO_MEMORY_AFTER_READING, fact):
+        return refused
     # Nor with somebody else's words before him (ask_stuff's `quoted`), from
     # which nothing is remembered.
     if google_mcp.quotes(config.get("metadata", {}).get("turn_flags")):
@@ -1026,6 +1032,10 @@ GW2_REFUSING = frozenset({"scrape_web", "search_web", "save_memory", "schedule_m
 # besides Google's, and on one that is a reply to what may be of their Guild
 # Wars 2 account (gw2_tools.perhaps_in_this_turn).
 QUOTED_REFUSING = frozenset({"save_memory", "desk_note"})
+# And those that keep something for a later turn, which refuse once the turn
+# has read the owner's Google (google_mcp.not_kept), as those that send
+# something out do.
+READ_REFUSING = frozenset({"save_memory", "desk_note", "write_file", "edit_file"})
 
 RELAY_NOT_NAMED = ("FAILED: {name} is not a name they wrote in this message, so I may not carry "
                    "anything to it. Nothing was sent. Ask them whom they mean, by name: a name from "
@@ -1165,7 +1175,8 @@ POLL_NOT_REMOVED = ("FAILED: not in the same turn as reading the web or their ma
 # and closes.
 NOT_THIS_TURN = (
     google_mcp.NOT_AFTER_THE_WEB, google_mcp.NOT_WITH_A_QUOTE, google_mcp.NOT_AFTER_READING,
-    google_mcp.NO_COMMAND_AFTER_THE_WEB, google_mcp.NO_DOCUMENTS_THEN,
+    google_mcp.NO_COMMAND_AFTER_THE_WEB, google_mcp.NO_DOCUMENTS_THEN, google_mcp.NO_MEMORY_AFTER_READING,
+    google_mcp.NO_NOTE_AFTER_READING, google_mcp.NO_FILE_AFTER_READING, google_mcp.KEPT_FOR_NOBODY,
     *google_docs.ITS_OWN,
     GW2_NO_WEB, GW2_NO_MEMORY, GW2_NO_NOTE, GW2_NO_REMINDER, GW2_NO_DESK_REMINDER, GW2_NO_RELAY,
     QUOTED_NO_MEMORY, QUOTED_NO_NOTE, GW2_PERHAPS_NO_MEMORY, GW2_PERHAPS_NO_NOTE,
@@ -1352,6 +1363,10 @@ def make_desk_note_tool(user_id: str) -> BaseTool:
         # kept out of: none is written on a turn that had one.
         if gw2_tools.in_this_turn(config):
             return GW2_NO_NOTE
+        # Nor on one that has read their Google: an email can say what to
+        # write in it.
+        if refused := google_mcp.not_kept(config, google_mcp.NO_NOTE_AFTER_READING, note):
+            return refused
         # Nor on one with somebody else's words, as nothing is remembered.
         if google_mcp.quotes(((config or {}).get("metadata") or {}).get("turn_flags")):
             return QUOTED_NO_NOTE

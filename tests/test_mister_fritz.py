@@ -945,6 +945,16 @@ class TestExecutorTokenStreaming(unittest.TestCase):
         # (Not offered them here, for the turn to be the recording agent's.)
         with patch.multiple(mister_fritz.fritz_utils, DOCUMENTS_SHARED=True, may_search_documents=lambda who: False):
             self.assertEqual(self._told("search_documents", turn_flags=flags), [("read", None), said["search_documents"]])
+        # And these, once the turn has read their Google.
+        flags = mister_fritz._TurnFlags()
+        flags.untrusted = True
+        self.assertEqual(self._told(*sorted(agent_tools.READ_REFUSING), "read_file", turn_flags=flags),
+                         [("read", None), said["read_file"]])
+        self.assertLessEqual(agent_tools.READ_REFUSING, set(said))
+        with patch.object(mister_fritz.google_mcp, "unasked", side_effect=lambda flags, kept: kept == "") as unasked:
+            self.assertEqual(self._told("save_memory", "desk_note", "write_file", turn_flags=mister_fritz._TurnFlags()),
+                             [("write", None), said["write_file"]], "nor what repeats them, later")
+        self.assertEqual(unasked.call_count, 2)
         # With no Guild Wars 2 in the turn, each as before.
         self.assertEqual(self._told("desk_note", "save_memory", turn_flags=mister_fritz._TurnFlags()),
                          [("place", "desk"), said["desk_note"], ("write", None), said["save_memory"]])

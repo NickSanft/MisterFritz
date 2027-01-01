@@ -296,6 +296,21 @@ class TestMemoryExtractionSkipGuard(unittest.TestCase):
         self.assertEqual(mock_client.Client.return_value.chat.call_args.kwargs["format"],
                          agent_tools._EXTRACTION_SCHEMA)
 
+    def test_without_his_reply_only_what_they_said_is_gone_through(self):
+        """None: it was of the owner's mail, and is no fact about them."""
+        said = "I work as a backend engineer in Berlin. Any post today?"
+        for reply, told in (("Dr Patel writes that he can see you on Friday.", True), (None, False), ("", None)):
+            with self.subTest(reply=reply), patch("agent_tools._ollama_client") as mock_client:
+                chat = mock_client.Client.return_value.chat
+                chat.return_value.message.content = '{"facts": []}'
+                agent_tools._extract_and_store_memories("alice", said, reply)
+                self.assertEqual(chat.called, told is not None)
+                if chat.called:
+                    asked = chat.call_args.kwargs["messages"][0]["content"]
+                    self.assertIn(f"User said: {said}", asked)
+                    self.assertEqual("\nAssistant replied: Dr Patel" in asked, told)
+                    self.assertEqual("Assistant replied" in asked, told)
+
 
 class TestMemorySearch(unittest.TestCase):
     """What a search gives him, of what the store found, nearest first."""
