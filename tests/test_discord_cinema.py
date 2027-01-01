@@ -356,11 +356,24 @@ class TestWhereItDoesntGo(EveningCase):
         with patch.object(cinema_line, "opens", side_effect=Away("gone")):
             await self.fails(discord_cinema.GONE)
 
+    def once_he_waits(self, then) -> None:
+        """`then`, once he has found the evening on and waits for its door. By
+        the clock it may be too soon, with no evening there to end yet."""
+        loop, has = asyncio.get_running_loop(), self.cinema.has
+
+        def looked(room):
+            on = has(room)
+            if on:
+                self.cinema.has = has
+                loop.call_soon_threadsafe(then)
+            return on
+        self.cinema.has = looked
+
     async def test_it_is_ended_while_the_door_opens(self):
         """From Settings, say."""
         self.beside(here(door="opening"), self.cinema)
+        self.once_he_waits(self.cinema.rooms.clear)
         with patch.object(discord_cinema, "DOOR_S", 60), patch.object(cinema_line, "_LOOKS_S", 0.02):
-            asyncio.get_running_loop().call_later(0.3, self.cinema.rooms.clear)
             await asyncio.wait_for(self.fails(discord_cinema.ENDED_MEANWHILE), 20)
         self.assertEqual(self.threads, {})
 
@@ -370,8 +383,8 @@ class TestWhereItDoesntGo(EveningCase):
         def ended():
             self.cinema.rooms.clear()
             cinema_line.heard(Over(ROOM, "ended", 0, 0))
+        self.once_he_waits(ended)
         with patch.object(discord_cinema, "DOOR_S", 60), patch.object(cinema_line, "_LOOKS_S", 0.02):
-            asyncio.get_running_loop().call_later(0.3, ended)
             parts = await self.cinema_panel()
             await asyncio.wait_for(self.push(parts[OPEN]), 20)
         await self.seen_to()
