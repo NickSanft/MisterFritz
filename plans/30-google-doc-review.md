@@ -1,0 +1,195 @@
+# 30. Fritz reads your Google Doc, and marks it up
+
+[← back to index](README.md) · [plan 14 — the desktop companion](14-desktop-companion.md) (PR 15, his Google) · [plan 25 — Google in the installer](25-google-in-the-installer.md) · [decisions](DECISIONS.md)
+
+_Written 1 January 2027, from the tree at `d455152`. The owner asked whether Fritz could review a Google Doc and give critique on it, and ideally put his suggestions on the doc itself. He can. The slices are R0–R4 (R for review). Plan 14's build conventions hold: tests and mutants in scratch, one commit at a time, the owner's review before each push. Nothing here is built. Line numbers drift: find the symbol._
+
+---
+
+## The short version
+
+- **Suggestions on the doc itself are possible, and only lately.** Google opened them to programs on 30 September 2026, for personal accounts and Workspace alike: real suggested edits that you accept or reject, and comments pinned to the words they are about. Before that a program could only change the text outright.
+- **Critique in chat needs no new permission.** The sign-in Fritz has already lets him read a doc whole, with the place of every word. He only needs the Google Docs API switched on in your Google Cloud project, which is one button.
+- **Writing needs one new permission, and Google has none that means "suggest only".** The one that lets him suggest also lets a program edit. So the promise that he only suggests is kept by his own code, which has no way to write anything else, and is checked after every write.
+- **What the doc says can't make him write.** He writes only on a doc whose link is in the message you just sent, or from a list of suggestions you have already been shown. His code checks that, not the model.
+- **The open question is how good his critique is.** He runs on a 12-billion-parameter model on your graphics card. It should catch wording, repetition and unclear sentences. Whether its view of an argument is worth reading isn't known, so R0 measures that first, and can stop the plan.
+
+## What you'd see
+
+> **You:** Review this and put your suggestions on it: docs.google.com/document/d/…
+>
+> **Fritz:** *(📝 Reading part 2 of 5)* … I have read it through. The argument is sound, but it arrives on the third page. I have left eleven suggestions and four remarks on the doc, each with my reason.
+>
+> *Beneath his reply, the whole list: a number, the words, what he'd change, and why.*
+
+- **"Review this"** alone gives the critique in chat and touches nothing. "Put 1, 3 and 7 on it" then does just that.
+- **On the doc,** a change of wording is a suggestion, with his reason as a reply beneath it. A remark with no rewording is a comment on those words. What he thinks of the whole stays in the chat.
+- **Each begins "Fritz:"**, as Google will very likely show them under your name: it is your sign-in that writes them.
+- **"Take your suggestions back"** removes those he made and you haven't yet accepted.
+
+## What there is now (read from `d455152`)
+
+- **Google is read-only.** `google_mcp.py` runs workspace-mcp 2.8.0 with `--read-only --tools gmail drive calendar`, on the owner's turns alone. README, Settings › Google and `setup.py --google` all say that he changes nothing there.
+- **He can open a doc today, but not review one.** `get_drive_file_content` gives its text, cut to the first 8,000 characters (`RESULT_MAX_CHARS`), about three pages, and he is refused the rest (`READ_ON`).
+- **What he reads is fenced** (`turn_flags`): after reading yours he sends nothing out of this machine, and after the web or somebody else's message he doesn't read yours.
+- **A long answer can already be shown whole.** `gw2_legendary` puts its plan beneath his reply as it is (`turn_flags.gw2_beneath`, `BENEATH_SURFACES`), since Gemma shortens what it is told to repeat. A critique wants the same.
+- **Room:** 32,768 tokens in all (`MODEL_CONTEXT`), of which his character and tools take up to about 11,000. A call of its own inside a tool starts with the room empty.
+
+## What Google allows (read 1 January 2027)
+
+| | |
+|---|---|
+| Suggested edits | `documents.batchUpdate` with `writeControl.writeMode: SUGGEST`: every update in the request becomes a suggestion. Out of preview since 30 September 2026. |
+| Comments on words | `InsertCommentRequest`, with a range and up to 2,048 UTF-8 units of text. Same date. |
+| A reason under a suggestion | `AddCommentReplyRequest` takes a `suggestionId`, and the answer to a batch names the suggestions it made. |
+| Taking one back | `DeleteSuggestionRequest`, for the suggestion's own author. |
+| Reading | `documents.get` takes `drive.readonly`, **which his sign-in has**. |
+| Writing | `documents`, `drive` or `drive.file`. None of the three is for suggesting alone. |
+| A guard against a doc that moved on | `requiredRevisionId`: if the doc has changed since, nothing is done. Given only to somebody who may edit the doc. |
+| Limits | 60 writes and 300 reads a minute for each person. |
+
+**One warning of Google's shapes the design.** A batch can half fail: the change of text may be saved while the suggestion it belonged to is not. The answer's `commentUpdateState` says so. That would leave a plain edit in your doc, so he checks for it every time ([below](#after-every-write-he-looks)).
+
+**Not said by Google, so R0 tries it:** who a suggestion is shown as coming from, whether the doc's other readers are e-mailed, whether an `@` or an address written in a comment notifies that person as it does in the editor (Google says only that comments behave alike there), and whether comments, replies and taking back work in a request marked `SUGGEST`. They aren't on Google's list of what doesn't.
+
+## Design
+
+### Not through workspace-mcp
+
+It can suggest, but it is the wrong tool for this. I ran the installed copy here, with a made-up client and nothing sent to Google, and read what each way of starting it offers and asks for:
+
+| Started with | Tools that write | The sign-in asks for, beyond today's |
+|---|---|---|
+| `--read-only`, as today | none offered to him | nothing |
+| `--read-only`, with `docs` | the same | `documents.readonly` |
+| `--permissions … docs:full` | 20 more, among them sharing files and changing who may see them | `documents` **and** `drive.file` |
+
+Its comments want more still: the `drive` permission, to see, edit and delete everything in your Drive. And its *find and replace* changes every place the words occur, with no check that the doc is the one he read.
+
+So a small module of his own, `google_docs.py`, talks to Google's Docs address directly: one read and one kind of write. workspace-mcp stays read-only and is never given the key that writes.
+
+### Reading: the whole doc, in place
+
+- **`documents.get`**, every tab, with pending suggestions inline, which Google says is the only view whose positions may be written back to.
+- **With the sign-in there is.** He reads workspace-mcp's token file, as Forget does, asks Google for an hour's access with it, and keeps that in memory alone.
+- **Laid out as numbered paragraphs,** each knowing where it begins. Headings, lists and table cells are marked as what they are. Pictures and chips are named, not read.
+- **Your address is taken out** of what the model sees, as everywhere else. A paragraph that holds it can be critiqued, but not suggested on where it stands.
+- **Up to some twenty pages of prose,** counted in tokens (`tokens.about`) and not in characters: a page of figures takes three times the room of a page of prose, and Ollama drops what doesn't fit without a word. Past that he says so and asks which heading or tab you want read.
+- **Said plainly:** the Docs API not switched on (with the page that does it), a Word file or PDF, a doc he can't open.
+
+### Critique: two kinds of pass, and the quotes checked
+
+1. **The whole,** once: what it is for, what works, what doesn't, at most five points about its argument, order and tone.
+2. **Each part,** about 6,000 characters at a time at paragraph ends. The model answers in a fixed form (a JSON schema): which paragraph, the exact words, what to put instead or nothing, and why.
+
+Both calls go through LangChain with the turn's own settings, so that *Stop* reaches them, and are tagged `nostream`: without that, the executor would write their JSON into his reply as it comes. (Memory extraction's way, Ollama's own client, can't be stopped.)
+
+Then plain code looks over every item, since a model will quote words that aren't there:
+
+- The words must stand in that paragraph exactly once. Curly quotes, dashes and odd spaces are evened out first.
+- A change is cut down to the words that differ, so that you see "utilise → use" and not a struck-out paragraph.
+- Dropped: a change that changes nothing, one that overlaps another or a suggestion already pending there, and one that would remove a picture, a chip or a footnote's mark.
+- **Names and addresses are defused:** an `@`, a `+` before an address, and e-mail addresses are taken out of every comment and reason, so that nothing in a doc can have him notify somebody.
+- At most 25, the weightiest first. He says how many he left out.
+
+`focus` is your own words for what to look at ("only the tone", "is the ending too long?").
+
+**What it costs.** At the 120 tokens a second Gemma was measured at, I'd expect under a minute for five pages and two to three for twenty. He shows which part he is reading, and *Stop* works until the first write. From there he finishes the write and its check, and says what he did. Somebody else who asks him something meanwhile waits until the part he is on is done. His first answer after a review starts a few seconds late, as he has to read his own instructions again.
+
+### Two tools, and who decides to write
+
+- **`review_google_doc(document, focus, on_the_doc)`** reads, critiques, and keeps the result in memory (the latest for each doc, for a day or until he restarts).
+- **`mark_up_google_doc(document, numbers)`** puts kept items on the doc they came from.
+- **When he may write** is looked at once, as the tool is called, before it reads anything:
+  - `on_the_doc` counts only if the doc's link is in the message you just sent. Otherwise he gives the critique and asks. So a doc he has to look up by its name takes two messages.
+  - `mark_up_google_doc` takes only numbers from a list you were shown in an earlier turn of that conversation.
+  - Neither writes on a turn that has already read anything of yours, the web, or somebody else's message. The tool's own reading comes after this look, and doesn't count.
+- **One doc a turn. Never from a reminder.** Owner only, as his other Google tools are, and not on the web chat unless `GOOGLE_WEB_ENABLED`.
+- **What is left to the model** is whether "review this: ⟨link⟩" asks for suggestions too. If it guesses wrong, you have suggestions you didn't ask for, on a doc you named, and "take them back" removes them.
+- **Where the list is shown:**
+  - Beneath his reply on Discord, Telegram and the web chat, by the way `gw2_legendary` has now, made to serve both.
+  - In private alone. In a server's channel everybody would read your doc's words, so there he says how many items there are and that he'll show them in a direct message. (Guild Wars 2's answers keep to private as well. His other Google tools leave it to you.)
+  - At the desk, whose bubble is small, and in `/voice`, he says the three weightiest.
+  - A reply cut short loses what is beneath it. What he had already written on the doc is noted (`fritz_utils.did`), so he says so even then.
+
+What a hostile doc could then do is win itself bad suggestions, on itself, which you reject.
+
+### The key that writes
+
+A second sign-in, of its own, off until you turn it on (`GOOGLE_DOCS_SUGGEST`). It asks Google for one permission and keeps its token in a file of its own beside the other. It uses the client you already made. With A below it also asks for your address (`openid email`), so that signing in to the wrong account is caught, as the other sign-in catches it.
+
+**Which permission is the one real choice here:**
+
+| | **A. Every doc** (`documents`) | **B. Doc by doc** (`drive.file`, Google's own file picker) |
+|---|---|---|
+| Google's words | "See, edit, create, and delete all your Google Docs documents" | "…only the specific Google Drive files you use with this app" |
+| You do | sign in once | sign in, then hand him each doc: Google's picker opens on this PC and you choose it |
+| From your phone, on Discord | works | only for docs already handed over |
+| If his code were wrong, or the key stolen | any doc of yours could be changed (Google keeps the earlier versions) | only those you handed him |
+
+**My pick is A,** because you can send him a link from anywhere, and the guard below holds either way. B is the stricter one, and the same code serves both: Google allows `drive.file` by this route only when nothing else is asked for, which a sign-in of its own respects.
+
+### After every write, he looks
+
+- **There is one way to build a write, and it always says `SUGGEST`.** No argument, setting or other path leaves it out, and a test reads the module to hold that. Should R0 find that comments can't be sent so, they get a builder of their own that can hold no change of text.
+- **It may hold five kinds of request and no other:** insert text, delete a range, comment, reply, and delete a suggestion or comment of his own.
+- **The order:** read the doc again and find each item's words anew (any that changed since are left out, and he says so); then the comments; then the suggestions, from the last to the first so that none moves another; then the reasons.
+- **Each write names the revision it follows:** the first, the one he read; each after that, the one Google's answer to the last gave. If somebody has typed in between, Google refuses it. He then reads afresh and goes on with what isn't there yet, once.
+- **No revision, no write.** Google gives it only to somebody who may edit the doc. On one you can only read or comment on, he gives the critique and says why it stays in the chat.
+- **Then the check.** He reads the doc as it would be with every suggestion refused, before and after. **The two must be the same text.** That is only asked where the doc is still at the revision his last write left: if somebody typed since, he says he couldn't check. If the texts differ, or Google says the suggestions weren't saved, he stops, says what stands changed and where, and links the doc's version history. He doesn't try to mend it himself: that would be an edit.
+- **What he put there is kept** by its ids, never its words, so that he can take it back.
+
+## Slices
+
+| Slice | What | Needs |
+|---|---|---|
+| **R0** | **The trial, in two halves.** *His judgement:* three docs I write with planted faults, run through his model as designed above. Counted: faults found, false alarms, quotes that don't match, time. Gemma as he runs it, then with thinking on. *Google:* a script, a doc made for it, the questions above, each of the five kinds of request marked `SUGGEST`, and the check tried on a real suggestion. | The first half, your word to run his model. The second, your browser. |
+| **R1** | **Critique in chat.** `google_docs.py`'s reading, the passes, the checks, `review_google_doc` without writing, the list beneath his reply. | The Docs API switched on |
+| **R2** | **The key.** Its sign-in, in `setup.py --google` and as a step of `google_mcp.py`; `status` and `forget` know of it; the setting. | Your choice, A or B |
+| **R3** | **On the doc.** Suggestions, comments, reasons, the check, `mark_up_google_doc`, taking back. | R0's second half |
+| **R4** | **The desktop app and the words.** Settings › Google: the Docs API's button, a row *Let him suggest on your docs* with its own sign-in and switch. Everything that says he changes nothing there, put right. | R3 |
+
+R1 is useful by itself, and everything up to it leaves Google read-only.
+
+**What stops it:** if R0 finds that he misses most of the planted faults, or that more than about one in four of his changes makes the text worse, R1 is built for wording alone, or not at all.
+
+## What this plan doesn't do
+
+- **No plain edits, ever,** not even where you ask for one: he suggests, you accept.
+- **No accepting or rejecting,** his or anybody's.
+- **No Sheets, Slides, Word files or PDFs.** Google's comments reach the first two as well, if you want them later.
+- **No answering of comments** that others left.
+- **No cloud model.** The doc stays between Google and this machine.
+
+## Risks, ranked
+
+1. **His critique isn't good enough.** The likeliest way for this to disappoint. R0 first.
+2. **A suggestion that lands as an edit.** Google warns of it. The check finds it, and Google keeps the earlier version.
+3. **People who share the doc are e-mailed,** under your name. R0 finds out. Until then he says how many others can see a doc, and on a shared one he gives the critique and asks before he writes.
+4. **Forgetting one sign-in may end both,** as Google can take back everything a client was given at once. R0 tries it, and *Forget* will say which.
+5. **A doc somebody is typing in.** Google refuses the write, and he tries once more with what isn't there yet. He may end with half of it done, and says which half.
+6. **Google changes it.** It has been out for three months.
+
+## Questions only you can answer, with the defaults I'd take
+
+1. **Which permission, A or B?** **Default: A,** every doc, with one sign-in.
+2. **May R0 run his model** on three docs I make up, a few minutes of your graphics card? **Default: asked before it runs.**
+3. **A reason under every suggestion,** or only in the chat? **Default: under each.** On a doc you share, others see it.
+4. **A doc you share with others?** **Default: critique first, and he asks before he writes on it.**
+
+## Decisions to record (proposed for `DECISIONS.md`, continuing from 105)
+
+- **106.** Fritz writes on a Google Doc only as suggestions and comments, through one module that can build nothing else, and reads the doc again after each write to see that its own text is unchanged.
+- **107.** workspace-mcp stays read-only. The permission to write is a sign-in of its own, off by default, whose token workspace-mcp is never given.
+- **108.** He writes on a doc only where its link is in the owner's own message, or from a list shown to them in an earlier turn; his code decides that before anything is read in the turn.
+
+## Sources (read 1 January 2027)
+
+- **Google Docs API:** [release notes](https://developers.google.com/workspace/docs/release-notes) (7 July, 30 September and 12 October 2026); [Work with comments and suggestions](https://developers.google.com/workspace/docs/api/how-tos/suggestions); [documents.batchUpdate](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/batchUpdate), [documents.get](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/get), [requests](https://developers.google.com/workspace/docs/api/reference/rest/v1/documents/request) and [limits](https://developers.google.com/workspace/docs/api/limits); [permissions](https://developers.google.com/workspace/docs/api/auth).
+- **Google's post:** [comments and suggestions in the Docs, Sheets and Slides APIs](https://workspaceupdates.googleblog.com/2026/09/programmatic-comment-and-suggestion.html), 30 September 2026.
+- **The picker for desktop apps:** [overview](https://developers.google.com/workspace/drive/picker/guides/overview-desktop).
+- **workspace-mcp 2.8.0, as installed here:** `gdocs/docs_tools.py`, `gdocs/docs_comments.py`, `gdocs/managers/batch_operation_manager.py`, `core/comments.py`, `auth/scopes.py`, `auth/permissions.py`; and its tools and sign-in link under the three sets of flags above.
+
+## Appendix: index entry for `plans/README.md`
+
+[30. Fritz reads your Google Doc, and marks it up](30-google-doc-review.md) — a review of a Google Doc, as critique in chat and, when asked, as suggested edits and comments on the doc itself, which Google has let programs make since 30 September 2026. Reading needs only the sign-in he has. Writing is a sign-in of its own, off by default, through one module that can only suggest and that checks the doc's own text after each write. The critique comes from his local model, so the first slice is a trial of how good it is. Slices R0–R4, written 1 January 2027. Not built. Four questions, each with a default. Decisions 106–108 proposed.
