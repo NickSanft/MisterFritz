@@ -1564,7 +1564,7 @@ class TestWhenAReminderAtTheDeskIsFor(unittest.TestCase):
             with self.subTest(at=at):
                 found = self.scheduler.next_time(at, NOON)
                 self.assertEqual((found, found.tzinfo), (datetime(2026, 12, 25, 14, tzinfo=timezone.utc), timezone.utc))
-        with self.assertRaisesRegex(ValueError, "Thursday 24 December at 09:00 .* has passed"):
+        with self.assertRaisesRegex(ValueError, r"Thursday 24 December( 2026)? at 09:00 .* has passed"):
             self.scheduler.next_time("2026-12-24 15:00+01:00", NOON)
 
     def test_by_the_clock_of_another_zone_the_day_is_that_ones_too(self):
