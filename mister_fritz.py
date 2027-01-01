@@ -91,6 +91,7 @@ from fritz_utils import (
     thread_id_for,
 )
 import fritz_utils
+import google_docs
 import google_mcp
 import gw2_stats
 import gw2_store
@@ -1719,10 +1720,10 @@ class _TurnCancelled(Exception):
     """The person stopped this turn. Raised inside the model call; executor catches it."""
 
 
-# Where a reply is read whole, so that gw2_legendary's plans can go beneath
-# it (turn_flags.gw2_beneath). Not the desk, whose bubble holds a few lines
-# and drops the first (its GW2 form shows a plan whole), nor a reminder,
-# whose post to Discord is cut at 2,000 characters.
+# Where a reply is read whole, so that gw2_legendary's plans and the list of a
+# review can go beneath it (turn_flags.gw2_beneath, and beneath). Not the desk,
+# whose bubble holds a few lines and drops the first (its GW2 form shows a plan
+# whole), nor a reminder, whose post to Discord is cut at 2,000 characters.
 BENEATH_SURFACES = frozenset({"discord", "telegram", "web"})
 
 
@@ -1777,6 +1778,12 @@ class _TurnFlags:
         # them, for ask_stuff to show beneath his reply: a list where the
         # reply is read whole (BENEATH_SURFACES), else None.
         self.gw2_beneath: list[str] | None = None
+        # What review_google_doc found, to go there as the plans do; and the
+        # doc it was, as there is one a turn; and whether the reply tells of
+        # such a review, or of one before (google_docs).
+        self.beneath: list[str] | None = None
+        self.reviewed = ""
+        self.of_a_doc = False
         # Their words asked about a part of their own Guild Wars 2 account
         # (gw2_tools.topics): whatever the reply says of it, no memory is
         # extracted from the turn.
@@ -1964,6 +1971,8 @@ def _gw2_open(decided: tuple) -> bool:
 # How the executor marks a reply (additional_kwargs): "gw2" when a Guild Wars
 # 2 tool ran on its turn, "gw2_seen" when its turn was shown such a reply.
 _GW2_MARKS = ("gw2", "gw2_seen")
+# And one that tells of a Google Doc he went through: the list isn't in it.
+_DOC_MARK = "doc_review"
 # How many turns after a Guild Wars 2 answer are shown it (the gate open):
 # enough for "and karma?", and a tool can always be asked again. Past them,
 # it and the replies that saw it are shown no more, so the turns after are
@@ -2510,6 +2519,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
         words = _chunk_text(messages[-1])
         if gw2_tools.names_the_game(words) or gw2_tools.topics(words, gw2_tools.NAMES, True):
             rules.append(GW2_KEY_SHUT)
+    # A doc he went through, which a later turn may ask more of.
+    if google_docs.TOOL in per_user and messages and isinstance(messages[-1], HumanMessage):
+        rules.append(google_docs.rule(metadata, _chunk_text(messages[-1]), told=any(
+            isinstance(m, AIMessage) and _marked(m, (_DOC_MARK,)) for m in history)))
     # The pictures that came with it, looked at before he answers and not only
     # if he thinks of it.
     seen, saw = "", ""
@@ -2530,7 +2543,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # forward. With no history (budget disabled, empty state, or a single
     # oversized message) it goes alone: never a system-prompt-only input.
     latest = (_framed_for_model(messages[-1], just_asked, turn_flags.quoted, seen, turn_flags.answering, "\n".join(filter(None, known)),
-                                "\n".join(rules), _when(messages, user_id, metadata.get("surface") == "scheduler",
+                                "\n".join(filter(None, rules)), _when(messages, user_id, metadata.get("surface") == "scheduler",
                                                        "\n".join(filter(None, (turn_flags.answering, turn_flags.quoted, seen)))))
               if messages else ("user", ""))
     inputs = {"messages": [("system", system_prompt), *_closed(history[:-1]), latest]}
@@ -2915,10 +2928,12 @@ def executor(state: EnhancedState, config: RunnableConfig):
         if ends:
             emitter.end_with("\n\n".join(ends), after=resp.rstrip())
             resp = "\n\n".join([resp.rstrip(), *ends])
-    # A reply cut short, by a stop or the bound, has no plan beneath it
-    # (ask_stuff puts them there).
-    if (interrupted or bound_hit) and turn_flags.gw2_beneath:
-        turn_flags.gw2_beneath.clear()
+    # A reply cut short, by a stop or the bound, has no plan beneath it, nor
+    # a review (ask_stuff puts them there).
+    if interrupted or bound_hit:
+        for beneath in (turn_flags.gw2_beneath, turn_flags.beneath):
+            if beneath:
+                beneath.clear()
 
     image_paths = state.get("image_paths", []).copy()
     if final_state and "messages" in final_state:
@@ -2952,6 +2967,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
         said["gw2"] = True
     elif turn_flags.gw2_in_view:
         said["gw2_seen"] = True
+    if turn_flags.of_a_doc:
+        said[_DOC_MARK] = True
     if turn_flags.quoted:
         said[_QUOTED_MARK] = True
     if turn_flags.gw2_perhaps:
@@ -3147,11 +3164,11 @@ def ask_stuff(
 
     cancel_event = cancel_event or threading.Event()
     turn_flags = _TurnFlags()
-    # Room for a legendary plan beneath his reply where it is read whole:
-    # not /voice on Discord, which only speaks it. The answer to a voice note
-    # is read as well.
+    # Room for a legendary plan, or a review, beneath his reply where it is
+    # read whole: not /voice on Discord, which only speaks it. The answer to a
+    # voice note is read as well.
     if surface in BENEATH_SURFACES and source != MessageSource.DISCORD_VOICE:
-        turn_flags.gw2_beneath = []
+        turn_flags.gw2_beneath, turn_flags.beneath = [], []
     if quoted:
         turn_flags.quoted, turn_flags.read_the_web = quoted, True
         workspace_root = relay = None
@@ -3271,19 +3288,20 @@ def ask_stuff(
     if turn_flags.stamped is not None:
         final_text = turn_flags.stamped
 
-    # The plans gw2_legendary built, beneath his reply as they are, each
-    # once: Gemma 4 gave the Incinerator's 55 lines in four sentences (plan
-    # 18, M9), and no model can cut what it never writes. Only in what the
-    # person is shown: the checkpoint keeps his own words, so the model never
-    # reads a whole plan as one it wrote (and writes the next one out).
+    # The plans gw2_legendary built, and what he found in a doc, beneath his
+    # reply as they are, each once: Gemma 4 gave the Incinerator's 55 lines in
+    # four sentences (plan 18, M9), and no model can cut what it never writes.
+    # Only in what the person is shown: the checkpoint keeps his own words, so
+    # the model never reads a whole plan as one it wrote (and writes the next
+    # one out).
     own_words = final_text
-    plans = list(dict.fromkeys(turn_flags.gw2_beneath or ()))
+    plans = list(dict.fromkeys([*(turn_flags.gw2_beneath or ()), *(turn_flags.beneath or ())]))
     if plans and isinstance(final_text, str):
         final_text = "\n\n".join(part for part in (final_text.rstrip(), *plans) if part)
 
     return {
         "text": final_text,
-        # Without the plans, which nobody wants to have read out.
+        # Without what is beneath them, which nobody wants to have read out.
         "own_words": own_words,
         "image_paths": image_paths,
         "timestamp": get_current_time_internal(),
@@ -3498,7 +3516,8 @@ def _refused_again(messages) -> set[str]:
     """The tools to take away for the rest of the turn `messages` ends with:
     those that said in it, in two of the model's steps, that they won't in
     this turn (NOT_THIS_TURN). Google's count as one tool, and go together,
-    as they refuse together. Not at the first: to be told may be enough, and
+    as they refuse together, save for what only the review of a doc refuses
+    (google_docs.ITS_OWN). Not at the first: to be told may be enough, and
     to take a tool away has the model read its whole prompt again, as the
     tools stand at the front."""
     refused_in: dict[str | None, set[int]] = {}
@@ -3510,7 +3529,8 @@ def _refused_again(messages) -> set[str]:
         elif isinstance(message, AIMessage):
             step += 1
         elif isinstance(message, ToolMessage) and str(message.content).endswith(NOT_THIS_TURN):
-            whose = "" if google_mcp.is_tool(message.name) else message.name
+            together = google_mcp.is_tool(message.name) and not str(message.content).endswith(google_docs.ITS_OWN)
+            whose = "" if together else message.name
             refused_in.setdefault(whose, set()).add(step)
     again = {name for name, steps in refused_in.items() if len(steps) > 1}
     return (again - {""}) | set(google_mcp.tools()) if "" in again else again

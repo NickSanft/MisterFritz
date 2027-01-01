@@ -390,11 +390,12 @@ def chat_model(model: str, **more) -> RecoveringChatOllama:
     """The brain's chat model `model`, as every one is made: RecoveringChatOllama
     with Ollama's keep-alive, the request timeout, the thinking and the most
     an answer may hold set (fritz_utils.OLLAMA_KEEP_ALIVE, OLLAMA_TIMEOUT,
-    think_for, ANSWER_MAX_TOKENS), and `more` (temperature, say)."""
+    think_for, ANSWER_MAX_TOKENS), and `more` (temperature, say, or another
+    num_predict)."""
+    most = {"num_predict": fritz_utils.ANSWER_MAX_TOKENS if fritz_utils.ANSWER_MAX_TOKENS > 0 else None}
     return RecoveringChatOllama(model=model, keep_alive=fritz_utils.OLLAMA_KEEP_ALIVE,
                                 reasoning=fritz_utils.think_for(model),
-                                num_predict=fritz_utils.ANSWER_MAX_TOKENS if fritz_utils.ANSWER_MAX_TOKENS > 0 else None,
-                                client_kwargs={"timeout": fritz_utils.OLLAMA_TIMEOUT}, **more)
+                                client_kwargs={"timeout": fritz_utils.OLLAMA_TIMEOUT}, **{**most, **more})
 
 
 class _Embedder(OllamaEmbeddings):

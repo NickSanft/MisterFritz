@@ -16,6 +16,7 @@ REPO = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO / "scripts"))
 
 import try_google_parts as trial  # noqa: E402
+import google_docs  # noqa: E402
 import google_mcp  # noqa: E402
 
 
@@ -145,12 +146,12 @@ class Unpacking(unittest.TestCase):
 
 
 class Judging(unittest.TestCase):
-    GLANCE = google_mcp.GLANCE_TOOL
+    HIS_OWN = (google_mcp.GLANCE_TOOL, google_docs.TOOL)
 
-    def listed(self, names=None, count=None, glance=True) -> dict:
+    def listed(self, names=None, count=None, his_own=HIS_OWN) -> dict:
         names = set(trial.OFFERED if names is None else names)
-        return {"names": sorted(names | ({self.GLANCE} if glance else set())),
-                "count": len(names) if count is None else count, "glance": self.GLANCE}
+        return {"names": sorted({*names, *his_own}),
+                "count": len(names) if count is None else count, "his_own": list(self.HIS_OWN)}
 
     def test_the_tools_he_offers_are_fifteen_none_of_them_withheld(self):
         self.assertEqual(len(trial.OFFERED), 15)
@@ -160,9 +161,9 @@ class Judging(unittest.TestCase):
         self.assertEqual(set(of.values()), set(google_mcp.SERVICES), of)
         self.assertEqual({name for name in of if of[name] == "calendar"},
                          {"get_events", "list_calendars", "query_freebusy"})
-        self.assertNotIn(self.GLANCE, trial.OFFERED)
+        self.assertFalse(trial.OFFERED & set(self.HIS_OWN))
 
-    def test_he_loaded_the_tools_he_offers_by_name_with_his_glance_beside_them(self):
+    def test_he_loaded_the_tools_he_offers_by_name_with_his_own_two_beside_them(self):
         trial.check_listed(self.listed())
         one = sorted(trial.OFFERED)[0]
         with self.assertRaisesRegex(trial.Failed, f"didn't list {one}"):
@@ -171,8 +172,9 @@ class Judging(unittest.TestCase):
             trial.check_listed(self.listed(trial.OFFERED | {"start_google_auth"}))
         with self.assertRaisesRegex(trial.Failed, "loaded 14 of Google's tools"):
             trial.check_listed(self.listed(count=14))
-        with self.assertRaisesRegex(trial.Failed, "without them"):
-            trial.check_listed(self.listed(glance=False))
+        for lost, kept in (self.HIS_OWN, self.HIS_OWN[::-1]):
+            with self.assertRaisesRegex(trial.Failed, f"without {lost}$"):
+                trial.check_listed(self.listed(his_own=(kept,)))
 
     @unittest.skipUnless(sys.platform == "win32", "short names are Windows'")
     def test_a_short_name_for_his_folder_is_his_folder(self):

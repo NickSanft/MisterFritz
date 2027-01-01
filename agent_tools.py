@@ -40,6 +40,7 @@ from observability import METRICS, time_tool
 from ollama_recovery import call_with_recovery
 import storage
 from storage import get_default_chroma_store
+import google_docs
 import google_mcp
 import gw2_tools
 import image_guard
@@ -1165,6 +1166,7 @@ POLL_NOT_REMOVED = ("FAILED: not in the same turn as reading the web or their ma
 NOT_THIS_TURN = (
     google_mcp.NOT_AFTER_THE_WEB, google_mcp.NOT_WITH_A_QUOTE, google_mcp.NOT_AFTER_READING,
     google_mcp.NO_COMMAND_AFTER_THE_WEB, google_mcp.NO_DOCUMENTS_THEN,
+    *google_docs.ITS_OWN,
     GW2_NO_WEB, GW2_NO_MEMORY, GW2_NO_NOTE, GW2_NO_REMINDER, GW2_NO_DESK_REMINDER, GW2_NO_RELAY,
     QUOTED_NO_MEMORY, QUOTED_NO_NOTE, GW2_PERHAPS_NO_MEMORY, GW2_PERHAPS_NO_NOTE,
     RELAY_AFTER_READING, RELAY_AFTER_THE_WEB, POLL_AFTER_THE_WEB,

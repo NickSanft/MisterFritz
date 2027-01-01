@@ -85,6 +85,11 @@ calls write the tokens in use anew every hour, and one of those would end a
 second sign-in before the owner had finished it. And Google asks for each
 permission again, where workspace-mcp, seeing tokens that work, would only
 have it ask which account.
+
+Beside workspace-mcp's tools are two of his own: a glance at the day
+(whats_on_today), and review_google_doc, which reads a whole Google Doc from
+Google itself (google_docs). Both keep to the guards here (may_read,
+mark_read).
 """
 from __future__ import annotations
 
@@ -279,6 +284,7 @@ NOTICES = (
     ("event", "📅 Consulting your diary.", "watch"),
     ("freebusy", "📅 Consulting your diary.", "watch"),
     ("today", "📅 Glancing at your day.", "watch"),
+    ("review", "📝 Going through your doc.", "read"),
 )
 ANY_NOTICE = ("📇 Consulting your Google.", "read")
 
@@ -469,7 +475,7 @@ def token_files(where: str) -> list[str]:
         return []
 
 
-def _held(path: str | None) -> dict:
+def tokens_in(path: str | None) -> dict:
     """What a token file holds; nothing where it can't be read."""
     try:
         with open(path or "", encoding="utf-8") as f:
@@ -485,7 +491,7 @@ def _anothers(path: str) -> bool:
     doesn't say is taken for this one's. In any other folder they are used
     whichever they were given to, as workspace-mcp goes on with the client in
     the file: a brain of the owner's may have signed in there with its own."""
-    client = _held(path).get("client_id") if _all_his() else None
+    client = tokens_in(path).get("client_id") if _all_his() else None
     return bool(client and fritz_utils.GOOGLE_OAUTH_CLIENT_ID and client != fritz_utils.GOOGLE_OAUTH_CLIENT_ID)
 
 
@@ -513,7 +519,7 @@ def not_allowed(path: str | None = None) -> list[str]:
     """Those of SERVICES the owner didn't allow him at the sign-in whose
     tokens are in `path` (theirs now, if none is named): none where the file
     doesn't say what they did."""
-    scopes = _held(path or credentials_file()).get("scopes")
+    scopes = tokens_in(path or credentials_file()).get("scopes")
     if not isinstance(scopes, list):
         return []
     return [service for service in SERVICES if not any(SCOPES + scope in scopes for scope in ALLOWED_BY[service])]
@@ -529,12 +535,16 @@ def _service(name: str) -> str | None:
     return next((service for word, service in SERVICE_WORDS if word in name), None)
 
 
-def _tokens_changed_at() -> float | None:
-    path = credentials_file()
+def written_at(path: str | None) -> float | None:
+    """When the tokens in `path` were written; None where there are none."""
     try:
         return os.path.getmtime(path) if path else None
     except OSError:
         return None
+
+
+def _tokens_changed_at() -> float | None:
+    return written_at(credentials_file())
 
 
 def signed_in() -> bool:
@@ -567,6 +577,25 @@ def _wanted_again(by_google: bool, tokens: float | None) -> None:
     _SIGN_IN_WANTED = (time.monotonic(), tokens, pause)
     logger.warning("google_mcp: Google asked for a sign-in again, or its tokens couldn't be refreshed; no call is "
                    "made for %.0f minutes, or until the owner signs in", pause / 60)
+
+
+def to_sign_in_again(written: float | None) -> str:
+    """What is said where Google itself wants a sign-in, its tokens those
+    `written` then: no call is made with them for a while, workspace-mcp's
+    neither."""
+    _wanted_again(by_google=True, tokens=written)
+    return _again()
+
+
+def worked() -> None:
+    """Google was read: whatever it wanted before, it wants no sign-in."""
+    global _SIGN_IN_WANTED
+    _SIGN_IN_WANTED = None
+
+
+def didnt_allow(service: str) -> str:
+    """What is said where the owner didn't allow him `service`."""
+    return NOT_ALLOWED.format(service=SERVICE_NAMES[service], where=_where())
 
 
 def _again() -> str:
@@ -823,7 +852,7 @@ def _sweep(where: str) -> None:
 
 def _whole(own: str) -> bool:
     """Whether a sign-in's tokens are in `own`, and not half written."""
-    return any(_held(path).get("token") for path in token_files(own))
+    return any(tokens_in(path).get("token") for path in token_files(own))
 
 
 def _kept(own: str) -> tuple[str, str | None]:
@@ -933,7 +962,9 @@ def _as_he_can(text: str) -> str:
 # A character of the owner's address as an answer may write it, besides
 # itself in either case: by name in HTML, or as a look-alike.
 _NAMED = {"@": ("&commat;", "\N{FULLWIDTH COMMERCIAL AT}"),
-          "'": ("&apos;", "&rsquo;", "\N{RIGHT SINGLE QUOTATION MARK}"),
+          "'": ("&apos;", "&rsquo;", "\N{RIGHT SINGLE QUOTATION MARK}", "\N{LEFT SINGLE QUOTATION MARK}"),
+          "-": ("&hyphen;", "&dash;", "&ndash;", "&mdash;", "&minus;", "\N{HYPHEN}", "\N{NON-BREAKING HYPHEN}", "\N{EN DASH}",
+                "\N{EM DASH}", "\N{MINUS SIGN}"),
           "+": ("&plus;",), ".": ("&period;",)}
 # What can sit unseen between two of its characters: a line break (a
 # quoted-printable one, an iCalendar fold, a PDF's wrapped line), an
@@ -1036,7 +1067,7 @@ def _holds(text: str, mailbox: re.Pattern, depth: int = 1) -> bool:
         _holds(said, mailbox, depth - 1) for run in _BASE64.findall(text) for said in _decoded(run)))
 
 
-def _without_the_address(text: str) -> str:
+def without_the_address(text: str) -> str:
     """`text` with the owner's address taken out in every form
     _address_forms knows, and any run of base64 that holds it. A stranger's
     address that holds theirs whole (deanna.lee@… for anna.lee@…, or theirs
@@ -1096,7 +1127,6 @@ class _GoogleTool(BaseTool):
     declared: tuple[str, ...] = ()
 
     def _run(self, config: RunnableConfig, run_manager=None, **kwargs) -> str:
-        global _SIGN_IN_WANTED
         flags = ((config or {}).get("metadata") or {}).get("turn_flags")
         offered = (self.args_schema or {}).get("properties") or {}
         named = _named(kwargs, self.declared)
@@ -1120,23 +1150,8 @@ class _GoogleTool(BaseTool):
         with _CALLING:
             # Checked as the call's turn comes: one before it may have found
             # that Google wants a sign-in. Nothing is read without a call.
-            tokens = credentials_file()
-            if tokens is None:
-                raise ValueError(_none_to_use())
-            # Not asked: workspace-mcp would say a sign-in is wanted, and the
-            # pause for that would keep the services they allowed out too.
-            service = _service(self.name)
-            if service in not_allowed(tokens):
-                raise ValueError(NOT_ALLOWED.format(service=SERVICE_NAMES[service], where=_where()))
-            if not signed_in():
-                raise ValueError(_again())
             # As its tokens are named: a refresh is held to Google's spelling.
-            args[EMAIL_ARG] = _address_of(tokens)
-            # Before the call (one that fails may have read something too),
-            # and with the web's flag looked at under the same lock: one
-            # model step can call this and scrape_web at once.
-            if not _reads_the_owners(flags):
-                raise ValueError(NOT_WITH_A_QUOTE if quotes(flags) else NOT_AFTER_THE_WEB)
+            args[EMAIL_ARG] = _address_of(may_read(_service(self.name), flags))
             written = _tokens_changed_at()
             started = time.monotonic()
             try:
@@ -1147,12 +1162,12 @@ class _GoogleTool(BaseTool):
                 # To the brain's log, not its metrics: /health shows those
                 # to anyone on Discord.
                 logger.info("google_mcp: %s ran in %.1f s", self.name, time.monotonic() - started)
-            text = _without_the_address(_text(result.content)[:SCRUB_MAX_CHARS])
+            text = without_the_address(_text(result.content)[:SCRUB_MAX_CHARS])
             if result.isError and _asks_for_sign_in(text):
                 _wanted_again(by_google=bool(_HTTP_ERROR.search(text)), tokens=written)
                 raise ValueError(_again())
             if not result.isError:
-                _SIGN_IN_WANTED = None
+                worked()
         if result.isError:
             # Logged by its name alone (mister_fritz._words_tool), and counted
             # as Google's, by no name of its own.
@@ -1311,6 +1326,10 @@ def load() -> int:
     # His glance at the day, beside them, when either it reads is there.
     if any(glance.tool_name in wrapped for glance in GLANCES.values()):
         wrapped[GLANCE_TOOL] = (_glance_tool(), GLANCE_LINE)
+    # And a whole doc gone through: one by its name is found with Drive's.
+    if any(_service(name) == "drive" for name in wrapped):
+        import google_docs
+        wrapped[google_docs.TOOL] = (google_docs.make_tool(), google_docs.LINE)
     with _LOCK:
         _TOOLS.clear()
         _TOOLS.update(wrapped)
@@ -1390,16 +1409,36 @@ def reads_the_web(config) -> bool:
         return True
 
 
-def _reads_the_owners(flags) -> bool:
+def mark_read(flags) -> None:
     """reads_the_web's other half: mark the turn as having read the owner's
-    own (untrusted), unless it has read the web (False, nothing marked)."""
+    own (untrusted). ValueError, and nothing marked, where it has read the
+    web or came with somebody else's words."""
     if flags is None:
-        return True
+        return
     with _FLAGS_LOCK:
         if getattr(flags, "read_the_web", False) is True:
-            return False
+            raise ValueError(NOT_WITH_A_QUOTE if quotes(flags) else NOT_AFTER_THE_WEB)
         flags.untrusted = True
-        return True
+
+
+def may_read(service: str | None, flags) -> str:
+    """The tokens to read `service` with, the turn these flags are of marked
+    as having read the owner's own; ValueError, saying why, where nothing of
+    it may be read."""
+    path = credentials_file()
+    if path is None:
+        raise ValueError(_none_to_use())
+    # Not asked: workspace-mcp would say a sign-in is wanted, and the pause
+    # for that would keep the services they allowed out too.
+    if service in not_allowed(path):
+        raise ValueError(didnt_allow(service))
+    if not signed_in():
+        raise ValueError(_again())
+    # Before the call (one that fails may have read something too), and with
+    # the web's flag looked at under the same lock: one model step can call
+    # this and scrape_web at once.
+    mark_read(flags)
+    return path
 
 
 def on_for(user_id: str) -> bool:
@@ -1810,8 +1849,7 @@ def _glance(config) -> str:
     now; a part that can't be read says why, and if none can, ValueError."""
     flags = ((config or {}).get("metadata") or {}).get("turn_flags")
     # Before the cache is looked at: what it holds is the owner's own.
-    if not _reads_the_owners(flags):
-        raise ValueError(NOT_WITH_A_QUOTE if quotes(flags) else NOT_AFTER_THE_WEB)
+    mark_read(flags)
     said, failed = [], []
     for glance, say in ((AGENDA, _say_agenda), (INBOX, _say_inbox)):
         if not glance.loaded():
@@ -1920,7 +1958,7 @@ def _revoke(path: str) -> bool:
     else its access token), or no longer knew them; never raised, so that
     forget deletes them whatever Google said. No redirect is followed, as
     the token goes with it."""
-    held = _held(path)
+    held = tokens_in(path)
     token = held.get("refresh_token") or held.get("token")
     if not isinstance(token, str) or not token:
         return False

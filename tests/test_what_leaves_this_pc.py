@@ -203,6 +203,7 @@ class TestWhatLeavesThisPc(unittest.TestCase):
             "cinema_line.py": None,         # the cinema beside him, at this PC's own address alone
             "companion_bind.py": None,      # which of this PC's addresses to answer at
             "fritz_utils.py": None,         # this PC's proxy settings, and which address is no address
+            "google_docs.py": "google",     # a whole doc, at docs.googleapis.com
             "google_mcp.py": "google",      # signing out, at oauth2.googleapis.com
             "plex_client.py": "plex",       # opens Plex's page to sign in
             "preflight.py": None,           # his own pages, as he is packed

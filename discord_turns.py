@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import sqlite3
 import threading
 import time
@@ -34,6 +35,8 @@ NOTHING_TO_STOP = "There is nothing left to stop. If that answer looks unfinishe
 # Beneath what he had written, or in its place.
 CALLED_AWAY = "*I was called away before I could finish this. Do ask me again.*"
 _MOST = 2000            # characters in a message
+# How far he is, at the end of a tool's notice (google_docs).
+_HOW_FAR = re.compile(r" \(part \d+ of \d+\)$")
 # He is told to stop, and calls away whoever asks him something from now on.
 _leaving = False
 
@@ -162,7 +165,7 @@ def _says_what_he_does(line: str) -> bool:
     if seal == "fritz":
         return said.startswith("*")
     notices = STOPPING, *TOOL_NOTICES.values(), *(notice for _, notice, _ in google_mcp.NOTICES), google_mcp.ANY_NOTICE[0]
-    return (seal, said) in map(discord_seals.split, notices)
+    return (seal, _HOW_FAR.sub("", said)) in map(discord_seals.split, notices)
 
 
 def left_at(content: str) -> str:

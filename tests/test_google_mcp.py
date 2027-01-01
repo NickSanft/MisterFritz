@@ -35,6 +35,7 @@ import agent_tools
 import companion_protocol
 import file_tools
 import fritz_utils
+import google_docs
 import google_mcp
 import mister_fritz
 import setup_steps
@@ -853,8 +854,9 @@ class Loading(_Loaded):
     def test_its_tools_are_kept_wrapped_and_the_withheld_left_out(self):
         self.assertEqual(self.load("start_google_auth", "get_gmail_attachment_content"), 3)
         kept = google_mcp.tools()
-        self.assertEqual(set(kept), {*self.NAMES, google_mcp.GLANCE_TOOL}, "his glance beside the calendar")
-        del kept[google_mcp.GLANCE_TOOL]
+        self.assertEqual(set(kept), {*self.NAMES, google_mcp.GLANCE_TOOL, google_docs.TOOL},
+                         "his glance beside the calendar, and a whole doc beside the Drive")
+        del kept[google_mcp.GLANCE_TOOL], kept[google_docs.TOOL]
         for name, (tool, line) in kept.items():
             self.assertEqual(set(tool.tool_call_schema["properties"]), {"query"}, "no address, no full export")
             self.assertEqual(tool.tool_call_schema["required"], ["query"])
@@ -1317,15 +1319,15 @@ class TheWrappedTool(_Loaded):
                 # 40 KB: unbounded, some 17 s; a megabyte, hours.
                 hostile = unit * (40_000 // len(unit))
                 started = google_mcp.time.perf_counter()
-                self.assertEqual(google_mcp._without_the_address(hostile), hostile)
+                self.assertEqual(google_mcp.without_the_address(hostile), hostile)
                 self.assertLess(google_mcp.time.perf_counter() - started, 2.0, (owner, unit))
                 # And the address in such a mail is still taken out.
-                said = google_mcp._without_the_address(f"{hostile} to {owner} {hostile}")
+                said = google_mcp.without_the_address(f"{hostile} to {owner} {hostile}")
                 self.assertNotIn(owner, said)
         # Nor is more of an answer looked through than could reach the cut.
         seen = []
         self.answers = [answer("x" * (google_mcp.SCRUB_MAX_CHARS + 5000))]
-        with patch.object(google_mcp, "_without_the_address", side_effect=lambda t: seen.append(len(t)) or t):
+        with patch.object(google_mcp, "without_the_address", side_effect=lambda t: seen.append(len(t)) or t):
             self.tool().invoke({"query": "x"}, config=_config())
         self.assertEqual(seen, [google_mcp.SCRUB_MAX_CHARS])
 
@@ -1684,7 +1686,7 @@ class TheOwnerAlone(_Loaded):
         self.load()
         with patch.object(fritz_utils, "COMPANION_ENABLED", False):
             tools, decided = mister_fritz._per_user_tools(OWNER)
-            self.assertEqual(set(tools), {"search_documents", *self.NAMES, google_mcp.GLANCE_TOOL},
+            self.assertEqual(set(tools), {"search_documents", *self.NAMES, google_mcp.GLANCE_TOOL, google_docs.TOOL},
                              "with no desk served, Google is still the owner's")
             self.assertEqual(decided, tuple(tools))
             for other in ("discord-999", "web-discord-1", ""):
@@ -1829,9 +1831,11 @@ class NothingGoesOutAfterReading(_Loaded):
         set under one lock, so whichever comes first wins."""
         first, then = mister_fritz._TurnFlags(), mister_fritz._TurnFlags()
         self.assertTrue(google_mcp.reads_the_web(_config(first)))
-        self.assertFalse(google_mcp._reads_the_owners(first))
+        with self.assertRaises(ValueError) as said:
+            google_mcp.mark_read(first)
+        self.assertEqual(str(said.exception), google_mcp.NOT_AFTER_THE_WEB)
         self.assertFalse(first.untrusted)
-        self.assertTrue(google_mcp._reads_the_owners(then))
+        google_mcp.mark_read(then)
         self.assertFalse(google_mcp.reads_the_web(_config(then)))
         self.assertFalse(then.read_the_web)
         # The Google call looks as it calls, under that lock.
@@ -2003,7 +2007,7 @@ class ARefusalIsNotAskedForAgain(_Loaded):
     and it did, 15 times in 11 seconds."""
 
     ANSWER = "Ask me about your diary by itself."
-    GOOGLES = {*_Loaded.NAMES, google_mcp.GLANCE_TOOL}
+    GOOGLES = {*_Loaded.NAMES, google_mcp.GLANCE_TOOL, google_docs.TOOL}
 
     def turn(self, **model):
         """One turn of the owner's: what the model was offered at each step,
@@ -2086,7 +2090,7 @@ class ARefusalIsNotAskedForAgain(_Loaded):
                                           middleware=mister_fritz._agent_middleware())
         with self.assertLogs(mister_fritz.logger, "WARNING"):
             out = asyncio.run(agent.ainvoke({"messages": [HumanMessage(content="my day?")]}, config={**_config(flags), "recursion_limit": 12}))
-        self.assertEqual([len(o) for o in stubborn.offers], [4, 4, 0])
+        self.assertEqual([len(o) for o in stubborn.offers], [5, 5, 0])
         self.assertEqual((out["messages"][-1].content, out["messages"][-1].tool_calls), ("", []))
 
     def test_only_two_steps_of_this_turn_take_a_tool_away(self):
@@ -2127,7 +2131,7 @@ class ARefusalIsNotAskedForAgain(_Loaded):
     def test_no_refusal_reads_to_the_model_as_an_order_to_try_again(self):
         """It is the model that reads them, so "me" is the tool."""
         said_to_it = {}
-        for module in (google_mcp, agent_tools):
+        for module in (google_mcp, google_docs, agent_tools):
             for name, said in vars(module).items():
                 if name.isupper() and isinstance(said, str):
                     self.assertNotRegex(said, r"(?i)(?<!can )\b(ask|tell) me\b", name)

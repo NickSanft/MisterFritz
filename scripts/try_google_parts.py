@@ -54,10 +54,10 @@ SETTINGS = {"GOOGLE_MCP_ENABLED": "true", "GOOGLE_USER_EMAIL": "owner@example.co
             "GOOGLE_OAUTH_CLIENT_SECRET": "GOCSPX-trial"}
 # What the pack's Python runs: the brain's own load, then what it loaded and
 # the launcher it started workspace-mcp by.
-LISTING = ("import json,google_mcp;"
+LISTING = ("import json,google_docs,google_mcp;"
            "n=google_mcp.load();"
            "print(json.dumps({'count':n,'names':sorted(google_mcp.tools()),'launcher':google_mcp.LAUNCHER,"
-           "'glance':google_mcp.GLANCE_TOOL}))")
+           "'his_own':[google_mcp.GLANCE_TOOL,google_docs.TOOL]}))")
 # Starting workspace-mcp, and its 90 or so packages read for the first time.
 LONG = 300
 
@@ -157,16 +157,16 @@ def probe_of(launcher: str) -> str:
 
 
 def check_listed(listed: dict) -> None:
-    """The tools he loaded are those he offers, by name; his glance at the
-    day is beside them."""
-    names = set(listed["names"]) - {listed["glance"]}
+    """The tools he loaded are those he offers, by name; the two that are
+    his own, his glance at the day and his review of a doc, are beside them."""
+    names = set(listed["names"]) - set(listed["his_own"])
     if missing := OFFERED - names:
         raise Failed(f"workspace-mcp didn't list {', '.join(sorted(missing))}")
     if more := names - OFFERED:
         raise Failed(f"he would offer {', '.join(sorted(more))} too")
-    if listed["count"] != len(OFFERED) or listed["glance"] not in listed["names"]:
-        raise Failed(f"he loaded {listed['count']} of Google's tools, and his glance at the day "
-                     f"{'with' if listed['glance'] in listed['names'] else 'without'} them")
+    lost = sorted(set(listed["his_own"]) - set(listed["names"]))
+    if listed["count"] != len(OFFERED) or lost:
+        raise Failed(f"he loaded {listed['count']} of Google's tools, {'without ' + ' and '.join(lost) if lost else 'and his own'}")
 
 
 def _within(path: str, folder: str) -> bool:

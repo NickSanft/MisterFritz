@@ -265,9 +265,10 @@ export function reduce(v: TurnView, e: TurnEvent): TurnView {
 export const NOTICES_KEPT = 8;
 
 /** `notices` with `text` after them, unless it is there already, blank,
- * or there are enough. */
+ * or there are enough. How far he is ("(part 2 of 5)") is no notice of its
+ * own. */
 function noted(notices: readonly string[], text: string): readonly string[] {
-  const t = text.trim();
+  const t = text.trim().replace(/ \(part \d+ of \d+\)$/, "");
   return t === "" || notices.includes(t) || notices.length >= NOTICES_KEPT ? notices : [...notices, t];
 }
 

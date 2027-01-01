@@ -495,7 +495,8 @@ def memory_hint(host: str) -> None:
 
 GOOGLE_STEPS = (
     "In Google Cloud (https://console.cloud.google.com), in a project of your own:",
-    "  1. APIs & Services > Library: enable the Gmail, Google Calendar and Google Drive APIs.",
+    "  1. APIs & Services > Library: enable the Gmail, Google Calendar and Google Drive APIs,",
+    "     and the Google Docs API if he is to go through your docs.",
     "  2. OAuth consent screen: External, with the scopes gmail.readonly, calendar.readonly",
     "     and drive.readonly.",
     "  3. Its Publishing status: In production. Left in Testing, Google's sign-in lasts",

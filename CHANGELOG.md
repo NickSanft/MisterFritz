@@ -19,6 +19,8 @@ and this project aims to follow [Semantic Versioning](https://semver.org/spec/v2
 - **`/watch` takes a YouTube link too,** from anybody: he puts it up ready to copy, with a button that opens Discord's own *Watch Together*.
 - **When Plex is away he says what to do about it,** to you: start it, wake the PC it is on, or let him in again. Anybody else hears that it is yours to put right. `python main_discord.py --preflight` says too when Plex is switched on and doesn't answer.
 
+- **He goes through a Google Doc for you.** Give him its link and ask him to proofread it. He reads the whole of it, not its first pages, checks its facts and sums against each other, and lists what he found beneath his reply: the words, what he would put instead, and why. Ask about a point by its number. It is a proofreader's work, by his own model on your PC, and it writes nothing on the doc. He needs your Google sign-in and the Google Docs API switched on in your project, and gives you the link for that where it isn't (plan 30, R1).
+
 ### Fixed
 - **A burst of broken-off calls no longer leaves him deaf.** On Windows, a program on your PC that called his admin panel, his web chat or the desktop app's line and hung up at once, a few times over, could close that door for good. Whoever was connected stayed so, and nobody new got in until he was started again. He opens it again within a second now, and those who are connected notice nothing.
 

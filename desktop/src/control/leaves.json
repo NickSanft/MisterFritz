@@ -41,9 +41,9 @@
       "id": "google",
       "title": "Google",
       "short": "Google",
-      "text": "Only if you sign him in: he asks Google for your mail, files and calendar, and can change nothing there. The sign-in is kept on this PC.",
-      "tools": ["whats_on_today"],
-      "hosts": ["accounts.google.com", "oauth2.googleapis.com", "www.googleapis.com"],
+      "text": "Only if you sign him in: he asks Google for your mail, files, docs and calendar, and can change nothing there. The sign-in is kept on this PC.",
+      "tools": ["review_google_doc", "whats_on_today"],
+      "hosts": ["accounts.google.com", "docs.googleapis.com", "oauth2.googleapis.com", "www.googleapis.com"],
       "libraries": ["mcp"]
     },
     {

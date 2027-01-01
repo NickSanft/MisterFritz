@@ -255,6 +255,11 @@ def forget_conversation(user_id: str, thread_id: str | None = None) -> int:
                 import gw2_tools
                 for identity in identities:
                     gw2_tools.forget_asked(identity)
+            # And what he made of the owner's docs, a day at most: all of it,
+            # or what he told of in the one conversation.
+            import google_docs
+            for identity in identities or [""]:
+                google_docs.forget(identity, thread_id)
             with traces.left_in(CHAT_DB_NAME), _chat_db() as conn:
                 conn.execute("PRAGMA secure_delete = ON")
                 removed = 0

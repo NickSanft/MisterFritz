@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 14 — the desktop companion](14-desktop-companion.md) (PR 15, his Google) · [plan 25 — Google in the installer](25-google-in-the-installer.md) · [decisions](DECISIONS.md)
 
-_Written 1 January 2027, from the tree at `d455152`. The owner asked whether Fritz could review a Google Doc and give critique on it, and ideally put his suggestions on the doc itself. He can. The slices are R0–R4 (R for review). Plan 14's build conventions hold: tests and mutants in scratch, one commit at a time, the owner's review before each push. Nothing here is built; the first half of R0, the trial of his judgement, was run the same day. Line numbers drift: find the symbol._
+_Written 1 January 2027, from the tree at `d455152`. The owner asked whether Fritz could review a Google Doc and give critique on it, and ideally put his suggestions on the doc itself. He can. The slices are R0–R4 (R for review). Plan 14's build conventions hold: tests and mutants in scratch, one commit at a time, the owner's review before each push. The first half of R0, the trial of his judgement, was run the same day, and **R1, critique in chat, was built that day too**; nothing that writes is. Line numbers drift: find the symbol._
 
 ---
 
@@ -74,7 +74,7 @@ So a small module of his own, `google_docs.py`, talks to Google's Docs address d
 - **With the sign-in there is.** He reads workspace-mcp's token file, as Forget does, asks Google for an hour's access with it, and keeps that in memory alone.
 - **Laid out as numbered paragraphs,** each knowing where it begins. Headings, lists and table cells are marked as what they are. Pictures and chips are named, not read.
 - **Your address is taken out** of what the model sees, as everywhere else. A paragraph that holds it can be critiqued, but not suggested on where it stands.
-- **Up to some twenty pages of prose,** counted in tokens (`tokens.about`) and not in characters: a page of figures takes three times the room of a page of prose, and Ollama drops what doesn't fit without a word. Past that he says so and asks which heading or tab you want read.
+- **Up to some 28 pages of prose,** counted in tokens (`tokens.about`) and not in characters: a page of figures takes three times the room of a page of prose, and Ollama drops what doesn't fit without a word. Past that he says so and asks which heading or tab you want read.
 - **Said plainly:** the Docs API not switched on (with the page that does it), a Word file or PDF, a doc he can't open.
 
 ### Critique: three kinds of pass, and the quotes checked
@@ -96,7 +96,7 @@ Then plain code looks over every item, since a model will quote words that aren'
 - **A reworded sentence is read again whole,** by him, before it is offered, and by code for a doubled full stop. The bad ones in the trial were good words in a sentence they no longer fitted.
 - Dropped: a remark on a heading that gives nothing to put instead, a change that changes nothing, one that overlaps another or a suggestion already pending there, and one that would remove a picture, a chip or a footnote's mark.
 - **Names and addresses are defused:** an `@`, a `+` before an address, and e-mail addresses are taken out of every comment and reason, so that nothing in a doc can have him notify somebody.
-- At most 25, the weightiest first. He says how many he left out.
+- At most 25, the weightiest first. He says how many more there are, and where they begin.
 
 `focus` is your own words for what to look at ("only the tone", "is the ending too long?").
 
@@ -115,7 +115,7 @@ Then plain code looks over every item, since a model will quote words that aren'
 - **Where the list is shown:**
   - Beneath his reply on Discord, Telegram and the web chat, by the way `gw2_legendary` has now, made to serve both.
   - In private alone. In a server's channel everybody would read your doc's words, so there he says how many items there are and that he'll show them in a direct message. (Guild Wars 2's answers keep to private as well. His other Google tools leave it to you.)
-  - At the desk, whose bubble is small, and in `/voice`, he says the three weightiest.
+  - At the desk, whose bubble is small, he says the three weightiest. `/voice` counts as a channel: others may be listening.
   - A reply cut short loses what is beneath it. What he had already written on the doc is noted (`fritz_utils.did`), so he says so even then.
 
 What a hostile doc could then do is win itself bad suggestions, on itself, which you reject.
@@ -169,12 +169,38 @@ On the fourth doc alone, the fair test: 7 and 6 of 12 as first designed, 10 and 
 
 **So:** the plan goes on. R1 is built as proofreading and fact-checking, and he doesn't claim to judge the argument.
 
+### The same docs through R1 as built
+
+_Run the same day, through `google_docs.py` itself, twice each. The four docs were no fair test any more, as I had tuned on all of them by then._
+
+| | Found, of 47 (two runs) | Remarks off the mark | Rewordings that made it worse | Time a doc |
+|---|---|---|---|---|
+| The trial, with the facts pass | 34, 34 | 15 of 62 | 4 of 38 | 17 to 24 s |
+| **R1** | **34, 31** | **14 of 39** | **0 of 31** | 17 to 35 s |
+
+- **Reading each reworded sentence again worked.** None that was left made a sentence worse, though one or two were needless.
+- **Asking whether a remark is a fault didn't.** There are fewer of them, but about one in three is still off the mark: 5 of 9 on the story, 9 of 30 on the other three. That is past the one in four I had called the edge. I kept the remarks, as they are where the wrong sums and dates are found, and nothing of this is written on a doc. **R3 shouldn't put remarks on a doc unasked.**
+- **The same question, asked of each change to the wording, made him worse:** in two of nine tries he listed next to nothing. It is not asked there.
+- **All four as one doc of four tabs,** about five pages and three parts: 37 seconds, 25 points, and one that there was no room for.
+- **Whole turns, with a pretend Google on this PC.** Given a link he used the tool every time, and told of it in a few sentences. Given only what a doc is about, he asked for its link and didn't look in Drive.
+- **What he did badly at first:** asked afterwards what he meant by number 3, for the list again, or in a channel for the first three, he made them up. His reply is kept in the conversation and the list isn't. And given the same link a second time, he answered from what he had said before. Now a turn that may be about a review tells him what he no longer has and which tool gives it. In the two rounds of turns since, he made up no point, and read the doc again when given its link again. Once he took "the last point" for the one they had last spoken of. He is told its number now, and had it right in four tries of four.
+
+No real Google Doc has been read yet: the trial's docs came from a made-up Google on this PC, in the form its documentation gives.
+
+### What is otherwise than planned
+
+- **Tabs** are read one after another, each under its name, and `section` takes a heading or a tab.
+- **The tool has `show_again` and `point`** as well: the list once more with nothing read again, and one point explained.
+- **Points are numbered "(1)",** as the web chat starts a Markdown list at 1 again after each heading.
+- **In a server's channel the model isn't given the points at all,** nor the doc's headings, only how many points there are.
+- **Kept reviews go with the conversation** they were told in, when that is forgotten.
+
 ## Slices
 
 | Slice | What | Needs |
 |---|---|---|
 | **R0** | **The trial, in two halves.** *His judgement:* **done,** [above](#what-the-trial-found). *Google:* a script, a doc made for it, the questions above, each of the five kinds of request marked `SUGGEST`, and the check tried on a real suggestion. | The second half, your browser. |
-| **R1** | **Critique in chat.** `google_docs.py`'s reading, the passes, the checks, `review_google_doc` without writing, the list beneath his reply. | The Docs API switched on |
+| **R1** | **Critique in chat: built,** 1 January 2027. `google_docs.py`'s reading, the passes, the checks, `review_google_doc` without writing, the list beneath his reply. | The Docs API switched on |
 | **R2** | **The key.** Its sign-in, in `setup.py --google` and as a step of `google_mcp.py`; `status` and `forget` know of it; the setting. | Your choice, A or B |
 | **R3** | **On the doc.** Suggestions, comments, reasons, the check, `mark_up_google_doc`, taking back. | R0's second half |
 | **R4** | **The desktop app and the words.** Settings › Google: the Docs API's button, a row *Let him suggest on your docs* with its own sign-in and switch. Everything that says he changes nothing there, put right. | R3 |
@@ -193,7 +219,7 @@ R1 is useful by itself, and everything up to it leaves Google read-only.
 
 ## Risks, ranked
 
-1. **His critique disappoints.** It is a proofreader's, with about one remark in four off the mark before the new checks. R1 is tried on a few docs of yours before anything is written on one.
+1. **His critique disappoints.** It is a proofreader's, with about one remark in three off the mark. R1 is tried on a few docs of yours before anything is written on one.
 2. **A suggestion that lands as an edit.** Google warns of it. The check finds it, and Google keeps the earlier version.
 3. **People who share the doc are e-mailed,** under your name. R0 finds out. Until then he says how many others can see a doc, and on a shared one he gives the critique and asks before he writes.
 4. **Forgetting one sign-in may end both,** as Google can take back everything a client was given at once. R0 tries it, and *Forget* will say which.
@@ -222,4 +248,4 @@ R1 is useful by itself, and everything up to it leaves Google read-only.
 
 ## Appendix: index entry for `plans/README.md`
 
-[30. Fritz reads your Google Doc, and marks it up](30-google-doc-review.md) — a review of a Google Doc, as critique in chat and, when asked, as suggested edits and comments on the doc itself, which Google has let programs make since 30 September 2026. Reading needs only the sign-in he has. Writing is a sign-in of its own, off by default, through one module that can only suggest and that checks the doc's own text after each write. The critique comes from his local model, so the first slice is a trial of how good it is. Slices R0–R4, written 1 January 2027. Not built. Four questions, each with a default. Decisions 106–108 proposed.
+[30. Fritz reads your Google Doc, and marks it up](30-google-doc-review.md) — a review of a Google Doc, as critique in chat and, when asked, as suggested edits and comments on the doc itself, which Google has let programs make since 30 September 2026. Reading needs only the sign-in he has. Writing is a sign-in of its own, off by default, through one module that can only suggest and that checks the doc's own text after each write. The critique comes from his local model, so the first slice is a trial of how good it is. Slices R0–R4, written 1 January 2027. R1, the critique in chat, built the same day; nothing that writes is. Three questions left, each with a default. Decisions 106–108 proposed.

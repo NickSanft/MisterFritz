@@ -156,6 +156,13 @@ describe("the turn the bubble shows", () => {
     expect(run(...reads, token("t1", "Let me see."), progress("t1", "Looking again.", "read")).act).toBe("read");
   });
 
+  it("keeps one notice of a doc he goes through, however far he is", () => {
+    const line = "📝 Going through your doc.";
+    const v = run(asked("t1"), progress("t1", line), ...[1, 2, 3].map((n) => progress("t1", `${line} (part ${n} of 9)`)), progress("t1", "Looking (part 2 of 3) up."));
+    expect(v.notices).toEqual([line, "Looking (part 2 of 3) up."]);
+    expect(reduce(v, progress("t1", `${line} (part 4 of 9)`)).progress, "the bubble says it").toBe(`${line} (part 4 of 9)`);
+  });
+
   it("gives a reminder as a turn of the page's own, over as it begins, with a look at his watch", () => {
     const reminder = (id: number, late: string | null = null): TurnEvent => ({ kind: "reminder", id, text: "Time for tea, sir.", late, count: 1, more: 0, quiet: false });
     const before = run(asked("t1"), progress("t1", "x", "read"), done("t1", "It is done.", { interrupted: true, images: ["a"] }));
