@@ -430,6 +430,10 @@ class TestInStep(_Running):
                     self.assertIsNone(await self._raw(self.page, _get(path, "Origin: https://cinema.test", *shakes)))
         self.assertEqual(self.room.clock.followers, [])
 
+    async def test_no_page_is_pinged(self):
+        """uvicorn 0.38 pings nobody whatever it is told, and later ones do."""
+        self.assertIsNone(page.server(None, None).config.ws_ping_interval)
+
     async def test_a_strangers_handshakes_leave_no_line_behind(self):
         """Of those websockets stumbles over: uvicorn would count each for
         ever, and with enough of them nobody comes in any more."""

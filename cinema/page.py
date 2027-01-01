@@ -278,6 +278,11 @@ class _Socket(WebSocketsSansIOProtocol):
     def handle_parser_exception(self) -> None:
         self.transport.abort()
 
+    def handle_handshake_exception(self) -> None:
+        """A handshake that can't be read, or is far too long. Later uvicorns
+        have an answer for it; 0.38 doesn't ask."""
+        self.transport.abort()
+
     def shutdown(self) -> None:
         """The cinema closes. A page has been told so by then, but that may
         still be on its way."""
@@ -589,6 +594,9 @@ def server(rooms: Rooms, who: Who) -> uvicorn.Server:
     """To be given its door: `await server(…).serve(sockets=[door])`."""
     return uvicorn.Server(uvicorn.Config(
         Page(rooms, who, site()), http=_Quiet, ws=_Socket, ws_max_size=SAID_BYTES, ws_per_message_deflate=False,
+        # A page answers a ping, and is hung up on for it (`handle_events`).
+        # Later uvicorns send one every twenty seconds unless told not to.
+        ws_ping_interval=None,
         lifespan="off", log_config=None, access_log=False,
         server_header=False, date_header=False, proxy_headers=False, timeout_graceful_shutdown=2))
 
