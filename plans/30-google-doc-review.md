@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 14 — the desktop companion](14-desktop-companion.md) (PR 15, his Google) · [plan 25 — Google in the installer](25-google-in-the-installer.md) · [decisions](DECISIONS.md)
 
-_Written 1 January 2027, from the tree at `d455152`. The owner asked whether Fritz could review a Google Doc and give critique on it, and ideally put his suggestions on the doc itself. He can. The slices are R0–R4 (R for review). Plan 14's build conventions hold: tests and mutants in scratch, one commit at a time, the owner's review before each push. The first half of R0, the trial of his judgement, was run the same day, and **R1, critique in chat, was built that day too**; nothing that writes is. Line numbers drift: find the symbol._
+_Written 1 January 2027, from the tree at `d455152`. The owner asked whether Fritz could review a Google Doc and give critique on it, and ideally put his suggestions on the doc itself. He can. The slices are R0–R4 (R for review). Plan 14's build conventions hold: tests and mutants in scratch, one commit at a time, the owner's review before each push. The first half of R0, the trial of his judgement, was run the same day, and **R1, critique in chat, was built that day too**. The second half, suggestions on a real doc, was [tried that evening](#googles-half-suggestions-on-a-real-doc); nothing of Fritz's that writes is built. Line numbers drift: find the symbol._
 
 ---
 
@@ -50,7 +50,7 @@ _Written 1 January 2027, from the tree at `d455152`. The owner asked whether Fri
 
 **One warning of Google's shapes the design.** A batch can half fail: the change of text may be saved while the suggestion it belonged to is not. The answer's `commentUpdateState` says so. That would leave a plain edit in your doc, so he checks for it every time ([below](#after-every-write-he-looks)).
 
-**Not said by Google, so R0 tries it:** who a suggestion is shown as coming from, whether the doc's other readers are e-mailed, whether an `@` or an address written in a comment notifies that person as it does in the editor (Google says only that comments behave alike there), and whether comments, replies and taking back work in a request marked `SUGGEST`. They aren't on Google's list of what doesn't.
+**Not said by Google, so R0 tried it:** who a suggestion is shown as coming from, and whether comments, replies and taking back work in a request marked `SUGGEST`. [What came of it.](#googles-half-suggestions-on-a-real-doc) Still not known, as it takes a second person: whether the doc's other readers are e-mailed, and whether an `@` or an address written in a comment notifies that person as it does in the editor (Google says only that comments behave alike there).
 
 ## Design
 
@@ -95,7 +95,8 @@ Then plain code looks over every item, since a model will quote words that aren'
 - **A remark must be a fault.** Each says in a field of its own whether something is wrong, and those that say no are dropped. He likes to list what he checked and found in order.
 - **A reworded sentence is read again whole,** by him, before it is offered, and by code for a doubled full stop. The bad ones in the trial were good words in a sentence they no longer fitted.
 - Dropped: a remark on a heading that gives nothing to put instead, a change that changes nothing, one that overlaps another or a suggestion already pending there, and one that would remove a picture, a chip or a footnote's mark.
-- **Names and addresses are defused:** an `@`, a `+` before an address, and e-mail addresses are taken out of every comment and reason, so that nothing in a doc can have him notify somebody.
+- **Names and addresses are defused:** an `@`, a `+` before an address, and e-mail addresses are taken out of every comment and reason, so that nothing in a doc can have him notify somebody. So are `*` and `_`, which Google turns into bold and italics there.
+- **Changes that touch each other are made one,** with both reasons: Google joins them into one suggestion.
 - At most 25, the weightiest first. He says how many more there are, and where they begin.
 
 `focus` is your own words for what to look at ("only the tone", "is the ending too long?").
@@ -139,7 +140,7 @@ A second sign-in, of its own, off until you turn it on (`GOOGLE_DOCS_SUGGEST`). 
 
 - **There is one way to build a write, and it always says `SUGGEST`.** No argument, setting or other path leaves it out, and a test reads the module to hold that. Should R0 find that comments can't be sent so, they get a builder of their own that can hold no change of text.
 - **It may hold five kinds of request and no other:** insert text, delete a range, comment, reply, and delete a suggestion or comment of his own.
-- **The order:** read the doc again and find each item's words anew (any that changed since are left out, and he says so); then the comments; then the suggestions, from the last to the first so that none moves another; then the reasons.
+- **The order:** read the doc again and find each item's words anew (any that changed since are left out, and he says so); then, in one request, the remarks you asked for and the suggestions, from the last to the first so that none moves another; then, in a second, the reasons, as a suggestion has no id until it is made.
 - **Each write names the revision it follows:** the first, the one he read; each after that, the one Google's answer to the last gave. If somebody has typed in between, Google refuses it. He then reads afresh and goes on with what isn't there yet, once.
 - **No revision, no write.** Google gives it only to somebody who may edit the doc. On one you can only read or comment on, he gives the critique and says why it stays in the chat.
 - **Then the check.** He reads the doc as it would be with every suggestion refused, before and after. **The two must be the same text.** That is only asked where the doc is still at the revision his last write left: if somebody typed since, he says he couldn't check. If the texts differ, or Google says the suggestions weren't saved, he stops, says what stands changed and where, and links the doc's version history. He doesn't try to mend it himself: that would be an edit.
@@ -185,7 +186,7 @@ _Run the same day, through `google_docs.py` itself, twice each. The four docs we
 - **Whole turns, with a pretend Google on this PC.** Given a link he used the tool every time, and told of it in a few sentences. Given only what a doc is about, he asked for its link and didn't look in Drive.
 - **What he did badly at first:** asked afterwards what he meant by number 3, for the list again, or in a channel for the first three, he made them up. His reply is kept in the conversation and the list isn't. And given the same link a second time, he answered from what he had said before. Now a turn that may be about a review tells him what he no longer has and which tool gives it. In the two rounds of turns since, he made up no point, and read the doc again when given its link again. Once he took "the last point" for the one they had last spoken of. He is told its number now, and had it right in four tries of four.
 
-No real Google Doc has been read yet: the trial's docs came from a made-up Google on this PC, in the form its documentation gives.
+No real Google Doc had been read by then: the trial's docs came from a made-up Google on this PC, in the form its documentation gives.
 
 ### What is otherwise than planned
 
@@ -225,14 +226,39 @@ On 1 January 2027, with the Docs API switched on, the owner asked him to proofre
 
 **What this can't do.** Of about 50 such answers one is judged wrong: a right one may be written anew, or one made up may stand. Where his model can't be asked, it goes by how he puts it (`claims`), and only for a Google Doc. "My story", where no doc is named, isn't watched at all. "My document" isn't either where they gave him a long text in their last three messages, or he wrote them one in his last, as it may be that; named, it is. And asked to go over a letter that he has just written, his model may look for it in their Drive, and say that it isn't there; it did so before this, too.
 
+### Google's half: suggestions on a real doc
+
+_R0's second half, run on the evening of 1 January 2027, on a doc the trial made for itself in the owner's Drive. They signed in for `drive.file` alone, for an hour, so none of their other docs could be reached._
+
+| Asked | Found |
+|---|---|
+| Do all five kinds of request work marked `SUGGEST`? | Yes: words in, words out, a comment, a reply and a taking back. Remarks and changes can go in one request. |
+| Is the doc's own text left alone? | Yes, after every write, letter for letter, in headings, bold words, a table and after an emoji. |
+| How is a change shown? | New words put in after the old, and the old taken out, make one suggestion: *Replace: "was cut" with "were cut"*. The new words keep the old ones' bold. Several in one request stay apart, with a single space between them too. |
+| Whose are they? | The owner's, by name. So each begins "Fritz:". |
+| If the doc has moved on? | Refused, with nothing done. A comment alone moves it on. Google's answer gives the revision to go on from. |
+| If one request in a batch can't be done? | Nothing of the batch is. |
+| Taking back | Everything went, comments and reasons too. One that had been accepted keeps its words; taking it back does no harm. |
+
+**What it changes in the design:**
+
+- **Two changes that touch become one suggestion,** and words put beside a pending suggestion go into it without a word said. So he joins the first himself, and keeps clear of the second, as planned.
+- **In a comment, `*` and `_` turn into bold and italics.** They are taken out, as `@` is.
+- **A comment's 2,048 units are bytes,** so "é" counts as two.
+- **`drive.file` is enough for all of it.** Permission B would work as well as A.
+
+**His own points on a made-up proposal,** the one from the first trial: 14 of them, in 49 seconds, on the doc in under one more. His 4 suggestions were all right. Of his 10 remarks 4 were sound: 65% called almost three quarters, a claim with nothing behind it, and two on wording. One saw that a total doesn't come out, and then added it up wrong himself (£19,500, for £18,900): code could work out the sums that he names. The other five were muddled, or said that something is repeated which isn't. **So on the doc he puts his changes to the words, and remarks only by their numbers,** when asked ("put 1, 3 and 7 on it").
+
+**Not tried:** a doc that others can see, and what forgetting one sign-in does to the other, as that could end the one Fritz has. And a batch that half fails, which Google warns of, couldn't be brought about: the check after each write stays.
+
 ## Slices
 
 | Slice | What | Needs |
 |---|---|---|
-| **R0** | **The trial, in two halves.** *His judgement:* **done,** [above](#what-the-trial-found). *Google:* a script, a doc made for it, the questions above, each of the five kinds of request marked `SUGGEST`, and the check tried on a real suggestion. | The second half, your browser. |
+| **R0** | **The trial, in two halves.** *His judgement:* **done,** [above](#what-the-trial-found). *Google:* **done,** [above](#googles-half-suggestions-on-a-real-doc). | Done |
 | **R1** | **Critique in chat: built,** 1 January 2027. `google_docs.py`'s reading, the passes, the checks, `review_google_doc` without writing, the list beneath his reply. | The Docs API switched on |
 | **R2** | **The key.** Its sign-in, in `setup.py --google` and as a step of `google_mcp.py`; `status` and `forget` know of it; the setting. | Your choice, A or B |
-| **R3** | **On the doc.** Suggestions, comments, reasons, the check, `mark_up_google_doc`, taking back. | R0's second half |
+| **R3** | **On the doc.** Suggestions, comments, reasons, the check, `mark_up_google_doc`, taking back. | R2 |
 | **R4** | **The desktop app and the words.** Settings › Google: the Docs API's button, a row *Let him suggest on your docs* with its own sign-in and switch. Everything that says he changes nothing there, put right. | R3 |
 
 R1 is useful by itself, and everything up to it leaves Google read-only.
@@ -251,14 +277,14 @@ R1 is useful by itself, and everything up to it leaves Google read-only.
 
 1. **His critique disappoints.** It is a proofreader's, with about one remark in three off the mark. R1 is tried on a few docs of yours before anything is written on one.
 2. **A suggestion that lands as an edit.** Google warns of it. The check finds it, and Google keeps the earlier version.
-3. **People who share the doc are e-mailed,** under your name. R0 finds out. Until then he says how many others can see a doc, and on a shared one he gives the critique and asks before he writes.
-4. **Forgetting one sign-in may end both,** as Google can take back everything a client was given at once. R0 tries it, and *Forget* will say which.
+3. **People who share the doc are e-mailed,** under your name. Not known: R0 had nobody to share its doc with. Until it is, he says how many others can see a doc, and on a shared one he gives the critique and asks before he writes.
+4. **Forgetting one sign-in may end both,** as Google can take back everything a client was given at once. R0 left it untried, so as not to end the one he has. R2 tries it with the owner, and *Forget* will say which.
 5. **A doc somebody is typing in.** Google refuses the write, and he tries once more with what isn't there yet. He may end with half of it done, and says which half.
 6. **Google changes it.** It has been out for three months.
 
 ## Questions only you can answer, with the defaults I'd take
 
-1. **Which permission, A or B?** **Default: A,** every doc, with one sign-in.
+1. **Which permission, A or B?** **Default: A,** every doc, with one sign-in. The trial ran on B's permission, and all of it works with that too.
 2. ~~May R0 run his model on docs I make up?~~ Yes, on 1 January 2027, and it's done.
 3. **A reason under every suggestion,** or only in the chat? **Default: under each.** On a doc you share, others see it.
 4. **A doc you share with others?** **Default: critique first, and he asks before he writes on it.**
@@ -278,4 +304,4 @@ R1 is useful by itself, and everything up to it leaves Google read-only.
 
 ## Appendix: index entry for `plans/README.md`
 
-[30. Fritz reads your Google Doc, and marks it up](30-google-doc-review.md) — a review of a Google Doc, as critique in chat and, when asked, as suggested edits and comments on the doc itself, which Google has let programs make since 30 September 2026. Reading needs only the sign-in he has. Writing is a sign-in of its own, off by default, through one module that can only suggest and that checks the doc's own text after each write. The critique comes from his local model, so the first slice is a trial of how good it is. Slices R0–R4, written 1 January 2027. R1, the critique in chat, built the same day; nothing that writes is. Three questions left, each with a default. Decisions 106–108 proposed.
+[30. Fritz reads your Google Doc, and marks it up](30-google-doc-review.md) — a review of a Google Doc, as critique in chat and, when asked, as suggested edits and comments on the doc itself, which Google has let programs make since 30 September 2026. Reading needs only the sign-in he has. Writing is a sign-in of its own, off by default, through one module that can only suggest and that checks the doc's own text after each write. The critique comes from his local model, so the first slice is a trial of how good it is. Slices R0–R4, written 1 January 2027. R1, the critique in chat, built the same day. Suggestions were tried that evening on a doc made for it, and work; nothing that writes is built. Three questions left, each with a default. Decisions 106–108 proposed.
