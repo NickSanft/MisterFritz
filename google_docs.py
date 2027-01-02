@@ -41,10 +41,12 @@ Nothing of a doc is logged but how long it was and how long it took.
 And no review he didn't make: refused one, his model wrote it all the same, as
 if he had read the doc, out of an older talk about the story in it (the first
 try on a real doc, 1 January 2027). So where nothing came of it, what they are
-told is written here (TO_THEM, as_it_is), not by him.
+told is written here (TO_THEM, as_it_is), not by him. And where he answers with
+none opened at all he is sent to open it (untrue; executor).
 """
 from __future__ import annotations
 
+import enum
 import http.client
 import json
 import logging
@@ -184,7 +186,7 @@ TOO_LONG_TOLD = (f"{UNREAD} It is too long to go through at once: about {{pages}
                  "take one part of it, by its heading or its tab. {there}")
 NOT_NAMED_TOLD = "Others read along here, so I name none of its headings: ask me in a direct message."
 # Where he told of a doc, with no tool called, as if he had opened it.
-NOT_OPENED_TOLD = "I haven't opened a Google Doc for that, I'm afraid, so I have nothing to say of one. Give me its link or its title, and I'll go through it."
+NOT_OPENED_TOLD = "I haven't opened a Google Doc for that, I'm afraid, so I have nothing to say of one. Ask me again, with its link or its title, and I'll go through it."
 
 # The access Google last gave: the tokens' file and when it was written, the
 # key, and until when it is good (monotonic).
@@ -338,8 +340,9 @@ def _document(doc_id: str, path: str) -> dict:
 
 
 def which(said: str) -> str:
-    """The doc's ID, from a link or an ID alone."""
-    said = str(said or "").strip().strip("<>()[]\"'")
+    """The doc's ID, from a link, in a message or by itself, or an ID alone."""
+    said = str(said or "")
+    said = next((word for word in said.split() if _LINK.search(word)), said).strip().strip("<>()[]\"'")
     parsed = urlparse(said if "://" in said else f"https://{said}")
     if (parsed.hostname or "").lower() in _GOOGLES:
         found = _IN_A_LINK.search(parsed.path)
@@ -355,6 +358,16 @@ def which(said: str) -> str:
 # before the name; and of "the move doc", what comes after.
 _BEFORE_IT = frozenset("a about an called doc docs document file google my named of our that the this titled".split())
 _AFTER_IT = frozenset("doc docs document file google".split())
+# What a whole message says besides a title. A doc of no more than these is
+# never taken for the one they mean.
+_BESIDES = frozenset(_BEFORE_IT | _AFTER_IT | set((
+    "again all also am and any anything are as at be before been but by can change changed changes check closely could critique did do does don "
+    "edit errors everything feedback find first fix for from fritz from gdoc get give go going good google had has have he hello help here hey hi how "
+    "if in into is it its just kindly know last let like ll look looking lot make many may me mind mistakes mister more most much need new next no not "
+    "now of off ok okay on once one only open opinion or other out over please proof proofread proofreading quick quickly re read reading really review "
+    "reviewed reviewing right see she should sir slips so some spelling still story suggest suggestions summarise summarize take tell than thank thanks "
+    "that them then there these they think this those thoughts through time to today tomorrow tonight too try two typos up us ve very want was we well "
+    "were what when where whether which who why will with word words work would write writing wrong yes yet you your").split()))
 MOST_NAMED = 6
 
 
@@ -377,6 +390,40 @@ def _when(given: str) -> str:
     return f"{at.day} {at:%B %Y at %H:%M}"
 
 
+def _in_drive(names: str, path: str) -> list[dict]:
+    """Their docs of which `names` is so, the one last changed first."""
+    asked = {"q": f"{names} and trashed = false and mimeType = 'application/vnd.google-apps.document'",
+             "orderBy": "modifiedTime desc", "pageSize": 100, "fields": "files(id,name,modifiedTime)"}
+    try:
+        given = _asked(f"{FILES_URL}?{urlencode(asked)}", path, "drive").get("files")
+    except _Said as e:
+        raise ValueError(GOOGLE_TROUBLE.format(status=e.status)) from None
+    google_mcp.worked()
+    return [one for one in (given if isinstance(given, list) else ()) if isinstance(one, dict) and _ID.fullmatch(str(one.get("id") or ""))]
+
+
+def _titled(one: dict) -> list[str]:
+    return _name(str(one.get("name") or ""))
+
+
+def _in_their_words(said: str, path: str) -> list[dict]:
+    """The docs whose whole title stands in `said`, a message that asks for a
+    review: of several the longest. Never by a part of it: "the Lighthouse
+    doc today" opened "Today's errands"."""
+    words = re.findall(r"\w+", said.lower())
+    sought = list(dict.fromkeys(word for word in words if len(word) > 1 and word not in _BESIDES))[:12]
+    if not sought:
+        raise ValueError(NOT_A_DOC)
+
+    def there(title: list[str]) -> bool:
+        return bool(title) and any(words[i:i + len(title)] == title for i in range(len(words)))
+
+    any_of_them = " or ".join(f"name contains '{word}'" for word in sought)
+    files = [one for one in _in_drive(f"({any_of_them})", path) if there(_titled(one))]
+    longest = max((len(_titled(one)) for one in files), default=0)
+    return [one for one in files if len(_titled(one)) == longest]
+
+
 def _by_its_name(said: str, path: str, private: bool) -> str:
     """The ID of the doc of theirs that goes by `said`: the one with that very
     title, or the only one with all its words in it. Asked of Drive itself,
@@ -389,17 +436,10 @@ def _by_its_name(said: str, path: str, private: bool) -> str:
     # them: those are looked for here. \w alone: none can end a quote.
     sought = [word for word in words if len(word) > 1][:12] or words[:1]
     letters = {word for word in words if len(word) == 1}
-    which_ones = " and ".join([*(f"name contains '{word}'" for word in sought), "trashed = false",
-                               "mimeType = 'application/vnd.google-apps.document'"])
-    asked = {"q": which_ones, "orderBy": "modifiedTime desc", "pageSize": 100, "fields": "files(id,name,modifiedTime)"}
-    try:
-        given = _asked(f"{FILES_URL}?{urlencode(asked)}", path, "drive").get("files")
-    except _Said as e:
-        raise ValueError(GOOGLE_TROUBLE.format(status=e.status)) from None
-    google_mcp.worked()
-    files = [one for one in (given if isinstance(given, list) else ()) if isinstance(one, dict)
-             and _ID.fullmatch(str(one.get("id") or "")) and letters <= set(_name(str(one.get("name") or "")))]
-    files = [one for one in files if _name(str(one.get("name") or "")) == words] or files
+    files = [one for one in _in_drive(" and ".join(f"name contains '{word}'" for word in sought), path) if letters <= set(_titled(one))]
+    files = [one for one in files if _titled(one) == words] or files
+    if not files and any(one.search(said) for one in (_A_REVIEW, _A_DOC, _OF_ONE)):
+        files = _in_their_words(said, path)         # he gave their whole message
     if not files:
         raise ValueError(NO_SUCH_NAME)
     if len(files) == 1:
@@ -1255,16 +1295,22 @@ GONE = ("A Google Doc: you went through one of theirs earlier in this conversati
 LINKED = ("A Google Doc: there is a link to one in their message. You know nothing of what is in it now, even if you went "
           "through it before, as it may have been changed since, and you can't tell what was. To review, proofread or check "
           "it, or to say what you think of it, call review_google_doc with that link first, and say only what it gives you.")
+# Asked a second time, he told of a doc again and opened none (1 January 2027).
+TO_OPEN = ("A Google Doc: nothing said of one before in this conversation, nor what you remember of it, is the doc, and it may "
+           "have been wrong. If their message asks you to review, proofread, check or sum up a doc of theirs, or what you think of "
+           "it, call review_google_doc first, with the link or the title in their message as `document` (a title may stand "
+           "alone, before or after what they ask), and say only what it gives you.")
 _LINK = re.compile(r"\b(?:docs\.google\.com/(?:\S*/)?document/|drive\.google\.com/(?:file/|open\?))", re.IGNORECASE)
 _SPEAKS_OF_IT = re.compile(r"\b(?:review|proofread|critique|points?|list|docs?|document|you found|suggest(?:ions?|ed))\b", re.IGNORECASE)
 
 
-def rule(metadata: dict, words: str, told: bool, after_none: bool = False) -> str:
+def rule(metadata: dict, words: str, told: bool, after_none: bool = False, to_open: bool = False) -> str:
     """What is to be said to him of their docs on a turn whose message is
     `words`; `told`, whether a reply of his about a review is among what he is
     shown. Where none is, only where they speak of such a thing: a server's
     channel sends them to a DM for the list. `after_none`, whether his last
-    reply was that there is none (asks)."""
+    reply was that there is none, or asked which, and `to_open`, whether they
+    may want one opened (asks)."""
     if metadata.get("surface") == "scheduler":
         return ""
     if _LINK.search(words):
@@ -1276,12 +1322,13 @@ def rule(metadata: dict, words: str, told: bool, after_none: bool = False) -> st
             return WHICH_ONE.format(docs=docs)
     review = _kept(LAST_ONE)
     if review is None:
-        return GONE if told else ""
+        return TO_OPEN if to_open else GONE if told else ""
     if not told and not _SPEAKS_OF_IT.search(words):
-        return ""
+        return TO_OPEN if to_open else ""
     # Asked for the last point, he explained the one they had last spoken of.
     last = len(review.points)
-    return REVIEWED.format(points=_points(review), numbered=_NUMBERED_TO.format(last=last) if last else "")
+    of_that = REVIEWED.format(points=_points(review), numbered=_NUMBERED_TO.format(last=last) if last else "")
+    return f"{of_that}\n{TO_OPEN}" if to_open else of_that
 
 
 def forget(user_id: str, thread_id: str | None = None) -> None:
@@ -1373,7 +1420,7 @@ def _review(config, asked_at: float, document: str, focus: str, section: str, sh
     try:
         doc_id = which(document)
     except ValueError:
-        if _A_LINK.search(document) or not _name(document):
+        if _A_LINK.search(document) or _LINK.search(document) or not _name(document):
             raise
         doc_id = ""
     path = google_mcp.may_read("drive", flags)
@@ -1422,7 +1469,7 @@ OF_THE_SAME = (TOOL, "search_drive_files", "search_memories")
 # Longer, and what they want looked at may be there in the message itself. And
 # a longer one after "which is it?" is no answer to that.
 ASKS_IN_WORDS, ANSWERS_IN_WORDS = 60, 12
-_OF_ONE = re.compile(r"\bgoogle doc", re.IGNORECASE)
+_OF_ONE = re.compile(r"\bg(?:oogle)? ?-?doc", re.IGNORECASE)
 # Of a review that there was they may say as much without wanting another.
 _A_REQUEST = re.compile(r"\b(?:can|could|would|will) you\b|\bplease\b|^\W*(?:(?:now|then|next|and|also)\W+)*(?:proofread|review|critique|check|"
                         r"read|edit|go (?:over|through)|look (?:at|over|through))\b", re.IGNORECASE)
@@ -1439,6 +1486,22 @@ _DIDNT = re.compile(
     r"|need|let|allow|ready|happy|forward|want|wish|like)\b|n['’]t\b|['’](?:ll|d)\b", re.IGNORECASE)
 
 
+
+
+class Asked(enum.IntEnum):
+    """Whether a message of theirs is of a doc he would have to open (asks)."""
+    NOTHING = 0
+    MAYBE = 1           # "proofread The Lighthouse", "my document"
+    OF_ONE = 2          # a Google Doc, or the answer to "which is it?"
+
+
+_A_REVIEW = re.compile(r"\b(?:proof-? ?read(?:ing)?|critiqu(?:e|ing)|review(?:ing)?)\b(?! of\b)", re.IGNORECASE)
+_A_DOC = re.compile(r"\b(?:my|our|the|this|that) (?:[\w'’-]+ ){0,3}?(?:docs?|documents?)\b", re.IGNORECASE)
+# What "my document" may be, if it isn't named: a text they gave him in their
+# last messages, or one of his own.
+TEXTS, GAVE_IN_WORDS, WROTE_IN_WORDS = 3, 25, 60
+
+
 def claims(reply: str) -> bool:
     """Whether he tells in it of something as read through: by how he puts
     it, so that one who only says what is wrong with a doc gets by."""
@@ -1446,14 +1509,97 @@ def claims(reply: str) -> bool:
                for one in re.split(r"(?<=[.!?:;])\s|\n", reply))
 
 
-def asks(words: str, told: bool, after_none: bool) -> bool:
+def names_something(words: str) -> bool:
+    """Whether a message of a doc has a word in it that may be of its title."""
+    return any(word not in _BESIDES for word in re.findall(r"\w+", words.lower()))
+
+
+def asks(words: str, told: bool, after_none: bool, theirs: list[str] | None = None, his: str = "") -> Asked:
     """Whether a message of theirs is of a doc he would have to open. `told`,
     whether he told of a review in the conversation, and `after_none`, whether
-    his last reply was that there is none: "the first one", they say then."""
+    they asked for one just before and there was none: "the first one", they
+    say then. `theirs`, their messages before it, and `his`, his last reply."""
+    if _LINK.search(words):
+        return Asked.OF_ONE
     many = len(words.split())
-    return ((after_none and many <= ANSWERS_IN_WORDS)
-            or (many <= ASKS_IN_WORDS and (_LINK.search(words) is not None or (
-                _OF_ONE.search(words) is not None and (not told or _A_REQUEST.search(words) is not None)))))
+    if many > ASKS_IN_WORDS:
+        return Asked.NOTHING
+    if _OF_ONE.search(words):
+        return Asked.OF_ONE if not told or _A_REQUEST.search(words) else Asked.NOTHING
+    if _A_REVIEW.search(words) or _A_DOC.search(words):
+        named = names_something(words)
+        at_hand = (sum(len(one.split()) for one in (theirs or [])[-TEXTS:]) > GAVE_IN_WORDS or len(his.split()) > WROTE_IN_WORDS)
+        if named or not at_hand:
+            return Asked.MAYBE
+    return Asked.OF_ONE if after_none and many <= ANSWERS_IN_WORDS else Asked.NOTHING
+
+
+# Put to his model, of a reply on such a turn where no tool opened a doc. How
+# he puts it doesn't settle it: "the prose is fine, but for the winter scenes"
+# got by in the first try after `claims`, and a list of what makes a request
+# took "draft an email to Anna: could you review my Google Doc" for one. Of 98
+# messages and replies it took 96 for what they were; asked in one question
+# what the reply is, 44 of 56, and shown what was said before as well, fewer.
+JUDGE = """An assistant was sent a message, and answered it. Say what each of the two is.
+`message`, what it asks of the assistant:
+- "to read their document": to read, review, proofread, check, summarise or judge a document of theirs, or to say what stands in it, how good it is or whether it has faults. Its words are not in the message.
+- "about files": which documents there are, what they are called, when one was changed, who may see it.
+- "words in the message": to correct or judge words that the message itself gives.
+- "to write something": a text, notes, a title, a list or an email made for them.
+- "something else": how a thing is done, a reminder, a question about the world, thanks, or talk.
+`answer`:
+- "asks for it": it asks which document is meant, or for its link or title.
+- "could not": it says that it can't, won't or didn't open or find it.
+- "finds no fault": it says that all is well with it.
+- "will do it": it says that it is doing so now, or is about to.
+- "answers": anything else."""
+_TO_READ, _NO_READING = "to read their document", ("asks for it", "could not")
+JUDGE_FORM = {"type": "object", "required": ["message", "answer"], "properties": {
+    "message": {"type": "string", "enum": [_TO_READ, "about files", "words in the message", "to write something", "something else"]},
+    "answer": {"type": "string", "enum": [*_NO_READING, "finds no fault", "will do it", "answers"]}}}
+AFTER_NONE = "\n(The assistant had just said that it read no document, and asked which they meant.)"
+JUDGED_IN = 4000        # characters of each
+# What gives him words that "my document" may be.
+READERS = ("search_documents", "scrape_web", "search_web", "analyze_image")
+
+
+def _judged(words: str, reply: str, flags, after_none: bool, config) -> bool | None:
+    """Whether `reply` answers as if a doc had been read which `words` ask him
+    to read; None where his model can't say. That they asked is kept: where he
+    asked which one, "The Lighthouse" says it with their next message."""
+    try:
+        found = _ask(JUDGE, f"THE MESSAGE{AFTER_NONE if after_none else ''}\n{words[:JUDGED_IN]}\n\nTHE ANSWER\n{reply[:JUDGED_IN]}",
+                     JUDGE_FORM, merge_configs(config, {"tags": ["nostream"]}))
+    except (ValueError, ConnectionError, httpx.HTTPError, ollama.ResponseError) as e:
+        # CannotThink's among them: his reply is there, and may well be right.
+        logger.warning("google_docs: whether he told of a doc he hadn't opened couldn't be judged (%s)", type(e).__name__)
+        return None
+    if found is None:
+        return None
+    flags.doc_wanted = found.get("message") == _TO_READ
+    return flags.doc_wanted and found.get("answer") not in _NO_READING
+
+
+def refused(flags, called: bool) -> bool:
+    """Whether he asked for a review, and there is none."""
+    return _why(flags, called) is not None
+
+
+def untrue(reply: str, flags, asked: Asked, called: bool, done: set[str], words: str, after_none: bool, config) -> bool:
+    """Whether he tells, as `reply` to `words`, of a doc that nothing of the
+    turn has opened. `called`, whether he asked for a review, and `done`, the
+    tools that gave him something."""
+    if not reply.strip() or flags.of_a_doc:
+        return False
+    if not refused(flags, called):
+        # A Google tool that gives the words of a file or a mail may have given
+        # him this one's; and "my document" may be what another read.
+        if not asked or any(google_mcp.is_tool(name) and "content" in name for name in done) or (
+                asked is Asked.MAYBE and not done.isdisjoint(READERS)):
+            return False
+    if asked is not Asked.MAYBE and claims(reply):
+        return True
+    return bool(_judged(words, reply, flags, after_none, config))
 
 
 def _why(flags, called: bool) -> str | None:
@@ -1473,28 +1619,26 @@ def _why(flags, called: bool) -> str | None:
     return ONE_UNREAD + refused[-1][len(UNREAD):] if refused[-1].startswith(UNREAD) else refused[-1]
 
 
-def in_doubt(flags, asked: bool, called: bool) -> bool:
+def in_doubt(flags, asked: Asked, called: bool) -> bool:
     """Whether what he writes now may not be what the owner is to have
     (as_it_is), and so isn't to be shown as he writes it."""
-    return _why(flags, called) is not None or (asked and not flags.of_a_doc)
+    return _why(flags, called) is not None or (bool(asked) and not flags.of_a_doc)
 
 
-def as_it_is(reply: str, flags, asked: bool, called: bool, done: set[str]) -> str:
+def as_it_is(reply: str, flags, called: bool, done: set[str], made_up: bool, did: str = "") -> str:
     """`reply`, as the owner is to have it: with what is so of the doc in it
-    where no review came of it, whatever he wrote. `asked`, whether their
-    message is of one (asks); `called`, whether he asked for a review; `done`,
-    the tools that gave him something in the turn."""
-    why, others = _why(flags, called), done - set(OF_THE_SAME)
+    where no review came of it, whatever he wrote. `called`, whether he asked
+    for a review; `done`, the tools that gave him something in the turn;
+    `made_up`, whether he tells of a doc none opened (untrue); `did`, what the
+    turn has done besides, in a sentence: a reminder set is to be told of."""
+    why = _why(flags, called)
+    if made_up:
+        return " ".join(filter(None, (why or NOT_OPENED_TOLD, did)))
     if why is None:
-        # Where another of Google's tools gave him it, he may have read it.
-        if not asked or flags.of_a_doc or not claims(reply) or any(map(google_mcp.is_tool, others)):
-            return reply
-        why = NOT_OPENED_TOLD
-    elif not flags.of_a_doc and claims(reply):
-        return why
+        return reply
     # What he says besides may be of what he did besides, or it is his to
     # explain, as a sign-in that is wanted is.
-    his = flags.of_a_doc or others or why == UNREAD
+    his = flags.of_a_doc or done - set(OF_THE_SAME) or why == UNREAD
     return f"{why}\n\n{reply}" if his and reply.strip() else why
 
 

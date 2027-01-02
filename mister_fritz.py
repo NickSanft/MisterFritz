@@ -42,6 +42,7 @@ from langgraph.errors import GraphRecursionError
 from langgraph.graph import StateGraph, add_messages
 
 from agent_tools import (
+    NO_WORDS_OF_THEIRS,
     DOCUMENTS_LINE,
     GW2_REFUSING,
     EVENT_LINE,
@@ -1303,6 +1304,13 @@ class _DeltaEmitter:
             # A broken UI consumer must not kill the turn.
             logger.warning("streaming_callback raised (non-fatal): %s", e)
 
+    def forget(self) -> None:
+        """What the current segment said was dropped unseen (_HeldBack.drop):
+        what is put after it (end_with) is not put after that."""
+        self._read(None)
+        self._accumulated = self._buffer = ""
+        self._restart_pending = True
+
     def finish(self) -> None:
         """The model's stream is over: the current segment's held start (a
         tag never finished, or whitespace) is settled, and the tail emitted."""
@@ -1367,6 +1375,8 @@ def _last_said(messages) -> str:
 # The super-steps a turn asked again (executor) may take: an answer, or a
 # tool call or two before one.
 ASKED_AGAIN_STEPS = 8
+# And one sent to open a doc: to look for it, to be refused, to ask again.
+OPEN_IT_STEPS = 14
 # Said to a model that ended its turn without a word, once (executor).
 SAY_SOMETHING = ("(A note from the system, not the person: you ended without answering. Answer their last "
                  "message now, in your own words, from what you have above, tool results included. Call a "
@@ -1438,6 +1448,18 @@ GW2_UNTOOLED = ("(A note from the system, not the person: you answered without c
                 "of their Guild Wars 2 account is known unless a gw2 tool reads it. If they asked about their "
                 "own {parts}, call that tool now and answer only from what it says, or from a gw2 answer shown "
                 "above that holds it; if they asked something else, answer that.)")
+
+
+# Said to a model that was asked to go through a doc and answered with none
+# opened, once (executor), with that answer left out: {words} is their message.
+# Told to ask which where they named none, it did so with the title before it
+# (5 runs of 7): the tool asks that itself.
+DOC_UNOPENED = ("(A note from the system, not the person: you answered of a doc of theirs without opening it, or looking for it. What "
+                "was said of it before, or what you remember, is not the doc. They wrote: “{words}” Call review_google_doc now. Its "
+                "`document` is the link in those words, or else the title, which may stand alone before or after what they ask; "
+                "where you see neither, give it their words as they are, and it will say what is missing. Then answer only from "
+                "what it says. Only if they asked for no doc to be read, answer what they did ask. Say nothing of this note nor of "
+                "any answer before.)")
 
 
 # Said to a model whose reply after a gw2 tool gave a sum of coin that
@@ -1803,6 +1825,9 @@ class _TurnFlags:
         self.no_review: list[tuple[float, str]] = []
         self.review_began: float | None = None
         self.of_a_doc = False
+        # And whether they wanted one read, as his model judged it, with none
+        # opened (google_docs._judged): a short message after that says which.
+        self.doc_wanted = False
         # Their words asked about a part of their own Guild Wars 2 account
         # (gw2_tools.topics): whatever the reply says of it, no memory is
         # extracted from the turn.
@@ -1992,7 +2017,7 @@ def _gw2_open(decided: tuple) -> bool:
 _GW2_MARKS = ("gw2", "gw2_seen")
 # And one that tells of a Google Doc he went through: the list isn't in it.
 _DOC_MARK = "doc_review"
-# And one that says there was none (google_docs.as_it_is).
+# And one that says there was none (google_docs.as_it_is), or asks which.
 _NO_DOC_MARK = "no_doc_review"
 # One given on a turn that read the owner's Google, and one that repeats
 # something of such a reply, or of another that did (google_mcp.repeats). They
@@ -2568,14 +2593,16 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # A doc he went through, which a later turn may ask more of; and whether
     # this one is of a doc, and so not to be answered with none opened.
     may_review = google_docs.TOOL in per_user
-    of_a_doc = False
+    of_a_doc, after_none = google_docs.Asked.NOTHING, False
     if may_review and messages and isinstance(messages[-1], HumanMessage):
         told = any(isinstance(m, AIMessage) and _marked(m, (_DOC_MARK,)) for m in history)
         last = next((m for m in reversed(history) if isinstance(m, AIMessage)), None)
         after_none = last is not None and _marked(last, (_NO_DOC_MARK,))
-        rules.append(google_docs.rule(metadata, _chunk_text(messages[-1]), told, after_none))
-        of_a_doc = (metadata.get("surface") != "scheduler" and not metadata.get("user_image_paths")
-                    and google_docs.asks(_chunk_text(messages[-1]), told, after_none))
+        if metadata.get("surface") != "scheduler" and not metadata.get("user_image_paths"):
+            of_a_doc = google_docs.asks(_chunk_text(messages[-1]), told, after_none,
+                                        [_chunk_text(m) for m in history[:-1] if isinstance(m, HumanMessage)],
+                                        _chunk_text(last) if last is not None else "")
+        rules.append(google_docs.rule(metadata, _chunk_text(messages[-1]), told, after_none, bool(of_a_doc)))
     # The pictures that came with it, looked at before he answers and not only
     # if he thinks of it.
     seen, saw = "", ""
@@ -2636,6 +2663,16 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # the current one, and an interrupted turn's reply is all of them.
     segments: dict = {}
 
+    def unseen() -> list:
+        """What was held back, dropped. What comes next is held back too where
+        it may tell of a doc none opened."""
+        if held is None:
+            return []
+        dropped = held.drop()
+        if google_docs.in_doubt(turn_flags, of_a_doc, review_called):
+            held.hold()
+        return dropped
+
     def run(given, config_now) -> None:
         """One run of the agent over `given`, streamed as it goes."""
         nonlocal final_state, interrupted, review_called
@@ -2660,14 +2697,16 @@ def executor(state: EnhancedState, config: RunnableConfig):
                             held.hold()
                         if getattr(latest, "tool_calls", None):
                             reviews = any(call.get("name") == google_docs.TOOL for call in latest.tool_calls)
-                            # What he wrote beside the call: "let me see" is
-                            # shown, and nothing that may be made up.
-                            unsaid = google_docs.in_doubt(turn_flags, of_a_doc, review_called) and (
-                                review_called or not reviews or google_docs.claims(_chunk_text(latest)))
+                            # What he wrote beside the call may be made up:
+                            # neither shown, nor kept should he be stopped.
+                            unsaid = google_docs.in_doubt(turn_flags, of_a_doc, review_called)
                             review_called = review_called or reviews
+                            if unsaid:
+                                segments.clear()
                             if held is not None:
                                 if unsaid:
                                     held.drop()
+                                    emitter.forget()
                                 held.let_go()
                                 if turn_flags.gw2_ran or any(str(call.get("name", "")).startswith("gw2_")
                                                              for call in latest.tool_calls):
@@ -2809,7 +2848,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
         beneath = None if turn_flags.gw2_beneath is None else list(turn_flags.gw2_beneath)
         segments.clear()                 # an interrupted turn's reply is the new one alone
         emitter.flush()                  # its tail is the reply's, and waits with it
-        dropped = held.drop() if held is not None else []
+        dropped = unseen()
         try:
             run({"messages": [*_without_the_silence(final_state["messages"]),
                               ("user", GW2_UNTOOLED.format(parts=_gw2_parts(gw2_topics)))]},
@@ -2823,7 +2862,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
             turn_flags.left_out = left_out
             emitter.flush()              # what the run asked again began, its tail too...
             if held is not None:
-                held.drop()              # ...dropped
+                unseen()                 # ...dropped
                 held.replay(dropped)
 
     # A turn asking where something in the game comes from (gw2_where)
@@ -2845,7 +2884,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
         beneath = None if turn_flags.gw2_beneath is None else list(turn_flags.gw2_beneath)
         segments.clear()
         emitter.flush()                  # its tail is the reply's, and waits with it
-        dropped = held.drop() if held is not None else []
+        dropped = unseen()
         note = GW2_WHERE_FROM if turn_flags.gw2_in_view or turn_flags.gw2_ran else GW2_WHERE_FROM_WEB
         try:
             run({"messages": [*final_state["messages"][:-1],
@@ -2865,7 +2904,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
             turn_flags.left_out = left_out
             emitter.flush()              # what the run asked again began, its tail too...
             if held is not None:
-                held.drop()              # ...dropped
+                unseen()                 # ...dropped
                 held.replay(dropped)
 
     # A reply after a Guild Wars 2 tool's call that gives a sum of coin
@@ -2919,7 +2958,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
         beneath = None if turn_flags.gw2_beneath is None else list(turn_flags.gw2_beneath)
         segments.clear()
         emitter.flush()                  # its tail is the reply's, and waits with it
-        dropped = held.drop() if held is not None else []
+        dropped = unseen()
         try:
             note = (GW2_EXCUSED.format(words=" and ".join(f'"{s}"' for s in excuses)) if excuses
                     else GW2_STATS_UNREAD.format(names=" and ".join(unread_stats)) if unread_stats
@@ -2942,8 +2981,71 @@ def executor(state: EnhancedState, config: RunnableConfig):
             turn_flags.left_out = left_out
             emitter.flush()              # what the run asked again began, its tail too...
             if held is not None:
-                held.drop()              # ...dropped
+                unseen()                 # ...dropped
                 held.replay(dropped)
+
+    def of_the_doc() -> tuple[str, bool, set[str]]:
+        """What he ends on, whether he asked for a review, and the tools that
+        gave him something, since their message."""
+        given = (final_state or {}).get("messages") or []
+        # Since theirs, and not a note put to him after it.
+        theirs = next((i for i in range(len(given) - 1, -1, -1)
+                       if isinstance(given[i], HumanMessage) and not _chunk_text(given[i]).startswith(_A_NOTE)), -1)
+        answers = [m for m in given[theirs + 1:] if isinstance(m, ToolMessage)]
+        ended_on = given[-1] if given else None
+        return (_last_said(given) if bound_hit or cut_twice
+                else mood_tags.strip_leading(_chunk_text(ended_on))[1] if isinstance(ended_on, AIMessage) else "",
+                any(m.name == google_docs.TOOL for m in answers),
+                {m.name for m in answers if m.status != "error" and m.content not in NO_WORDS_OF_THEIRS})
+
+    def made_up(reply: str, called: bool, done: set[str]) -> bool:
+        """Whether he tells of a doc that none of his tools opened."""
+        nonlocal interrupted
+        try:
+            return google_docs.untrue(reply, turn_flags, of_a_doc, called, done, their_words, after_none, agent_config)
+        except _TurnCancelled:
+            interrupted = True
+            return False
+
+    # Asked to go through a doc, he told of it with none opened, or asked for
+    # the title that they had given: asked once more, that reply left out, to
+    # open it. Nobody has seen it yet (it was held back; or nothing streams).
+    # Should that fail, or bring no words, it is as if he hadn't been, and
+    # what is so goes in the place of one made up, below. Once a turn, after
+    # no other asking again.
+    invented = unheard = False
+    if may_review and not interrupted:
+        reply, called, done = of_the_doc()
+        invented = made_up(reply, called, done)
+        unheard = turn_flags.doc_wanted and google_docs.names_something(their_words)
+    stopped = cancel_event is not None and cancel_event.is_set()
+    if ((invented or unheard) and not google_docs.refused(turn_flags, called)
+            and not (asked_again or gw2_asked_again or named or excuses or unread_stats or wrong or counts)
+            and not (interrupted or stopped or bound_hit or cut_twice)):
+        METRICS.increment("agent.doc_unopened")
+        logger.warning("the model %s; asked once more", "told of a doc with none opened" if invented else "didn't look for the doc they named")
+        before = final_state
+        emitter.flush()                  # its tail is the reply's, and waits with it
+        unseen()
+        try:
+            run({"messages": [*_without_the_silence(final_state["messages"]),
+                              ("user", DOC_UNOPENED.format(words=" ".join(their_words.split())))]},
+                {**agent_config, "recursion_limit": min(AGENT_RECURSION_LIMIT, OPEN_IT_STEPS)})
+        except Exception as e:
+            # One he has gone through by now has nothing of his said of it.
+            if turn_flags.of_a_doc:
+                raise
+            METRICS.increment("agent.doc_unopened_failed")
+            logger.warning("asking again failed (%s)", type(e).__name__)
+            final_state = before
+        else:
+            if not turn_flags.of_a_doc and not interrupted and not bound_hit and _said_nothing(final_state):
+                METRICS.increment("agent.doc_unopened_failed")
+                final_state = before
+        if final_state is not before and not interrupted:
+            reply, called, done = of_the_doc()
+            invented = made_up(reply, called, done)
+
     # A review of a doc that never was, told as one: what is so goes in its
     # place, or before it. Nobody has seen it yet (it was held back), and
     # where nothing streams nobody will.
@@ -2955,16 +3057,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
             if held is not None:
                 held.drop()
     elif may_review:
-        given = (final_state or {}).get("messages") or []
-        # Since their message, and not a note put to him after it.
-        theirs = next((i for i in range(len(given) - 1, -1, -1)
-                       if isinstance(given[i], HumanMessage) and not _chunk_text(given[i]).startswith(_A_NOTE)), -1)
-        answers = [m for m in given[theirs + 1:] if isinstance(m, ToolMessage)]
-        ended_on = given[-1] if given else None
-        reply = (_last_said(given) if bound_hit or cut_twice
-                 else mood_tags.strip_leading(_chunk_text(ended_on))[1] if isinstance(ended_on, AIMessage) else "")
-        truth = google_docs.as_it_is(reply, turn_flags, of_a_doc, any(m.name == google_docs.TOOL for m in answers),
-                                     {m.name for m in answers if m.status != "error"})
+        truth = google_docs.as_it_is(reply, turn_flags, called, done, invented, f"I have {_acts(turn_flags.did)}." if turn_flags.did else "")
         if truth != reply:
             in_place = truth
             METRICS.increment("agent.doc_not_reviewed")
@@ -3079,7 +3172,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
         said[_KEPT_BACK_MARK] = True
     if turn_flags.of_a_doc:
         said[_DOC_MARK] = True
-    elif in_place is not None:
+    elif in_place is not None or turn_flags.doc_wanted:
         said[_NO_DOC_MARK] = True
     if turn_flags.quoted:
         said[_QUOTED_MARK] = True

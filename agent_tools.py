@@ -480,6 +480,11 @@ def generate_image(prompt: str):
         return image_generator.generate_image(prompt)
 
 
+# What search_documents says where it gives no words of any document.
+NO_WORDS_OF_THEIRS = (document_engine.NO_DOCUMENTS, document_engine.NONE_READ_YET, document_engine.NOTHING_ON_THAT,
+                      document_engine.STILL_READING, document_engine.COULD_NOT_LOOK, google_mcp.NO_DOCUMENTS_THEN)
+
+
 @tool(parse_docstring=True)
 def search_documents(config: RunnableConfig, query: str):
     """

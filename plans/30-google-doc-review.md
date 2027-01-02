@@ -204,7 +204,26 @@ On 1 January 2027, with the Docs API switched on, the owner asked him to proofre
 - **He made a review up.** Refused, his model wrote that it had concluded its review, with details out of a talk about the same story some days before. So where no review came of it the code says so, and why (`google_docs.TO_THEM`, `as_it_is`), and his own words are held back while he writes them. They are left out, save in three cases, where they come after it: another tool gave him something too, which they may be of; the refusal is Google's own (a sign-in that is wanted, say) and his to explain; or he did go through one doc and not the other. In the first two they are left out all the same if they tell of something as read.
 - **And with no tool called at all,** on a message about a Google Doc: if he tells of it as read, the code says that none was opened. So it does where he only looked for the doc, or through what he remembers, and where he is asked "which is it?" and answered.
 
-What this can't do: whether he tells of a doc as read goes by how he puts it (`claims`). A made-up remark that only says what is wrong with it can still pass where no review was asked for, and stand after what is so in the first two of those cases. And a message that asks for a review and for something that needs no tool gets the refusal alone.
+**The second try,** the same evening: to the first message he told of the doc again, with none opened; to the next he opened it, and gave 25 points in 49 seconds. Two ways past the check were open. It went by how he puts it, and "the prose is fine, but for the winter scenes" doesn't say that he read anything. And it watched "Google Doc" alone, not "my doc". So, since then:
+
+- **What he tells is judged, not matched.** Where a message may be of a doc (`asks`) and nothing opened one, his model is asked one short question of its own (`JUDGE`): what the message wants, and what the answer does. If they want a doc read, and the answer neither asks for it nor says that it couldn't, it is made up. It takes about a second, and only on such a message.
+- **Then he is sent once more to open it** (`DOC_UNOPENED`), that answer left out, unseen. If he makes it up again, the code says that none was opened, and what else he did in the turn, and nothing of his.
+- **So he is where he asks for a title that they gave.** "Can you proofread The Lighthouse?" had his model ask which one, or say that it knew of none, 4 times of 4. Where they named nothing, it is his to ask.
+- **A short message after that says which** ("the first one", "The Lighthouse"), and is watched as well, as long as what they wanted was a doc read.
+- **He is told so beforehand too** (`TO_OPEN`): what was said of a doc before isn't the doc.
+- **The note doesn't let him ask for the title.** Its first wording did ("if they named none, ask which"), and his model asked for it with the title in front of it, in 5 runs of 7. Now he always calls the tool, which finds the title in their whole message, and says itself where there is none: 7 of 7.
+- **A title is found in a whole message only if all of it stands there,** word after word, of several the longest. A part of one isn't enough: "the Lighthouse doc today" opened "Today's errands".
+
+**Why judged:** the first go at this was a list of what makes a request, and took "draft an email to Anna: could you review my Google Doc" for one, and replaced a right answer. Measured with his own model on pairs of message and answer, 42 of them not looked at while the question was written:
+
+| How it is asked | Wrong |
+|---|---|
+| One question, "what does the answer do?" | 12 of 56 |
+| What the message wants, and what the answer does (built) | 1 of 56, and 1 of 42 new ones |
+| The same, with what was said before | 5 of 22 where that mattered, against 4 without it |
+| The built one on short messages after "which one?" | 0 of 22 |
+
+**What this can't do.** Of about 50 such answers one is judged wrong: a right one may be written anew, or one made up may stand. Where his model can't be asked, it goes by how he puts it (`claims`), and only for a Google Doc. "My story", where no doc is named, isn't watched at all. "My document" isn't either where they gave him a long text in their last three messages, or he wrote them one in his last, as it may be that; named, it is. And asked to go over a letter that he has just written, his model may look for it in their Drive, and say that it isn't there; it did so before this, too.
 
 ## Slices
 

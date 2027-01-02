@@ -15,6 +15,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
+import httpx
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
@@ -89,7 +90,7 @@ class _Google:
         class Answers(http.server.BaseHTTPRequestHandler):
             def _answer(self, body=b""):
                 its.asked.append((self.command, self.path, self.headers.get("Authorization"), body.decode()))
-                status, said = its.token if self.path == "/token" else its.files if self.path.startswith("/files") else its.given
+                status, said = its.token if self.path == "/token" else its.found(self.path) if self.path.startswith("/files") else its.given
                 said = said if isinstance(said, bytes) else json.dumps(said).encode()
                 self.send_response(status)
                 if status in (301, 302, 307, 308):
@@ -116,10 +117,25 @@ class _Google:
     def reads(self):
         return [one for one in self.asked if one[1].startswith("/v1/")]
 
+    def found(self, path):
+        return self.files(path) if callable(self.files) else self.files
+
     def has(self, *titles):
         """Docs of these titles in their Drive, the one last changed first."""
         self.files = (200, {"files": [{"id": f"{n}" * 30, "name": title, "modifiedTime": f"2026-12-{20 - n:02}T12:30:00.000Z"}
                                       for n, title in enumerate(titles, 1)]})
+
+    def has_alone(self, title):
+        """One of this title, and that alone is what Drive finds by it."""
+        words = re.findall(r"\w+", title.lower())
+        self.has(title)
+        found = self.files
+
+        def files(path):
+            asked = parse_qs(urlparse(path).query)["q"][0]
+            there = [any(word.startswith(one) for word in words) for one in re.findall(r"contains '(\w+)'", asked)]
+            return found if (any if " or " in asked else all)(there) else (200, {"files": []})
+        self.files = files
 
     def sought(self):
         """What Drive was asked for, each time."""
@@ -128,8 +144,12 @@ class _Google:
 
 class _Model:
     """His model: what it was asked, in which form, and what it answers, by
-    the first thing the form holds (purpose, facts, changes, checked). An
-    exception is raised; a string is his answer as it is."""
+    the first thing the form holds (purpose, facts, changes, checked, and
+    message: whether he told of a doc he hadn't opened). An exception is
+    raised; a string is his answer as it is."""
+
+    # Replies that tell of one, by a word or two of each.
+    TELLS = ("atmospheric", "initial review", "in order, sir")
 
     def __init__(self):
         self.asked, self.made = [], []
@@ -147,6 +167,10 @@ class _Model:
                 given = its.answers.get(form)
                 if form == "checked" and given is None:
                     given = {"checked": [{"number": n, "sound": True} for n in range(1, 21)]}
+                if form == "message" and given is None:
+                    tells = any(one in messages[1][1].split("THE ANSWER")[1] for one in its.TELLS)
+                    given = ({"message": "to read their document", "answer": "asks for it"} if "Which one" in messages[1][1] else
+                             {"message": "to read their document" if tells else "something else", "answer": "answers"})
                 if isinstance(given, list):
                     given = given.pop(0) if len(given) > 1 else given[0]
                 if isinstance(given, BaseException):
@@ -459,6 +483,43 @@ class ByItsTitle(Reviewing):
         self.review("lighthouse' or name contains 'light", flags=self.turn())
         self.assertEqual(self.google.sought()[-1]["q"][0].count("'"), 2 * 6)
 
+    def test_in_their_whole_message_it_is_found(self):
+        self.google.has_alone("The Lighthouse")
+        for said in ("Can you please proofread this Google Doc? The Lighthouse", "Could you review the Lighthouse doc?", "Proofread my Google Doc The Lighthouse again, please", "Could you review the Lighthouse doc and tell me what you think?",
+                     "Please proofread my Google Doc called The Lighthouse. Thank you!",
+                     "Here is my Google Doc, The Lighthouse. Could you go over it?", "What do you think of my document “The Lighthouse”?"):
+            with self.subTest(said=said):
+                self.assertIn("It is: To ask for evening hours.", self.review(said, flags=self.turn()))
+        self.assertEqual(set(self.read()), {"1" * 30})
+        for said, told in (("Can you proofread my Google Doc?", google_docs.NOT_A_DOC), ("Fritz, would you review my doc please", google_docs.NOT_A_DOC),
+                           ("Can you proofread my Google Doc The Harbour?", google_docs.NO_SUCH_NAME), ("The Harbour", google_docs.NO_SUCH_NAME)):
+            with self.subTest(said=said), self.assertRaises(ValueError) as e:
+                self.review(said, flags=self.turn())
+            self.assertEqual(str(e.exception), told)
+        with self.assertRaises(ValueError) as e:
+            self.review("Please review drive.google.com/open?x=1", flags=self.turn())
+        self.assertEqual(str(e.exception), google_docs.NOT_A_DOC)
+        before = len(self.google.sought())
+        self.review(f"Please proofread {LINK}, would you?", flags=self.turn())
+        self.assertEqual((self.read()[-1], len(self.google.sought())), (DOC_ID, before))
+        # Never by a part of a title, nor by a doc of words that any message has.
+        for title, said in (("Today's errands", "Could you review the Lighthouse doc today?"), ("The Lighthouse keeper's tale", "Proofread my Lighthouse doc, would you?"),
+                            ("Today", "Could you review the Harbour doc today?"), ("Review", "Could you review my Harbour doc?"),
+                            ("Dusk Lighthouse", "Could you review the Lighthouse doc I wrote at dusk?"), ("Letters", "Letters to Anna")):
+            self.google.has_alone(title)
+            with self.subTest(title=title), self.assertRaises(ValueError) as e:
+                self.review(said, flags=self.turn())
+            self.assertEqual(str(e.exception), google_docs.NO_SUCH_NAME)
+        # The longest of several.
+        self.google.has("Lighthouse", "The Lighthouse at Dusk")
+        whole, self.google.files = self.google.files, lambda path: whole if " or " in parse_qs(urlparse(path).query)["q"][0] else (200, {"files": []})
+        self.review("Can you proofread my doc The Lighthouse at Dusk, please?", flags=self.turn())
+        self.assertEqual(self.read()[-1], "2" * 30)
+        # One whose title reads as a request goes by that.
+        self.google.has_alone("Review of my Google Doc habits")
+        self.review("Review of my Google Doc habits", flags=self.turn())
+        self.assertIn("'review'", self.google.sought()[-1]["q"][0])
+
     def test_no_name_at_all_and_no_link_is_looked_for(self):
         for said in ("this Google Doc", "the document", "", "https://evil.example/my/essay", f"https://docs.google.com/spreadsheets/d/{DOC_ID}",
                      "docs.google.com/document/"):
@@ -680,32 +741,19 @@ class NoReviewHeDidntMake(Reviewing):
         self.assertEqual(self.a_turn("Proofread The Lighthouse", call, AIMessage(content=MADE_UP), written=written)["text"], google_docs.UNREAD)
         self.nothing_of(written, "initial")
 
-    def test_what_he_says_as_he_begins_is_shown(self):
-        written, shown_by_then = [], {}
+    def test_what_he_says_beside_a_call_is_neither_shown_nor_kept(self):
+        """It may be made up, however he puts it."""
+        stop = threading.Event()
 
-        def at_the_end(said):
-            """Whether it is being shown by the time he has written it."""
-            for _ in range(100 if said.startswith("A small") else 4):
-                shown_by_then[said] = any(one.startswith(said[:5]) for one in written if one)
-                if shown_by_then[said]:
-                    break
-                time.sleep(0.05)
-
-        with patch.object(mister_fritz, "STREAM_MIN_CHARS", 1):
-            self.a_turn(f"Proofread {LINK}", asks_for(saying="One moment, sir."), AIMessage(content="A small slip or two, sir."),
-                        written=written, at_the_end=at_the_end)
-        self.assertIn("One moment, sir.", written)
-        # What he makes of it is shown as he writes it, and what he says
-        # before he has read it isn't until he goes to read it.
-        self.assertEqual(shown_by_then, {"One moment, sir.": False, "A small slip or two, sir.": True})
-        # So it is where he was refused first.
-        written.clear()
-        shown_by_then.clear()
-        self.google.has("The Lighthouse, one", "The Lighthouse, two")
-        with patch.object(mister_fritz, "STREAM_MIN_CHARS", 1):
-            self.a_turn("Proofread The Lighthouse, the first", asks_for("The Lighthouse"), asks_for("1" * 30), AIMessage(content="A small slip, sir."),
-                        written=written, at_the_end=at_the_end)
-        self.assertIs(shown_by_then["A small slip, sir."], True)
+        class Until(list):
+            def append(self, whole):
+                super().append(whole)
+                if "Two" in whole:
+                    stop.set()
+        for written, more in (([], {}), (Until(), {"cancel_event": stop})):
+            result = self.a_turn(f"Proofread {LINK}", asks_for(saying=self.OPINES), AIMessage(content="Two " + "slips, sir. " * 40), written=written, **more)
+            self.assertIn("Two", result["text"])
+            self.nothing_of([*written, result["text"]], "atmospheric")
 
     def test_with_something_else_done_it_comes_before_his_words(self):
         honest = "As for the dice, sir: a four."
@@ -740,10 +788,11 @@ class NoReviewHeDidntMake(Reviewing):
             # And where they answer that: "the first one".
             self.assertEqual(self.a_turn("The first one", AIMessage(content=MADE_UP), written=written)["text"], google_docs.NOT_OPENED_TOLD)
         self.nothing_of(written, "initial")
-        # With something else done, what he says of it isn't lost.
-        self.assertEqual(self.a_turn("Please review my Google Doc, and roll a die", asks_for(name="roll_dice", roll="1d6"),
-                                     AIMessage(content="I have read it. And a four."))["text"],
-                         f"{google_docs.NOT_OPENED_TOLD}\n\nI have read it. And a four.")
+        # With something else done, that isn't lost.
+        with patch.object(agent_tools, "add_memory", return_value="Kept."):
+            for said in ("I have read it. And it is noted.", self.OPINES):
+                self.assertEqual(self.a_turn("Please review my Google Doc, and remember that I like tea", asks_for(name="save_memory", fact="likes tea"),
+                                             AIMessage(content=said))["text"], f"{google_docs.NOT_OPENED_TOLD} I have made a note of what you told me.")
 
     def test_what_is_no_such_claim_stands(self):
         for words, says in ((f"What do you make of {LINK}", "Shall I go through it, sir?"),
@@ -757,17 +806,35 @@ class NoReviewHeDidntMake(Reviewing):
     def test_what_another_of_googles_tools_gave_him_he_has_read(self):
         flags = self.turn()
         self.load("get_drive_file_content")
-        self.assertEqual(google_docs.as_it_is(MADE_UP, flags, True, False, {"get_drive_file_content"}), MADE_UP)
-        self.assertEqual(google_docs.as_it_is(MADE_UP, flags, True, False, {"search_drive_files"}), google_docs.NOT_OPENED_TOLD)
+        for done, told in ({"get_drive_file_content"}, False), ({"search_drive_files"}, True):
+            self.assertEqual(google_docs.untrue(MADE_UP, flags, google_docs.Asked.OF_ONE, False, done, "x", False, {}), told)
 
     def test_which_messages_are_of_one(self):
-        for words, told, after, of_one in (
-                ("Proofread my Google Doc", False, False, True), ("What is a Google Doc?", False, False, True), ("Proofread this", False, False, False),
+        nothing, maybe, of_one = google_docs.Asked
+        for words, told, after, wanted in (
+                ("Proofread my Google Doc", False, False, of_one), ("What is a Google Doc?", False, False, of_one), ("Proofread this", False, False, maybe),
+                ("Tell me what you think of my gdoc", False, False, of_one), ("Any typos in my GoogleDoc?", False, False, of_one),
                 # He has told of one: thanks are no request.
-                ("Thank you for going over my Google Doc!", True, False, False), ("Now proofread the other Google Doc", True, False, True),
-                ("Could you look at my other Google Doc", True, False, True), (LINK, True, False, True),
-                ("the first one", False, True, True), ("Never mind, here it is: " + "the hours was cut " * 4, False, True, False)):
-            self.assertEqual(google_docs.asks(words, told, after), of_one, words)
+                ("Thank you for going over my Google Doc!", True, False, nothing), ("Now proofread the other Google Doc", True, False, of_one),
+                ("Could you look at my other Google Doc", True, False, of_one), (LINK, True, False, of_one),
+                ("the first one", False, True, of_one), ("Never mind, here it is: " + "the hours was cut " * 4, False, True, nothing),
+                (f"Proofread {LINK}" + " and mind the tone" * 30, False, False, of_one), ("My Google Doc. " + "the hours was cut " * 20, False, False, nothing),
+                ("Can you proofread The Lighthouse?", False, False, maybe), ("What's in my document The Lighthouse?", False, False, maybe),
+                ("Good evening", False, False, nothing), ("I saw the doctor", False, False, nothing), ("Write a review of Dune", False, False, nothing)):
+            self.assertIs(google_docs.asks(words, told, after), wanted, words)
+
+    def test_a_text_at_hand_may_be_their_document(self):
+        nothing, maybe, of_one = google_docs.Asked
+        pasted, letter = ["hello", "the hours was cut " * 8], "Dear Sir, the hours were cut. " * 12
+        for words, theirs, his, wanted in (
+                ("Can you proofread my document?", [], "", maybe), ("Can you proofread my document?", pasted, "", nothing), ("Can you proofread my document?", [], letter, nothing),
+                ("Can you go over the document once more for typos?", [], letter, nothing), ("Can you proofread my document The Lighthouse?", pasted, letter, maybe),
+                ("Can you proofread my Google Doc?", pasted, letter, of_one), ("Can you proofread my document?", [*pasted, "a", "b", "c"], "", maybe)):
+            with self.subTest(words=words, theirs=len(theirs), his=len(his)):
+                self.assertIs(google_docs.asks(words, False, False, theirs, his), wanted)
+        # Said after "which is it?", and then it is no text at hand.
+        self.assertIs(google_docs.asks("Please proofread it", False, True, pasted, letter), of_one)
+        self.assertIs(google_docs.asks("Can you proofread my document The Lighthouse?", False, True), maybe)
 
     def test_a_reminder_and_a_picture_are_of_none(self):
         says = "I have read it, sir."
@@ -782,6 +849,300 @@ class NoReviewHeDidntMake(Reviewing):
                 said = mister_fritz.executor(state, config={"metadata": {"user_id": OWNER, "turn_flags": self.turn(), "surface": "discord",
                                                                          "private": True, **more}})
             self.assertEqual(said["messages"][0].content, says)
+
+    # Nothing in it says that he read anything.
+    OPINES = ("The prose is atmospheric, though there are a few inconsistencies you should mend: the lantern's hue, for one. I would tighten "
+              "the winter scenes.")
+
+    def test_told_of_with_none_opened_he_is_sent_to_open_it(self):
+        for words in ("Can you please proofread this Google Doc? The Lighthouse", "Can you proofread my doc The Lighthouse?"):
+            for streams in (True, False):
+                with self.subTest(words=words, streams=streams):
+                    self.google.has("The Lighthouse")
+                    google_docs._KEPT.clear()
+                    written = [] if streams else None
+                    says = "A small slip or two, sir."
+                    result = self.a_turn(words, AIMessage(content=self.OPINES), asks_for("The Lighthouse"), AIMessage(content=says), written=written)
+                    self.assertEqual(result["own_words"], says)
+                    self.assertGreater(len(result["text"]), len(says))          # its list beneath
+                    self.nothing_of(written or [], "atmospheric", "winter")
+                    # Told what to do, and not shown what he made up.
+                    self.assertEqual(self.shown[1][-1].content, mister_fritz.DOC_UNOPENED.format(words=words))
+                    self.assertNotIn("atmospheric", str(self.shown[1]))
+
+    def test_and_where_he_still_opens_none_it_is_said(self):
+        for again in (self.OPINES, MADE_UP, "", "It is in order, sir."):
+            with self.subTest(again=again):
+                written = []
+                result = self.a_turn("Can you please proofread this Google Doc? The Lighthouse", AIMessage(content=self.OPINES),
+                                     AIMessage(content=again), written=written)
+                self.assertEqual((result["text"], written[-1]), (google_docs.NOT_OPENED_TOLD,) * 2)
+                self.nothing_of(written, "atmospheric", "initial", "in order")
+
+    def test_and_where_that_fails(self):
+        def breaks(said):
+            if said != self.OPINES:
+                raise RuntimeError("Ollama is away")
+        written, words = [], "Can you please proofread this Google Doc? The Lighthouse"
+        self.assertEqual(self.a_turn(words, AIMessage(content=self.OPINES), AIMessage(content="In order, sir."), at_the_end=breaks, written=written)["text"],
+                         google_docs.NOT_OPENED_TOLD)
+        self.nothing_of(written, "atmospheric", "In order")
+        # Gone through by then, what he made up isn't put above its list.
+        self.google.has("The Lighthouse")
+
+        def breaks_late(said):
+            if said == "In order, sir.":
+                raise RuntimeError("Ollama is away")
+        written = []
+        with self.assertRaises(RuntimeError):
+            self.a_turn(words, AIMessage(content=self.OPINES), asks_for("The Lighthouse"), AIMessage(content="In order, sir."),
+                        at_the_end=breaks_late, written=written)
+        self.nothing_of(written, "atmospheric")
+
+    def test_stopped_as_he_is_sent_again_nothing_made_up_is_kept(self):
+        stop, written = threading.Event(), []
+        result = self.a_turn("Can you please proofread this Google Doc? The Lighthouse", AIMessage(content=self.OPINES), AIMessage(content=MADE_UP),
+                             at_the_end=lambda said: stop.set() if said == MADE_UP else None, written=written, cancel_event=stop)
+        self.nothing_of([*written, result["text"]], "atmospheric", "initial")
+        # Nor beside what he says once he has gone through it.
+        self.google.has("The Lighthouse")
+        stop = threading.Event()
+
+        class Until(list):
+            def append(self, whole):
+                super().append(whole)
+                if "Two" in whole:
+                    stop.set()
+        written = Until()
+        result = self.a_turn("Can you please proofread this Google Doc? The Lighthouse", AIMessage(content=self.OPINES), asks_for("The Lighthouse"),
+                             AIMessage(content="Two " + "slips, sir. " * 40), written=written, cancel_event=stop)
+        self.assertIn("Two", result["text"])
+        self.nothing_of([*written, result["text"]], "atmospheric")
+
+    def test_once_a_turn_and_not_where_he_is_done(self):
+        words = "Can you please proofread this Google Doc? The Lighthouse"
+        # Asked again already, as he had said nothing.
+        self.assertEqual(self.a_turn(words, AIMessage(content=""), AIMessage(content=self.OPINES))["text"], google_docs.NOT_OPENED_TOLD)
+        self.assertEqual(len(self.shown), 2)
+        # Refused by the tool, which says why.
+        self.assertEqual(self.a_turn(words, asks_for("The Lighthouse"), AIMessage(content=self.OPINES))["text"], google_docs.TO_THEM[google_docs.NO_SUCH_NAME])
+        self.assertEqual(len(self.shown), 2)
+        # Stopped as he ended.
+        stop = threading.Event()
+        result = self.a_turn(words, AIMessage(content=self.OPINES), at_the_end=lambda said: stop.set(), written=[], cancel_event=stop)
+        self.assertEqual(len(self.shown), 1)
+        self.nothing_of([result["text"]], "atmospheric")
+
+    def test_sent_again_he_may_ask_which(self):
+        written, says = [], "Which one do you mean, sir?"
+        self.assertEqual(self.a_turn("Can you proofread my Google Doc?", AIMessage(content=self.OPINES), AIMessage(content=says), written=written)["text"], says)
+        self.assertEqual(written[-1], says)
+        self.nothing_of(written, "atmospheric")
+
+    def test_what_they_say_when_he_asked_which(self):
+        """His own question, and not the program's: what they answer names no
+        doc to go by."""
+        self.google.has_alone("The Lighthouse")
+        for before, his, opened in (("Can you proofread my Google Doc?", "Which one do you mean, sir?", True),
+                                    ("How do I share a Google Doc?", "Click on File, then on Share.", False)):
+            self.a_turn(before, AIMessage(content=his))
+            written, says = [], "Two slips, sir."
+            result = self.a_turn("The Lighthouse", AIMessage(content=self.OPINES), *((asks_for("The Lighthouse"), AIMessage(content=says)) if opened else ()),
+                                 written=written)
+            self.assertEqual(result["own_words"], says if opened else self.OPINES)
+            self.assertEqual(any("atmospheric" in one for one in written), not opened)
+            self.assertEqual(google_docs.TO_OPEN in "\n".join(str(m.content) for m in self.shown[0]), opened)
+            # With that, no more is asked of what comes next.
+            self.model.asked.clear()
+            self.assertEqual(self.a_turn("Thank you", AIMessage(content="It is atmospheric, sir."))["text"], "It is atmospheric, sir.")
+            self.assertEqual(self.model.asked, [])
+
+    def test_asking_for_the_title_they_gave_he_is_sent_to_look(self):
+        """So his model answered "Can you proofread The Lighthouse?", 4 times of 4."""
+        self.google.has_alone("The Lighthouse")
+        asks_which, says = AIMessage(content="Which one do you mean, sir?"), "Two slips, sir."
+        for words in ("Can you proofread The Lighthouse?", "Can you proofread my Google Doc, The Lighthouse?", f"Proofread {LINK}"):
+            written = []
+            result = self.a_turn(words, asks_which, asks_for("The Lighthouse"), AIMessage(content=says), written=written)
+            self.assertEqual(result["own_words"], says, words)
+            self.nothing_of(written, "Which one")
+            privacy.forget_conversation(OWNER, "a-turn")
+        # Asked twice, it stands; and where that fails.
+        self.assertEqual(self.a_turn(words, asks_which, asks_which)["text"], asks_which.content)
+
+        def breaks(said):
+            if said == "Away":
+                raise RuntimeError("Ollama is away")
+        self.assertEqual(self.a_turn(words, asks_which, AIMessage(content="Away"), at_the_end=breaks)["text"], asks_which.content)
+        # None given, it is his to ask.
+        self.assertEqual(self.a_turn("Can you proofread my Google Doc, please?", asks_which)["text"], asks_which.content)
+
+    def test_those_to_choose_from_are_gone_once_one_was_read(self):
+        self.google.has("Winter Budget 2027", "Winter Budget 2026")
+        self.a_turn("Proofread my Google Doc Winter Budget", asks_for("Winter Budget"), AIMessage(content="Which one, sir?"))
+        self.assertEqual(len(google_docs._TO_CHOOSE), 1)
+        self.a_turn("The older one", asks_for("2" * 30), AIMessage(content="Two slips, sir."))
+        self.assertEqual(google_docs._TO_CHOOSE, {})
+
+    def test_he_is_told_to_open_it_with_another_kept(self):
+        """A title alone speaks of no review, and the one he has is of another."""
+        self.review()
+        asked = {"surface": "discord", "private": True}
+        self.assertEqual(google_docs.rule(asked, "The Harbour", False, True, True), google_docs.TO_OPEN)
+        self.assertEqual(google_docs.rule(asked, "The Harbour", False, True, False), "")
+
+    def test_stopped_as_it_is_judged(self):
+        written = []
+        self.load()
+        self.model.answers["message"] = mister_fritz._TurnCancelled()
+        result = self.a_turn("Can you proofread my Google Doc?", AIMessage(content=self.OPINES), written=written)
+        self.nothing_of([*written, result["text"]], "atmospheric")
+        self.assertTrue(result["interrupted"])
+
+    def test_what_is_put_after_a_reply_that_was_dropped(self):
+        shown = []
+        emitter = mister_fritz._DeltaEmitter(lambda *said: shown.append(said), min_chars=1)
+        emitter.feed("It is atmospheric.", segment_id=1)
+        emitter.forget()
+        emitter.end_with("I stopped.")
+        self.assertEqual(shown[-1], ("I stopped.", "I stopped.", True))
+
+    def test_told_of_as_read_in_passing_and_then_nothing(self):
+        self.assertEqual(self.a_turn("My Google Doc is done!", AIMessage(content=MADE_UP), AIMessage(content=""))["text"], google_docs.NOT_OPENED_TOLD)
+
+    def test_what_may_have_given_him_its_words(self):
+        flags, (nothing, maybe, of_one) = self.turn(), google_docs.Asked
+        self.load("get_drive_file_content", "get_events")
+        for says, wants, done, told in (
+                (self.OPINES, of_one, {"get_drive_file_content"}, False), (self.OPINES, of_one, {"search_documents"}, True), (self.OPINES, of_one, {"get_events"}, True),
+                (self.OPINES, of_one, {"scrape_web"}, True), (self.OPINES, maybe, {"search_documents"}, False), (self.OPINES, maybe, {"scrape_web"}, False),
+                (self.OPINES, maybe, {"roll_dice"}, True), (self.OPINES, maybe, set(), True), (self.OPINES, nothing, set(), False), ("", of_one, set(), False),
+                # How he puts it is enough of a Google Doc, and not of what may be none.
+                ("I have read it, sir.", of_one, set(), True), ("I have read it, sir.", maybe, set(), False)):
+            with self.subTest(says=says[:30], wants=wants, done=done):
+                self.assertEqual(google_docs.untrue(says, flags, wants, False, done, "x", False, {}), told)
+        flags.of_a_doc = True
+        self.assertFalse(google_docs.untrue(self.OPINES, flags, of_one, True, set(), "x", False, {}))
+
+    def test_how_it_is_judged(self):
+        def judged(words="Proofread my Google Doc", reply="Well, sir.", after_none=False):
+            return google_docs._judged(words, reply, flags, after_none, {"tags": ["a-turn"]})
+        flags = self.turn()
+        for message in google_docs.JUDGE_FORM["properties"]["message"]["enum"]:
+            for answer in google_docs.JUDGE_FORM["properties"]["answer"]["enum"]:
+                self.model.answers["message"] = {"message": message, "answer": answer}
+                self.assertEqual(judged(), message == "to read their document" and answer not in ("asks for it", "could not"), (message, answer))
+                self.assertIs(flags.doc_wanted, message == "to read their document")
+                # Each is told him.
+                self.assertIn(f'"{message}"', google_docs.JUDGE)
+                self.assertIn(f'"{answer}"', google_docs.JUDGE)
+        form, asked, system, config = self.model.asked[-1]
+        self.assertEqual((form, system, asked), ("message", google_docs.JUDGE, "THE MESSAGE\nProofread my Google Doc\n\nTHE ANSWER\nWell, sir."))
+        self.assertEqual(set(config["tags"]), {"a-turn", "nostream"})
+        judged("The first one", "x" * 9000, True)
+        asked = self.model.asked[-1][1]
+        self.assertTrue(asked.startswith("THE MESSAGE\n(The assistant had just said that it read no document") and len(asked) < 4200)
+        judged("x" * 9000)
+        self.assertLess(len(self.model.asked[-1][1]), 4200)
+        # Nothing said tells of nothing.
+        self.model.answers["message"] = {"message": "to read their document", "answer": "answers"}
+        self.assertFalse(google_docs.untrue(" ", self.turn(), google_docs.Asked.OF_ONE, False, set(), "x", False, {}))
+        # Where he can't say: by how it is put, and that of a Google Doc alone.
+        self.model.answers["message"] = "no JSON"
+        self.assertIsNone(judged())
+        from ollama_recovery import ModelMissing, OllamaAway
+        for error in (httpx.ReadTimeout("slow"), ConnectionError("no"), OllamaAway("no"), ModelMissing("gemma4-fritz", "no")):
+            self.model.answers["message"] = error
+            self.assertIsNone(judged(), error)
+            # Nor is his reply lost by it.
+            self.assertEqual(self.a_turn("How do I share a Google Doc?", AIMessage(content="Click on File."))["text"], "Click on File.")
+        self.assertFalse(google_docs.untrue(self.OPINES, self.turn(), google_docs.Asked.OF_ONE, False, set(), "x", False, {}))
+        self.assertTrue(google_docs.untrue(MADE_UP, self.turn(), google_docs.Asked.OF_ONE, False, set(), "x", False, {}))
+
+    def test_sent_again_he_has_room_to_look_for_it(self):
+        """A search, a refusal and another search before the review."""
+        self.load("search_drive_files")
+        self.google.has_alone("The Lighthouse")
+        written, says = [], "Two slips, sir."
+        search, words = asks_for(name="search_drive_files", query="The Lighthouse"), "Can you please proofread this Google Doc? The Lighthouse"
+        calls = (search, asks_for("The Harbour"), search, asks_for("The Lighthouse"))
+        result = self.a_turn(words, AIMessage(content=self.OPINES), *calls, AIMessage(content=says), written=written)
+        self.assertEqual(result["own_words"], says)
+        self.assertGreater(len(result["text"]), len(says))
+        # Where that is too little, what was dropped doesn't come back with why.
+        with patch.object(mister_fritz, "OPEN_IT_STEPS", 4):
+            written = []
+            result = self.a_turn(words, AIMessage(content=self.OPINES), search, search, written=written)
+        self.assertIn("going round in circles", result["text"])
+        self.assertIn("going round in circles", written[-1])
+        self.nothing_of([*written, result["text"]], "atmospheric")
+
+    def test_beside_guild_wars_2_in_one_message(self):
+        """Asked again of that, he may make the review up once more."""
+        words = "How many laurels do I have in GW2? And please proofread my Google Doc The Lighthouse"
+        asked_of = [("gw2_wallet", "wallet")]
+
+        def breaks(said):
+            if said == MADE_UP:
+                raise RuntimeError("Ollama is away")
+        for at_the_end in (None, breaks):
+            written = []
+            with patch.object(mister_fritz, "_gw2_open", lambda *_: True), patch.object(mister_fritz.gw2_tools, "topics", lambda *a, **k: asked_of), \
+                    patch.object(mister_fritz.gw2_tools, "surely", lambda *a, **k: True):
+                result = self.a_turn(words, AIMessage(content=self.OPINES), AIMessage(content=MADE_UP), written=written, at_the_end=at_the_end)
+            self.assertEqual(result["text"], google_docs.NOT_OPENED_TOLD)
+            self.nothing_of(written, "atmospheric", "initial")
+
+    def test_nothing_found_among_his_documents_is_no_reading(self):
+        self.assertIn(agent_tools.document_engine.NOTHING_ON_THAT, agent_tools.NO_WORDS_OF_THEIRS)
+        for given, stands in (("Nothing on that.", False), ("The Lighthouse: The hours was cut.", True)):
+            with patch.object(agent_tools.document_engine, "query_documents", return_value=given), \
+                    patch.object(mister_fritz, "NO_WORDS_OF_THEIRS", ("Nothing on that.",)):
+                result = self.a_turn("Can you proofread my document The Lighthouse?", asks_for(name="search_documents", query="The Lighthouse"),
+                                     AIMessage(content=self.OPINES), *(() if stands else (AIMessage(content=self.OPINES),)))
+            self.assertEqual(result["text"], self.OPINES if stands else google_docs.NOT_OPENED_TOLD)
+
+    def test_found_and_not_opened_is_told_of_as_little(self):
+        self.load("search_drive_files")
+        self.google.has("The Lighthouse")
+        says = "A small slip or two, sir."
+        result = self.a_turn("Can you please proofread this Google Doc? The Lighthouse", asks_for(name="search_drive_files", query="The Lighthouse"),
+                             AIMessage(content=self.OPINES), asks_for("The Lighthouse"), AIMessage(content=says))
+        self.assertEqual(result["own_words"], says)
+
+    def test_asked_which_and_told_he_is_sent_as_well(self):
+        self.google.has("The Lighthouse, one", "The Lighthouse, two")
+        self.a_turn("Proofread my Google Doc, The Lighthouse", asks_for("The Lighthouse"), AIMessage(content="Which?"))
+        says = "A small slip or two, sir."
+        self.assertEqual(self.a_turn("The first one", AIMessage(content=self.OPINES), asks_for("1" * 30), AIMessage(content=says))["own_words"], says)
+
+    def test_what_he_may_say_with_none_opened(self):
+        for words, says in (("Can you proofread my Google Doc?", "Certainly, sir. Which document do you mean?"),
+                            ("What do you make of my Google Doc?", "Which one, sir?"),
+                            ("Remind me to review my Google Doc", "When shall I, sir?"),
+                            ("How do I proofread in a Google Doc?", "Open Tools, then Spelling and grammar. It marks the sentences it doubts.")):
+            written = []
+            self.assertEqual(self.a_turn(words, AIMessage(content=says), written=written)["text"], says)
+            self.assertEqual(written[-1], says)
+
+    def test_a_text_given_him_here_is_his_to_judge(self):
+        for words, says in (("My story: " + "the hours was cut, and the lamp went out. " * 8, "A sombre start, sir."),
+                            ("Write to my landlord", "Dear Sir, the hours were cut, and the lamp went out. " * 8)):
+            self.a_turn(words, AIMessage(content=says))
+            self.assertEqual(self.a_turn("Can you proofread the document?", AIMessage(content=self.OPINES))["text"], self.OPINES)
+            privacy.forget_conversation(OWNER, "a-turn")
+
+    def test_he_is_told_to_open_it_first(self):
+        meta = {"private": True, "surface": "discord"}
+        self.assertEqual(google_docs.rule(meta, "x", False, False, True), google_docs.TO_OPEN)
+        self.assertEqual(google_docs.rule(meta, "x", True, False, True), google_docs.TO_OPEN)
+        self.assertEqual(google_docs.rule({**meta, "surface": "scheduler"}, "x", False, False, True), "")
+        self.google.given = (200, doc(para("The hours was cut.")))
+        self.review(flags=self.turn())
+        both_of_them = google_docs.rule(meta, "proofread my Google Doc", True, False, True)
+        self.assertTrue(both_of_them.endswith("\n" + google_docs.TO_OPEN) and "the last one" in both_of_them)
+        self.a_turn("Can you proofread my Google Doc?", AIMessage(content="Which one, sir?"))
+        self.assertIn(google_docs.TO_OPEN, str(self.shown[0][-1].content))
 
     def test_one_he_made_stands_however_he_got_there(self):
         self.google.has("The Lighthouse, one", "The Lighthouse, two")
@@ -816,6 +1177,12 @@ class NoReviewHeDidntMake(Reviewing):
         self.assertTrue(result["text"].startswith(google_docs.TO_THEM[google_docs.NO_SUCH_NAME] + "\n\nI found myself going round"), result["text"])
         self.assertEqual(written[-1], result["text"])
         self.nothing_of(written, "initial")
+        # And is not asked once more, past it, where he opened none.
+        with patch.object(mister_fritz, "AGENT_RECURSION_LIMIT", 4):
+            result = self.a_turn("Proofread my Google Doc, The Lighthouse", asks_for(name="roll_dice", roll="1d6", saying=self.OPINES),
+                                 asks_for(name="roll_dice", roll="1d8", saying=self.OPINES))
+        self.assertTrue(result["text"].startswith(google_docs.NOT_OPENED_TOLD), result["text"])
+        self.assertEqual(len(self.shown), 2)
         # What he said of something else is there still.
         with patch.object(mister_fritz, "AGENT_RECURSION_LIMIT", 4):
             result = self.a_turn("Roll a die, and proofread my Google Doc, The Lighthouse", asks_for(name="roll_dice", roll="1d6"),
