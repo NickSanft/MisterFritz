@@ -645,6 +645,65 @@ class TestGoogleStep(unittest.TestCase):
         read.assert_not_called()
 
 
+class TestGoogleDocsStep(unittest.TestCase):
+    """--google-docs: suggestions on the owner's docs (plan 30, R2)."""
+
+    def asked(self, *answers, key=False, signs_in=True, env=None):
+        """What is written to .env, and the key's module, with the questions
+        answered so."""
+        import types
+        keys = MagicMock(**{"sign_in.return_value": signs_in})
+        fake = types.SimpleNamespace(docs_key=lambda: {"refresh_token": "x"} if key else {}, SIGN_IN_WAIT_S=300.0)
+        self.said = []
+        with patch.object(fritz_setup, "confirm", side_effect=answers) as asked, \
+                patch.object(fritz_setup, "parse_env", return_value={"ROOT_USER": "r", **(env or {})}), \
+                patch.object(fritz_setup, "write_env") as written, \
+                patch.object(fritz_setup, "info", self.said.append), \
+                patch.object(fritz_setup, "success"), patch.object(fritz_setup, "err") as self.bad, \
+                patch.dict(fritz_setup.sys.modules, {"google_mcp": fake, "google_docs_key": keys}):
+            fritz_setup.google_docs_setup()
+        self.assertEqual(asked.call_count, len(answers))
+        return [call.args[0] for call in written.call_args_list], keys
+
+    def test_it_runs_alone(self):
+        with patch.object(fritz_setup.sys, "argv", ["setup.py", "--google-docs"]), \
+                patch.object(fritz_setup, "google_docs_setup") as docs, patch.object(fritz_setup, "google_setup") as google, \
+                patch.object(fritz_setup, "check_python") as first:
+            fritz_setup.main()
+        docs.assert_called_once_with()
+        google.assert_not_called()
+        first.assert_not_called()
+
+    def test_signed_in_it_is_on(self):
+        written, keys = self.asked(True)
+        self.assertEqual(written, [{"ROOT_USER": "r", "GOOGLE_DOCS_SUGGEST": "true"}])
+        keys.forget.assert_not_called()
+        self.assertIn("edit, create and delete all", " ".join(self.said), "what Google will say is said first")
+
+    def test_not_signed_in_or_not_wanted_nothing_is_changed(self):
+        for answers, signs_in, tries in (((True,), False, 1), ((False,), True, 0)):
+            with self.subTest(answers=answers):
+                written, keys = self.asked(*answers, signs_in=signs_in)
+                self.assertEqual((written, keys.sign_in.call_count), ([], tries))
+                self.assertEqual(self.bad.called, tries == 1)
+
+    def test_there_already_it_can_be_taken_away_or_made_anew(self):
+        there = {"key": True, "env": {"GOOGLE_DOCS_SUGGEST": "true"}}
+        written, keys = self.asked(True, **there)
+        self.assertEqual(written, [{"ROOT_USER": "r", "GOOGLE_DOCS_SUGGEST": "false"}])
+        keys.forget.assert_called_once_with()
+        keys.sign_in.assert_not_called()
+        self.assertIn("takes back his reading too", " ".join(self.said))
+        written, keys = self.asked(False, False, **there)
+        self.assertEqual((written, keys.mock_calls), ([], []))
+        written, keys = self.asked(False, True, True, **there)
+        self.assertEqual((written[0]["GOOGLE_DOCS_SUGGEST"], keys.sign_in.call_count), ("true", 1))
+
+    def test_a_key_switched_off_is_signed_in_for_again(self):
+        written, _ = self.asked(True, key=True, env={"GOOGLE_DOCS_SUGGEST": "false"})
+        self.assertEqual(written[0]["GOOGLE_DOCS_SUGGEST"], "true")
+
+
 class TestPlexStep(unittest.TestCase):
     """--plex: the server fetched and put in, claimed, and him let in (plan 29, C3)."""
     LISTED = {"computer": {"Windows": {"version": "1.44.0.1-abc", "releases": [

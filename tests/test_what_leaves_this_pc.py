@@ -204,6 +204,7 @@ class TestWhatLeavesThisPc(unittest.TestCase):
             "companion_bind.py": None,      # which of this PC's addresses to answer at
             "fritz_utils.py": None,         # this PC's proxy settings, and which address is no address
             "google_docs.py": "google",     # a whole doc, at docs.googleapis.com, and a title, at www.googleapis.com
+            "google_docs_key.py": "google",     # the sign-in for suggestions, at accounts.google.com and oauth2.googleapis.com
             "google_mcp.py": "google",      # signing out, at oauth2.googleapis.com
             "plex_client.py": "plex",       # opens Plex's page to sign in
             "preflight.py": None,           # his own pages, as he is packed

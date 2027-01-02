@@ -123,7 +123,7 @@ What a hostile doc could then do is win itself bad suggestions, on itself, which
 
 ### The key that writes
 
-A second sign-in, of its own, off until you turn it on (`GOOGLE_DOCS_SUGGEST`). It asks Google for one permission and keeps its token in a file of its own beside the other. It uses the client you already made. With A below it also asks for your address (`openid email`), so that signing in to the wrong account is caught, as the other sign-in catches it.
+A second sign-in, of its own, off until you turn it on (`GOOGLE_DOCS_SUGGEST`). It asks Google for one permission and keeps its token in a file of its own, in a folder workspace-mcp doesn't look into (any `.json` beside its tokens it takes for a user's). It uses the client you already made. With A below it also asks for your address (`openid email`), so that signing in to the wrong account is caught, as the other sign-in catches it.
 
 **Which permission is the one real choice here:**
 
@@ -257,7 +257,7 @@ _R0's second half, run on the evening of 1 January 2027, on a doc the trial made
 |---|---|---|
 | **R0** | **The trial, in two halves.** *His judgement:* **done,** [above](#what-the-trial-found). *Google:* **done,** [above](#googles-half-suggestions-on-a-real-doc). | Done |
 | **R1** | **Critique in chat: built,** 1 January 2027. `google_docs.py`'s reading, the passes, the checks, `review_google_doc` without writing, the list beneath his reply. | The Docs API switched on |
-| **R2** | **The key.** Its sign-in, in `setup.py --google` and as a step of `google_mcp.py`; `status` and `forget` know of it; the setting. | Your choice, A or B |
+| **R2** | **The key: built,** 1 January 2027, with A, the owner's choice. `google_docs_key.py`'s sign-in, `python scripts/setup.py --google-docs`, `GOOGLE_DOCS_SUGGEST`; `google_mcp.py`'s `status` and `forget` know of it. Its step for the desktop app is R4's. | Done |
 | **R3** | **On the doc.** Suggestions, comments, reasons, the check, `mark_up_google_doc`, taking back. | R2 |
 | **R4** | **The desktop app and the words.** Settings › Google: the Docs API's button, a row *Let him suggest on your docs* with its own sign-in and switch. Everything that says he changes nothing there, put right. | R3 |
 
@@ -278,13 +278,13 @@ R1 is useful by itself, and everything up to it leaves Google read-only.
 1. **His critique disappoints.** It is a proofreader's, with about one remark in three off the mark. R1 is tried on a few docs of yours before anything is written on one.
 2. **A suggestion that lands as an edit.** Google warns of it. The check finds it, and Google keeps the earlier version.
 3. **People who share the doc are e-mailed,** under your name. Not known: R0 had nobody to share its doc with. Until it is, he says how many others can see a doc, and on a shared one he gives the critique and asks before he writes.
-4. **Forgetting one sign-in may end both,** as Google can take back everything a client was given at once. R0 left it untried, so as not to end the one he has. R2 tries it with the owner, and *Forget* will say which.
+4. **Forgetting one sign-in may end both,** as Google can take back everything a client was given at once. So taking only the suggestions away deletes the key here and asks nothing of Google, and says that Google still lists it. *Forget* takes back both. Nothing had to be tried on the sign-in he has.
 5. **A doc somebody is typing in.** Google refuses the write, and he tries once more with what isn't there yet. He may end with half of it done, and says which half.
 6. **Google changes it.** It has been out for three months.
 
 ## Questions only you can answer, with the defaults I'd take
 
-1. **Which permission, A or B?** **Default: A,** every doc, with one sign-in. The trial ran on B's permission, and all of it works with that too.
+1. ~~Which permission, A or B?~~ **A,** every doc, chosen on 1 January 2027.
 2. ~~May R0 run his model on docs I make up?~~ Yes, on 1 January 2027, and it's done.
 3. **A reason under every suggestion,** or only in the chat? **Default: under each.** On a doc you share, others see it.
 4. **A doc you share with others?** **Default: critique first, and he asks before he writes on it.**

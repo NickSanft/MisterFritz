@@ -768,7 +768,7 @@ class TheDesktopAppsSignIn(_SignInFakes):
     def test_the_link_is_handed_over_and_no_browser_opened(self):
         heard, done = self.step()
         self.assertEqual(heard, [{"doing": "browser", "link": "https://accounts.google.com/o/oauth2/auth?x"}])
-        self.assertEqual(done, {"signed_in": True, "not_allowed": [], "to_forget": True,
+        self.assertEqual(done, {"signed_in": True, "not_allowed": [], "docs_key": False, "to_forget": True,
                                 "folder": os.path.abspath(self.folder)})
         self.assertEqual(self.browsers, [False])
         self.assertEqual(self.opened, [True], "a server for signing in, with start_google_auth")
@@ -3086,7 +3086,7 @@ class TheDesktopAppsSteps(_Loaded):
 
     def test_status(self):
         status = google_mcp.STEPS["status"]
-        self.assertEqual(status({}, None), {"signed_in": False, "not_allowed": [], "to_forget": False,
+        self.assertEqual(status({}, None), {"signed_in": False, "not_allowed": [], "docs_key": False, "to_forget": False,
                                             "folder": os.path.abspath(self.folder), "missing": [],
                                             "from_its_folder": False})
         with patch.object(fritz_utils, "FRITZ_GOOGLE", self.folder):
@@ -3308,7 +3308,7 @@ class TheDesktopAppsSteps(_Loaded):
                              timeout=120, env={**env, "FRITZ_HOME": str(home), "FRITZ_GOOGLE": self.folder})
         self.assertEqual(ran.returncode, 0, ran.stderr)
         lines = [json.loads(line) for line in ran.stdout.splitlines()]
-        self.assertEqual(lines, [{"event": "done", "signed_in": True, "not_allowed": [], "to_forget": True,
+        self.assertEqual(lines, [{"event": "done", "signed_in": True, "not_allowed": [], "docs_key": False, "to_forget": True,
                                   "folder": os.path.abspath(self.folder), "missing": ["GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"],
                                   "from_its_folder": True}])
         wrong = subprocess.run([sys.executable, script, "everything"], input="{}", capture_output=True, text=True,

@@ -574,7 +574,8 @@ class TestGoogleKnobs(unittest.TestCase):
              "GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET", "GOOGLE_MCP_CREDENTIALS_DIR", "FRITZ_GOOGLE")
     # And the desktop app's own token folder for its brain, read into
     # GOOGLE_MCP_CREDENTIALS_DIR rather than a knob of its own.
-    DOCUMENTED = (*KNOBS, "FRITZ_GOOGLE_TOKENS")
+    # And whether he may write on a doc, which is asked where that is done.
+    DOCUMENTED = (*KNOBS[:4], "GOOGLE_DOCS_SUGGEST", *KNOBS[4:], "FRITZ_GOOGLE_TOKENS")
     REPO = pathlib.Path(__file__).resolve().parents[1]
 
     def test_the_shipped_defaults(self):
@@ -1057,6 +1058,13 @@ class TestGuildWars2Knobs(unittest.TestCase):
         self.assertIn("CHAT_PASSWORD is the only proof of who is typing", said)
         self.assertNotIn("GOOGLE_WEB_ENABLED", self._logged(**google))
         self.assertNotIn("GOOGLE_WEB_ENABLED", self._logged(GOOGLE_WEB_ENABLED=True), "with no Google there is nothing to read")
+
+    def test_suggestions_without_his_google_are_warned_about(self):
+        self.assertFalse(fu.GOOGLE_DOCS_SUGGEST)
+        self.assertIn("GOOGLE_DOCS_SUGGEST does nothing without GOOGLE_MCP_ENABLED", self._warnings(GOOGLE_DOCS_SUGGEST=True))
+        google = {"GOOGLE_MCP_ENABLED": True, "GOOGLE_USER_EMAIL": "a@example.com", "GOOGLE_OAUTH_CLIENT_ID": "x",
+                  "GOOGLE_OAUTH_CLIENT_SECRET": "y"}
+        self.assertNotIn("GOOGLE_DOCS_SUGGEST", self._logged(**google, GOOGLE_DOCS_SUGGEST=True))
 
     def test_a_short_secret_is_named_by_its_length_alone(self):
         said = self._warnings(GW2_KEY_SECRET="hunter2")

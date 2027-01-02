@@ -27,6 +27,11 @@ does instead the owner's Google, read-only (plan 14 PR 16): the steps in
 Google Cloud, its settings in .env, and the first sign-in (it needs the
 brain's requirements installed).
 
+    python scripts/setup.py --google-docs
+
+after it, lets him put suggestions on your Google Docs when you ask (plan 30):
+a sign-in of its own, and its setting; or, once he may, takes that away again.
+
     python scripts/setup.py --plex
 
 does instead your films (plan 29): Plex Media Server fetched from Plex and
@@ -552,9 +557,45 @@ def google_setup() -> None:
             warn(f"You didn't allow him: {', '.join(left_out)}. To change that, run this again and tick every box.")
         if on:
             info("Restart the brain for his Google tools.")
+        info("To have him put suggestions on your Google Docs as well: python scripts/setup.py --google-docs")
     else:
         err("Not signed in: no new tokens were kept (the settings above are in .env). "
             "Run `python scripts/setup.py --google` again.")
+
+
+# ── --google-docs: suggestions on the owner's docs (plan 30, R2) ─────────────
+
+def google_docs_setup() -> None:
+    """Whether he may put suggestions on their docs: a sign-in of its own
+    (google_docs_key.sign_in) and GOOGLE_DOCS_SUGGEST, or both gone again."""
+    section("Suggestions on your Google Docs")
+    existing = parse_env(ENV_PATH)
+    import google_docs_key
+    import google_mcp
+
+    if google_mcp.docs_key() and value_of(existing, "GOOGLE_DOCS_SUGGEST").lower() in ("1", "true", "yes"):
+        info("He may put suggestions on your docs already.")
+        if confirm("Take that away again?", default=False):
+            google_docs_key.forget()
+            write_env({**existing, "GOOGLE_DOCS_SUGGEST": "false"})
+            success("His key to them is deleted here. Restart the brain.")
+            info("Google still lists the permission, under Third-party apps & services of your Google Account")
+            info("(myaccount.google.com/connections). Taking it back there takes back his reading too.")
+            return
+        if not confirm("Sign in for it anew?", default=False):
+            return
+    info("When you ask, he puts what he would change on the doc as suggestions, each with its reason, and")
+    info("remarks as comments. Nothing of the doc changes until you accept one.")
+    info("Google has no permission for that alone: its page will say he may see, edit, create and delete all")
+    info("your Google Docs. That he makes suggestions and comments and nothing else is his own code's doing.")
+    if not confirm("Open Google's page to allow it?", default=True):
+        return
+    info(f"This waits {google_mcp.SIGN_IN_WAIT_S / 60:.0f} minutes for you.")
+    if google_docs_key.sign_in(say=print):
+        write_env({**existing, "GOOGLE_DOCS_SUGGEST": "true"})
+        success("Signed in. Restart the brain, and give him a doc's link: \"put your suggestions on this\".")
+    else:
+        err("He may not write on your docs: nothing was changed.")
 
 
 # ── --plex: the owner's films (plan 29, C3) ──────────────────────────────────
@@ -780,6 +821,9 @@ def main() -> None:
         err(f"FRITZ_HOME is {os.environ.get('FRITZ_HOME', '').strip()!r}: make that folder first, "
             "and give its whole path.")
         sys.exit(1)
+    if "--google-docs" in sys.argv[1:]:
+        google_docs_setup()
+        return
     if "--google" in sys.argv[1:]:
         google_setup()
         return

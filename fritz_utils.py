@@ -529,8 +529,11 @@ GOOGLE_USER_EMAIL: str | None = os.environ.get("GOOGLE_USER_EMAIL", "").strip() 
 # Whether a web chat linked to the owner is offered those tools: its name is
 # typed, not proven (as GW2_WEB_ENABLED).
 GOOGLE_WEB_ENABLED: bool = os.environ.get("GOOGLE_WEB_ENABLED", "false").lower() in ("1", "true", "yes")
+# Whether he may put suggestions on the owner's Google Docs when they ask
+# (plan 30): with a sign-in of its own (google_docs_key), which may write.
+GOOGLE_DOCS_SUGGEST: bool = os.environ.get("GOOGLE_DOCS_SUGGEST", "false").lower() in ("1", "true", "yes")
 # The OAuth client the owner makes for workspace-mcp in Google Cloud (PR 16),
-# handed to the server alone.
+# handed to the server, and to Google by google_docs_key.
 GOOGLE_OAUTH_CLIENT_ID: str | None = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "").strip() or None
 GOOGLE_OAUTH_CLIENT_SECRET: str | None = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "").strip() or None
 # Where workspace-mcp keeps the tokens it is given at sign-in, and its log:
@@ -1995,6 +1998,11 @@ def _validate_companion_knobs() -> None:
             "GOOGLE_WEB_ENABLED is on: a web chat under a name linked to ROOT_USER may "
             "read your Gmail, Drive and Google Calendar. CHAT_PASSWORD is the only proof "
             "of who is typing, so anyone who has it can."
+        )
+    if GOOGLE_DOCS_SUGGEST and not GOOGLE_MCP_ENABLED:
+        log.warning(
+            "GOOGLE_DOCS_SUGGEST does nothing without GOOGLE_MCP_ENABLED: what he "
+            "suggests on a Google Doc comes of reading it."
         )
 
     # Plan 15's: Guild Wars 2.

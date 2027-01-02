@@ -90,6 +90,11 @@ second sign-in before the owner had finished it. And Google asks for each
 permission again, where workspace-mcp, seeing tokens that work, would only
 have it ask which account.
 
+The key that puts suggestions on the owner's docs is another sign-in's
+(google_docs_key, plan 30), and no part of this one: workspace-mcp is never
+given it, nor the permission it has. A forget takes it back too, as Google
+takes back at once all that an account gave the client.
+
 Beside workspace-mcp's tools are two of his own: a glance at the day
 (whats_on_today), and review_google_doc, which reads a whole Google Doc from
 Google itself (google_docs). Both keep to the guards here (may_read,
@@ -464,6 +469,26 @@ def server_env(signing_in: bool = False, browser: bool = True, tokens: str | Non
 def _where() -> str:
     """Where the owner of this brain signs in."""
     return IN_THE_APP if fritz_utils.FRITZ_GOOGLE_TOKENS else ON_ITS_COMPUTER
+
+
+# The key that puts suggestions on the owner's docs (google_docs_key). In a
+# folder of its own: workspace-mcp takes any .json beside its tokens for a
+# user's.
+DOCS_KEY = os.path.join("docs", "key.json")
+
+
+def docs_key_file() -> str:
+    """Where that key is kept, if there is one."""
+    return os.path.join(credentials_dir(), DOCS_KEY)
+
+
+def docs_key() -> dict:
+    """What it holds: nothing where there is none, or one for another account
+    or another client than the settings have."""
+    held = tokens_in(docs_key_file())
+    theirs = (held.get("refresh_token") and fritz_utils.GOOGLE_USER_EMAIL and held.get("client_id") == fritz_utils.GOOGLE_OAUTH_CLIENT_ID
+              and held.get("account") == _mailbox(fritz_utils.GOOGLE_USER_EMAIL))
+    return held if theirs else {}
 
 
 def _all_his() -> bool:
@@ -1963,11 +1988,12 @@ def _glance_tool() -> BaseTool:
 
 def _standing() -> dict:
     """Whether there are tokens to call Google with (credentials_file),
-    what the owner didn't allow him with them, whether there are any to
+    what the owner didn't allow him with them, whether there is a key to put
+    suggestions on their docs with (docs_key), whether there are any to
     forget (_to_forget: an earlier client's too), and the folder they are
     kept in."""
-    return {"signed_in": credentials_file() is not None, "not_allowed": left_out(), "to_forget": bool(_to_forget()),
-            "folder": credentials_dir()}
+    return {"signed_in": credentials_file() is not None, "not_allowed": left_out(), "docs_key": bool(docs_key()),
+            "to_forget": bool(_to_forget()), "folder": credentials_dir()}
 
 
 def _step_status(asked: dict, progress) -> dict:
@@ -1998,12 +2024,16 @@ def _step_sign_in(asked: dict, progress) -> dict:
 
 def _to_forget() -> list[str]:
     """The token files a Forget takes back and deletes, what a sign-in ended
-    halfway left among them: in his own folder all there are, as an address
+    halfway left and the key to their docs among them: in his own folder all there are, as an address
     or a client he had before left some too; in any other, which a brain of
     the owner's may share, the present address's alone, whatever its client."""
     where = credentials_dir()
     paths = [path for folder in (where, *_signing_in(where)) for path in token_files(folder)]
-    return [path for path in paths if _all_his() or _of_the_owner(path)]
+    found = [path for path in paths if _all_his() or _of_the_owner(path)]
+    key = docs_key_file()
+    if os.path.isfile(key) and (_all_his() or tokens_in(key).get("account") == _mailbox(fritz_utils.GOOGLE_USER_EMAIL or "")):
+        found.append(key)
+    return found
 
 
 def _step_forget(asked: dict, progress) -> dict:

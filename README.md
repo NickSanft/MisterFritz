@@ -493,8 +493,9 @@ Fritz reading your Gmail, Drive and Google Calendar ([Google, read-only, yours a
 | `GOOGLE_MCP_COMMAND` | `uvx` | The program that runs workspace-mcp: `uvx` (which fetches workspace-mcp 2.8.0 itself), or the path of a `workspace-mcp` installed with pip in a venv of its own. Left at `uvx` with `FRITZ_GOOGLE` set, the brain runs the one there instead. |
 | `GOOGLE_USER_EMAIL` | — | Your Google address. workspace-mcp asks for it on every call; the brain gives it, and the model is never told it. |
 | `GOOGLE_WEB_ENABLED` | `false` | Lets a web chat linked to you use those tools too. A web chat's name is typed, not proven, so anyone with `CHAT_PASSWORD` could read your mail there; Fritz warns at startup while it is on. |
-| `GOOGLE_OAUTH_CLIENT_ID` | — | The OAuth client (a *Desktop app* client) you make for it in Google Cloud. Handed to workspace-mcp alone. |
-| `GOOGLE_OAUTH_CLIENT_SECRET` | — | That client's secret. Handed to workspace-mcp alone. |
+| `GOOGLE_DOCS_SUGGEST` | `false` | Lets him put suggestions on a Google Doc of yours when you ask, with a sign-in of its own: `python scripts/setup.py --google-docs` ([below](#letting-him-suggest-on-your-docs)) makes that and sets this. |
+| `GOOGLE_OAUTH_CLIENT_ID` | — | The OAuth client (a *Desktop app* client) you make for it in Google Cloud. Handed to workspace-mcp, and to Google itself for the sign-in above. |
+| `GOOGLE_OAUTH_CLIENT_SECRET` | — | That client's secret, handed to the same two. |
 | `GOOGLE_MCP_CREDENTIALS_DIR` | `%APPDATA%\com.divora.fritz\google`, or `~/.config/com.divora.fritz/google` where there is no `%APPDATA%` | Where workspace-mcp keeps the tokens Google gives it at sign-in, and its log. Never inside the repository. Unset, the brain the desktop app runs keeps them in `FRITZ_GOOGLE_TOKENS`. |
 | `FRITZ_GOOGLE` | — | Set by the desktop app for the brain it runs, once it has fetched workspace-mcp for him (plan 25): the folder whose `lib` holds it. The brain's own Python then runs workspace-mcp from there, shut off from his own packages, unless `GOOGLE_MCP_COMMAND` names a program of yours. Leave it alone elsewhere. |
 | `FRITZ_GOOGLE_TOKENS` | — | Set by the desktop app for the brain it runs: `google-tokens` in its folder, where it keeps Google's tokens unless `GOOGLE_MCP_CREDENTIALS_DIR` says. So it shares no sign-in with a brain you run yourself, each its own client's. Leave it alone elsewhere. |
@@ -1274,6 +1275,20 @@ It walks you through those steps, asks for your address and the client's ID and 
 The desktop app does all of this in Settings › Google, for the brain it runs: it fetches workspace-mcp, walks you through making a client in Google Cloud's Personal mode (one only your account can sign in to, with no warning and no *Testing* to publish), signs you in, and has the switch and *Forget* ([its README](desktop/README.md#who-he-is-to-the-brain)). It signs in through the same module (plan 25): it runs `python google_mcp.py status`, `sign-in` or `forget` with that brain's folder as `FRITZ_HOME`, and `FRITZ_GOOGLE` and `FRITZ_GOOGLE_TOKENS` as that brain is given them, as it runs `setup_steps.py` (one JSON object in on standard input, JSON lines out). `status` says whether there are tokens for your address (in `FRITZ_GOOGLE_TOKENS`, which only that brain uses, given to the client you have now), what you didn't allow him with them, whether there are any to forget, where they are kept, which of the three settings are missing, and whether workspace-mcp would be run from `FRITZ_GOOGLE`. `sign-in` hands the app Google's link to open, rather than opening a browser itself, waits five minutes as above, and answers as `status` does. `forget` takes the tokens back from Google (its revoke address, `oauth2.googleapis.com/revoke`) and deletes them: your address's, whichever client they were given to, and in `FRITZ_GOOGLE_TOKENS` an earlier address's too; if Google doesn't say it has, it deletes them all the same and says where to take the access back by hand (your Google Account's *Third-party apps & services*, myaccount.google.com/connections). The token file holds the client's secret too, beside the tokens: keep the folder yours.
 
 Until you have signed in, the tools are offered on your turns but make no call, and say so. No call but the sign-in's opens a browser: workspace-mcp opens one for a sign-in whenever your tokens won't do, so every other call's server is given a `BROWSER` that opens nothing (a sign-in page would come up on this computer with nobody there, and couldn't finish, its server ending with the call). If Google asks for a sign-in again later, he says so too, and where to do it, and makes no call for half an hour, or until you have signed in. A refresh of its tokens that fails because the network was gone for a moment looks the same from here: so he says that it may be either, and tries again after a minute, then after two, four and so on, up to that half hour, until one works. A tool of a service you didn't allow him makes no call at all, and stops none of the others. A file he can't read (a folder, a Form, one whose owner turned downloads off) is just that, and isn't taken for a sign-in. One call is made at a time.
+
+### Letting him suggest on your docs
+
+His Google reads and changes nothing. To have him put what he would change on a Google Doc itself, as suggestions you accept or refuse, he needs a second sign-in, made on the brain's computer once the first is there:
+
+```
+python scripts/setup.py --google-docs
+```
+
+It opens Google's page, where you choose the same account and allow one permission, and sets `GOOGLE_DOCS_SUGGEST`. Restart the brain after it. Run it again to take it away.
+
+- **What Google's page says:** that he may see, edit, create and delete all your Google Docs. Google has no permission for suggestions alone. That he makes suggestions and comments, and nothing else, is his own code's doing.
+- **The key it gives** is kept in `docs` in the folder of his Google tokens. workspace-mcp is never given it, and it is no good for your mail, your calendar or the rest of your Drive.
+- **Taking it away** deletes the key here. Google goes on listing the permission under *Third-party apps & services* of your Google Account (myaccount.google.com/connections); taking it back there takes his reading back too, as Google counts both as one. *Forget* in the desktop app's Settings › Google takes back both.
 
 ---
 

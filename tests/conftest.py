@@ -153,6 +153,7 @@ for _name, _default in (("COMPANION_ENABLED", "false"), ("COMPANION_TOKEN", ""),
                         ("DISCORD_FILE_MAX_MB", "25"), ("DISCORD_RECORDING_MAX_MIN", "10"),
                         ("COMPANION_BIND", "127.0.0.1"), ("COMPANION_MAX_CLIENTS", "2"),
                         ("COMPANION_TTS", "local"), ("GOOGLE_MCP_ENABLED", "false"), ("GOOGLE_WEB_ENABLED", "false"),
+                        ("GOOGLE_DOCS_SUGGEST", "false"),
                         # PR 14's: the zone fixed rather than the host's, and
                         # the weather at its default place (never fetched in
                         # a test: widgets' fetch is replaced wherever it runs).
