@@ -90,7 +90,9 @@ class _Google:
         class Answers(http.server.BaseHTTPRequestHandler):
             def _answer(self, body=b""):
                 its.asked.append((self.command, self.path, self.headers.get("Authorization"), body.decode()))
-                status, said = its.token if self.path == "/token" else its.found(self.path) if self.path.startswith("/files") else its.given
+                status, said = (its.token(body.decode()) if callable(its.token) else its.token) if self.path == "/token" else (
+                    its.found(self.path) if self.path.startswith("/files") else
+                    its.given(self.command, self.path, body) if callable(its.given) else its.given)
                 said = said if isinstance(said, bytes) else json.dumps(said).encode()
                 self.send_response(status)
                 if status in (301, 302, 307, 308):
@@ -259,7 +261,7 @@ class Reviewing(_Loaded):
             self.review(*args, **kwargs)
         return str(said.exception)
 
-    def a_turn(self, words, *says, private=True, written=None, at_the_end=None, **more):
+    def a_turn(self, words, *says, private=True, written=None, at_the_end=None, notices=None, **more):
         """A whole turn of his, in which his model says these."""
         self.load()
         his = _Scripted(says=list(says), shown=[], at_the_end=at_the_end)
@@ -272,7 +274,7 @@ class Reviewing(_Loaded):
                 patch.object(mister_fritz, "extract_memories_background"), \
                 patch.object(mister_fritz.identity_store, "record"):
             result = mister_fritz.ask_stuff(
-                words, mister_fritz.MessageSource.DISCORD_TEXT, OWNER, lambda *_: None,
+                words, mister_fritz.MessageSource.DISCORD_TEXT, OWNER, (lambda *_: None) if notices is None else notices.append,
                 None if written is None else lambda delta, whole, restart=False: written.append(whole), thread_id="a-turn",
                 surface="discord", private=private, **more)
         self.assertEqual(his.says, [])
@@ -1706,19 +1708,19 @@ class WhoIsShownWhat(Reviewing):
     def test_the_list_beneath_his_reply_where_it_is_read_whole(self):
         said = self.review()
         self.assertEqual(len(self.flags.beneath), 1)
-        self.assertTrue(said.endswith(f"{google_docs.SHOWN} {google_docs.HIS_PART}"))
+        self.assertTrue(said.endswith(f"{google_docs.SHOWN} {google_docs.HIS_PART} {google_docs.NOT_ON_IT}"))
         self.assertIn("It is: To ask for evening hours.", said)
         self.assertIn(self.flags.beneath[0], said)
         # At the desk, he is to tell the three that matter.
         flags = self.turn(beneath=False)
         said = self.review(flags=flags)
         self.assertIsNone(flags.beneath)
-        self.assertTrue(said.endswith(f"{google_docs.NOT_SHOWN} {google_docs.HIS_PART}"))
+        self.assertTrue(said.endswith(f"{google_docs.NOT_SHOWN} {google_docs.HIS_PART} {google_docs.NOT_ON_IT}"))
         self.assertIn("“hours was cut.” → “hours were cut.”", said)
 
     def test_where_others_read_it_how_many_and_nothing_of_the_doc(self):
         said = self.review(private=False)
-        self.assertEqual(said, google_docs.IN_PUBLIC.format(points="one point"))
+        self.assertEqual(said, google_docs.IN_PUBLIC.format(points="one point") + " Nothing was written on the doc.")
         self.assertEqual(self.flags.beneath, [])
         self.assertTrue(self.flags.untrusted)
         # Then in a direct message, with nothing read or asked again.

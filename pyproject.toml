@@ -273,6 +273,7 @@ py-modules = [
     "front_desk",
     "google_docs",
     "google_docs_key",
+    "google_docs_write",
     "google_mcp",
     "gw2_achievements",
     "gw2_card",

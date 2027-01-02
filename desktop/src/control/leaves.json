@@ -41,8 +41,8 @@
       "id": "google",
       "title": "Google",
       "short": "Google",
-      "text": "Only if you sign him in: he asks Google for your mail, files, docs and calendar, and can change nothing there. The sign-in is kept on this PC.",
-      "tools": ["review_google_doc", "whats_on_today"],
+      "text": "Only if you sign him in: he asks Google for your mail, files, docs and calendar, and changes nothing there. If you let him with a second sign-in, he puts suggestions and comments on a doc of yours when you ask. The sign-ins are kept on this PC.",
+      "tools": ["mark_up_google_doc", "review_google_doc", "whats_on_today"],
       "hosts": ["accounts.google.com", "docs.googleapis.com", "oauth2.googleapis.com", "www.googleapis.com"],
       "libraries": ["mcp"]
     },
@@ -127,7 +127,7 @@
       "short": "pages you open in your browser",
       "text": "A button that opens a page has your browser open it. Your browser, Ollama and Windows are programs of their own, and what they send by themselves is not in his hands.",
       "tools": [],
-      "hosts": ["account.arena.net", "console.cloud.google.com", "coqui.ai", "discord.com", "github.com", "ollama.com", "www.duckdns.org", "www.plex.tv"],
+      "hosts": ["account.arena.net", "console.cloud.google.com", "coqui.ai", "discord.com", "docs.google.com", "github.com", "ollama.com", "www.duckdns.org", "www.plex.tv"],
       "libraries": []
     }
   ],

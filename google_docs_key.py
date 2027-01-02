@@ -185,9 +185,21 @@ def _kept(key: dict) -> str:
     return google_mcp.SIGNED_IN
 
 
+def marks_file() -> str:
+    """Which suggestions and comments on which docs are his, by Google's IDs
+    (google_docs_write): beside the key, and gone with it."""
+    return os.path.join(os.path.dirname(google_mcp.docs_key_file()), "marks.json")
+
+
+def forget_marks() -> None:
+    with contextlib.suppress(OSError):
+        os.remove(marks_file())
+
+
 def forget() -> bool:
     """Delete the key: whether there was one. Google isn't asked to take it
     back (see above)."""
+    forget_marks()
     try:
         os.remove(google_mcp.docs_key_file())
     except FileNotFoundError:

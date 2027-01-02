@@ -320,6 +320,7 @@ NOTICES = (
     ("event", "📅 Consulting your diary.", "watch"),
     ("freebusy", "📅 Consulting your diary.", "watch"),
     ("today", "📅 Glancing at your day.", "watch"),
+    ("mark_up", "🖋️ Pencilling it on your doc.", "write"),
     ("review", "📝 Going through your doc.", "read"),
 )
 ANY_NOTICE = ("📇 Consulting your Google.", "read")
@@ -1386,6 +1387,9 @@ def load() -> int:
     if any(_service(name) == "drive" for name in wrapped):
         import google_docs
         wrapped[google_docs.TOOL] = (google_docs.make_tool(), google_docs.LINE)
+        if fritz_utils.GOOGLE_DOCS_SUGGEST:
+            import google_docs_write
+            wrapped[google_docs_write.TOOL] = (google_docs_write.make_tool(), google_docs_write.LINE)
     with _LOCK:
         _TOOLS.clear()
         _TOOLS.update(wrapped)
@@ -2051,6 +2055,9 @@ def _step_forget(asked: dict, progress) -> dict:
         revoked = _revoke(path) and revoked
         try:
             os.remove(path)
+            if path == docs_key_file():
+                # And which suggestions on which docs are his, kept beside it.
+                shutil.rmtree(os.path.dirname(path), ignore_errors=True)
         except FileNotFoundError:
             pass
         except OSError as e:

@@ -48,6 +48,7 @@ from __future__ import annotations
 
 import enum
 import http.client
+import inspect
 import json
 import logging
 import re
@@ -55,7 +56,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from urllib.parse import parse_qs, quote, urlencode, urlparse
 
@@ -257,25 +258,34 @@ def _access(path: str) -> str:
             held = google_mcp.tokens_in(path)
         if not held.get("refresh_token"):
             raise ValueError(NO_TOKENS)
-        asked = {"grant_type": "refresh_token", **{name: str(held.get(name) or "") for name in (
-            "refresh_token", "client_id", "client_secret")}}
-        request = urllib.request.Request(TOKEN_URL, data=urlencode(asked).encode("ascii"), method="POST",
-                                         headers={"Content-Type": "application/x-www-form-urlencoded"})
-        try:
-            given = _fetch(request)
-        except _Said as e:
-            if e.reasons & DONE_WITH:
-                raise ValueError(google_mcp.to_sign_in_again(written)) from None
-            raise ValueError(GOOGLE_TROUBLE.format(status=e.status)) from None
-        key = given.get("access_token")
-        if not isinstance(key, str) or not key:
-            raise ValueError(GOOGLE_TROUBLE.format(status="no key"))
-        try:
-            lasts = float(given.get("expires_in") or 0)
-        except (TypeError, ValueError):
-            lasts = 0.0
-        _ACCESS = (path, written, key, time.monotonic() + lasts - SPARE_S)
-        return key
+        hour = _an_hours(held)
+        if hour is None:
+            raise ValueError(google_mcp.to_sign_in_again(written))
+        _ACCESS = (path, written, *hour)
+        return hour[0]
+
+
+def _an_hours(held: dict) -> tuple[str, float] | None:
+    """The key Google gives for an hour for the lasting one in `held`, and
+    until when it is good (monotonic); None where it is done with that."""
+    asked = {"grant_type": "refresh_token", **{name: str(held.get(name) or "") for name in (
+        "refresh_token", "client_id", "client_secret")}}
+    request = urllib.request.Request(TOKEN_URL, data=urlencode(asked).encode("ascii"), method="POST",
+                                     headers={"Content-Type": "application/x-www-form-urlencoded"})
+    try:
+        given = _fetch(request)
+    except _Said as e:
+        if e.reasons & DONE_WITH:
+            return None
+        raise ValueError(GOOGLE_TROUBLE.format(status=e.status)) from None
+    key = given.get("access_token")
+    if not isinstance(key, str) or not key:
+        raise ValueError(GOOGLE_TROUBLE.format(status="no key"))
+    try:
+        lasts = float(given.get("expires_in") or 0)
+    except (TypeError, ValueError):
+        lasts = 0.0
+    return key, time.monotonic() + lasts - SPARE_S
 
 
 def _no_access() -> None:
@@ -495,6 +505,14 @@ class Paragraph:
     kind: str = ""                  # "heading", "item", "row", "note" or ""
     level: int = 0                  # a heading's; 0 for the title, and -1 for a tab's name; a note's number
     pending: list[tuple[int, int]] = field(default_factory=list)     # somebody's suggestions, not yet answered
+    # Where it stands in the doc, for what is put on it (google_docs_write):
+    # of each stretch of `text` that is the doc's own, its beginning here, its
+    # length and its index there; and from where to where all of it is. None
+    # of the first where the owner's address was taken out.
+    places: list[tuple[int, int, int]] = field(default_factory=list)
+    around: tuple[int, int] | None = None
+    tab: str = ""
+    note: str = ""                  # the footnote it is in
 
     def __post_init__(self) -> None:
         self.even, self.at = even(self.text)
@@ -516,17 +534,36 @@ class Doc:
     section: str = ""               # the one part of it that was asked for
 
 
-def _runs(elements) -> list[tuple[str, bool, bool]]:
+def units(text: str) -> int:
+    """How long `text` is as Google counts it: in UTF-16."""
+    return len(text) + sum(c > "\uffff" for c in text)
+
+
+def _placed(content: str, at: int) -> tuple[str, list[tuple[int, int, int]]]:
+    """A run's text, without what stands in it for something that isn't any,
+    and its places (Paragraph's), its first character at `at`."""
+    text, places = "", []
+    for piece in re.split("(\ue907)", content):
+        if piece and piece != "\ue907":
+            places.append((len(text), len(piece), at))
+            text += piece
+        at += units(piece)
+    return text, places
+
+
+def _runs(elements) -> list[tuple[str, bool, bool, list]]:
     """A paragraph's pieces: each its text, whether somebody suggests taking
-    it out, and whether somebody suggests putting something in there."""
+    it out, whether somebody suggests putting something in there, and its
+    places."""
     pieces = []
     for one in elements or ():
         if not isinstance(one, dict):
             continue
         kind = next((name for name in one if name not in ("startIndex", "endIndex")), "")
-        held = one.get(kind) if isinstance(one.get(kind), dict) else {}
+        held, places = one.get(kind) if isinstance(one.get(kind), dict) else {}, []
         if kind == "textRun":
-            said = str(held.get("content") or "").rstrip("\n").replace("\ue907", "")
+            at = one.get("startIndex")
+            said, places = _placed(str(held.get("content") or "").rstrip("\n"), at if isinstance(at, int) else 0)
         elif kind == "person":
             said = _THING.format((held.get("personProperties") or {}).get("name") or "a person")
         elif kind == "richLink":
@@ -540,23 +577,27 @@ def _runs(elements) -> list[tuple[str, bool, bool]]:
         else:                           # a page's break or number, a ruler
             said = ""
         if held.get("suggestedInsertionIds"):
-            pieces.append(("", False, True))
+            pieces.append(("", False, True, []))
         elif said:
-            pieces.append((said, bool(held.get("suggestedDeletionIds")), False))
+            pieces.append((said, bool(held.get("suggestedDeletionIds")), False, places))
     return pieces
 
 
-def _paragraph(pieces: list[tuple[str, bool, bool]], kind: str, level: int = 0) -> Paragraph | None:
-    text, pending = "", []
-    for said, going, coming in pieces:
+def _paragraph(pieces: list[tuple[str, bool, bool, list]], kind: str, level: int = 0) -> Paragraph | None:
+    text, pending, places = "", [], []
+    for said, going, coming, its in pieces:
         if going or coming:
             pending.append((len(text), len(text) + len(said)))
+        places += [(len(text) + at, long, index) for at, long, index in its]
         text += said
+    at, long, index = places[-1] if places else (0, 0, 0)
+    around = (places[0][2], index + units(text[at:at + long])) if places else None
     # Over the whole of it, as the address can run over two pieces.
     clean = google_mcp.without_the_address(text)
     if not clean.strip():
         return None
-    return Paragraph(clean, kind, level, pending if clean == text else [(0, len(clean))] if pending else [])
+    return Paragraph(clean, kind, level, pending if clean == text else [(0, len(clean))] if pending else [],
+                     places if clean == text else [], around)
 
 
 def _noted(elements, notes: dict) -> list[Paragraph]:
@@ -567,7 +608,7 @@ def _noted(elements, notes: dict) -> list[Paragraph]:
         held = one.get("footnoteReference") if isinstance(one, dict) else None
         if isinstance(held, dict) and isinstance(note := notes.pop(held.get("footnoteId"), None), dict):
             number = str(held.get("footnoteNumber") or "")
-            found += [Paragraph(p.text, "note", int(number) if number.isdecimal() else 0, p.pending)
+            found += [replace(p, kind="note", level=int(number) if number.isdecimal() else 0, note=str(held["footnoteId"]))
                       for p in _paragraphs(note.get("content"), {})]
     return found
 
@@ -590,19 +631,21 @@ def _paragraphs(content, notes: dict) -> list[Paragraph]:
             for row in table.get("tableRows") or ():
                 if row.get("suggestedInsertionIds"):
                     continue
-                pieces, pending, beneath = [], bool(row.get("suggestedDeletionIds")), []
+                pieces, pending, beneath, around = [], bool(row.get("suggestedDeletionIds")), [], None
                 cells = [cell for cell in row.get("tableCells") or () if not cell.get("suggestedInsertionIds")]
                 for column, cell in enumerate(cells):
                     if column:          # an empty one too, or the next would stand under its heading
-                        pieces.append((" | ", False, False))
+                        pieces.append((" | ", False, False, []))
                     for i, p in enumerate(_paragraphs(cell.get("content"), {})):
-                        pending = pending or bool(p.pending)
-                        pieces.append((A_LINE * bool(i) + p.text, False, False))
+                        pending, around = pending or bool(p.pending), around or p.around
+                        pieces.append((A_LINE * bool(i) + p.text, False, False, [(at + bool(i), *more) for at, *more in p.places]))
                     for one in cell.get("content") or ():
                         if isinstance(one, dict) and isinstance(one.get("paragraph"), dict):
                             beneath += _noted(one["paragraph"].get("elements"), notes)
-                if any(said.strip(" |") for said, _, _ in pieces):
+                if any(said.strip(" |") for said, *_ in pieces):
                     made = _paragraph(pieces, "row")
+                    if made:
+                        made.around = around         # its first cell's: a remark can stand on one alone
                     if made and pending:
                         made.pending = [(0, len(made.text))]
                     found += [made, *beneath]
@@ -624,16 +667,18 @@ def laid_out(given: dict) -> Doc:
     tabs = _tabs(given.get("tabs"))
     found = []
     for tab in tabs:
-        held = tab.get("documentTab") or {}
+        held, first = tab.get("documentTab") or {}, len(found)
         if len(tabs) > 1:
             name = google_mcp.without_the_address(str((tab.get("tabProperties") or {}).get("title") or "")).strip()
             # Higher than any heading in it, a title's too.
             found.append(Paragraph(name or "Untitled tab", "heading", -1))
         notes = dict(held.get("footnotes") or {})
         found += _paragraphs((held.get("body") or {}).get("content"), notes)
-        for note in notes.values():     # any that nothing was seen to refer to
+        for of, note in notes.items():  # any that nothing was seen to refer to
             for p in _paragraphs(note.get("content") if isinstance(note, dict) else None, {}):
-                found.append(Paragraph(p.text, "note", 0, p.pending))
+                found.append(replace(p, kind="note", level=0, note=of))
+        for p in found[first:]:
+            p.tab = str((tab.get("tabProperties") or {}).get("tabId") or "")
     return Doc(google_mcp.without_the_address(str(given.get("title") or "")).strip(), found)
 
 
@@ -1040,6 +1085,10 @@ class Review:
     facts_unread: bool
     at: float
     threads: set[str] = field(default_factory=set)      # the conversations it was told in
+    doc_id: str = ""
+    told_in: set[str] = field(default_factory=set)      # of those, where nobody else read it
+    shared: bool = False            # whether others can see the doc, or may
+    on_it: dict[int, str] = field(default_factory=dict)     # points that are on the doc, by number, and Google's ID there
 
 
 def _gone_through(doc: Doc, focus: str, config) -> Review:
@@ -1207,13 +1256,14 @@ SHOWN = ("The owner is shown this whole list beneath your reply, numbered as it 
          "out as a list yourself. Say in two to four sentences what you make of the doc and which of these matter most.")
 NOT_SHOWN = ("The owner can't see this list here. Tell them how many points there are and the three that matter most, in a "
              "sentence each, and that you will show them the whole list if they ask for it in a direct message.")
-HIS_PART = ("This was proofreading and a check of its facts: don't claim to have judged its argument or its style. Nothing "
-            "was written on the doc: that you can't do yet, should they ask.")
+HIS_PART = "This was proofreading and a check of its facts: don't claim to have judged its argument or its style."
+# Where they haven't let him write on one (google_docs_write has the rest).
+NOT_ON_IT = ("Nothing was written on the doc: that you can't do until the owner lets you, with `python scripts/setup.py --google-docs` on the "
+             "computer you run on, should they ask.")
 # With nothing of the doc's in it: what he isn't told he can't say.
 ONCE_MORE = "This is the review you gave them before. The doc was not read again."
 IN_PUBLIC = ("You have gone through the doc. Others read your reply here, so you aren't given what you found: there are "
-             "{points}. Tell the owner that, and that you will show them the list if they ask for it in a direct message. "
-             "Nothing was written on the doc.")
+             "{points}. Tell the owner that, and that you will show them the list if they ask for it in a direct message.")
 
 
 def _points(review: Review) -> str:
@@ -1221,21 +1271,29 @@ def _points(review: Review) -> str:
     return "no points to make" if not n else "one point" if n == 1 else f"{n} points"
 
 
-def _told_the_model(review: Review, metadata: dict, again: bool = False) -> str:
+def _told_the_model(review: Review, metadata: dict, again: bool = False, of_the_doc: tuple[str, str] | None = None) -> str:
     """What he is given of it; and the list put beneath his reply, where that
-    is read whole and by nobody else."""
+    is read whole and by nobody else. `of_the_doc`, what became of the points
+    on the doc itself, as he is told it and as they are."""
     before = [ONCE_MORE] if again else []
-    if metadata.get("private") is not True:
-        return " ".join([*before, IN_PUBLIC.format(points=_points(review))])
+    private = metadata.get("private") is True
+    if of_the_doc is None:
+        of_the_doc = (NOT_ON_IT if private else "Nothing was written on the doc.", "")
+        if fritz_utils.GOOGLE_DOCS_SUGGEST:
+            import google_docs_write
+            of_the_doc = google_docs_write.offer(review, private)
+    he, they = of_the_doc
+    if not private:
+        return " ".join([*before, IN_PUBLIC.format(points=_points(review)), he])
     beneath = getattr(metadata.get("turn_flags"), "beneath", None)
     shown = isinstance(beneath, list)
     if shown:
-        beneath.append(listed(review))
+        beneath.append("\n\n".join(filter(None, [listed(review), they])))
     about = [f"It is: {review.purpose}"] if review.purpose else []
     about += [f"What works: {' '.join(review.works)}"] if review.works else []
     # What he is to do comes last: with the list after it, he once wrote that
     # out himself above the one they are shown.
-    return "\n".join([*before, *about, "", listed(review), "", f"{SHOWN if shown else NOT_SHOWN} {HIS_PART}"])
+    return "\n".join([*before, *about, "", listed(review), "", f"{SHOWN if shown else NOT_SHOWN} {HIS_PART} {he}"])
 
 
 # ── kept for a day ──────────────────────────────────────────────────────────
@@ -1250,12 +1308,19 @@ _TO_CHOOSE: dict[str, str] = {}
 def _keep(doc_id: str, review: Review) -> None:
     with _LOCK:
         _KEPT.pop(doc_id, None)
-        _KEPT[doc_id] = review
+        review.doc_id, _KEPT[doc_id] = doc_id, review
         while len(_KEPT) > KEPT_MOST:
             del _KEPT[next(iter(_KEPT))]
 
 
 LAST_ONE = "the last one"
+
+
+def kept() -> list[Review]:
+    """Every review there is, the last one first."""
+    _kept(LAST_ONE)         # those a day old gone
+    with _LOCK:
+        return list(reversed(_KEPT.values()))
 
 
 def _kept(document: str) -> Review | None:
@@ -1313,6 +1378,14 @@ def rule(metadata: dict, words: str, told: bool, after_none: bool = False, to_op
     may want one opened (asks)."""
     if metadata.get("surface") == "scheduler":
         return ""
+    of_it = _rule(metadata, words, told, after_none, to_open)
+    if not fritz_utils.GOOGLE_DOCS_SUGGEST:
+        return of_it
+    import google_docs_write
+    return "\n".join(filter(None, [of_it, google_docs_write.rule(metadata, words, LINKED in of_it or TO_OPEN in of_it)]))
+
+
+def _rule(metadata: dict, words: str, told: bool, after_none: bool, to_open: bool) -> str:
     if _LINK.search(words):
         return LINKED
     if after_none and metadata.get("private") is True:
@@ -1342,6 +1415,8 @@ def forget(user_id: str, thread_id: str | None = None) -> None:
         elif fritz_utils.resolve_identity(user_id) == fritz_utils.ROOT_USER:
             _KEPT.clear()
             _TO_CHOOSE.clear()
+            import google_docs_key
+            google_docs_key.forget_marks()
 
 
 def _the_point(review: Review, point: int) -> str:
@@ -1372,8 +1447,13 @@ def _tells(metadata: dict, review: Review, began: float) -> None:
     thread = str(metadata.get("thread_id") or "")
     with _LOCK:
         review.threads.add(thread)
+        told_first = metadata.get("private") is True and thread not in review.told_in
+        if told_first:
+            review.told_in.add(thread)
         _TO_CHOOSE.pop(thread, None)
     if (flags := metadata.get("turn_flags")) is not None:
+        if told_first:
+            flags.just_told.append(review)
         flags.of_a_doc, flags.review_began = True, began
 
 
@@ -1409,7 +1489,7 @@ def _answer(config, document: str, *asked) -> str:
         raise
 
 
-def _review(config, asked_at: float, document: str, focus: str, section: str, show_again: bool, point: int) -> str:
+def _review(config, asked_at: float, document: str, focus: str, section: str, show_again: bool, point: int, on_the_doc: bool = False) -> str:
     metadata = (config or {}).get("metadata") or {}
     flags = metadata.get("turn_flags")
     if metadata.get("surface") == "scheduler":
@@ -1457,8 +1537,13 @@ def _review(config, asked_at: float, document: str, focus: str, section: str, sh
     _tells(metadata, review, asked_at)
     logger.info("google_docs: a doc of about %d tokens read in %.1f s and gone through in %.1f s: %d points", long,
                 read - began, time.monotonic() - read, len(review.points))
+    before = _kept(doc_id)
     _keep(doc_id, review)
-    return _told_the_model(review, metadata)
+    of_the_doc = None
+    if fritz_utils.GOOGLE_DOCS_SUGGEST:
+        import google_docs_write
+        of_the_doc = google_docs_write.after(config, review, path, on_the_doc, before)
+    return _told_the_model(review, metadata, of_the_doc=of_the_doc)
 
 
 # ── what he says where there was none ───────────────────────────────────────
@@ -1483,7 +1568,7 @@ _DID = re.compile(
     r"|\b(?:has|have) (?:now )?been (?:\w+ly )?(?:reviewed|read|proofread|examined)\b", re.IGNORECASE)
 _DIDNT = re.compile(
     r"\b(?:not|never|no|nor|without|cannot|unable|unless|until|once|if|before|when|whether|will|shall|would|could|should|can|may|might|must"
-    r"|need|let|allow|ready|happy|forward|want|wish|like)\b|n['’]t\b|['’](?:ll|d)\b", re.IGNORECASE)
+    r"|need|let|allow|ready|happy|forward|(?<!as you )(?:want|wish|like))\b|n['’]t\b|['’](?:ll|d)\b", re.IGNORECASE)
 
 
 
@@ -1589,7 +1674,7 @@ def untrue(reply: str, flags, asked: Asked, called: bool, done: set[str], words:
     """Whether he tells, as `reply` to `words`, of a doc that nothing of the
     turn has opened. `called`, whether he asked for a review, and `done`, the
     tools that gave him something."""
-    if not reply.strip() or flags.of_a_doc:
+    if not reply.strip() or flags.of_a_doc or flags.taking_back:
         return False
     if not refused(flags, called):
         # A Google tool that gives the words of a file or a mail may have given
@@ -1622,7 +1707,7 @@ def _why(flags, called: bool) -> str | None:
 def in_doubt(flags, asked: Asked, called: bool) -> bool:
     """Whether what he writes now may not be what the owner is to have
     (as_it_is), and so isn't to be shown as he writes it."""
-    return _why(flags, called) is not None or (bool(asked) and not flags.of_a_doc)
+    return _why(flags, called) is not None or (bool(asked) and not (flags.of_a_doc or flags.taking_back))
 
 
 def as_it_is(reply: str, flags, called: bool, done: set[str], made_up: bool, did: str = "") -> str:
@@ -1642,21 +1727,37 @@ def as_it_is(reply: str, flags, called: bool, done: set[str], made_up: bool, did
     return f"{why}\n\n{reply}" if his and reply.strip() else why
 
 
-def make_tool() -> BaseTool:
-    @tool(TOOL)
-    def review_google_doc(document: str, config: RunnableConfig, focus: str = "", section: str = "",
-                          show_again: bool = False, point: int = 0) -> str:
-        """Go through a whole Google Doc of the owner's and say what is wrong with it: wording, grammar,
+_ITS_USE = """Go through a whole Google Doc of the owner's and say what is wrong with it: wording, grammar,
         sums that don't come out, facts that contradict each other. Use it when they ask you to review,
         proofread, check or critique a doc, or what you think of one: never get_drive_file_content for
         that, which has only a doc's beginning, nor scrape_web, which can't open one. It takes a minute
-        or so. It writes nothing on the doc, and can't yet.
+        or so. {writes}
         document: the doc's link as they gave it; or, where they only named it, its title, which is
         looked for in their Drive. With show_again or point, "the last one" will do.
         focus: what they want looked at above all, in their words ("the tone"), if they said.
         section: the heading or the tab to go through alone, if they named one.
         show_again: true only when they ask for the list of a review you already made.
         point: only when they ask about one point of a review you already made: its number."""
-        return _answer(config, document, focus, section, show_again, point)
+_WRITES_NOTHING = "It writes nothing on the doc, and can't until the owner lets you."
+_WRITES_IF = "It writes nothing on the doc, unless they ask for that and you say so with on_the_doc."
+_ON_THE_DOC = """
+        on_the_doc: true only when their message asks for suggestions, edits or comments on the doc
+        itself ("suggest on my doc", "mark it up", "put your changes on it")."""
 
-    return review_google_doc
+
+def make_tool() -> BaseTool:
+    """review_google_doc; with on_the_doc where he may put suggestions on one."""
+    if not fritz_utils.GOOGLE_DOCS_SUGGEST:
+        @tool(TOOL, description=inspect.cleandoc(_ITS_USE.format(writes=_WRITES_NOTHING)))
+        def review_google_doc(document: str, config: RunnableConfig, focus: str = "", section: str = "",
+                              show_again: bool = False, point: int = 0) -> str:
+            return _answer(config, document, focus, section, show_again, point)
+
+        return review_google_doc
+
+    @tool(TOOL, description=inspect.cleandoc(_ITS_USE.format(writes=_WRITES_IF) + _ON_THE_DOC))
+    def review_and_mark_up(document: str, config: RunnableConfig, focus: str = "", section: str = "",
+                           show_again: bool = False, point: int = 0, on_the_doc: bool = False) -> str:
+        return _answer(config, document, focus, section, show_again, point, on_the_doc)
+
+    return review_and_mark_up

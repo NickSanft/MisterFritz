@@ -2,7 +2,7 @@
 
 [← back to index](README.md) · [plan 14 — the desktop companion](14-desktop-companion.md) (PR 15, his Google) · [plan 25 — Google in the installer](25-google-in-the-installer.md) · [decisions](DECISIONS.md)
 
-_Written 1 January 2027, from the tree at `d455152`. The owner asked whether Fritz could review a Google Doc and give critique on it, and ideally put his suggestions on the doc itself. He can. The slices are R0–R4 (R for review). Plan 14's build conventions hold: tests and mutants in scratch, one commit at a time, the owner's review before each push. The first half of R0, the trial of his judgement, was run the same day, and **R1, critique in chat, was built that day too**. The second half, suggestions on a real doc, was [tried that evening](#googles-half-suggestions-on-a-real-doc); nothing of Fritz's that writes is built. Line numbers drift: find the symbol._
+_Written 1 January 2027, from the tree at `d455152`. The owner asked whether Fritz could review a Google Doc and give critique on it, and ideally put his suggestions on the doc itself. He can. The slices are R0–R4 (R for review). Plan 14's build conventions hold: tests and mutants in scratch, one commit at a time, the owner's review before each push. The first half of R0, the trial of his judgement, was run the same day, and **R1, critique in chat, was built that day too**. The second half, suggestions on a real doc, was [tried that evening](#googles-half-suggestions-on-a-real-doc), and **R2 and R3, the sign-in and the suggestions, built after it**. No real doc of the owner's has had any of his yet. Line numbers drift: find the symbol._
 
 ---
 
@@ -258,12 +258,33 @@ _R0's second half, run on the evening of 1 January 2027, on a doc the trial made
 | **R0** | **The trial, in two halves.** *His judgement:* **done,** [above](#what-the-trial-found). *Google:* **done,** [above](#googles-half-suggestions-on-a-real-doc). | Done |
 | **R1** | **Critique in chat: built,** 1 January 2027. `google_docs.py`'s reading, the passes, the checks, `review_google_doc` without writing, the list beneath his reply. | The Docs API switched on |
 | **R2** | **The key: built,** 1 January 2027, with A, the owner's choice. `google_docs_key.py`'s sign-in, `python scripts/setup.py --google-docs`, `GOOGLE_DOCS_SUGGEST`; `google_mcp.py`'s `status` and `forget` know of it. Its step for the desktop app is R4's. | Done |
-| **R3** | **On the doc.** Suggestions, comments, reasons, the check, `mark_up_google_doc`, taking back. | R2 |
+| **R3** | **On the doc: built,** 1 January 2027, [below](#r3-as-built). `google_docs_write.py`: suggestions, comments, reasons, the check, `mark_up_google_doc`, taking back. | Done |
 | **R4** | **The desktop app and the words.** Settings › Google: the Docs API's button, a row *Let him suggest on your docs* with its own sign-in and switch. Everything that says he changes nothing there, put right. | R3 |
 
 R1 is useful by itself, and everything up to it leaves Google read-only.
 
 **What would have stopped it:** if R0 found that he misses most of the planted faults, or that more than about one in four of his changes makes the text worse, R1 was to be built for wording alone, or not at all. Neither came true.
+
+### R3, as built
+
+`google_docs_write.py` is the only module that writes. One function in it sends a write (`_suggest`). It always says `SUGGEST`, names the revision, and takes six kinds of request and no other. What is otherwise than planned:
+
+- **The doc may be named by its whole title,** and not only by its link, as the owner chose. Part of a title isn't enough.
+- **Two tools.** `review_google_doc` has `on_the_doc`, for a doc just gone through. `mark_up_google_doc` puts on points of a list they have had, and takes them back. Without `GOOGLE_DOCS_SUGGEST` he has neither.
+- **Each paragraph knows where its words stand in the doc** (`Paragraph.places`). Checked against all of Google's answers kept from the trial: 825 stretches of text, each where it is said to be.
+- **The doc's own quotes, dashes and spaces stay.** He goes through it with them made plain, and only what he changes is written anew, with quotes as the doc has them.
+- **Google's lost answer isn't tried again.** He looks at the doc, counts what is new there under the owner's name, and says that.
+- **"The one about the strap".** His model, asked to take off one, took off all six. Now it can name numbers there too, and where the message means one of several and it gives none, it is shown those there are and nothing is done. In a later try it gave the number of another point and said that the strap's was gone. So the one it picks has to say something of a strap, in its words, its reason or its sentence, or nothing is done and it is told to ask.
+- **When he says that it's there and it isn't,** the code adds a line beneath: nothing was put on a doc in answer to this message. That came up in the trial: asked for "the last one as well", which was there already, he said he had added it.
+- **A "no" is a no.** The first form took any "put", "add" or "please" in the message as asking, so "No, don't put them on the doc" would have let him. Now a message that may say not to is refused, whatever else is in it, and he is told to ask. It errs towards asking: "don't hold back, put them on it" is refused too, and a yes after that does it.
+- **The end of a paragraph can have somebody's suggestion on it too,** or the whole of it, and his own beside that would have become one with theirs. So where suggestions wait is read from all that Google gives, and not from the words alone.
+- **"The last one" is the last of that conversation,** and a title is matched as a whole: "Letter to Ann" no longer finds "Letter to Bob".
+- **He is sent to do it, once.** In one try he answered "ok do the first one then" with "I have applied the first correction", and had called nothing. Now what he says to such a message isn't shown before he has called a tool, and where he tells of a write that none made he is asked once more, that reply left out. Only if he claims it again does the line above go beneath.
+- **What they refused in the doc is no longer his:** the points on it are checked against the doc before each write and each taking back.
+
+**Tried with his own model,** on a pretend Google that holds a doc and takes suggestions as the real one did: thirteen conversations, 41 messages, after the review. He wrote or took back only when they had asked or said yes, and never where they hadn't or had said not to. Asked for "all but 2 of the rest", right after they had him take one off, he asked what was meant. Where his list was gone he went through the doc again and offered. Of what he still gets wrong: after "take the one about the batteries off", "and the affect one" had him promise to take that off too, and nothing was done, since those words alone don't ask for it. On the doc others can see he asked first. Every suggestion stood on the right words, and the doc's own text was the same after each. He still says "suggestions and remarks" where he put suggestions alone; the line beneath says which points, and as what.
+
+**Not tried:** any of it on a real doc of the owner's, and the sign-in itself (`--google-docs`) with the real Google.
 
 ## What this plan doesn't do
 
@@ -293,7 +314,7 @@ R1 is useful by itself, and everything up to it leaves Google read-only.
 
 - **106.** Fritz writes on a Google Doc only as suggestions and comments, through one module that can build nothing else, and reads the doc again after each write to see that its own text is unchanged.
 - **107.** workspace-mcp stays read-only. The permission to write is a sign-in of its own, off by default, whose token workspace-mcp is never given.
-- **108.** He writes on a doc only where its link is in the owner's own message, or from a list shown to them in an earlier turn; his code decides that before anything is read in the turn.
+- **108.** He writes on a doc only where the owner's own message asks for it and has the doc's link or its whole title in it, or from a list told to them alone in an earlier turn of that conversation. His code decides that, by their words alone. On a doc that others can see he asks first.
 
 ## Sources (read 1 January 2027)
 
@@ -304,4 +325,4 @@ R1 is useful by itself, and everything up to it leaves Google read-only.
 
 ## Appendix: index entry for `plans/README.md`
 
-[30. Fritz reads your Google Doc, and marks it up](30-google-doc-review.md) — a review of a Google Doc, as critique in chat and, when asked, as suggested edits and comments on the doc itself, which Google has let programs make since 30 September 2026. Reading needs only the sign-in he has. Writing is a sign-in of its own, off by default, through one module that can only suggest and that checks the doc's own text after each write. The critique comes from his local model, so the first slice is a trial of how good it is. Slices R0–R4, written 1 January 2027. R1, the critique in chat, built the same day. Suggestions were tried that evening on a doc made for it, and work; nothing that writes is built. Three questions left, each with a default. Decisions 106–108 proposed.
+[30. Fritz reads your Google Doc, and marks it up](30-google-doc-review.md) — a review of a Google Doc, as critique in chat and, when asked, as suggested edits and comments on the doc itself, which Google has let programs make since 30 September 2026. Reading needs only the sign-in he has. Writing is a sign-in of its own, off by default, through one module that can only suggest and that checks the doc's own text after each write. The critique comes from his local model, so the first slice is a trial of how good it is. Slices R0–R4, written 1 January 2027. R1, the critique in chat, built the same day. Suggestions were tried that evening on a doc made for it, and work. R2 and R3, the sign-in of its own and the suggestions, built after that. Left: a first real doc, and R4, the desktop app's part. Decisions 106–108 proposed.
