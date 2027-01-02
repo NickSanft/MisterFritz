@@ -1482,7 +1482,7 @@ def ends_on(metadata: dict, flags, reply: str) -> str:
 
 NOT_SO = "(For the record: in answer to this message, nothing was put on a Google Doc or taken off one.)"
 _THE_DOC = r"(?:the|your|that|this|its) (?:[\w'’-]+ ){0,3}?(?:docs?|document|margins?|essay|draft|manuscript|story|proposal|report|letter)\b"
-_ON_THE_DOC = rf"(?:on|onto|to|in|into|within|from|off|at|throughout)\b (?:the (?:top|margins?|body) of )?{_THE_DOC}"
+_ON_THE_DOC = rf"(?:on|upon|onto|to|in|into|within|from|off|at|throughout)\b (?:the (?:top|margins?|body) of )?{_THE_DOC}"
 # Whatever he says he did, but for what one does in reading and telling: of a
 # list of what puts something somewhere, "included" and "reinstated" weren't in
 # it (1 January 2027).
@@ -1511,11 +1511,21 @@ _PUT_IT = re.compile(
     rf"|\bI(?:['’]ve| have)? (?:\w+ )?(?:marked|annotated) (?:[^.!?\n]{{1,60}}? )?up\b", re.IGNORECASE)
 # Its "will" is no promise, as _DIDNT takes it for.
 _FIND_IT = re.compile(rf"\byou(?:['’]ll| will| can| may)? (?:now )?(?:find|see) (?:them|these|those|it|each|(?:all )?(?:my|the) {_CHANGES})\b[^.!?\n]{{0,40}}?\b{_ON_THE_DOC}", re.IGNORECASE)
-_NOT_YET = re.compile(r"\b(?:once|if|when|until|unless|after|before|not|never)\b|n['’]t\b", re.IGNORECASE)
+_NOT_YET = re.compile(r"\b(?:(?<!at )once|if|when|until|unless|after|before|not|never)\b|n['’]t\b", re.IGNORECASE)
 # And what is said of it where they have just asked for that.
 _DONE = re.compile(
     rf"{_I_DID} (?:[^.!?\n]{{0,80}}? )?{_THINGS}|\b(?<!where )(?:it|that|this|they|all|{_CHANGES}){_IS} (?:now |all ){{0,2}}(?:done|there|gone|in place|{_ON_THE_DOC}"
     r"|added|placed|applied|inserted|removed|made|taken off)(?!\w)|^\W*(?:all |now )?done\b|\bin place\b", re.IGNORECASE)
+# "I shall revert the changes to the document immediately", at "undo that",
+# with nothing of his there (2 January 2027). Nothing comes after a reply.
+_PROMISE = re.compile(
+    rf"\bI(?:['’]ll| shall| will)\b[^.!?\n]{{0,80}}?\b(?:apply|plac|put(?! together)|add(?!ress)|insert|remov|revert|undo|restor|amend|updat|correct|withdraw"
+    rf"|incorporat|implement|(?:make|making) (?:\w+ ){{0,3}}?{_CHANGES}|tak(?:e|ing)(?= [^.!?\n]{{1,40}}?\b(?:off|from)\b))\w*[^.!?\n]{{0,80}}?\b(?!at\b){_ON_THE_DOC}", re.IGNORECASE)
+_ONLY_IF = re.compile(r"\b(?:provided|should you|would|could|refrain\w*|avoid\w*|leav\w+|hesitat\w+|gladly|happily|whenever|upon your)\b", re.IGNORECASE)
+
+
+def _promises(reply: str) -> bool:
+    return any(_PROMISE.search(one) and not (_NOT_YET.search(one) or _ONLY_IF.search(one)) for one in re.split(r"(?<=[.!?])\s+|\n+", reply))
 
 
 def claims(reply: str, asked: bool = False) -> bool:
@@ -1532,8 +1542,9 @@ def claims(reply: str, asked: bool = False) -> bool:
 
 def not_so(reply: str, words: str, flags, told: bool) -> str:
     """What is to go beneath a reply that tells of a write on a doc where the
-    turn made none; "" where it did, or he tells of none. `told`, whether a
-    review of his is in what he was shown."""
+    turn made none, or promises one and ends on no question; "" where it did,
+    or he tells of none. `told`, whether a review of his is in what he was
+    shown."""
     if not fritz_utils.GOOGLE_DOCS_SUGGEST or flags.marked:
         return ""
     # He asked for it to be done, or they did.
@@ -1543,7 +1554,7 @@ def not_so(reply: str, words: str, flags, told: bool) -> str:
         return ""
     if not (sure or told or flags.of_a_doc or flags.doc_question or _marked_docs() and _OF_MARKS.search(words)):
         return ""
-    return NOT_SO if claims(reply, sure) else ""
+    return NOT_SO if claims(reply, sure) or flags.doc_question is None and _promises(reply) else ""
 
 
 # ── the tool ────────────────────────────────────────────────────────────────

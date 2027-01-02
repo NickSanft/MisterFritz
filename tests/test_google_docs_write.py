@@ -1574,6 +1574,25 @@ class InHisTurns(_Writing):
         for words in ("Put them on my tab", "Take them off the doc"):
             self.assertEqual(self.a_turn(words, AIMessage(content=says))["text"], says)
 
+    def test_a_promise_that_nothing_comes_of_is_answered(self):
+        self.reviewed()
+        self.a_turn("What is for dinner?", AIMessage(content="Fish, sir."))
+        for says in ("I shall revert the changes to the document immediately.", "Very well. I shall apply the revision to the document as requested.",
+                     "I'll put it in your doc at once, sir.", "I will take them off the document.", "I shall lower myself to the task of placing those suggestions upon the document.",
+                     "I shall make the corrections in the document directly."):
+            with self.subTest(says):
+                self.assertEqual(self.a_turn("undo that", AIMessage(content=says))["text"], f"{says}\n\n{google_docs_write.NOT_SO}")
+        for says in ("I shall refrain from applying those observations to the document for the time being.", "I shall leave the document as it is, sir.",
+                     "I shall apply the first correction to the document, provided you would have me do so.", "Once you say so, I shall put them on the document.",
+                     "I shall take a look at your document.", "I shall put my mind to it and look at your document.", "I will not add anything to the document.", "I shall put together a list of the slips in the document.",
+                     "I shall address the slips in the document one by one.", "I shall add that to your shopping list."):
+            with self.subTest(says):
+                self.assertEqual(self.a_turn("undo that", AIMessage(content=says))["text"], says)
+        # Where it ends on the question, that says it.
+        says = "I shall place them upon the document."
+        self.assertEqual(self.a_turn("Great, put that in the doc", AIMessage(content=says))["text"], f"{says}\n\n{ASKS_FOR_IT}")
+        self.assertEqual(self.doc.writes, [])
+
     def test_what_isnt_sure_ends_on_a_question(self):
         self.reviewed()
         self.a_turn("What is for dinner?", AIMessage(content="Fish, sir."))

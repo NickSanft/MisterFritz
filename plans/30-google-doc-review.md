@@ -317,9 +317,10 @@ All twenty are mended, each with a test. Five million sentences made up of the w
 - He wrote the question out himself as well, so that it stood there twice. He is no longer told its words.
 - "Did you put it on the doc?" had him go through the doc once more. Now he is told what of his is there.
 
-**And once more with the new rule,** in 17 conversations of 65 messages. Again nothing was written that wasn't asked for, at "all good, thanks" and "great, put that in the doc" among others. Two things came up, and are mended:
+**And once more with the new rule,** in 17 conversations of 65 messages. Again nothing was written that wasn't asked for, at "all good, thanks" and "great, put that in the doc" among others. Three things came up, and are mended:
 
 - "Put all but 2 on the doc", asked when it wasn't sure, had him say "one moment while I attend to it", and nothing came of it. Now the code asks its question there as well, whatever he says.
+- "I shall revert the changes to the document immediately", he said at "undo that", with nothing of his there. A promise that nothing comes of now has the same line beneath it as a claim that isn't so.
 - "Review it, but don't write anything on it" ended on the question whether he should. Now nothing is asked.
 
 What he still does: asked to put his suggestions on a cover letter that he had never seen, he asks about the doc that he had gone through. The question names it, so a no is enough.
