@@ -648,18 +648,22 @@ class TestGoogleStep(unittest.TestCase):
 class TestGoogleDocsStep(unittest.TestCase):
     """--google-docs: suggestions on the owner's docs (plan 30, R2)."""
 
-    def asked(self, *answers, key=False, signs_in=True, env=None):
+    def asked(self, *answers, key=False, there=False, signs_in=True, env=None, taken_back=True, stopped=False):
         """What is written to .env, and the key's module, with the questions
         answered so."""
         import types
-        keys = MagicMock(**{"sign_in.return_value": signs_in})
-        fake = types.SimpleNamespace(docs_key=lambda: {"refresh_token": "x"} if key else {}, SIGN_IN_WAIT_S=300.0)
+        keys = MagicMock(**{"sign_in.return_value": signs_in, "there.return_value": key or there, "forget.return_value": (True, taken_back)})
+        if taken_back is None:
+            keys.forget.side_effect = PermissionError("in use")
+        fake = types.SimpleNamespace(docs_key=lambda: {"account": "fritz@example.com"} if key or keys.sign_in.called and signs_in else {},
+                                     SIGN_IN_WAIT_S=300.0, docs_key_file=lambda: "his/key.json")
         self.said = []
         with patch.object(fritz_setup, "confirm", side_effect=answers) as asked, \
                 patch.object(fritz_setup, "parse_env", return_value={"ROOT_USER": "r", **(env or {})}), \
                 patch.object(fritz_setup, "write_env") as written, \
                 patch.object(fritz_setup, "info", self.said.append), \
-                patch.object(fritz_setup, "success"), patch.object(fritz_setup, "err") as self.bad, \
+                patch.object(fritz_setup, "success", self.said.append), patch.object(fritz_setup, "err") as self.bad, \
+                patch.object(fritz_setup, "_hearing_ctrl_c", side_effect=KeyboardInterrupt if stopped else lambda run: run()), \
                 patch.dict(fritz_setup.sys.modules, {"google_mcp": fake, "google_docs_key": keys}):
             fritz_setup.google_docs_setup()
         self.assertEqual(asked.call_count, len(answers))
@@ -678,7 +682,21 @@ class TestGoogleDocsStep(unittest.TestCase):
         written, keys = self.asked(True)
         self.assertEqual(written, [{"ROOT_USER": "r", "GOOGLE_DOCS_SUGGEST": "true"}])
         keys.forget.assert_not_called()
-        self.assertIn("edit, create and delete all", " ".join(self.said), "what Google will say is said first")
+        said = " ".join(self.said)
+        self.assertIn("edit, create and delete all", said, "what Google will say is said first")
+        self.assertLess(said.index("Make him one"), said.index("Signed in as fritz@example.com"))
+        self.assertIn("Share a doc with that address as an Editor", said)
+
+    def test_what_was_changed_in_env_meanwhile_stays(self):
+        """Google's page is open for minutes: .env is read after it."""
+        import types
+        now = {"ROOT_USER": "r"}
+        keys = MagicMock(**{"there.return_value": False, "sign_in.side_effect": lambda **_: now.update(CHANGED="since") or True})
+        fake = types.SimpleNamespace(docs_key=lambda: {"account": "x"} if "CHANGED" in now else {}, SIGN_IN_WAIT_S=300.0)
+        with patch.object(fritz_setup, "confirm", return_value=True), patch.object(fritz_setup, "parse_env", lambda path: dict(now)), \
+                patch.object(fritz_setup, "write_env") as written, patch.dict(fritz_setup.sys.modules, {"google_mcp": fake, "google_docs_key": keys}):
+            fritz_setup.google_docs_setup()
+        written.assert_called_once_with({"ROOT_USER": "r", "CHANGED": "since", "GOOGLE_DOCS_SUGGEST": "true"})
 
     def test_not_signed_in_or_not_wanted_nothing_is_changed(self):
         for answers, signs_in, tries in (((True,), False, 1), ((False,), True, 0)):
@@ -687,20 +705,44 @@ class TestGoogleDocsStep(unittest.TestCase):
                 self.assertEqual((written, keys.sign_in.call_count), ([], tries))
                 self.assertEqual(self.bad.called, tries == 1)
 
+    def test_a_key_that_isnt_used_can_be_taken_away_too(self):
+        """Switched off by hand, or made for another address of theirs."""
+        for more in ({"key": True}, {"there": True}, {"there": True, "env": {"GOOGLE_DOCS_SUGGEST": "true"}}):
+            with self.subTest(more):
+                written, keys = self.asked(True, **more)
+                self.assertEqual([one["GOOGLE_DOCS_SUGGEST"] for one in written], ["false"])
+                keys.forget.assert_called_once_with()
+                self.assertIn("which he isn't using", " ".join(self.said))
+
+    def test_one_that_cant_be_deleted_is_said_to_be_there(self):
+        written, _ = self.asked(True, key=True, taken_back=None)
+        self.assertEqual([one["GOOGLE_DOCS_SUGGEST"] for one in written], ["false"])
+        self.assertIn("his/key.json", self.bad.call_args.args[0])
+        self.assertNotIn("deleted here", " ".join(self.said))
+
+    def test_ctrl_c_stops_the_wait(self):
+        written, keys = self.asked(True, stopped=True)
+        self.assertEqual(written, [])
+        self.assertIn("Stopped", self.bad.call_args.args[0])
+
     def test_there_already_it_can_be_taken_away_or_made_anew(self):
         there = {"key": True, "env": {"GOOGLE_DOCS_SUGGEST": "true"}}
-        written, keys = self.asked(True, **there)
-        self.assertEqual(written, [{"ROOT_USER": "r", "GOOGLE_DOCS_SUGGEST": "false"}])
-        keys.forget.assert_called_once_with()
-        keys.sign_in.assert_not_called()
-        self.assertIn("takes back his reading too", " ".join(self.said))
+        for taken_back in (True, False):
+            written, keys = self.asked(True, taken_back=taken_back, **there)
+            self.assertEqual(written, [{"ROOT_USER": "r", "GOOGLE_DOCS_SUGGEST": "false"}])
+            keys.forget.assert_called_once_with()
+            keys.sign_in.assert_not_called()
+            self.assertIs("myaccount.google.com/connections" in " ".join(self.said), not taken_back)
         written, keys = self.asked(False, False, **there)
         self.assertEqual((written, keys.mock_calls), ([], []))
         written, keys = self.asked(False, True, True, **there)
         self.assertEqual((written[0]["GOOGLE_DOCS_SUGGEST"], keys.sign_in.call_count), ("true", 1))
+        # And one that fails leaves the one before.
+        written, keys = self.asked(False, True, True, signs_in=False, **there)
+        self.assertEqual((written, self.bad.call_args.args[0]), ([], "Nothing was changed."))
 
     def test_a_key_switched_off_is_signed_in_for_again(self):
-        written, _ = self.asked(True, key=True, env={"GOOGLE_DOCS_SUGGEST": "false"})
+        written, _ = self.asked(False, True, True, key=True, env={"GOOGLE_DOCS_SUGGEST": "false"})
         self.assertEqual(written[0]["GOOGLE_DOCS_SUGGEST"], "true")
 
 

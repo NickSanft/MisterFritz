@@ -114,6 +114,13 @@ class TestEveryMessageIsAnswered(unittest.IsolatedAsyncioTestCase):
     def said(self):
         return [c.args[0] for c in self.message.reply_text.await_args_list]
 
+    async def test_he_is_told_when_it_was_sent(self):
+        """It may have waited while he wrote something else to them."""
+        self.message.date = datetime(2027, 1, 1, 18, 22, tzinfo=timezone.utc)
+        for handler in (self.main.handle_text, self.main.handle_voice):
+            await handler(self.update, self.context)
+            self.assertEqual(self.main.ask_stuff.call_args.kwargs["sent_at"], self.message.date.timestamp())
+
     async def test_a_long_reply_goes_in_pieces(self):
         """A legendary's plan was cut at 4,096 characters, and nothing said."""
         self.assertLessEqual(self.main.TELEGRAM_MAX, 4096)

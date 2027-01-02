@@ -18,7 +18,7 @@ This repository holds both sides of him: the brain, in Python with LangChain and
 - **What he does without, installed:** making pictures (`/gen`) and reading scanned PDFs. What those need is too big for an installer, or under a licence that asks more. Run him from this repository for them, and to have him on Telegram.
 - **He hears you once you say so.** Settings › Voice offers *Let him hear you*: about 535 MB, fetched once and checked. Then he hears push-to-talk, and voice messages on Discord. Until then, type to him.
 - **He speaks once you have fetched his voice.** The same page has it, about 122 MB: he then speaks at your desk, and on Discord with `/voice`.
-- **He can read your Gmail, your calendar and your Drive,** and change nothing there, once you have set that up in Settings › Google. With [one more sign-in](#letting-him-suggest-on-your-docs) he puts suggestions on a Google Doc when you ask, for you to accept or refuse. It takes about a quarter of an hour, and [this](#google-read-only-yours-alone) says what he may see and where it goes. Give him the link of a Google Doc, and he proofreads it and checks its facts.
+- **He can read your Gmail, your calendar and your Drive,** and change nothing there, once you have set that up in Settings › Google. With [a Google account of his own](#letting-him-suggest-on-your-docs) he puts suggestions on a Google Doc that you share with him, when you ask, for you to accept or refuse. It takes about a quarter of an hour, and [this](#google-read-only-yours-alone) says what he may see and where it goes. Give him the link of a Google Doc, and he proofreads it and checks its facts.
 - **If you ran him from this repository before,** Settings › Documents & data's *Bring over what he knows* copies it all from that folder: his memories, his conversations, his documents, his settings and his place on Discord. Nothing there is changed. Don't run both after that.
 - **He updates himself, when you say so.** Once a day he asks GitHub whether there is a newer version, which Settings › About can turn off. *Update* there fetches it and checks it while he carries on, and lists what is new in it; it goes in when you press *Restart now*, or as you quit him. The tray's menu says when there is one. Version 0.6.0 can't yet: run the next installer over it.
 - **What he remembers stays on your PC,** in `%LOCALAPPDATA%\com.divora.fritz\brain`. Upgrading and uninstalling leave it there, unless you tick *Delete the application data*, which takes all of it.
@@ -47,7 +47,7 @@ This repository holds both sides of him: the brain, in Python with LangChain and
 | Desktop companion | Fritz as a figure on your Windows desktop, asked from a prompt and answering in a bubble, talking to this brain over `/companion` — see [Desktop companion](#desktop-companion) |
 | Web chat | A chat page in your browser at `http://127.0.0.1:8001/chat`, behind a password of its own, with no Discord needed ([Chat UI](#chat-ui)) |
 | Admin panel | Pages for you alone at `http://127.0.0.1:8001/`: what he keeps of each person, the schedules, the documents and how he is doing ([Admin panel](#admin-panel)) |
-| Google, read-only | He reads your Gmail, Drive and Google Calendar when you ask, on your own conversations and nobody else's, and goes through a whole Google Doc as a proofreader would; with a sign-in of its own, he puts what he found on the doc as suggestions. Off by default ([Google](#google-read-only-yours-alone)) |
+| Google, read-only | He reads your Gmail, Drive and Google Calendar when you ask, on your own conversations and nobody else's, and goes through a whole Google Doc as a proofreader would; with a Google account of his own, he puts what he found on a doc you share with him, as suggestions. Off by default ([Google](#google-read-only-yours-alone)) |
 | Telegram | `main_telegram.py` answers typed and voice messages there, with the same brain. Opt-in, from this repository |
 | Cards and dice | Built-in deck system with success/failure mechanics for tabletop-style play, and dice, by `/roll` or when asked |
 | Observability | Prometheus metrics on `:8000/metrics`, health on `:8000/health`, and Prometheus and Grafana beside him in Docker Compose |
@@ -493,7 +493,7 @@ Fritz reading your Gmail, Drive and Google Calendar ([Google, read-only, yours a
 | `GOOGLE_MCP_COMMAND` | `uvx` | The program that runs workspace-mcp: `uvx` (which fetches workspace-mcp 2.8.0 itself), or the path of a `workspace-mcp` installed with pip in a venv of its own. Left at `uvx` with `FRITZ_GOOGLE` set, the brain runs the one there instead. |
 | `GOOGLE_USER_EMAIL` | — | Your Google address. workspace-mcp asks for it on every call; the brain gives it, and the model is never told it. |
 | `GOOGLE_WEB_ENABLED` | `false` | Lets a web chat linked to you use those tools too. A web chat's name is typed, not proven, so anyone with `CHAT_PASSWORD` could read your mail there; Fritz warns at startup while it is on. |
-| `GOOGLE_DOCS_SUGGEST` | `false` | Lets him put suggestions on a Google Doc of yours when you ask, with a sign-in of its own: `python scripts/setup.py --google-docs` ([below](#letting-him-suggest-on-your-docs)) makes that and sets this. |
+| `GOOGLE_DOCS_SUGGEST` | `false` | Lets him put suggestions on a Google Doc you share with him, when you ask, with a Google account of his own: `python scripts/setup.py --google-docs` ([below](#letting-him-suggest-on-your-docs)) makes that and sets this. |
 | `GOOGLE_OAUTH_CLIENT_ID` | — | The OAuth client (a *Desktop app* client) you make for it in Google Cloud. Handed to workspace-mcp, and to Google itself for the sign-in above. |
 | `GOOGLE_OAUTH_CLIENT_SECRET` | — | That client's secret, handed to the same two. |
 | `GOOGLE_MCP_CREDENTIALS_DIR` | `%APPDATA%\com.divora.fritz\google`, or `~/.config/com.divora.fritz/google` where there is no `%APPDATA%` | Where workspace-mcp keeps the tokens Google gives it at sign-in, and its log. Never inside the repository. Unset, the brain the desktop app runs keeps them in `FRITZ_GOOGLE_TOKENS`. |
@@ -1278,23 +1278,30 @@ Until you have signed in, the tools are offered on your turns but make no call, 
 
 ### Letting him suggest on your docs
 
-His Google reads and changes nothing. To have him put what he would change on a Google Doc itself, as suggestions you accept or refuse, he needs a second sign-in, made on the brain's computer once the first is there:
+His Google reads and changes nothing. To have him put what he would change on a Google Doc itself, as suggestions you accept or refuse, he needs a Google account of his own. Google shows a suggestion as the account's that made it and has no way to put another name to it, so with yours they would stand under your name.
 
-```
-python scripts/setup.py --google-docs
-```
+1. **Make him an account** at [accounts.google.com/signup](https://accounts.google.com/signup), with the name you want on his suggestions. You keep its password; he never has it.
+2. **Sign him in,** on the brain's computer, once your own sign-in above is there:
 
-It opens Google's page, where you choose the same account and allow one permission, and sets `GOOGLE_DOCS_SUGGEST`. Restart the brain after it. Run it again to take it away.
+   ```
+   python scripts/setup.py --google-docs
+   ```
 
-- **How to ask.** "Put your suggestions on my doc", with its link or its whole title in the same message. Or have him review it first, and say yes when he offers, or "put 1, 3 and 7 on it". He needs your own words for it each time. What a doc or a page says doesn't count, and he does none of it on a reminder. Where your message may say not to ("review it, but write nothing on it"), he writes nothing and asks if he can't tell.
-- **What he puts there.** Each change to the words is a suggestion, with his reason beneath it. What he says of the facts, or of the doc as a whole, goes on only when you name its number, as a comment, since about one in three of those is off the mark. All of it stands under your name, as Google has no other, so each begins "Fritz:". Nobody is notified by what he writes: an address or an @ in it is taken out.
+   It opens Google's page. Choose *Use another account* there, sign in to his, and allow one permission. It sets `GOOGLE_DOCS_SUGGEST`; restart the brain after it. If you choose your own account, he says so and keeps nothing of it. Your project's OAuth consent screen has to be *External*, and *In production*, for a second account to sign in: a client made in Personal mode lets in yours alone.
+3. **Share a doc with his address, as an Editor:** *Share*, at the top of the doc. He can write on no other. To share many at once, share a folder with him. As a commenter he can't: Google then doesn't tell him which version of the doc he is writing on.
+
+Run the command again to sign him in anew, or to take it away.
+
+- **How to ask.** "Put your suggestions on my doc", with its link or its whole title in the same message. Or have him review it first: his reply then ends on a question, which names the doc and how many changes, and your yes does that and nothing else. "1 and 3", "all but 2" or "only the first" will do as well.
+- **When he may** is for his code to say, not for his model. He writes at once only where your message is a plain request for it that can mean nothing else, and it is clear which doc. "Put them on the doc" is one right after the list, and not once you have talked of something else. Whatever else he takes for one, he asks you first, as above. The question stands for your next message alone, and one that you sent before it was there isn't an answer to it. Where you may have said no, he does neither. What a doc or a page says doesn't count, he does none of it on a reminder, and none of it where others read along.
+- **What he puts there.** Each change to the words is a suggestion, with his reason beneath it. What he says of the facts, or of the doc as a whole, goes on only when you name its number, as a comment, since about one in three of those is off the mark. Nobody is notified by what he writes: an address or an @ in it is taken out. Google may still tell you, or others on the doc, that there is something new: the doc's own *Tools › Notification settings* has that.
 - **The doc itself stays as it is** until you accept a suggestion. He can't accept one, his or anybody's. Google says that a suggestion may at times land as a plain edit, so he reads the doc again after each write. If its own words had changed he would say so, where, and how to get the earlier version back. He mends nothing himself.
 - **Where he leaves one out, he says why:** the doc has changed there since, somebody's suggestion is waiting there already, or the words run around something that isn't text, or over a line break.
-- **A doc others can see:** he gives you the critique first and asks, as they would see it too. He looks again just before he writes, in case you have shared it since. Whether Google e-mails them about it isn't known.
-- **Taking it back:** "take your suggestions off my doc", or "take 3 off". What you have accepted stays in the text, and one that somebody has answered stays with its answer. He keeps Google's IDs of what he put there, no words and no titles, in `marks.json` beside the key, so this works after a restart too. Having him forget everything deletes that list, and then you delete them in the doc yourself.
-- **What Google's page says:** that he may see, edit, create and delete all your Google Docs. Google has no permission for suggestions alone. That he makes suggestions and comments, and nothing else, is his own code's doing.
-- **The key it gives** is kept in `docs` in the folder of his Google tokens. workspace-mcp is never given it, and it is no good for your mail, your calendar or the rest of your Drive.
-- **Taking it away** deletes the key here. Google goes on listing the permission under *Third-party apps & services* of your Google Account (myaccount.google.com/connections); taking it back there takes his reading back too, as Google counts both as one. *Forget* in the desktop app's Settings › Google takes back both.
+- **A doc that others can see,** besides you and him: he gives you the critique first and asks, as they would see it too. He looks again just before he writes, in case you have shared it since.
+- **Taking it back:** "take your suggestions off my doc", or "take 3 off". What you have accepted stays in the text, and one that somebody has answered stays with its answer. Which are his, Google says, so this works after a restart too. Of the docs themselves he keeps only which ones he wrote on, by Google's IDs, in `marks.json` beside the key.
+- **What Google's page says:** that he may see, edit, create and delete all the Google Docs of that account, which are the ones you share with it. Google has no permission for suggestions alone. That he makes suggestions and comments, and nothing else, is his own code's doing.
+- **The key it gives** is kept in `docs` in the folder of his Google tokens. workspace-mcp is never given it, and it opens nothing of yours but what is shared with him.
+- **Taking it away** has Google take the key back, and deletes it. Your own sign-in stays. *Forget* in the desktop app's Settings › Google takes back both. To shut him out of one doc, take him off it under *Share*.
 
 ---
 

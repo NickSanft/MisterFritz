@@ -1,23 +1,26 @@
-"""The key Fritz puts suggestions on the owner's Google Docs with (plan 30,
-R2): a sign-in of its own, off until they turn it on (GOOGLE_DOCS_SUGGEST).
+"""The key Fritz puts suggestions on the owner's Google Docs with (plan 30):
+that of a Google account of his own, off until they turn it on
+(GOOGLE_DOCS_SUGGEST).
 
-His other sign-in reads, and is workspace-mcp's as well as his. This one may
-write, so it is neither: it has a file of its own (google_mcp.docs_key_file),
-in a folder workspace-mcp doesn't look into, and nothing is given it but
-Google. It uses the client the owner has made already, and asks for
+Google shows a suggestion as the account's that made it, and has no way to put
+another name to it. So the owner makes him an account, signs in to it here once,
+and shares with it, as an editor, the docs he may write on. He can write on no
+other. His other sign-in reads, is theirs, and is workspace-mcp's as well as
+his; this one is neither's: it has a file of its own (google_mcp.docs_key_file),
+in a folder workspace-mcp doesn't look into, and nothing is given it but Google.
+It uses the client the owner has made already, and asks for
 - SCOPE: "See, edit, create, and delete all your Google Docs documents", in
-  Google's words. There is none for suggestions alone; that he makes nothing
-  else is his own code's doing;
-- their address, so that a sign-in to another account than the one whose docs
-  he reads is seen, and not kept.
-He needs no other, so no drive.file with it, which Google's picker would want.
+  Google's words: those of his account, which are the ones shared with it. There
+  is none for suggestions alone; that he makes nothing else is his own code's
+  doing;
+- the account's address, which is the one to share a doc with, and so that a
+  sign-in to the owner's own is seen, and not kept.
 
-The owner signs in at this PC: Google's page sends its answer to an address on
-it (OAuth's for a desktop app: a free port of 127.0.0.1, `state` and PKCE).
+They sign in at this PC: Google's page sends its answer to an address on it
+(OAuth's for a desktop app: a free port of 127.0.0.1, `state` and PKCE).
 
-Forgetting it here deletes the file and takes nothing back from Google, as
-Google takes back all an account gave the client at once, and his reading with
-it. google_mcp's forget does take both back.
+Forgetting it deletes the file and has Google take it back. That takes back
+nothing of theirs, as it is another account's.
 """
 from __future__ import annotations
 
@@ -53,22 +56,26 @@ NOT_GIVEN = "Google gave no access. You can close this page."
 # How a sign-in ended: google_mcp.SIGNED_IN, or one of these.
 BECAUSE = {
     "settings": "Signing in needs your Google address and the client's ID and secret: python scripts/setup.py --google",
-    "timeout": "Nothing came back from Google in time, so there is no key.",
-    "refused": "Google gave no access, so there is no key.",
-    "away": "Google couldn't be reached, or had trouble, so there is no key. It may work in a minute.",
-    "another": ("You signed in to another Google account than {asked}, whose docs he reads, so nothing of it was kept. Sign in "
-                "again and choose {asked}."),
-    "nothing": "You signed in, but didn't allow him your docs, so nothing of it was kept. Sign in again, and tick that box.",
+    "timeout": ("Nothing came back from Google in time. If its page said that the app is for its own organisation or owner alone, its user type in "
+                "Google Cloud has to be External, for a second account to sign in to it."),
+    "refused": "Google gave no access.",
+    "away": "Google couldn't be reached, or had trouble. It may work in a minute.",
+    "yours": ("You signed in to your own Google account, and his suggestions would stand under your name. Nothing of it was kept. Sign in again, and on "
+              "Google's page choose Use another account, and then the one you made for him. What you allowed stays on your account's list "
+              "(myaccount.google.com/connections), and nobody has a key to it; to remove it there would end his reading of your files as well."),
+    "untold": "Google didn't say which account that was, so nothing of it was kept.",
+    "nothing": "You signed in, but didn't allow him his docs, so nothing of it was kept. Sign in again, and tick that box.",
     "folder": "The key couldn't be kept: his token folder couldn't be written to.",
 }
+STANDS = "The sign-in he had before is there still."
 
 
 def sign_in(say=print, wait_s: float = google_mcp.SIGN_IN_WAIT_S) -> bool:
-    """The owner's sign-in for suggestions, at this PC's browser: whether
-    there is a key now. If not, `say` hears why, and one there was stays."""
+    """The sign-in to his own account, at this PC's browser: whether it was
+    made. If not, `say` hears why, and the key there was stays."""
     how = _signed_in_how(say, wait_s)
     if how != google_mcp.SIGNED_IN:
-        say(BECAUSE[how].format(asked=fritz_utils.GOOGLE_USER_EMAIL))
+        say(f"{BECAUSE[how]} {STANDS}" if google_mcp.docs_key() else BECAUSE[how])
     return how == google_mcp.SIGNED_IN
 
 
@@ -95,12 +102,22 @@ def _signed_in_how(say, wait_s: float) -> str:
                     "client_id": fritz_utils.GOOGLE_OAUTH_CLIENT_ID, "client_secret": fritz_utils.GOOGLE_OAUTH_CLIENT_SECRET})
     if given is None or not isinstance(given.get("refresh_token"), str):
         return "away"
-    account = google_mcp._mailbox(_address_in(given.get("id_token")))
-    if account != google_mcp._mailbox(fritz_utils.GOOGLE_USER_EMAIL):
-        return "another"
+    account, owner = _address_in(given.get("id_token")), google_mcp._mailbox(fritz_utils.GOOGLE_USER_EMAIL)
+    if not account:
+        return "untold"
+    if google_mcp._mailbox(account) == owner:
+        return "yours"
     if SCOPE not in str(given.get("scope") or "").split():
         return "nothing"
-    return _kept({"refresh_token": given["refresh_token"], "client_id": fritz_utils.GOOGLE_OAUTH_CLIENT_ID, "account": account})
+    before = google_mcp.tokens_in(google_mcp.docs_key_file())
+    how = _kept({"refresh_token": given["refresh_token"], "client_id": fritz_utils.GOOGLE_OAUTH_CLIENT_ID, "account": account,
+                 "owner": owner})
+    if how == google_mcp.SIGNED_IN and google_mcp._mailbox(str(before.get("account") or "")) not in ("", owner, google_mcp._mailbox(account)):
+        # Another account of his: nobody else has that key now, and what it
+        # put on their docs this one can't take off.
+        google_mcp.taken_back(before.get("refresh_token"))
+        forget_marks()
+    return how
 
 
 @contextlib.contextmanager
@@ -186,8 +203,8 @@ def _kept(key: dict) -> str:
 
 
 def marks_file() -> str:
-    """Which suggestions and comments on which docs are his, by Google's IDs
-    (google_docs_write): beside the key, and gone with it."""
+    """Which docs he has put something on, by Google's IDs (google_docs_write):
+    beside the key, and gone with it."""
     return os.path.join(os.path.dirname(google_mcp.docs_key_file()), "marks.json")
 
 
@@ -196,12 +213,20 @@ def forget_marks() -> None:
         os.remove(marks_file())
 
 
-def forget() -> bool:
-    """Delete the key: whether there was one. Google isn't asked to take it
-    back (see above)."""
+def there() -> bool:
+    """Whether a key lies there, be it one that he can use (docs_key) or not."""
+    return os.path.isfile(google_mcp.docs_key_file())
+
+
+def forget() -> tuple[bool, bool]:
+    """Have Google take the key back, and delete it, whatever Google says:
+    whether there was one, and whether it has. An OSError, where it can't be
+    deleted."""
     forget_marks()
+    path = google_mcp.docs_key_file()
+    taken_back = os.path.isfile(path) and google_mcp._revoke(path)
     try:
-        os.remove(google_mcp.docs_key_file())
+        os.remove(path)
     except FileNotFoundError:
-        return False
-    return True
+        return False, False
+    return True, taken_back

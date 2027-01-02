@@ -93,7 +93,7 @@ class FakeAskStuff:
                  user_image_paths=None, workspace_root=None, channel_id=None, schedule_manager=None, *,
                  thread_id=None, display_name=None, channel_key=None, may_wait=False, cancel_event=None,
                  mood_callback=None, surface=None, private=False, act_callback=None,
-                 relay=None, discord_id=None, about=None, quoted=None, answering=None, earlier_images=0,
+                 relay=None, discord_id=None, about=None, quoted=None, answering=None, sent_at=None, earlier_images=0,
                  polls=None, events=None, plex=False):
         self.calls.append({k: v for k, v in locals().items() if k != "self"})
         # The mood first: a reply may name one and then fail.
@@ -676,6 +676,8 @@ class TestTurns(CompanionTest):
         ws, _ = self.desk()
         self.assertEqual(self.barge_in(ws, {"type": "cancel", "turn_id": "t1"},
                                        {"type": "say", "turn_id": "t2", "text": "two"}), [])
+        came = time.time()
+        time.sleep(0.05)
         gate.set()
         frames = self.until_idle(ws, "t1") + self.until_idle(ws, "t2")
         self.assertEqual([(f["type"], f["turn_id"]) for f in frames], [
@@ -685,6 +687,7 @@ class TestTurns(CompanionTest):
         self.assertEqual(frames[2]["state"], "thinking")
         self.assertEqual((frames[5]["text"], frames[5]["interrupted"]), ("Good evening, sir.", False))
         self.assertEqual([c["base_prompt"] for c in self.fake.calls], ["one", "two"])
+        self.assertLessEqual(self.fake.calls[1]["sent_at"], came, "when it was sent, and not when it began")
 
     def test_only_one_say_waits_behind_a_cancel(self):
         gate = threading.Event()
@@ -1191,7 +1194,7 @@ class ScriptedAskStuff(FakeAskStuff):
                  user_image_paths=None, workspace_root=None, channel_id=None, schedule_manager=None, *,
                  thread_id=None, display_name=None, channel_key=None, may_wait=False, cancel_event=None,
                  mood_callback=None, surface=None, private=False, act_callback=None,
-                 relay=None, discord_id=None, about=None, quoted=None, answering=None, earlier_images=0,
+                 relay=None, discord_id=None, about=None, quoted=None, answering=None, sent_at=None, earlier_images=0,
                  polls=None, events=None, plex=False):
         self.calls.append({"base_prompt": base_prompt, "source": source})
         said = ""
@@ -1346,7 +1349,7 @@ class TestSpokenReplies(CompanionTest):
                          user_image_paths=None, workspace_root=None, channel_id=None, schedule_manager=None, *,
                          thread_id=None, display_name=None, channel_key=None, may_wait=False, cancel_event=None,
                          mood_callback=None, surface=None, private=False, act_callback=None,
-                 relay=None, discord_id=None, about=None, quoted=None, answering=None, earlier_images=0,
+                 relay=None, discord_id=None, about=None, quoted=None, answering=None, sent_at=None, earlier_images=0,
                  polls=None, events=None, plex=False):
                 said = ""
                 for i, (delta, restart) in enumerate(self.script):

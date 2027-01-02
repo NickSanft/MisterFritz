@@ -551,6 +551,7 @@ class TestAReply(Reading):
         self.assertEqual((words, source, self.asked.call_args.args[6]), ("send it, then", MessageSource.DISCORD_TEXT, "C:/theirs"))
         self.assertEqual(more["relay"]["text"], "send it, then")
         self.assertNotIn(discord_reading.NOT_ALL_READ, more["about"])
+        self.assertEqual(more["sent_at"], discord.utils.snowflake_time(self.count).timestamp(), "when it was sent, as it may have waited")
 
     async def test_to_one_of_their_own_with_a_picture(self):
         """Which he is shown again, and told once whose message it is in."""

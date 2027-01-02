@@ -239,6 +239,8 @@ class _Turn:
     desk_since: int = 0
     # Its reply is to be spoken too (_speaks).
     aloud: bool = False
+    # When it came from the desk: before it began, where it waited.
+    sent_at: float = field(default_factory=time.time)
 
 
 @dataclass(frozen=True)
@@ -250,6 +252,7 @@ class _Waiting:
     source: MessageSource
     pcm: bytes | None = None
     aloud: bool = False
+    sent_at: float = field(default_factory=time.time)
 
 
 def _connected_as(canonical_id: str, identity: str) -> str:
@@ -970,7 +973,7 @@ def _end_clip(session: _Session, frame: AudioEnd) -> None:
 
 
 def _start_turn(session: _Session, turn_id: str, text: str, source: MessageSource,
-                pcm: bytes | None = None, aloud: bool = False) -> None:
+                pcm: bytes | None = None, aloud: bool = False, sent_at: float | None = None) -> None:
     """Start a turn: of `text`, or of what clip `pcm` says once transcribed.
     `aloud`: its reply is to be spoken as well (a clip's; a typed one's, if
     its say asked)."""
@@ -983,7 +986,7 @@ def _start_turn(session: _Session, turn_id: str, text: str, source: MessageSourc
             return
         session.send(Error(turn_id=turn_id, code="busy", text=_COPY_BUSY))
         return
-    turn = _Turn(turn_id, desk_since=widgets.generation(session.identity), aloud=aloud)
+    turn = _Turn(turn_id, desk_since=widgets.generation(session.identity), aloud=aloud, sent_at=sent_at or time.time())
     session.active = turn
     session.send(State(turn_id=turn_id, state="transcribing" if pcm is not None else "thinking"))
     task = asyncio.create_task(_run_turn(session, turn, text, source, pcm))
@@ -1026,7 +1029,7 @@ async def _run_turn(session: _Session, turn: _Turn, text: str, source: MessageSo
         # stopping, and a task started now would be left behind.
         task = asyncio.current_task()
         if waiting is not None and not (task and task.cancelling()):
-            _start_turn(session, waiting.turn_id, waiting.text, waiting.source, waiting.pcm, waiting.aloud)
+            _start_turn(session, waiting.turn_id, waiting.text, waiting.source, waiting.pcm, waiting.aloud, waiting.sent_at)
 
 
 async def _transcribe(session: _Session, turn: _Turn, pcm: bytes) -> str | None:
@@ -1167,6 +1170,7 @@ def _ask(session: _Session, turn: _Turn, text: str, source: MessageSource) -> tu
                            cancel_event=turn.cancel,
                            mood_callback=mood_callback,
                            surface="desk", private=True,
+                           sent_at=turn.sent_at,
                            act_callback=act_callback)
     except Exception as e:
         audit_log("companion_turn", user_id=session.identity, client=session.canonical_id,

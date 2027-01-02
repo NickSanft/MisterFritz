@@ -1352,6 +1352,19 @@ def _until_the_bound(stream, on_bound):
         on_bound()
 
 
+def _since_theirs(messages) -> list:
+    """The turn's messages after the person's own, and not after a note put to
+    the model since (_A_NOTE)."""
+    return list(messages[next((i + 1 for i in range(len(messages) - 1, -1, -1)
+                               if isinstance(messages[i], HumanMessage) and not _chunk_text(messages[i]).startswith(_A_NOTE)), 0):])
+
+
+def _tools_since_theirs(state) -> set[str]:
+    """Which tools the model has called in the turn, whatever came of it."""
+    return {str(call.get("name")) for m in _since_theirs((state or {}).get("messages") or []) if isinstance(m, AIMessage)
+            for call in m.tool_calls}
+
+
 def _last_said(messages) -> str:
     """What the model last wrote in this turn (after the turn's own
     HumanMessage), without its leading mood tag: never a tool's output.
@@ -1461,13 +1474,10 @@ DOC_UNOPENED = ("(A note from the system, not the person: you answered of a doc 
                 "where you see neither, give it their words as they are, and it will say what is missing. Then answer only from "
                 "what it says. Only if they asked for no doc to be read, answer what they did ask. Say nothing of this note nor of "
                 "any answer before.)")
-# And to one that told of his points on a doc as there, or off it, and called
-# nothing.
-DOC_UNMARKED = ("(A note from the system, not the person: you said that something was put on their doc, or taken off it, and you called "
-                "no tool: nothing was. They wrote: “{words}” If that asks for it, call mark_up_google_doc now, with `numbers` if they "
-                "named any, or with `take_back` true to take off what is there; then tell them what it says. If it only asks whether it "
-                "was done, answer from what was said before, and never say that it is there when no tool said so. Say nothing of this "
-                "note nor of any answer before.)")
+# And to one that they asked to put his points on a doc, or to take them off,
+# and that called nothing for it: {do} is google_docs_write.sent_to's.
+DOC_UNMARKED = ("(A note from the system, not the person: nothing was put on their doc, or taken off it, as you called no tool for that. {do} "
+                "Say nothing of this note nor of any answer before.)")
 
 
 # Said to a model whose reply after a gw2 tool gave a sum of coin that
@@ -1798,6 +1808,8 @@ class _TurnFlags:
         # The message of their conversation that theirs is a reply to
         # (`answering`), here for the same reason.
         self.answering = ""
+        # When they sent theirs, where that is known: it may have waited.
+        self.sent_at: float | None = None
         # How many of the turn's pictures, the last of them, are in that
         # message or in one quoted for the same reason (`earlier_images`).
         self.earlier_images = 0
@@ -1834,14 +1846,18 @@ class _TurnFlags:
         self.review_began: float | None = None
         self.of_a_doc = False
         # Points of one were put on the doc itself, or taken off it
-        # (google_docs_write), or may have been; he was asked to take them
-        # off; and what is to be said should words of the doc's own have
-        # changed with it.
-        self.marked = self.taking_back = False
+        # (google_docs_write), or may have been; their message is of such
+        # points, and of no doc to be opened, or sounds like it; and what is
+        # to be said should words of the doc's own have changed with it.
+        self.marked = self.of_his_points = self.of_his_marks = False
         self.doc_changed = ""
-        # Reviews first told in this conversation in this turn: they are to
-        # have read one before anything of it goes on the doc.
-        self.just_told: list = []
+        # What his last reply left for this message, what the message asks to
+        # have done on a doc, where that is sure, and the question that his
+        # reply is to end on where it isn't (google_docs_write.begins,
+        # ends_on).
+        self.doc_before = self.doc_asked = self.doc_question = None
+        # The doc whose list he tells in this reply.
+        self.doc_told = ""
         # And whether they wanted one read, as his model judged it, with none
         # opened (google_docs._judged): a short message after that says which.
         self.doc_wanted = False
@@ -2611,6 +2627,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # this one is of a doc, and so not to be answered with none opened.
     may_review = google_docs.TOOL in per_user
     of_a_doc, after_none, told, of_his_marks = google_docs.Asked.NOTHING, False, False, False
+    # Whatever it is of: a "yes" is one to what he said last, and to that alone.
+    google_docs_write.begins({**metadata, "turn_flags": turn_flags if may_review else None}, turn_flags.their_words)
     if may_review and messages and isinstance(messages[-1], HumanMessage):
         told = any(isinstance(m, AIMessage) and _marked(m, (_DOC_MARK,)) for m in history)
         last = next((m for m in reversed(history) if isinstance(m, AIMessage)), None)
@@ -2619,8 +2637,8 @@ def executor(state: EnhancedState, config: RunnableConfig):
             of_a_doc = google_docs.asks(_chunk_text(messages[-1]), told, after_none,
                                         [_chunk_text(m) for m in history[:-1] if isinstance(m, HumanMessage)],
                                         _chunk_text(last) if last is not None else "")
-        rules.append(google_docs.rule(metadata, _chunk_text(messages[-1]), told, after_none, bool(of_a_doc)))
-        of_his_marks = google_docs_write.of_his_marks(metadata, _chunk_text(messages[-1]))
+        rules.append(google_docs.rule({**metadata, "turn_flags": turn_flags}, _chunk_text(messages[-1]), told, after_none, bool(of_a_doc)))
+        of_his_marks = google_docs_write.of_his_marks(turn_flags)
     # The pictures that came with it, looked at before he answers and not only
     # if he thinks of it.
     seen, saw = "", ""
@@ -2719,7 +2737,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
                             reviews = any(call.get("name") == google_docs.TOOL for call in latest.tool_calls)
                             # What he wrote beside the call may be made up:
                             # neither shown, nor kept should he be stopped.
-                            unsaid = google_docs.in_doubt(turn_flags, of_a_doc, review_called)
+                            unsaid = google_docs.in_doubt(turn_flags, of_a_doc, review_called) or (of_his_marks and not turn_flags.marked)
                             review_called = review_called or reviews
                             if unsaid:
                                 segments.clear()
@@ -3008,10 +3026,7 @@ def executor(state: EnhancedState, config: RunnableConfig):
         """What he ends on, whether he asked for a review, and the tools that
         gave him something, since their message."""
         given = (final_state or {}).get("messages") or []
-        # Since theirs, and not a note put to him after it.
-        theirs = next((i for i in range(len(given) - 1, -1, -1)
-                       if isinstance(given[i], HumanMessage) and not _chunk_text(given[i]).startswith(_A_NOTE)), -1)
-        answers = [m for m in given[theirs + 1:] if isinstance(m, ToolMessage)]
+        answers = [m for m in _since_theirs(given) if isinstance(m, ToolMessage)]
         ended_on = given[-1] if given else None
         return (_last_said(given) if bound_hit or cut_twice
                 else mood_tags.strip_leading(_chunk_text(ended_on))[1] if isinstance(ended_on, AIMessage) else "",
@@ -3027,28 +3042,28 @@ def executor(state: EnhancedState, config: RunnableConfig):
             interrupted = True
             return False
 
-    # Of his suggestions on a doc he told that they are on it, or off, and
-    # called nothing: asked once more, that reply left out, to do it. Nobody
-    # has seen it yet. Should that fail, or bring no words, it stands, and
-    # what is so goes beneath it, below. Once a turn, after no other asking
-    # again.
+    # Asked for his points on a doc, or for them to be taken off, he called
+    # neither tool for it: asked once more, that reply left out, to do it.
+    # Nobody has seen it yet. Should that fail, or bring no words, it stands,
+    # and what is so goes beneath it, below. Once a turn, after no other
+    # asking again.
     invented = unheard = unmarked = False
     stopped = cancel_event is not None and cancel_event.is_set()
     asked_before = bool(asked_again or gw2_asked_again or named or excuses or unread_stats or wrong or counts)
     if may_review and not interrupted:
         reply, called, done = of_the_doc()
-        unmarked = of_his_marks and not (tool_called or asked_before or stopped or bound_hit or cut_twice) and bool(
-            google_docs_write.not_so(reply, their_words, turn_flags, told))
+        unmarked = (turn_flags.doc_asked is not None and not _tools_since_theirs(final_state) & {google_docs.TOOL, google_docs_write.TOOL}
+                    and not (asked_before or stopped or bound_hit or cut_twice))
     if unmarked:
         METRICS.increment("agent.doc_marks_undone")
-        logger.warning("the model told of a write on a doc that it asked no tool for; asked once more")
+        logger.warning("the model did nothing of what they asked for on a doc; asked once more")
         before = final_state
         emitter.flush()
         dropped = unseen()
         segments.clear()
         try:
             run({"messages": [*_without_the_silence(final_state["messages"]),
-                              ("user", DOC_UNMARKED.format(words=" ".join(their_words.split())))]},
+                              ("user", DOC_UNMARKED.format(do=google_docs_write.sent_to(turn_flags, their_words)))]},
                 {**agent_config, "recursion_limit": min(AGENT_RECURSION_LIMIT, OPEN_IT_STEPS)})
         except Exception as e:
             # Should he have done it by now, what stands beneath says so.
@@ -3072,11 +3087,11 @@ def executor(state: EnhancedState, config: RunnableConfig):
     # Should that fail, or bring no words, it is as if he hadn't been, and
     # what is so goes in the place of one made up, below. Once a turn, after
     # no other asking again.
-    if may_review and not interrupted and not unmarked:
+    if may_review and not interrupted:
         invented = made_up(reply, called, done)
         unheard = turn_flags.doc_wanted and google_docs.names_something(their_words)
     stopped = cancel_event is not None and cancel_event.is_set()
-    if ((invented or unheard) and not google_docs.refused(turn_flags, called) and not asked_before
+    if ((invented or unheard) and not google_docs.refused(turn_flags, called) and not (asked_before or unmarked)
             and not (interrupted or stopped or bound_hit or cut_twice)):
         METRICS.increment("agent.doc_unopened")
         logger.warning("the model %s; asked once more", "told of a doc with none opened" if invented else "didn't look for the doc they named")
@@ -3135,9 +3150,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
         shown = (mood_tags.strip_leading(s)[1] for s in segments.values())
         spoken = "\n\n".join(s for s in shown if s.strip())
         turn_flags.by_then = _by_then(turn_flags.did)
-        if turn_flags.by_then:
+        not_so = google_docs_write.not_so(spoken, their_words, turn_flags, told) if may_review else ""
+        if so := " ".join(filter(None, (turn_flags.by_then, not_so))):
             from discord_turns import beneath
-            spoken = beneath(spoken.rstrip(), turn_flags.by_then)      # not in a block of code he was writing
+            spoken = beneath(spoken.rstrip(), so)      # not in a block of code he was writing
         resp = f"{spoken.rstrip()}{INTERRUPTED_MARK}".strip()
         turn_flags.interrupted = True
     else:
@@ -3159,11 +3175,12 @@ def executor(state: EnhancedState, config: RunnableConfig):
             logger.warning("a turn hit the %d-super-step bound", AGENT_RECURSION_LIMIT)
             stopped = ("I found myself going round in circles with my own tools, so I "
                        "stopped. Do ask again, more narrowly if you can.")
-        stopped = " ".join(filter(None, (stopped, _by_then(turn_flags.did))))
         # The turn ends on a tool's output or a call for one, not an answer:
         # the reply is what the model last said, as the stream showed it
         # (its ends trimmed).
         said = in_place or (_last_said(final_state["messages"]) if final_state and "messages" in final_state else "")
+        stopped = " ".join(filter(None, (stopped, _by_then(turn_flags.did),
+                                         google_docs_write.not_so(said, their_words, turn_flags, told) if may_review else "")))
         resp = f"{said}\n\n{stopped}" if said else stopped
         # Streamed as well, or a spoken turn's voice stops on the last
         # preamble ("Let me try that again") and never says why.
@@ -3174,9 +3191,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
         emitter.end_with(resp)
     elif not interrupted and isinstance(resp, str) and resp.strip():
         ends = [READ_TOO_MUCH] if turn_flags.left_out and in_place is None else []
+        if may_review:
+            google_docs_write.asks_itself(metadata, turn_flags)
         # Something on their doc that isn't, or that shouldn't have happened.
-        if may_review and (so := turn_flags.doc_changed or (
-                google_docs_write.not_so(resp, their_words, turn_flags, told) if in_place is None else "")):
+        if may_review and (so := turn_flags.doc_changed or google_docs_write.not_so(resp, their_words, turn_flags, told)):
             if so == google_docs_write.NOT_SO:
                 METRICS.increment("agent.doc_not_marked")
                 logger.warning("the model told of a write on a doc that wasn't made; the owner is told so")
@@ -3185,6 +3203,10 @@ def executor(state: EnhancedState, config: RunnableConfig):
             turn_flags.bound_hit = True
             METRICS.increment("agent.ran_on")
             ends.append(RAN_ON)
+        elif may_review and (asks := google_docs_write.ends_on(metadata, turn_flags, resp)):
+            # Beneath it where anything goes there: after the list, and kept
+            # with the conversation no more than that is.
+            (ends if turn_flags.beneath is None else turn_flags.beneath).append(asks)
         if ends:
             emitter.end_with("\n\n".join(ends), after=resp.rstrip())
             resp = "\n\n".join([resp.rstrip(), *ends])
@@ -3288,6 +3310,7 @@ def ask_stuff(
     about: str | None = None,
     quoted: str | None = None,
     answering: str | None = None,
+    sent_at: float | None = None,
     earlier_images: int = 0,
     polls=None,
     events=None,
@@ -3371,7 +3394,9 @@ def ask_stuff(
     with the turn, which is otherwise as any other, and it is kept no more
     than a quote is. It may be a Guild Wars 2 answer, which the reply may
     repeat: it is marked for one if it is found to be (_placed), and as one to
-    a quote is if it can't be told. `earlier_images` is how many of
+    a quote is if it can't be told. `sent_at` is when they sent it, in seconds
+    since 1970: one that waited its turn is no answer to what he says in the
+    meantime. `earlier_images` is how many of
     `user_image_paths`, the last of them, are in the message theirs is a reply
     to, whether that is this one or quoted.
 
@@ -3440,7 +3465,7 @@ def ask_stuff(
     if quoted:
         turn_flags.quoted, turn_flags.read_the_web = quoted, True
         workspace_root = relay = None
-    turn_flags.answering, turn_flags.earlier_images = answering or "", earlier_images
+    turn_flags.answering, turn_flags.earlier_images, turn_flags.sent_at = answering or "", earlier_images, sent_at
 
     config = {
         "configurable": {"user_id": user_id_clean, "thread_id": thread_id_clean},

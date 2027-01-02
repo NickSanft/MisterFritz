@@ -1010,6 +1010,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
         # channel reads a guild one's (gw2_tools.gate).
         private=isinstance(channel, discord.DMChannel),
         about=[discord_reading.place(channel, ctx.guild)],
+        sent_at=ctx.created_at.timestamp(),
         relay=_relay_turn(ctx, user_id),
         polls=discord_polls.Here(ctx, loop) if ctx.guild is not None else None,
         events=discord_events.Here(ctx, loop) if ctx.guild is not None else None,
@@ -1020,7 +1021,7 @@ async def _answer_to(read: discord_reading.Reading, ctx, turn: discord_turns.Tur
 
 async def _write(streaming_handler: StreamingMessageHandler, read: discord_reading.Reading, turn: discord_turns.Turn,
                  user_id: str, author: str, request_id: str, *, source: MessageSource, channel_id: int | None,
-                 channel_key: str, private: bool, about: list[str], relay: dict | None = None,
+                 channel_key: str, private: bool, about: list[str], sent_at: float | None = None, relay: dict | None = None,
                  polls: discord_polls.Here | None = None, events: discord_events.Here | None = None, plex: bool = False) -> str | None:
     """His answer to what was `read`, written where `streaming_handler` has
     him thinking. His own words in it, for _say_it_too, or None where there is
@@ -1060,6 +1061,7 @@ async def _write(streaming_handler: StreamingMessageHandler, read: discord_readi
             about="\n".join([*about, *read.about()]),
             quoted=read.quoted,
             answering=read.answering,
+            sent_at=sent_at,
             earlier_images=read.earlier,
         )
         METRICS.record_latency("ask_stuff", time.time() - start_time)
@@ -1244,6 +1246,7 @@ async def _answer_command(interaction: discord.Interaction, words: str, alone: b
                 await _write(handler, read, turn, user_id, author, request_id,
                              source=MessageSource.DISCORD_TEXT_AND_IMAGE if sent else MessageSource.DISCORD_TEXT,
                              channel_id=channel_id, channel_key=channel_key, private=ephemeral or in_a_dm, about=about,
+                             sent_at=interaction.created_at.timestamp(),
                              plex=await discord_plex.invited(fritz_utils.canonical_user_id("discord", interaction.user.id), interaction.guild_id))
             # A refusal is an answer too: to a press of Stop as it comes.
             for message_id in handler.sent:

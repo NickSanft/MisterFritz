@@ -268,6 +268,7 @@ class TestWhatTheyAsked(AskCase):
                              side_effect=discord.InteractionResponse.send_message) as first:
             await self.ask()
         self.assertEqual(first.call_args.args[1], ABOVE + "Thinking.")
+        self.assertIsInstance(self.turns[0]["sent_at"], float)
         self.assertEqual(seen, [ABOVE + "Consulting the almanac.\n\n", ABOVE + "Consulting the almanac.\n\nThe tide"])
         self.assertEqual(self.screen, [self.shown(ABOVE + ANSWER, alone=True)])
 

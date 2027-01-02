@@ -1088,6 +1088,8 @@ class Review:
     doc_id: str = ""
     told_in: set[str] = field(default_factory=set)      # of those, where nobody else read it
     shared: bool = False            # whether others can see the doc, or may
+    said_so: bool = False           # and the owner has been told so, as he asked them (google_docs_write)
+    his_to_edit: bool | None = None     # with his own account (google_docs_write); None where that can't be told
     on_it: dict[int, str] = field(default_factory=dict)     # points that are on the doc, by number, and Google's ID there
 
 
@@ -1281,7 +1283,7 @@ def _told_the_model(review: Review, metadata: dict, again: bool = False, of_the_
         of_the_doc = (NOT_ON_IT if private else "Nothing was written on the doc.", "")
         if fritz_utils.GOOGLE_DOCS_SUGGEST:
             import google_docs_write
-            of_the_doc = google_docs_write.offer(review, private)
+            of_the_doc = google_docs_write.offer(metadata, review)
     he, they = of_the_doc
     if not private:
         return " ".join([*before, IN_PUBLIC.format(points=_points(review)), he])
@@ -1378,10 +1380,12 @@ def rule(metadata: dict, words: str, told: bool, after_none: bool = False, to_op
     may want one opened (asks)."""
     if metadata.get("surface") == "scheduler":
         return ""
-    of_it = _rule(metadata, words, told, after_none, to_open)
     if not fritz_utils.GOOGLE_DOCS_SUGGEST:
-        return of_it
+        return _rule(metadata, words, told, after_none, to_open)
     import google_docs_write
+    if getattr(metadata.get("turn_flags"), "of_his_points", False):
+        return google_docs_write.rule(metadata, words, False)
+    of_it = _rule(metadata, words, told, after_none, to_open)
     return "\n".join(filter(None, [of_it, google_docs_write.rule(metadata, words, LINKED in of_it or TO_OPEN in of_it)]))
 
 
@@ -1407,6 +1411,11 @@ def _rule(metadata: dict, words: str, told: bool, after_none: bool, to_open: boo
 def forget(user_id: str, thread_id: str | None = None) -> None:
     """What he made of their docs, gone with their conversation, or with the
     one he told them of it in (privacy)."""
+    import google_docs_write
+    if thread_id:
+        google_docs_write.forget(thread_id)
+    elif fritz_utils.resolve_identity(user_id) == fritz_utils.ROOT_USER:
+        google_docs_write.forget()
     with _LOCK:
         if thread_id:
             _TO_CHOOSE.pop(thread_id, None)
@@ -1447,13 +1456,10 @@ def _tells(metadata: dict, review: Review, began: float) -> None:
     thread = str(metadata.get("thread_id") or "")
     with _LOCK:
         review.threads.add(thread)
-        told_first = metadata.get("private") is True and thread not in review.told_in
-        if told_first:
+        if metadata.get("private") is True:
             review.told_in.add(thread)
         _TO_CHOOSE.pop(thread, None)
     if (flags := metadata.get("turn_flags")) is not None:
-        if told_first:
-            flags.just_told.append(review)
         flags.of_a_doc, flags.review_began = True, began
 
 
@@ -1466,6 +1472,9 @@ def _again(metadata: dict, document: str, point: int, began: float) -> str:
     review = _kept(document)
     if review is None:
         raise ValueError(NONE_KEPT)
+    if not point and metadata.get("private") is True and fritz_utils.GOOGLE_DOCS_SUGGEST:
+        import google_docs_write
+        google_docs_write.look_again(review, metadata.get("turn_flags"))
     told = _the_point(review, point) if point else _told_the_model(review, metadata, again=True)
     _tells(metadata, review, began)
     return told
@@ -1489,7 +1498,7 @@ def _answer(config, document: str, *asked) -> str:
         raise
 
 
-def _review(config, asked_at: float, document: str, focus: str, section: str, show_again: bool, point: int, on_the_doc: bool = False) -> str:
+def _review(config, asked_at: float, document: str, focus: str, section: str, show_again: bool, point: int) -> str:
     metadata = (config or {}).get("metadata") or {}
     flags = metadata.get("turn_flags")
     if metadata.get("surface") == "scheduler":
@@ -1534,15 +1543,15 @@ def _review(config, asked_at: float, document: str, focus: str, section: str, sh
             # Ollama is away at times for a moment.
             flags.reviewed = ""
         raise
+    review.doc_id = doc_id
     _tells(metadata, review, asked_at)
     logger.info("google_docs: a doc of about %d tokens read in %.1f s and gone through in %.1f s: %d points", long,
                 read - began, time.monotonic() - read, len(review.points))
-    before = _kept(doc_id)
     _keep(doc_id, review)
     of_the_doc = None
     if fritz_utils.GOOGLE_DOCS_SUGGEST:
         import google_docs_write
-        of_the_doc = google_docs_write.after(config, review, path, on_the_doc, before)
+        of_the_doc = google_docs_write.after(config, review, path)
     return _told_the_model(review, metadata, of_the_doc=of_the_doc)
 
 
@@ -1674,7 +1683,7 @@ def untrue(reply: str, flags, asked: Asked, called: bool, done: set[str], words:
     """Whether he tells, as `reply` to `words`, of a doc that nothing of the
     turn has opened. `called`, whether he asked for a review, and `done`, the
     tools that gave him something."""
-    if not reply.strip() or flags.of_a_doc or flags.taking_back:
+    if not reply.strip() or flags.of_a_doc or flags.of_his_points:
         return False
     if not refused(flags, called):
         # A Google tool that gives the words of a file or a mail may have given
@@ -1707,7 +1716,7 @@ def _why(flags, called: bool) -> str | None:
 def in_doubt(flags, asked: Asked, called: bool) -> bool:
     """Whether what he writes now may not be what the owner is to have
     (as_it_is), and so isn't to be shown as he writes it."""
-    return _why(flags, called) is not None or (bool(asked) and not (flags.of_a_doc or flags.taking_back))
+    return _why(flags, called) is not None or (bool(asked) and not (flags.of_a_doc or flags.of_his_points))
 
 
 def as_it_is(reply: str, flags, called: bool, done: set[str], made_up: bool, did: str = "") -> str:
@@ -1739,25 +1748,16 @@ _ITS_USE = """Go through a whole Google Doc of the owner's and say what is wrong
         show_again: true only when they ask for the list of a review you already made.
         point: only when they ask about one point of a review you already made: its number."""
 _WRITES_NOTHING = "It writes nothing on the doc, and can't until the owner lets you."
-_WRITES_IF = "It writes nothing on the doc, unless they ask for that and you say so with on_the_doc."
-_ON_THE_DOC = """
-        on_the_doc: true only when their message asks for suggestions, edits or comments on the doc
-        itself ("suggest on my doc", "mark it up", "put your changes on it")."""
+_WRITES_IF = ("If they ask for suggestions or comments on the doc itself, call it all the same: it puts them there,\n"
+              "        or has them asked first.")
 
 
 def make_tool() -> BaseTool:
-    """review_google_doc; with on_the_doc where he may put suggestions on one."""
-    if not fritz_utils.GOOGLE_DOCS_SUGGEST:
-        @tool(TOOL, description=inspect.cleandoc(_ITS_USE.format(writes=_WRITES_NOTHING)))
-        def review_google_doc(document: str, config: RunnableConfig, focus: str = "", section: str = "",
-                              show_again: bool = False, point: int = 0) -> str:
-            return _answer(config, document, focus, section, show_again, point)
+    writes = _WRITES_IF if fritz_utils.GOOGLE_DOCS_SUGGEST else _WRITES_NOTHING
 
-        return review_google_doc
+    @tool(TOOL, description=inspect.cleandoc(_ITS_USE.format(writes=writes)))
+    def review_google_doc(document: str, config: RunnableConfig, focus: str = "", section: str = "",
+                          show_again: bool = False, point: int = 0) -> str:
+        return _answer(config, document, focus, section, show_again, point)
 
-    @tool(TOOL, description=inspect.cleandoc(_ITS_USE.format(writes=_WRITES_IF) + _ON_THE_DOC))
-    def review_and_mark_up(document: str, config: RunnableConfig, focus: str = "", section: str = "",
-                           show_again: bool = False, point: int = 0, on_the_doc: bool = False) -> str:
-        return _answer(config, document, focus, section, show_again, point, on_the_doc)
-
-    return review_and_mark_up
+    return review_google_doc

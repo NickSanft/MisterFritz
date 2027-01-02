@@ -530,7 +530,8 @@ GOOGLE_USER_EMAIL: str | None = os.environ.get("GOOGLE_USER_EMAIL", "").strip() 
 # typed, not proven (as GW2_WEB_ENABLED).
 GOOGLE_WEB_ENABLED: bool = os.environ.get("GOOGLE_WEB_ENABLED", "false").lower() in ("1", "true", "yes")
 # Whether he may put suggestions on the owner's Google Docs when they ask
-# (plan 30): with a sign-in of its own (google_docs_key), which may write.
+# (plan 30): with a Google account of his own (google_docs_key) that they share
+# a doc with.
 GOOGLE_DOCS_SUGGEST: bool = os.environ.get("GOOGLE_DOCS_SUGGEST", "false").lower() in ("1", "true", "yes")
 # The OAuth client the owner makes for workspace-mcp in Google Cloud (PR 16),
 # handed to the server, and to Google by google_docs_key.

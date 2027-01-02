@@ -90,10 +90,9 @@ second sign-in before the owner had finished it. And Google asks for each
 permission again, where workspace-mcp, seeing tokens that work, would only
 have it ask which account.
 
-The key that puts suggestions on the owner's docs is another sign-in's
-(google_docs_key, plan 30), and no part of this one: workspace-mcp is never
-given it, nor the permission it has. A forget takes it back too, as Google
-takes back at once all that an account gave the client.
+The key that puts suggestions on the owner's docs is another account's, his
+own (google_docs_key, plan 30), and no part of this sign-in: workspace-mcp is
+never given it. A forget takes it back too.
 
 Beside workspace-mcp's tools are two of his own: a glance at the day
 (whats_on_today), and review_google_doc, which reads a whole Google Doc from
@@ -484,12 +483,13 @@ def docs_key_file() -> str:
 
 
 def docs_key() -> dict:
-    """What it holds: nothing where there is none, or one for another account
-    or another client than the settings have."""
-    held = tokens_in(docs_key_file())
-    theirs = (held.get("refresh_token") and fritz_utils.GOOGLE_USER_EMAIL and held.get("client_id") == fritz_utils.GOOGLE_OAUTH_CLIENT_ID
-              and held.get("account") == _mailbox(fritz_utils.GOOGLE_USER_EMAIL))
-    return held if theirs else {}
+    """What it holds: nothing where there is none, or one made for another
+    owner or another client than the settings have, or to the owner's own
+    account, as what he suggests would stand under their name."""
+    held, owner = tokens_in(docs_key_file()), _mailbox(fritz_utils.GOOGLE_USER_EMAIL or "")
+    his = (held.get("refresh_token") and owner and held.get("owner") == owner and held.get("client_id") == fritz_utils.GOOGLE_OAUTH_CLIENT_ID
+           and isinstance(held.get("account"), str) and _mailbox(held["account"]) not in ("", owner))
+    return held if his else {}
 
 
 def _all_his() -> bool:
@@ -2035,7 +2035,7 @@ def _to_forget() -> list[str]:
     paths = [path for folder in (where, *_signing_in(where)) for path in token_files(folder)]
     found = [path for path in paths if _all_his() or _of_the_owner(path)]
     key = docs_key_file()
-    if os.path.isfile(key) and (_all_his() or tokens_in(key).get("account") == _mailbox(fritz_utils.GOOGLE_USER_EMAIL or "")):
+    if os.path.isfile(key) and (_all_his() or tokens_in(key).get("owner") == _mailbox(fritz_utils.GOOGLE_USER_EMAIL or "")):
         found.append(key)
     return found
 
@@ -2067,12 +2067,16 @@ def _step_forget(asked: dict, progress) -> dict:
 
 
 def _revoke(path: str) -> bool:
-    """Whether Google took back the tokens in `path` (its refresh token,
-    else its access token), or no longer knew them; never raised, so that
-    forget deletes them whatever Google said. No redirect is followed, as
-    the token goes with it."""
+    """Whether Google took back the tokens in `path`: its refresh token, else
+    its access token."""
     held = tokens_in(path)
-    token = held.get("refresh_token") or held.get("token")
+    return taken_back(held.get("refresh_token") or held.get("token"))
+
+
+def taken_back(token) -> bool:
+    """Whether Google took that one back, or no longer knew it; never raised,
+    so that forget deletes it whatever Google said. No redirect is followed,
+    as the token goes with it."""
     if not isinstance(token, str) or not token:
         return False
     request = urllib.request.Request(REVOKE_URL, data=urlencode({"token": token}).encode("ascii"), method="POST",

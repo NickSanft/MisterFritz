@@ -41,7 +41,7 @@
       "id": "google",
       "title": "Google",
       "short": "Google",
-      "text": "Only if you sign him in: he asks Google for your mail, files, docs and calendar, and changes nothing there. If you let him with a second sign-in, he puts suggestions and comments on a doc of yours when you ask. The sign-ins are kept on this PC.",
+      "text": "Only if you sign him in: he asks Google for your mail, files, docs and calendar, and changes nothing there. If you give him a Google account of his own, he puts suggestions and comments on a doc you share with it, when you ask. The sign-ins are kept on this PC.",
       "tools": ["mark_up_google_doc", "review_google_doc", "whats_on_today"],
       "hosts": ["accounts.google.com", "docs.googleapis.com", "oauth2.googleapis.com", "www.googleapis.com"],
       "libraries": ["mcp"]

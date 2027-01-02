@@ -30,7 +30,8 @@ brain's requirements installed).
     python scripts/setup.py --google-docs
 
 after it, lets him put suggestions on your Google Docs when you ask (plan 30):
-a sign-in of its own, and its setting; or, once he may, takes that away again.
+the sign-in of a Google account of his own, and its setting; or, once he may,
+takes that away again.
 
     python scripts/setup.py --plex
 
@@ -563,39 +564,69 @@ def google_setup() -> None:
             "Run `python scripts/setup.py --google` again.")
 
 
-# ── --google-docs: suggestions on the owner's docs (plan 30, R2) ─────────────
+# ── --google-docs: suggestions on the owner's docs (plan 30) ─────────────────
 
 def google_docs_setup() -> None:
-    """Whether he may put suggestions on their docs: a sign-in of its own
-    (google_docs_key.sign_in) and GOOGLE_DOCS_SUGGEST, or both gone again."""
+    """Whether he may put suggestions on their docs: a sign-in to a Google
+    account of his own (google_docs_key.sign_in) and GOOGLE_DOCS_SUGGEST, or
+    both gone again."""
     section("Suggestions on your Google Docs")
-    existing = parse_env(ENV_PATH)
     import google_docs_key
     import google_mcp
 
-    if google_mcp.docs_key() and value_of(existing, "GOOGLE_DOCS_SUGGEST").lower() in ("1", "true", "yes"):
-        info("He may put suggestions on your docs already.")
+    def set_to(value: str) -> None:
+        # Read now: it may have been changed while Google's page was open.
+        write_env({**parse_env(ENV_PATH), "GOOGLE_DOCS_SUGGEST": value})
+
+    if (key := google_mcp.docs_key()) or google_docs_key.there():
+        on = value_of(parse_env(ENV_PATH), "GOOGLE_DOCS_SUGGEST").lower() in ("1", "true", "yes")
+        info(f"He may put suggestions on the docs you share with {key['account']} already." if key and on else
+             f"There is a key to {key['account'] if key else 'a Google account'} here, which he isn't using.")
         if confirm("Take that away again?", default=False):
-            google_docs_key.forget()
-            write_env({**existing, "GOOGLE_DOCS_SUGGEST": "false"})
-            success("His key to them is deleted here. Restart the brain.")
-            info("Google still lists the permission, under Third-party apps & services of your Google Account")
-            info("(myaccount.google.com/connections). Taking it back there takes back his reading too.")
+            set_to("false")
+            try:
+                _, taken_back = google_docs_key.forget()
+            except OSError:
+                err(f"His key couldn't be deleted: {google_mcp.docs_key_file()}")
+                info("He won't use it once the brain is restarted. Run this again to delete it.")
+                return
+            success("His key is deleted here, and Google has taken it back. Restart the brain." if taken_back else
+                    "His key is deleted here. Restart the brain.")
+            if not taken_back:
+                info("Google didn't say that it has taken it back. It can be done in his account, at myaccount.google.com/connections.")
+            info("What he has put on your docs stays there: you can delete it in each doc.")
             return
-        if not confirm("Sign in for it anew?", default=False):
+        if not confirm("Sign him in anew?", default=False):
             return
     info("When you ask, he puts what he would change on the doc as suggestions, each with its reason, and")
     info("remarks as comments. Nothing of the doc changes until you accept one.")
-    info("Google has no permission for that alone: its page will say he may see, edit, create and delete all")
-    info("your Google Docs. That he makes suggestions and comments and nothing else is his own code's doing.")
-    if not confirm("Open Google's page to allow it?", default=True):
+    info("They stand there under the name of a Google account of his own, so that they can be told from yours:")
+    info("  1. Make him one, at accounts.google.com/signup, with the name you want on his suggestions. You keep")
+    info("     its password: he never has it.")
+    info("  2. Sign in to it here, on the page this opens: choose Use another account there, and not your own.")
+    info("     Google may warn that it hasn't verified the app, which is your own: Advanced, then Go to it.")
+    info("  3. Share with its address each doc, or folder, that he may write on: Share, and then Editor.")
+    info("Google has no permission for suggestions alone: its page will say that he may see, edit, create and")
+    info("delete all Google Docs of that account, which are the ones you share with it. That he makes suggestions")
+    info("and comments and nothing else is his own code's doing.")
+    if not confirm("Is his account made? Then this opens Google's page", default=True):
         return
-    info(f"This waits {google_mcp.SIGN_IN_WAIT_S / 60:.0f} minutes for you.")
-    if google_docs_key.sign_in(say=print):
-        write_env({**existing, "GOOGLE_DOCS_SUGGEST": "true"})
-        success("Signed in. Restart the brain, and give him a doc's link: \"put your suggestions on this\".")
+    info(f"This waits {google_mcp.SIGN_IN_WAIT_S / 60:.0f} minutes for you. Ctrl+C stops it.")
+    signed_in: list[bool] = []
+    try:
+        _hearing_ctrl_c(lambda: signed_in.append(google_docs_key.sign_in(say=print)))
+    except KeyboardInterrupt:
+        print()
+        err("Stopped. Run this again to sign him in.")
+        return
+    if signed_in == [True]:
+        set_to("true")
+        success(f"Signed in as {google_mcp.docs_key()['account']}. Restart the brain.")
+        info("Share a doc with that address as an Editor, and tell him: \"put your suggestions on\", with its link.")
+    elif google_mcp.docs_key():
+        err("Nothing was changed.")
     else:
-        err("He may not write on your docs: nothing was changed.")
+        err("He may not write on your docs yet.")
 
 
 # ── --plex: the owner's films (plan 29, C3) ──────────────────────────────────

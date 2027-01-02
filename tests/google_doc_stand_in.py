@@ -63,7 +63,7 @@ class StandIn:
         self.saves = "ALL_SAVED"
         self.before_write = None        # called once, as a write comes: somebody typing
         self.after_write = None
-        self.editable = True
+        self.editable = True            # by his own account, which is who asks
         self.lands = False              # its suggestions land as edits, as Google says they may
 
     # ── what somebody does in the doc ──
@@ -306,8 +306,8 @@ class StandIn:
         return {}, {"deletedSuggestionIds": [its]}
 
     def _deleteComment(self, held):
-        if held["commentId"] not in self.comments:
-            raise Refused("no such comment")
+        if held["commentId"] not in self.comments or not self.comments[held["commentId"]]["headPost"]["author"]["me"]:
+            raise Refused("no", 403, "PERMISSION_DENIED")
         del self.comments[held["commentId"]]
         return {}, {}
 
@@ -317,7 +317,7 @@ class StandIn:
         return its
 
     def _post(self, content, me):
-        return {"postId": f"post.{next(self.numbers)}", "author": {"displayName": "The Owner" if me else "Sam", "me": me},
+        return {"postId": f"post.{next(self.numbers)}", "author": {"displayName": "Mister Fritz" if me else "Sam", "me": me},
                 **({} if content is None else {"content": content})}
 
     @staticmethod

@@ -1,5 +1,5 @@
-"""google_docs_key (plan 30, R2): the sign-in for suggestions on the owner's
-docs. Google's token address is a server on this PC, and the browser a
+"""google_docs_key (plan 30, R2): the sign-in to Fritz's own Google account, for
+suggestions on the owner's docs. Google's token address is a server on this PC, and the browser a
 function that comes back as Google's page does; nothing reaches either.
 """
 import base64
@@ -23,6 +23,7 @@ import setup_steps
 from test_google_mcp import ADDRESS, _Loaded
 
 ID, SECRET = "123456-abc.apps.googleusercontent.com", "a-client-secret"
+HIS = "Mister.Fritz@example.com"
 
 
 def id_token(**held):
@@ -38,7 +39,7 @@ class _Tokens:
         self.asked = []
         self.elsewhere = self.answer = (200, {"access_token": "an-hour", "refresh_token": "lasting", "expires_in": 3599,
                              "scope": f"openid https://www.googleapis.com/auth/userinfo.email {google_docs_key.SCOPE}",
-                             "id_token": id_token(email=ADDRESS, email_verified=True)})
+                             "id_token": id_token(email=HIS, email_verified=True)})
         its = self
 
         class Answers(http.server.BaseHTTPRequestHandler):
@@ -109,7 +110,8 @@ class SigningIn(_Allowing):
         # One permission, and whose; a lasting key, each time.
         self.assertEqual(page["scope"].split(), ["openid", "email", "https://www.googleapis.com/auth/documents"])
         self.assertEqual((page["access_type"], page["client_id"], page["response_type"]), ("offline", ID, "code"))
-        self.assertIn("consent", page["prompt"].split())
+        # Google's page asks which account, as it would take the one they use.
+        self.assertEqual(sorted(page["prompt"].split()), ["consent", "select_account"])
         self.assertNotIn("include_granted_scopes", page)
         # Nobody's address is in a link, nor the client's secret.
         self.assertFalse([value for value in page.values() if "@" in value or SECRET in value])
@@ -118,7 +120,7 @@ class SigningIn(_Allowing):
         self.assertEqual(google_docs_key._unpadded(hashlib.sha256(asked.pop("code_verifier").encode()).digest()), page["code_challenge"])
         self.assertEqual(asked, {"grant_type": "authorization_code", "code": "a-code", "redirect_uri": page["redirect_uri"],
                                  "client_id": ID, "client_secret": SECRET})
-        self.assertEqual(google_mcp.docs_key(), {"refresh_token": "lasting", "client_id": ID, "account": ADDRESS.lower()})
+        self.assertEqual(google_mcp.docs_key(), {"refresh_token": "lasting", "client_id": ID, "account": HIS, "owner": ADDRESS.lower()})
         self.assertEqual(os.listdir(os.path.dirname(google_mcp.docs_key_file())), ["key.json"])
 
     def test_the_key_is_none_of_his_other_sign_ins(self):
@@ -138,14 +140,14 @@ class SigningIn(_Allowing):
         self.assertEqual([stat.S_IMODE(os.stat(one).st_mode) for one in (path, os.path.dirname(path))], [0o600, 0o700])
 
     def refused(self, why, **settings):
-        """Nothing kept, the key there was still there, and why."""
+        """Nothing kept, the key there was still there, and why, and that."""
         self.allow()
         self.said.clear()
         before = google_mcp.docs_key()
         self.google.answer = settings.pop("answer", self.google.answer)
         self.comes_back = settings.pop("comes_back", self.comes_back)
         self.assertFalse(self.allow(**settings))
-        self.assertEqual(self.said[-1], google_docs_key.BECAUSE[why].format(asked=ADDRESS))
+        self.assertEqual(self.said[-1], f"{google_docs_key.BECAUSE[why]} {google_docs_key.STANDS}")
         self.assertEqual(google_mcp.docs_key(), before)
         self.assertTrue(before)
 
@@ -153,22 +155,21 @@ class SigningIn(_Allowing):
         status, said = self.google.answer
         return status, {**said, **changed}
 
-    def test_another_account(self):
-        self.refused("another", answer=self.given(refresh_token="theirs", id_token=id_token(email="sam@example.com", email_verified=True)))
+    def test_the_owners_own_account(self):
+        """What he suggests would stand there under their name."""
+        self.refused("yours", answer=self.given(refresh_token="theirs", id_token=id_token(email=ADDRESS, email_verified=True)))
+        with patch.object(fritz_utils, "GOOGLE_USER_EMAIL", "An.Owner@gmail.com"):
+            self.google.answer = self.given(id_token=id_token(email="anowner@gmail.com", email_verified=True))
+            self.assertFalse(self.allow())
+            self.assertEqual(self.said[-1], google_docs_key.BECAUSE["yours"], "nor is there one of before, to say it stands")
+            self.assertEqual(google_mcp.docs_key(), {})
 
     def test_an_account_that_cant_be_told(self):
         good = self.google.answer
-        for token in (None, "x", "a.b.c", "a.!.c", id_token(email=ADDRESS), id_token(email=ADDRESS, email_verified=False),
-                      id_token(email_verified=True)):
+        for token in (None, "x", "a.b.c", "a.!.c", id_token(email=HIS), id_token(email=HIS, email_verified=False), id_token(email_verified=True)):
             with self.subTest(token=token):
-                self.refused("another", answer=self.given(refresh_token="theirs", id_token=token))
+                self.refused("untold", answer=self.given(refresh_token="theirs", id_token=token))
                 self.google.answer = good
-
-    def test_the_same_mailbox_spelled_another_way(self):
-        with patch.object(fritz_utils, "GOOGLE_USER_EMAIL", "An.Owner@gmail.com"):
-            self.google.answer = self.given(id_token=id_token(email="anowner@gmail.com", email_verified=True))
-            self.assertTrue(self.allow())
-            self.assertTrue(google_mcp.docs_key())
 
     def test_their_docs_not_allowed(self):
         self.refused("nothing", answer=self.given(refresh_token="of-no-use", scope="openid https://www.googleapis.com/auth/userinfo.email "
@@ -277,25 +278,64 @@ class WhoseItIs(_Allowing):
                 self.assertEqual(google_mcp.docs_key(), {})
         self.assertTrue(google_mcp.docs_key())
 
+    def test_nor_is_one_of_theirs(self):
+        """As it was to be at first, and was never made."""
+        os.makedirs(os.path.dirname(google_mcp.docs_key_file()))
+        for account in (ADDRESS, ADDRESS.lower(), "", None):
+            with open(google_mcp.docs_key_file(), "w") as f:
+                json.dump({"refresh_token": "x", "client_id": ID, "account": account, "owner": ADDRESS.lower()}, f)
+            self.assertEqual(google_mcp.docs_key(), {})
+
     def test_one_that_cant_be_read(self):
         os.makedirs(os.path.dirname(google_mcp.docs_key_file()))
-        for held in ("", "[]", "{}", '{"refresh_token": "x"}', json.dumps({"client_id": ID, "account": ADDRESS.lower()})):
+        for held in ("", "[]", "{}", '{"refresh_token": "x"}', json.dumps({"client_id": ID, "account": HIS, "owner": ADDRESS.lower()}),
+                     json.dumps({"refresh_token": "x", "client_id": ID, "account": HIS})):
             with open(google_mcp.docs_key_file(), "w") as f:
                 f.write(held)
             self.assertEqual(google_mcp.docs_key(), {})
 
-    def test_forgotten_here_it_is_deleted_and_google_isnt_asked(self):
-        self.assertFalse(google_docs_key.forget())
-        self.allow()
+    def test_forgotten_here_google_takes_it_back_and_his_reading_stays(self):
+        self.assertEqual(google_docs_key.forget(), (False, False))
         reading = google_mcp.credentials_file()
-        with patch.object(google_mcp, "_revoke", side_effect=AssertionError("his reading would go with it")):
-            self.assertTrue(google_docs_key.forget())
-        self.assertEqual(google_mcp.docs_key(), {})
+        for google_says in (True, False):
+            with self.subTest(google_says):
+                self.allow()
+                taken = []
+                with open(google_docs_key.marks_file(), "w") as f:
+                    f.write("{}")
+                with patch.object(google_mcp, "_revoke", lambda path: taken.append(google_mcp.tokens_in(path)["refresh_token"]) or google_says):
+                    self.assertEqual(google_docs_key.forget(), (True, google_says))
+                self.assertEqual(taken, ["lasting"])
+                self.assertEqual(google_mcp.docs_key(), {})
+                self.assertEqual(os.listdir(os.path.dirname(google_mcp.docs_key_file())), [])
         self.assertEqual(google_mcp.credentials_file(), reading)
 
+    def test_one_to_another_account_of_his_is_given_back(self):
+        """And the same one's isn't: Google would take back the new one with it."""
+        taken = []
+        self.enterContext(patch.object(google_mcp, "taken_back", lambda token: taken.append(token) or True))
+        for address, given_back in ((HIS, []), (HIS.upper(), []), ("fritz.the.second@example.com", ["lasting"])):
+            with self.subTest(address):
+                self.assertTrue(self.allow())
+                with open(google_docs_key.marks_file(), "w") as f:
+                    f.write("{}")
+                self.google.answer = (200, {**self.google.answer[1], "refresh_token": "another", "id_token": id_token(email=address, email_verified=True)})
+                self.assertTrue(self.allow())
+                self.assertEqual(taken, given_back)
+                self.assertEqual(google_mcp.docs_key()["refresh_token"], "another")
+                self.assertEqual(os.path.exists(google_docs_key.marks_file()), not given_back)
+                google_docs_key.forget()
+                self.google.answer = self.google.elsewhere
+                taken.clear()
+
+    def test_one_that_cant_be_deleted(self):
+        self.assertFalse(google_docs_key.there())
+        self.allow()
+        with patch.object(google_mcp, "_revoke", lambda path: True), patch.object(google_docs_key.os, "remove", side_effect=PermissionError("in use")):
+            self.assertRaises(PermissionError, google_docs_key.forget)
+        self.assertTrue(google_docs_key.there())
+
     def test_all_forgotten_it_goes_with_the_rest(self):
-        """Google takes back at once all an account gave the client, and a key
-        it no longer knows is taken back too."""
         self.allow()
         taken = []
         with patch.object(google_mcp, "_revoke", lambda path: taken.append(google_mcp.tokens_in(path)["refresh_token"]) or True):

@@ -116,7 +116,7 @@ async def handle_text(update: Update, context) -> None:
         lambda: ask_stuff(
             text, MessageSource.TELEGRAM_TEXT, user_id,
             display_name=display, channel_key=channel_key,
-            surface="telegram", private=_private(update),
+            surface="telegram", private=_private(update), sent_at=update.message.date.timestamp(),
         ),
     )
     reply = response_data.get("text") or "I appear to have misplaced my thoughts."
@@ -146,7 +146,7 @@ async def handle_voice(update: Update, context) -> None:
             lambda: ask_stuff(
                 text, MessageSource.TELEGRAM_VOICE, user_id,
                 display_name=display, channel_key=channel_key,
-                surface="telegram", private=_private(update),
+                surface="telegram", private=_private(update), sent_at=update.message.date.timestamp(),
             ),
         )
         reply = response_data.get("text") or "Most peculiar — I have no response."
