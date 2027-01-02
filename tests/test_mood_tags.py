@@ -39,6 +39,7 @@ CASES = [
     ("thought\n<channel|>\n[mood:dry] Quite.", "dry", "Quite."),
     ("<|channel>thought\n<channel|>\n\nQuite.", None, "Quite."),
     ("thought\n<channel|>", None, ""),
+    ("<channel|>I have been through it.", None, "I have been through it."),
     ("thought\n<channel|>thought\n<channel|> is what it writes.", None, "thought\n<channel|> is what it writes."),
     ("thought", None, "thought"),
     ("thoughtful of you, sir.", None, "thoughtful of you, sir."),

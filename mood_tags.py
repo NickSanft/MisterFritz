@@ -24,7 +24,8 @@ held itself. So a tag never shows on its way past.
 
 Gemma 4 begins its thinking with a mark of its own, and with its thinking
 off it may still write the empty one: "thought\\n<channel|>" headed a reply
-a player read (22 December). It is dropped as a tag is, before one.
+a player read (22 December), and "<channel|>" alone one in a trial (1
+January 2027). It is dropped as a tag is, before one.
 """
 from __future__ import annotations
 
@@ -65,8 +66,8 @@ _BEGUN = re.compile(
     re.IGNORECASE)
 
 # Gemma 4's empty thinking: the first mark is one Ollama keeps back.
-_THOUGHT = re.compile(r"(?:<\|channel>\s{0,3})?thought\s{0,3}<channel\|>\s*")
-_THOUGHT_MARKS = ("thought<channel|>", "<|channel>thought<channel|>")
+_THOUGHT = re.compile(r"(?:(?:<\|channel>\s{0,3})?thought\s{0,3})?<channel\|>\s*")
+_THOUGHT_MARKS = ("thought<channel|>", "<|channel>thought<channel|>", "<channel|>")
 
 
 def _may_be_thought(lead: str) -> bool:
